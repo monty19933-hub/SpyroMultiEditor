@@ -1165,6 +1165,32 @@ checks the views from every spot Spyro can reach and, where a view would draw to
 much, draws distant scenery more simply and brings textures a little closer. A level
 that is still too heavy is refused with the place named.
 
+## Spyro 2: Ripto's Rage!
+
+The tabs at the very top of the window switch between **Spyro the Dragon** (everything
+above) and **Spyro 2: Ripto's Rage!**. Each game keeps what is open in it while the other
+is shown; nothing you do in one changes the other.
+
+The Spyro 2 tab is laid out the same way: **Your game** on the left, the view in the
+middle, **Selected** and the **Ground, Objects, Look, Links** and **Game** tabs on the
+right, and **Find** at the top (⌘K on a Mac, Ctrl+K on Windows: a level's name opens it,
+an object's name finds it in the open level).
+
+- **☰ → Open Spyro 2 Disc…** chooses your Spyro 2: Ripto's Rage! (USA) disc image
+  (SCUS-94425). The editor remembers it. Nothing from Spyro 2 ships with the editor.
+- **Your game** lists its 29 levels under Summer Forest, Autumn Plains and Winter
+  Tundra (speedways and boss arenas are marked). Click one to open it.
+- **The view** shows the level's ground with its own textures, and every object as a
+  marker coloured by kind: gems green, orbs light blue, vases and baskets brown, animals
+  light green, enemies red, characters (Moneybags, Hunter, Elora, Zoe, the Professor)
+  purple, portals blue. Click one, or choose it in the **Objects** tab's list (sorted
+  by kind), to see in **Selected** what it is and where it stands.
+
+For now Spyro 2's levels can be looked round, not changed: Save, Create ▾ and Create BIN
+are greyed out on that tab. Changing Spyro 2's levels and building a playable Spyro 2
+game come next. Some objects are not named yet ("Object 0x…"), and orbs and talismans
+appear only when the game gives them, so a level shows none.
+
 ## What this package does not contain
 
 No game image, BIOS, emulator, memory card or extracted game assets. See
