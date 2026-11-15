@@ -71,6 +71,12 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 
+    def test_spyro2_object_smoke_registration(self):
+        name = "Spyro2ObjectSmoke"
+        self.assertIn((name, "SPYRO2_OBJECTS_FREE_OK checks=80"), RUNNER.CORE_CASES)
+        self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
+        self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
+
     def test_extended_ram_smoke_registration(self):
         name = "ExtendedRamSmoke"
         self.assertIn((name, "EXTENDED_RAM_FREE_OK checks=74"), RUNNER.CORE_CASES)
