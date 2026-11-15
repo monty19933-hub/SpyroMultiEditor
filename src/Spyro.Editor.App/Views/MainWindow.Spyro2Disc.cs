@@ -20,6 +20,8 @@ internal sealed class Spyro2DiscSource : ISpyro2Source
 
     public IReadOnlyList<Spyro2LevelRow> Levels { get; }
 
+    public Spyro2Disc? Disc => _disc;
+
     public Task<Spyro2LevelShown> LoadAsync(Spyro2LevelRow level, string pictureFolder, CancellationToken token) =>
         Task.Run(() => Spyro2Display.Load(_disc, _levels[level.Index], pictureFolder, token), token);
 

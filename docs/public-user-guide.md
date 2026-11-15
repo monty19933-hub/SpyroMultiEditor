@@ -1215,8 +1215,23 @@ What Create BIN holds you to, as the game does (it says which level and why):
 - **Memory**: a copy of a gem or basket costs little; a copy of a creature can cost far
   more, and some levels (Aquaria Towers, Mystic Marsh) have little to spare.
 
-Not yet: changing the ground, the names, music and sky, or adding objects of another level
-or of Spyro the Dragon. Removing a character or a portal can leave a level impossible to
+### Spyro 2: Look and Game
+
+- **Look → Level name**: what the game's menus and Guidebook call the level. Letters,
+  digits, spaces and ! ' , - . / : ? % only (the game's font has no others), and no wider
+  than the widest name the game shows (Canyon Speedway); the note under it says when a
+  name won't fit. **Game's Name** puts the original back. Speech that mentions a level by
+  name keeps the old name.
+- **Look → Music**: any of Spyro 2's 38 songs.
+- **Look → Sky**: another Spyro 2 level's sky (shown behind the level in the Game Camera
+  view). A big sky may not fit a full level's memory; Create BIN says so and suggests the
+  smallest skies (Shady Oasis's, Mystic Marsh's, Aquaria Towers').
+- **Game → Spyro's colours**: his body, belly, horns, head spikes, wing frame and skin, tail
+  tip, eyes and pupils, as #RRGGBB, for the whole game (every level, the films and the
+  title screen). **Original** puts a part back.
+
+Not yet: changing the ground, songs from other games, painted or imported skies,
+creatures' colours, or adding objects of another level or of Spyro the Dragon. Removing a character or a portal can leave a level impossible to
 finish. Some objects are not named yet ("Object 0x…"), and orbs and talismans appear only
 when the game gives them, so a level shows none.
 

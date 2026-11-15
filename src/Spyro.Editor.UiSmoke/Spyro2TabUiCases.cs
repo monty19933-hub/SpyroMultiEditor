@@ -56,6 +56,8 @@ internal static class Spyro2TabUiCases
 
         public bool IsGemHolder(int cls) => cls == 0x0A0;
 
+        public Spyro.Editor.Core.Spyro2.Spyro2Disc? Disc => null;
+
         /// <summary>As the real check: each level's gems must add up as the game has them (1 here).</summary>
         public IReadOnlyList<string> Check(Spyro.Editor.Core.Spyro2.Spyro2Edits edits) =>
             [.. edits.Levels.Where(l => !l.IsEmpty).Select(l => (l, Gems: (l.Find(0) is { Removed: true } ? 0 : l.Find(0)?.GemValue ?? 1) + l.Added.Where(a => a.Source == 0).Sum(a => a.GemValue ?? 1)))
@@ -291,6 +293,37 @@ internal static class Spyro2TabUiCases
                     Check(check.Objects.Any(o => o.Index == gem.Index && Math.Abs(o.Position.X - (gem.Position.X + 120)) < 1) && check.Objects.Count(o => o.Class == basket.Class) == window.Spyro2RowsForTesting.Count(r => r.Class == basket.Class),
                         "The made game holds the moved gem and the copied basket.");
                     File.Delete(Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin"));
+
+                    // Look and Game: a new name (one the font can't show refused), another song and sky, Spyro's colour.
+                    tabs.SelectedIndex = 2; Pump();
+                    var name = Find<TextBox>(window, "Spyro2LevelName");
+                    name.Text = "Glimmer & Co"; name.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter }); Pump();
+                    Check(window.Spyro2EditsForTesting.Find(1)?.Look?.Name == null && Find<TextBlock>(window, "Spyro2LevelNameNote").Text!.Contains("font"), "A name the game's font can't show is refused, saying why.");
+                    name.Text = "Shimmer Hollow"; name.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter }); Pump();
+                    Check(window.Spyro2EditsForTesting.Find(1)?.Look?.Name == "Shimmer Hollow" && Find<TextBlock>(window, "Spyro2LevelTitle").Text == "Shimmer Hollow" &&
+                        Find<Button>(window, "Spyro2NavigatorLevel_1").GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "(Glimmer)"), "Renaming a level shows the new name, and the game's own beside it in Your game.");
+                    tabs.SelectedIndex = 2; Pump();
+                    var songBox = Find<ComboBox>(window, "Spyro2Song");
+                    int zephyr = Spyro.Editor.Core.Spyro2.Spyro2Look.Songs.ToList().FindIndex(x => x.Levels.Contains(13));
+                    songBox.SelectedIndex = zephyr; Pump();
+                    Check(window.Spyro2EditsForTesting.Find(1)?.Look?.Song == Spyro.Editor.Core.Spyro2.Spyro2Look.Songs[zephyr].Number, "Choosing Zephyr's song records it.");
+                    Find<ComboBox>(window, "Spyro2Sky").SelectedIndex = 0; Pump();
+                    Check(window.Spyro2EditsForTesting.Find(1)?.Look?.SkyFrom == 0, "Choosing Summer Forest's sky records it.");
+                    Wait(() => Get<object?>(view, "_skyPanorama") != null, 60);
+                    tabs.SelectedIndex = 4; Pump();
+                    var body = Find<TextBox>(window, "Spyro2Colour_body");
+                    body.Text = "#20A040"; body.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter }); Pump();
+                    Check(window.Spyro2EditsForTesting.WholeGame?.SpyroColours.TryGetValue("body", out var bodyColour) == true && bodyColour == "#20A040", "Spyro's body colour is recorded for the whole game.");
+                    if (shots != null) Snapshot(window, Path.Combine(shots, "spyro2-game-tab.png"));
+                    tabs.SelectedIndex = 2; Pump();
+                    if (shots != null) Snapshot(window, Path.Combine(shots, "spyro2-look-tab.png"));
+                    var lookBuild = window.CreateSpyro2BinAsync(); Wait(() => lookBuild.IsCompleted, 900);
+                    Console.WriteLine("built with look: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    string lookBin = Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin");
+                    var lookDisc = (Spyro.Editor.Core.Spyro2.Spyro2Disc)typeof(Spyro.Editor.Core.Spyro2.Spyro2Disc)
+                        .GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(string), typeof(bool)])!.Invoke([lookBin, false]);
+                    Check(Spyro.Editor.Core.Spyro2.Spyro2Names.Read(lookDisc.Executable())[1] == "Shimmer Hollow", "The made game calls Glimmer Shimmer Hollow.");
+                    File.Delete(lookBin);
                 }
             }
 

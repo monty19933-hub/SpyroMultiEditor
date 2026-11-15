@@ -41,6 +41,9 @@ public interface ISpyro2Source
     bool IsGemHolder(int cls);
     /// <summary>What stops Create BIN, in words for the user (none: it can build).</summary>
     IReadOnlyList<string> Check(Spyro.Editor.Core.Spyro2.Spyro2Edits edits);
+    /// <summary>The user's disc (null for a made-up game in tests): the Look and Game tabs read names, songs, skies and
+    /// Spyro's colours from it.</summary>
+    Spyro.Editor.Core.Spyro2.Spyro2Disc? Disc { get; }
     /// <summary>Builds the game with the changes; returns the CUE file's path.</summary>
     Task<string> BuildAsync(Spyro.Editor.Core.Spyro2.Spyro2Edits edits, string outputBin, CancellationToken token);
 }
@@ -375,7 +378,8 @@ public partial class MainWindow
                         Orientation = Orientation.Horizontal, Spacing = 6,
                         Children =
                         {
-                            new TextBlock { Text = level.Name, FontWeight = open ? FontWeight.SemiBold : FontWeight.Normal },
+                            new TextBlock { Text = _spyro2Source.Disc != null ? Spyro2NameOf(level) : level.Name, FontWeight = open ? FontWeight.SemiBold : FontWeight.Normal },
+                            new TextBlock { Text = _spyro2Source.Disc != null && Spyro2NameOf(level) != level.Name ? $"({level.Name})" : "", Foreground = new SolidColorBrush(ModernMutedInk), FontSize = 11 },
                             new TextBlock { Text = level.Kind is "Homeworld" or "Level" ? "" : level.Kind.ToLowerInvariant(), Foreground = new SolidColorBrush(ModernMutedInk), FontSize = 11 }
                         }
                     }
@@ -488,11 +492,10 @@ public partial class MainWindow
         if (_spyro2Level is { } level)
         {
             _spyro2LookPanel.Children.Add(Spyro2Line($"{level.Name} ({level.Kind.ToLowerInvariant()} of {level.Homeworld})."));
-            if (shown?.Sky is { } sky) _spyro2LookPanel.Children.Add(Spyro2Line($"Sky colour behind the sky: {sky.R}, {sky.G}, {sky.B}."));
             if (shown != null) _spyro2LookPanel.Children.Add(Spyro2Line(shown.Summary, true));
         }
         else _spyro2LookPanel.Children.Add(Spyro2Line("Open a level to see how it looks.", true));
-        _spyro2LookPanel.Children.Add(Spyro2Line("Its name, music and sky can't be changed yet.", true));
+        AddSpyro2LookControls(_spyro2LookPanel);
 
         // Links: the level's portals and the ways out.
         _spyro2LinksPanel.Children.Add(ModernSectionHeading("Ways in and out"));
@@ -505,6 +508,7 @@ public partial class MainWindow
         _spyro2GamePanel.Children.Add(ModernSectionHeading("Spyro 2"));
         _spyro2GamePanel.Children.Add(_spyro2Source == null ? Spyro2Line("Open your Spyro 2 disc to see the game.", true)
             : Spyro2Line($"{_spyro2Source.Levels.Count} levels in {_spyro2Source.Levels.Select(l => l.Homeworld).Distinct().Count()} homeworlds."));
+        AddSpyro2GameControls(_spyro2GamePanel);
         _spyro2GamePanel.Children.Add(Spyro2Line("Spyro the Dragon's tab is untouched: switch back with the tab at the top.", true));
     }
 
@@ -572,6 +576,8 @@ public partial class MainWindow
         _spyro2Viewport.Mobys = [];
         _spyro2Viewport.SetAuthoredTerrainTextureFiles(null);
         _spyro2Viewport.SetAuthoredSkyColor(null);
+        _spyro2Viewport.SetSkyPanorama(null);
+        _spyro2OriginalSpyroColours = null;
         _spyro2LevelTitle.Text = "";
         ShowSpyro2Selection(null);
     }
@@ -620,7 +626,8 @@ public partial class MainWindow
                 faces[face.RuntimeKey] = image;
         _spyro2Viewport.SetAuthoredTerrainTextureFiles(faces);
         _spyro2Viewport.ResetView();
-        _spyro2LevelTitle.Text = level.Name;
+        ShowSpyro2Sky();
+        _spyro2LevelTitle.Text = _spyro2Source?.Disc != null ? Spyro2NameOf(level) : level.Name;
         var changes = CurrentSpyro2Edits();
         _spyro2Status.Text = $"{level.Name}: {shown.Scene.Surfaces.Count:N0} faces, {shown.Objects.Count:N0} objects" +
             (changes == null ? "." : $", with your changes ({changes.Objects.Count(o => !o.IsEmpty) + changes.Added.Count + (changes.Start != null ? 1 : 0)}).");
