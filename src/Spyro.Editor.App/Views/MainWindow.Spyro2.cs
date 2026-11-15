@@ -22,18 +22,27 @@ public sealed record Spyro2LevelRow(int Index, string Name, string Homeworld, st
 }
 
 /// <summary>A Spyro 2 object as the panel shows it: its number in the level's list, class, name, kind (gem, orb, enemy
-/// …), place (editor units) and heading (0-255).</summary>
-public sealed record Spyro2ObjectRow(int Index, int Class, string Name, string Kind, Vector3f Position, int Heading);
+/// …), place (editor units) and heading (0-255); the gems it gives (gems, vases, baskets), whether it was removed, and
+/// for an added copy its number among the copies and the object it copies.</summary>
+public sealed record Spyro2ObjectRow(int Index, int Class, string Name, string Kind, Vector3f Position, int Heading,
+    int Gems = 0, bool Removed = false, int? AddedId = null, int Source = -1);
 
 /// <summary>A Spyro 2 level ready to show: its terrain as a scene (each surface's material carries its picture file),
 /// its objects, its sky colour and a line about it.</summary>
-public sealed record Spyro2LevelShown(SceneDocument Scene, IReadOnlyList<Spyro2ObjectRow> Objects, ColorRgba? Sky, string Summary);
+public sealed record Spyro2LevelShown(SceneDocument Scene, IReadOnlyList<Spyro2ObjectRow> Objects, ColorRgba? Sky, string Summary,
+    Vector3f Start = default, int StartHeading = 0);
 
 /// <summary>Where the Spyro 2 panel gets the game from (the user's Spyro 2 disc).</summary>
 public interface ISpyro2Source
 {
     IReadOnlyList<Spyro2LevelRow> Levels { get; }
     Task<Spyro2LevelShown> LoadAsync(Spyro2LevelRow level, string pictureFolder, CancellationToken token);
+    /// <summary>Whether objects of a class give gems whose value can be chosen (gems, vases, baskets).</summary>
+    bool IsGemHolder(int cls);
+    /// <summary>What stops Create BIN, in words for the user (none: it can build).</summary>
+    IReadOnlyList<string> Check(Spyro.Editor.Core.Spyro2.Spyro2Edits edits);
+    /// <summary>Builds the game with the changes; returns the CUE file's path.</summary>
+    Task<string> BuildAsync(Spyro.Editor.Core.Spyro2.Spyro2Edits edits, string outputBin, CancellationToken token);
 }
 
 public partial class MainWindow
@@ -85,6 +94,8 @@ public partial class MainWindow
         Grid.SetRow(_gameHost, 1);
         root.Children.Add(_gameHost);
         StyleGameTabs();
+        // Spyro 2's changes are never lost with the window.
+        Closing += (_, _) => SaveSpyro2Edits();
         // ⌘K / Ctrl+K: the shown game's search.
         AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -127,6 +138,7 @@ public partial class MainWindow
             _spyro2Root = BuildSpyro2Layout();
             _gameHost.Children.Add(_spyro2Root);
         }
+        SaveSpyro2Edits();
         _editorGame = game;
         _spyro1Root.IsVisible = game == EditorGame.Spyro1;
         if (_spyro2Root != null) _spyro2Root.IsVisible = game == EditorGame.Spyro2;
@@ -164,15 +176,25 @@ public partial class MainWindow
         body.Children.Add(Splitter(1));
         Grid.SetColumn(_spyro2Viewport, 2);
         _spyro2Viewport.PlainLabels = true;
-        _spyro2Viewport.LookOnly = true;
+        _spyro2Viewport.ObjectHint = "Click an object to select it  ·  drag to move  ·  Delete removes  ·  ⌘C ⌘V copies";
         _spyro2Viewport.EmptyHeading = "Spyro 2: Ripto's Rage!";
         _spyro2Viewport.EmptyMessage = "Choose a level in Your game on the left.";
         _spyro2Viewport.SelectionChanged += (_, e) => Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowSpyro2Selection(e.Moby));
-        // Look, don't touch (yet): what would change a level says so instead.
-        void NotYet(object? _, EventArgs __) => _spyro2Status.Text = "Moving, turning and removing Spyro 2 objects comes next; for now you can look round.";
-        _spyro2Viewport.MobyMoveRequested += NotYet; _spyro2Viewport.MobyRotateRequested += NotYet;
-        _spyro2Viewport.ObjectRemoveRequested += NotYet; _spyro2Viewport.ObjectPasteRequested += NotYet; _spyro2Viewport.TerrainEditRequested += NotYet;
-        _spyro2Viewport.TerrainBrushRequested += NotYet; _spyro2Viewport.TerrainMoveRequested += NotYet;
+        // Objects: drag, turn, Delete, copy and paste. The ground is not changed in Spyro 2 yet.
+        _spyro2Viewport.MobyMoveRequested += (_, e) => MoveSpyro2Object(e.Moby, e.Dx, e.Dy, e.Dz);
+        _spyro2Viewport.MobyRotateRequested += (_, e) => TurnSpyro2Object(e.Moby, e.YawByte);
+        _spyro2Viewport.ObjectRemoveRequested += (_, _) => { if (Spyro2Row(_spyro2Viewport.SelectedMoby) is { } row) RemoveSpyro2Object(row); };
+        _spyro2Viewport.ObjectCopyRequested += (_, _) =>
+        {
+            if (Spyro2Row(_spyro2Viewport.SelectedMoby) is { } row && row.Index != Spyro2StartMarker) { _spyro2Clipboard = row; _spyro2Status.Text = $"Copied {row.Name}: ⌘V puts a copy beside it."; }
+        };
+        _spyro2Viewport.ObjectPasteRequested += (_, _) =>
+        {
+            if (_spyro2Clipboard is { } row && _spyro2Rows.Contains(row)) CopySpyro2Object(row);
+            else if (_spyro2Clipboard != null) _spyro2Status.Text = "Copy an object of this level first (⌘C).";
+        };
+        void NotYet(object? _, EventArgs __) => _spyro2Status.Text = "Changing Spyro 2's ground comes later; its objects can be moved, turned, copied and removed.";
+        _spyro2Viewport.TerrainEditRequested += NotYet; _spyro2Viewport.TerrainBrushRequested += NotYet; _spyro2Viewport.TerrainMoveRequested += NotYet;
         body.Children.Add(_spyro2Viewport);
         body.Children.Add(Splitter(3));
         var sidebar = BuildSpyro2Sidebar();
@@ -195,7 +217,8 @@ public partial class MainWindow
                 Children =
                 {
                     new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(ModernTeal), VerticalAlignment = VerticalAlignment.Center },
-                    _spyro2Status
+                    _spyro2Status,
+                    (_spyro2ShowGameButton = NewButton("Show Game File", ShowSpyro2Game))
                 }
             }
         };
@@ -239,12 +262,13 @@ public partial class MainWindow
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         var create = NewButton("Create ▾"); create.Name = "Spyro2CreateMenu"; create.IsEnabled = false;
         ToolTip.SetTip(create, "Making new Spyro 2 levels comes after editing.");
-        var save = NewButton("Save"); save.Name = "Spyro2SaveButton"; save.IsEnabled = false;
+        var save = NewButton("Save", () => { if (SaveSpyro2Edits()) _spyro2Status.Text = "Your Spyro 2 changes are saved."; }); save.Name = "Spyro2SaveButton";
         StyleModernToolbarButton(save, 64);
-        ToolTip.SetTip(save, "Spyro 2 levels can be looked at for now; editing them comes next.");
-        var bin = NewButton("Create BIN"); bin.Name = "Spyro2CreateBinButton"; bin.IsEnabled = false;
+        _spyro2SaveButton = save;
+        var bin = NewAsyncButton("Create BIN", CreateSpyro2BinAsync); bin.Name = "Spyro2CreateBinButton";
         StyleModernPrimaryButton(bin, ModernBlue, 110);
-        ToolTip.SetTip(bin, "Building a playable Spyro 2 game comes with editing (the next stage).");
+        ToolTip.SetTip(bin, "Make a playable Spyro 2 game (BIN/CUE) from your disc with your changes. Your disc is not changed.");
+        _spyro2CreateBinButton = bin;
         var menu = BuildActionMenu("☰", "Spyro2Menu",
             new ToolbarAction("Open Spyro 2 Disc…", ChooseSpyro2DiscAsync),
             new ToolbarAction("Help", ShowHelpAsync));
@@ -410,7 +434,7 @@ public partial class MainWindow
         Foreground = new SolidColorBrush(muted ? ModernMutedInk : ModernInk)
     };
 
-    private const string Spyro2EditingLater = "Changing Spyro 2 levels comes next: for now you can look round every level and its objects.";
+    private const string Spyro2EditingLater = "Spyro 2's ground can't be changed yet; its objects can (Objects tab and the view).";
 
     /// <summary>The five tabs' contents for the open level.</summary>
     private void RefreshSpyro2Panels()
@@ -430,28 +454,34 @@ public partial class MainWindow
         if (shown == null) _spyro2ObjectsPanel.Children.Add(Spyro2Line("Open a level to see its objects.", true));
         else
         {
-            var kinds = shown.Objects.GroupBy(o => o.Kind).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}").ToList();
-            _spyro2ObjectsPanel.Children.Add(Spyro2Line($"{shown.Objects.Count:N0} objects: " + string.Join(", ", kinds) + "."));
+            var present = _spyro2Rows.Where(r => !r.Removed && r.Index != Spyro2StartMarker).ToList();
+            var kinds = present.GroupBy(o => o.Kind).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}").ToList();
+            int removed = _spyro2Rows.Count(r => r.Removed), copies = _spyro2Rows.Count(r => r.AddedId != null);
+            _spyro2ObjectsPanel.Children.Add(Spyro2Line($"{present.Count:N0} objects: " + string.Join(", ", kinds) + "." +
+                (removed + copies > 0 ? $" Your changes: {copies} added, {removed} removed." : "")));
+            _spyro2GemLine = new TextBlock { Name = "Spyro2GemLine", TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.SemiBold };
+            _spyro2ObjectsPanel.Children.Add(_spyro2GemLine);
+            RefreshSpyro2GemLine();
             // By kind (gems first, then orbs, containers, animals, enemies, characters, ways out, the rest), then by name.
-            string[] order = ["gem", "orb", "talisman", "container", "fodder", "enemy", "character", "portal", "other"];
+            string[] order = ["start", "gem", "orb", "talisman", "container", "fodder", "enemy", "character", "portal", "other"];
             int Rank(string kind) => Array.IndexOf(order, kind) is int i and >= 0 ? i : order.Length;
-            var sorted = shown.Objects.Select((o, i) => (Row: o, Marker: _spyro2Markers[i]))
-                .OrderBy(p => Rank(p.Row.Kind)).ThenBy(p => p.Row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Row.Index).ToList();
+            var sorted = _spyro2Rows.Select((o, i) => (Row: o, Marker: _spyro2Markers[i]))
+                .OrderBy(p => p.Row.Removed).ThenBy(p => Rank(p.Row.Kind)).ThenBy(p => p.Row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Row.Index).ToList();
             var list = new ListBox
             {
                 Name = "Spyro2ObjectList", MaxHeight = 420,
-                ItemsSource = sorted.Select(p => $"{p.Row.Name}  ({p.Row.Kind})").ToList()
+                ItemsSource = sorted.Select(p => p.Row.Removed ? $"{p.Row.Name}  (removed)" : $"{p.Row.Name}  ({p.Row.Kind})").ToList()
             };
             list.SelectionChanged += (_, _) =>
             {
                 if (list.SelectedIndex < 0 || list.SelectedIndex >= sorted.Count) return;
                 var marker = sorted[list.SelectedIndex].Marker;
-                _spyro2Viewport.FocusMobys([marker]);
+                if (!marker.IsRemoved) _spyro2Viewport.FocusMobys([marker]);
                 ShowSpyro2Selection(marker);
             };
             _spyro2ObjectsPanel.Children.Add(list);
         }
-        _spyro2ObjectsPanel.Children.Add(Spyro2Line(Spyro2EditingLater, true));
+        _spyro2ObjectsPanel.Children.Add(Spyro2Line("Click an object to change it in the Selected box. Changes are kept in your project as you make them; Create BIN makes a Spyro 2 game with them.", true));
 
         // Look.
         _spyro2LookPanel.Children.Add(ModernSectionHeading("This level"));
@@ -462,7 +492,7 @@ public partial class MainWindow
             if (shown != null) _spyro2LookPanel.Children.Add(Spyro2Line(shown.Summary, true));
         }
         else _spyro2LookPanel.Children.Add(Spyro2Line("Open a level to see how it looks.", true));
-        _spyro2LookPanel.Children.Add(Spyro2Line("Its name, music and sky can be changed once Spyro 2 editing comes.", true));
+        _spyro2LookPanel.Children.Add(Spyro2Line("Its name, music and sky can't be changed yet.", true));
 
         // Links: the level's portals and the ways out.
         _spyro2LinksPanel.Children.Add(ModernSectionHeading("Ways in and out"));
@@ -483,16 +513,19 @@ public partial class MainWindow
     {
         if (_spyro2SelectedLines == null) return;
         _spyro2SelectedLines.Children.Clear();
-        var row = marker == null || _spyro2Shown == null ? null : _spyro2Shown.Objects.FirstOrDefault(o => o.Index == marker.Index);
+        var row = Spyro2Row(marker);
         if (row == null)
         {
             _spyro2SelectedLines.Children.Add(Spyro2Line("Click an object in the view (or in the Objects tab) to see what it is.", true));
             return;
         }
         _spyro2SelectedLines.Children.Add(new TextBlock { Name = "Spyro2SelectedName", Text = row.Name, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(ModernInk) });
-        _spyro2SelectedLines.Children.Add(Spyro2Line($"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · object {row.Index}"));
+        string what = row.Index == Spyro2StartMarker ? "Where Spyro begins"
+            : row.AddedId is int copy ? $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · copy {copy} of object {row.Source}"
+            : $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · object {row.Index}";
+        _spyro2SelectedLines.Children.Add(Spyro2Line(what + (row.Gems > 0 ? $" · gives {row.Gems}" : "")));
         _spyro2SelectedLines.Children.Add(Spyro2Line($"At {row.Position.X:0}, {row.Position.Y:0}, {row.Position.Z:0}; faces {Moby.YawByteToDegrees(row.Heading):0.#}°."));
-        _spyro2SelectedLines.Children.Add(Spyro2Line("Moving and changing Spyro 2 objects comes next.", true));
+        AddSpyro2SelectionActions(row, marker);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -506,11 +539,16 @@ public partial class MainWindow
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _spyro2Status.Text = "Your Spyro 2 disc could not be read: " + e.Message; }
         }
         if (_spyro2Source != null && _spyro2Level == null)
-            _spyro2Status.Text = $"Spyro 2: {_spyro2Source.Levels.Count} levels. Choose one in Your game.";
+        {
+            LoadSpyro2Edits();
+            int changed = _spyro2Edits.Levels.Count(l => !l.IsEmpty);
+            _spyro2Status.Text = $"Spyro 2: {_spyro2Source.Levels.Count} levels{(changed > 0 ? $", {changed} with your changes" : "")}. Choose one in Your game.";
+        }
         else if (_spyro2Source == null)
             _spyro2Status.Text = "Choose your Spyro 2: Ripto's Rage! (USA) disc to look round its levels.";
         RefreshSpyro2Navigator();
         RefreshSpyro2Panels();
+        RefreshSpyro2Actions();
     }
 
     private async Task ChooseSpyro2DiscAsync()
@@ -550,6 +588,7 @@ public partial class MainWindow
     internal async Task OpenSpyro2LevelAsync(Spyro2LevelRow level)
     {
         if (_spyro2Source == null) return;
+        SaveSpyro2Edits();
         _spyro2Loading?.Cancel();
         var loading = _spyro2Loading = new CancellationTokenSource();
         _spyro2Status.Text = $"Opening {level.Name}…";
@@ -570,9 +609,9 @@ public partial class MainWindow
     {
         _spyro2Level = level; _spyro2Shown = shown;
         var geometry = shown.Scene.ProjectGeometry();
-        _spyro2Markers = [.. shown.Objects.Select(Spyro2Marker)];
+        _spyro2Base = [.. shown.Objects];
         _spyro2Viewport.Geometry = geometry;
-        _spyro2Viewport.Mobys = _spyro2Markers;
+        RebuildSpyro2Rows();
         _spyro2Viewport.SetAuthoredSkyColor(shown.Sky);
         // Each face's picture: the file its surface's material names.
         Dictionary<string, string> faces = [];
@@ -582,7 +621,9 @@ public partial class MainWindow
         _spyro2Viewport.SetAuthoredTerrainTextureFiles(faces);
         _spyro2Viewport.ResetView();
         _spyro2LevelTitle.Text = level.Name;
-        _spyro2Status.Text = $"{level.Name}: {shown.Scene.Surfaces.Count:N0} faces, {shown.Objects.Count:N0} objects.";
+        var changes = CurrentSpyro2Edits();
+        _spyro2Status.Text = $"{level.Name}: {shown.Scene.Surfaces.Count:N0} faces, {shown.Objects.Count:N0} objects" +
+            (changes == null ? "." : $", with your changes ({changes.Objects.Count(o => !o.IsEmpty) + changes.Added.Count + (changes.Start != null ? 1 : 0)}).");
         RefreshSpyro2Navigator();
         RefreshSpyro2Panels();
         ShowSpyro2Selection(null);
@@ -593,7 +634,7 @@ public partial class MainWindow
     {
         Index = o.Index, TrueIndex = o.Index, Position = o.Position, OriginalPosition = o.Position, Type = o.Class, OriginalType = o.Class,
         YawByte = o.Heading, OriginalYawByte = o.Heading, Label = o.Name, OriginalLabel = o.Name, CandidateKind = o.Kind,
-        Color = Spyro2KindColour(o.Kind),
+        Color = Spyro2KindColour(o.Kind), IsRemoved = o.Removed, IsAdded = o.AddedId != null,
     };
 
     internal static ColorRgba Spyro2KindColour(string kind) => kind switch
@@ -606,6 +647,7 @@ public partial class MainWindow
         "enemy" => new ColorRgba(220, 64, 64, 255),
         "npc" or "character" => new ColorRgba(160, 110, 230, 255),
         "portal" or "vortex" => new ColorRgba(80, 120, 240, 255),
+        "start" => new ColorRgba(255, 140, 0, 255),
         _ => new ColorRgba(150, 156, 166, 255),
     };
 

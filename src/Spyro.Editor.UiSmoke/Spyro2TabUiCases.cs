@@ -47,11 +47,28 @@ internal static class Spyro2TabUiCases
             var scene = SceneDocument.New(level.Name) with { Surfaces = surfaces };
             IReadOnlyList<Spyro2ObjectRow> objects =
             [
-                new(0, 0x0A0, "Red gem", "gem", new Vector3f(200, 200, 520), 0),
+                new(0, 0x0A0, "Red gem", "gem", new Vector3f(200, 200, 520), 0, 1),
                 new(1, 0x0C1, "Orb", "orb", new Vector3f(500, 300, 520), 64),
                 new(2, 0x1F2, $"Rhynoc of {level.Name}", "enemy", new Vector3f(800, 700, 520), 128),
             ];
-            return new Spyro2LevelShown(scene, objects, new ColorRgba(90, 140, 230), $"{level.Name}: made up for the test.");
+            return new Spyro2LevelShown(scene, objects, new ColorRgba(90, 140, 230), $"{level.Name}: made up for the test.", new Vector3f(300, 600, 520), 32);
+        }
+
+        public bool IsGemHolder(int cls) => cls == 0x0A0;
+
+        /// <summary>As the real check: each level's gems must add up as the game has them (1 here).</summary>
+        public IReadOnlyList<string> Check(Spyro.Editor.Core.Spyro2.Spyro2Edits edits) =>
+            [.. edits.Levels.Where(l => !l.IsEmpty).Select(l => (l, Gems: (l.Find(0) is { Removed: true } ? 0 : l.Find(0)?.GemValue ?? 1) + l.Added.Where(a => a.Source == 0).Sum(a => a.GemValue ?? 1)))
+                .Where(p => p.Gems != 1).Select(p => $"{p.l.LevelName}'s gems would add up to {p.Gems}, not 1.")];
+
+        public int Builds;
+        public async Task<string> BuildAsync(Spyro.Editor.Core.Spyro2.Spyro2Edits edits, string outputBin, CancellationToken token)
+        {
+            Builds++;
+            await File.WriteAllTextAsync(outputBin, "made-up game", token);
+            string cue = Path.ChangeExtension(outputBin, ".cue");
+            await File.WriteAllTextAsync(cue, "FILE made-up BINARY", token);
+            return cue;
         }
     }
 
@@ -70,6 +87,8 @@ internal static class Spyro2TabUiCases
             Environment.SetEnvironmentVariable("SPYRO_EDITOR_WORKSPACE", root);
             Environment.SetEnvironmentVariable("SPYRO_EDITOR_RELEASE", "1");
             MainWindow.Spyro2SourceForTesting = null;
+            var problemsListed = new List<string>();
+            MainWindow.Spyro2ProblemsForTesting = problemsListed.AddRange;
             window = new MainWindow();
             Invoke(window, "ApplyFreshScene", SceneDocument.New("Spyro One Level"));
             window.Show(); Pump();
@@ -96,7 +115,7 @@ internal static class Spyro2TabUiCases
             string sceneFile = Path.Combine(root, SceneDocument.FileName);
             var save = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.S, KeyModifiers = KeyModifiers.Meta };
             window.RaiseEvent(save); Pump();
-            Check(save.Handled && !File.Exists(sceneFile) && Find<TextBlock>(window, "Spyro2Status").Text!.Contains("nothing to save"), "⌘S on the Spyro 2 tab saves nothing of Spyro the Dragon's.");
+            Check(save.Handled && !File.Exists(sceneFile) && Find<TextBlock>(window, "Spyro2Status").Text!.Contains("Spyro 2 changes"), "⌘S on the Spyro 2 tab saves Spyro 2's changes, nothing of Spyro the Dragon's.");
             var findKey = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.K, KeyModifiers = KeyModifiers.Meta };
             window.RaiseEvent(findKey); Pump();
             Check(findKey.Handled && Find<TextBox>(window, "Spyro2SearchBox").IsFocused, "⌘K on the Spyro 2 tab goes to Spyro 2's search.");
@@ -118,16 +137,16 @@ internal static class Spyro2TabUiCases
             Wait(() => window.Spyro2LevelForTesting?.Index == 1);
             var view = Find<EditorViewport>(window, "Spyro2Viewport");
             Check(view.Geometry != null && view.Geometry.Polygons.Count == 16, "The level's ground is in the view.");
-            Check(view.Mobys.Count == 3 && view.Mobys.Select(m => m.Label).SequenceEqual(["Red gem", "Orb", "Rhynoc of Glimmer"]), "Its objects are markers labelled with their names.");
+            Check(view.Mobys.Count == 4 && view.Mobys.Select(m => m.Label).SequenceEqual(["Red gem", "Orb", "Rhynoc of Glimmer", "Spyro's start"]), "Its objects are markers labelled with their names, and Spyro's start.");
             Check(Get<Dictionary<string, Avalonia.Media.Imaging.Bitmap>>(view, "_authoredTerrainTextureImages").Count == 16, "Every face shows its picture.");
             Check(Find<TextBlock>(window, "Spyro2LevelTitle").Text == "Glimmer", "The bar names the open level.");
             Check(Find<Button>(window, "Spyro2NavigatorLevel_1").Background is Avalonia.Media.ISolidColorBrush { Color.A: > 0 } && Find<Button>(window, "Spyro2NavigatorLevel_0").Background is Avalonia.Media.ISolidColorBrush { Color.A: 0 },
                 "The open level stands out in Your game.");
             tabs.SelectedIndex = 1; Pump();
             var list = Find<ListBox>(window, "Spyro2ObjectList");
-            Check(list.ItemCount == 3, "The Objects tab lists the level's objects.");
-            Check(list.Items.OfType<string>().SequenceEqual(["Red gem  (gem)", "Orb  (orb)", "Rhynoc of Glimmer  (enemy)"]), "The Objects list is sorted by kind: gems, orbs, … enemies.");
-            list.SelectedIndex = 1; Pump();
+            Check(list.ItemCount == 4, "The Objects tab lists the level's objects.");
+            Check(list.Items.OfType<string>().SequenceEqual(["Spyro's start  (start)", "Red gem  (gem)", "Orb  (orb)", "Rhynoc of Glimmer  (enemy)"]), "The Objects list is sorted by kind: Spyro's start, gems, orbs, … enemies.");
+            list.SelectedIndex = 2; Pump();
             Check(Find<TextBlock>(window, "Spyro2SelectedName").Text == "Orb", "Choosing an object in the list shows it in the Selected box.");
             Check(Find<StackPanel>(window, "Spyro2SelectedLines").Children.OfType<TextBlock>().Any(t => t.Text!.Contains("class 0x0C1")), "Selected names the object's class.");
             Check(Find<StackPanel>(window, "Spyro2LinksPanel").Children.Count >= 2 && Find<StackPanel>(window, "Spyro2GamePanel").Children.OfType<TextBlock>().Any(t => t.Text!.Contains("3 levels in 2 homeworlds")),
@@ -153,12 +172,73 @@ internal static class Spyro2TabUiCases
             window.RaiseEvent(findAgain); Pump();
             Check(findAgain.Handled && Get<TextBox>(window, "_commandSearchBox").IsFocused, "⌘K on Spyro the Dragon's tab goes to its own search.");
             tab2.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            Check(window.Spyro2LevelForTesting?.Index == 2 && view.Mobys.Count == 3 && game.Loads == 2, "Spyro 2's open level is kept while the other game is shown (not loaded again).");
+            Check(window.Spyro2LevelForTesting?.Index == 2 && view.Mobys.Count == 4 && game.Loads == 2, "Spyro 2's open level is kept while the other game is shown (not loaded again).");
+
+            // Changing Glimmer: move, turn, a gem's value (the gem line and Create BIN keep the level's total), a copy,
+            // removing and putting back, Spyro's start; kept in the project as they are made; Create BIN.
+            Find<Button>(window, "Spyro2NavigatorLevel_1").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => window.Spyro2LevelForTesting?.Index == 1);
+            Moby Marker(string label) => view.Mobys.First(m => m.Label == label);
+            window.MoveSpyro2Object(Marker("Red gem"), 100, 50, 0); Pump();
+            var edits = window.Spyro2EditsForTesting.Find(1)!;
+            Check(Marker("Red gem").Position == new Vector3f(300, 250, 520) && edits.Find(0)!.Position == new Vector3f(300, 250, 520), "Dragging moves a gem over the ground and records it.");
+            window.TurnSpyro2Object(Marker("Rhynoc of Glimmer"), 192); Pump();
+            Check(edits.Find(2)!.Heading == 192 && Marker("Rhynoc of Glimmer").YawByte == 192, "Turning an enemy records its heading.");
+            window.SetSpyro2GemValue(window.Spyro2RowsForTesting.First(r => r.Index == 0), 5); Pump();
+            Check(Find<TextBlock>(window, "Spyro2GemLine").Text!.Contains("4 over the game's 1"), "The gem line says when the level's gems no longer add up: " + Find<TextBlock>(window, "Spyro2GemLine").Text);
+            Check(Find<Button>(window, "Spyro2CreateBinButton").IsEnabled, "Create BIN is offered on the Spyro 2 tab once a disc is open.");
+            string games = Path.Combine(root, "made-games"); Directory.CreateDirectory(games);
+            MainWindow.Spyro2OutputFolderForTesting = games;
+            var stopped = window.CreateSpyro2BinAsync(); Wait(() => stopped.IsCompleted);
+            Check(game.Builds == 0 && Find<TextBlock>(window, "Spyro2Status").Text!.StartsWith("Create BIN stopped: Glimmer's gems would add up to 5") && problemsListed.Count == 1,
+                "Create BIN says why it stops, lists it and makes nothing: " + Find<TextBlock>(window, "Spyro2Status").Text);
+            window.SetSpyro2GemValue(window.Spyro2RowsForTesting.First(r => r.Index == 0), 1); Pump();
+            Check(Find<TextBlock>(window, "Spyro2GemLine").Text == "Gems: 1 of the game's 1.", "Back to the game's value, the gem line is plain again.");
+            window.CopySpyro2Object(window.Spyro2RowsForTesting.First(r => r.Index == 2)); Pump();
+            var copy = window.Spyro2RowsForTesting.Single(r => r.AddedId != null);
+            Check(copy.Name == "Rhynoc of Glimmer (copy)" && copy.Source == 2 && edits.Added.Count == 1 && view.Mobys.Count == 5 && Find<TextBlock>(window, "Spyro2SelectedName").Text == copy.Name,
+                "Add a Copy puts a copy beside the original and selects it.");
+            window.RemoveSpyro2Object(window.Spyro2RowsForTesting.First(r => r.Index == 1)); Pump();
+            Check(edits.Find(1)!.Removed && Marker("Orb").IsRemoved && Find<ListBox>(window, "Spyro2ObjectList").Items.OfType<string>().Last() == "Orb  (removed)",
+                "Removing hides an object from the view and lists it as removed.");
+            window.PutBackSpyro2Object(window.Spyro2RowsForTesting.First(r => r.Index == 1)); Pump();
+            Check(edits.Find(1) == null && !Marker("Orb").IsRemoved, "Put Back returns it as the game has it.");
+            window.RemoveSpyro2Object(window.Spyro2RowsForTesting.Single(r => r.AddedId != null)); Pump();
+            Check(edits.Added.Count == 0 && view.Mobys.Count == 4, "A copy taken away is gone.");
+            window.MoveSpyro2Object(Marker("Spyro's start"), -100, 0, 0); Pump();
+            Check(edits.Start is { } start && start.Position.X == 200 && start.Heading == 32, "Spyro's start can be dragged.");
+            string editsFile = Path.Combine(root, "_local", "spyro2", "spyro2-edits.json");
+            var kept = Spyro.Editor.Core.Spyro2.Spyro2Edits.Read(editsFile);
+            Check(kept.Find(1)?.Find(0)?.GemValue == null && kept.Find(1)?.Added.Count == 0 && kept.Find(1)?.Find(1) == null, "A change other than a drag is kept in the project at once (the last ones: the gem's value back, the copy taken away, the orb put back).");
+            var made = window.CreateSpyro2BinAsync(); Wait(() => made.IsCompleted);
+            Check(game.Builds == 1 && window.Spyro2LastCueForTesting is { } cue && File.Exists(cue) && Path.GetFileName(cue) == "Spyro 2 - Edited.cue" &&
+                Find<TextBlock>(window, "Spyro2Status").Text!.StartsWith("Made Spyro 2 - Edited.cue with your changes to 1 level"), "Create BIN makes the Spyro 2 game: " + Find<TextBlock>(window, "Spyro2Status").Text);
+            var saved = Spyro.Editor.Core.Spyro2.Spyro2Edits.Read(editsFile);
+            Check(saved.Find(1)?.Find(0)?.Position == new Vector3f(300, 250, 520) && saved.Find(1)?.Find(2)?.Heading == 192 && saved.Find(1)?.Start != null,
+                "Drags are kept too, at the latest when Create BIN runs.");
+            if (shots != null) { tabs.SelectedIndex = 1; Pump(); Snapshot(window, Path.Combine(shots, "spyro2-tab-editing.png")); }
+            window.MoveSpyro2Object(view.Mobys.First(m => m.Label == "Orb"), 0, 30, 0); Pump();
+            window.Close(); Pump();
+            Check(Spyro.Editor.Core.Spyro2.Spyro2Edits.Read(editsFile).Find(1)?.Find(1)?.Position == new Vector3f(500, 330, 520), "A drag just before closing the window is kept.");
+
+            // The editor opened again shows the level with the changes.
+            window = new MainWindow(); window.Show(); Pump();
+            window.SelectEditorGame(EditorGame.Spyro2); Pump();
+            Find<Button>(window, "Spyro2NavigatorLevel_1").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => window.Spyro2LevelForTesting?.Index == 1);
+            view = Find<EditorViewport>(window, "Spyro2Viewport");
+            Check(view.Mobys.First(m => m.Label == "Red gem").Position == new Vector3f(300, 250, 520) && view.Mobys.First(m => m.Label == "Rhynoc of Glimmer").YawByte == 192,
+                "Opened again, the level shows your changes.");
+            tab1 = Find<Button>(window, "GameTabSpyro1"); tab2 = Find<Button>(window, "GameTabSpyro2");
+            menu = Find<Button>(window, "Spyro2Menu");
+            open = ((MenuFlyout)menu.Flyout!).Items.OfType<MenuItem>().Single(i => (i.Header as string) == "Open Spyro 2 Disc…");
+            tabs = Find<TabControl>(window, "Spyro2WorkspaceTabs");
 
             // With the user's Spyro 2 disc (lab only, not in the gate): Open Spyro 2 Disc… remembers it and Your game
             // lists the game's 29 levels under its three homeworlds.
             if (spyro2Disc != null)
             {
+                File.Delete(editsFile);
                 MainWindow.Spyro2SourceForTesting = null;
                 MainWindow.Spyro2DiscPickerForTesting = () => { Spyro.Editor.Core.Spyro2.Spyro2DiscLocator.Configure(new Spyro.Editor.Core.Workspace.EditorWorkspace(root), spyro2Disc); return Task.CompletedTask; };
                 open.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump();
@@ -179,9 +259,38 @@ internal static class Spyro2TabUiCases
                     int pictured = Get<Dictionary<string, Avalonia.Media.Imaging.Bitmap>>(view, "_authoredTerrainTextureImages").Count;
                     Console.WriteLine($"{window.Spyro2LevelForTesting!.Name}: {view.Geometry!.Polygons.Count} faces, {pictured} pictured, {view.Mobys.Count} objects; " +
                         string.Join(", ", shown.Objects.GroupBy(o => o.Kind).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}")));
-                    Check(view.Geometry.Polygons.Count > 1000 && pictured > view.Geometry.Polygons.Count / 2 && view.Mobys.Count == shown.Objects.Count && shown.Objects.Count > 5,
+                    Check(view.Geometry.Polygons.Count > 1000 && pictured > view.Geometry.Polygons.Count / 2 && view.Mobys.Count == shown.Objects.Count + 1 && shown.Objects.Count > 5,
                         $"{window.Spyro2LevelForTesting!.Name} shows its ground with pictures and its objects.");
                     if (shots != null) { tabs.SelectedIndex = 1; Pump(); Snapshot(window, Path.Combine(shots, $"spyro2-level-{index:00}.png")); }
+                    if (index != 1) continue;
+                    // Glimmer changed and built with the real writer: a gem moved, a basket copied, Create BIN.
+                    var gem = window.Spyro2RowsForTesting.First(r => r.Kind == "gem" && r.Gems > 0);
+                    var basket = window.Spyro2RowsForTesting.First(r => r.Kind == "container" && r.Gems > 0);
+                    window.MoveSpyro2Object(view.Mobys.First(m => m.Index == gem.Index), 120, 0, 0); Pump();
+                    window.CopySpyro2Object(basket); Pump();
+                    var shownGems = Find<TextBlock>(window, "Spyro2GemLine").Text!;
+                    Check(!shownGems.StartsWith("Gems: 400 of"), "A copied basket adds its gems: " + shownGems);
+                    var stop = window.CreateSpyro2BinAsync(); Wait(() => stop.IsCompleted, 120);
+                    Console.WriteLine("with the copy: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    Check(Find<TextBlock>(window, "Spyro2Status").Text!.StartsWith("Create BIN stopped:") && Find<TextBlock>(window, "Spyro2Status").Text!.Contains("400"), "The real check stops a level whose gems no longer add up to 400.");
+                    // Balance it: the gem the basket's copy adds comes off a loose gem by removing one of the same value.
+                    var copyRow = window.Spyro2RowsForTesting.Single(r => r.AddedId != null);
+                    var same = window.Spyro2RowsForTesting.First(r => r.Kind == "gem" && !r.Removed && r.AddedId == null && r.Gems == copyRow.Gems && r.Index != gem.Index);
+                    window.RemoveSpyro2Object(same); Pump();
+                    Check(Find<TextBlock>(window, "Spyro2GemLine").Text!.StartsWith("Gems: 400 of the game's 400"), "Balanced again: " + Find<TextBlock>(window, "Spyro2GemLine").Text);
+                    var build = window.CreateSpyro2BinAsync(); Wait(() => build.IsCompleted, 600);
+                    Console.WriteLine("built: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    Check(window.Spyro2LastCueForTesting is { } realCue && File.Exists(realCue) && new FileInfo(Path.ChangeExtension(realCue, ".bin")).Length > 500_000_000,
+                        "Create BIN makes a Spyro 2 game from the disc with the changes.");
+                    // The made disc, opened without the release check (its WAD table and Glimmer's entry differ from the release).
+                    var madeDisc = (Spyro.Editor.Core.Spyro2.Spyro2Disc)typeof(Spyro.Editor.Core.Spyro2.Spyro2Disc)
+                        .GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(string), typeof(bool)])!
+                        .Invoke([Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin"), false]);
+                    var glimmer = Spyro.Editor.Core.Spyro2.Spyro2Levels.All[1];
+                    var check = Spyro.Editor.Core.Spyro2.Spyro2LevelData.Parse(glimmer, madeDisc.WadEntry(glimmer.DataEntry));
+                    Check(check.Objects.Any(o => o.Index == gem.Index && Math.Abs(o.Position.X - (gem.Position.X + 120)) < 1) && check.Objects.Count(o => o.Class == basket.Class) == window.Spyro2RowsForTesting.Count(r => r.Class == basket.Class),
+                        "The made game holds the moved gem and the copied basket.");
+                    File.Delete(Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin"));
                 }
             }
 
@@ -191,6 +300,8 @@ internal static class Spyro2TabUiCases
         finally
         {
             MainWindow.Spyro2SourceForTesting = null;
+            MainWindow.Spyro2OutputFolderForTesting = null;
+            MainWindow.Spyro2ProblemsForTesting = null;
             MainWindow.Spyro2DiscPickerForTesting = null;
             Environment.CurrentDirectory = previous;
             Environment.SetEnvironmentVariable("SPYRO_EDITOR_WORKSPACE", workspace);

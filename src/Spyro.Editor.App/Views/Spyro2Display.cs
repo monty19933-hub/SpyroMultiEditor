@@ -12,10 +12,10 @@ internal static class Spyro2Display
         var data = Spyro2LevelData.Read(disc, level);
         token.ThrowIfCancellationRequested();
         var result = Spyro2Scene.BuildAsync(data, pictureFolder, token).GetAwaiter().GetResult();
-        var objects = result.Objects.Select(o => new Spyro2ObjectRow(o.Object.Index, o.Object.Class, o.Label, Kind(o.Class.Category), o.Object.Position, o.Object.Heading)).ToList();
+        var objects = result.Objects.Select(o => new Spyro2ObjectRow(o.Object.Index, o.Object.Class, o.Label, Kind(o.Class.Category), o.Object.Position, o.Object.Heading, o.Object.Gems)).ToList();
         int named = result.Objects.Count(o => o.Class.Known);
         string summary = $"{result.Scene.Surfaces.Count:N0} faces, {objects.Count:N0} objects ({named:N0} named).";
-        return new Spyro2LevelShown(result.Scene, objects, data.SkyBackground, summary);
+        return new Spyro2LevelShown(result.Scene, objects, data.SkyBackground, summary, data.Start, data.StartHeading);
     }
 
     /// <summary>The panel's word for a catalog category (the markers' colours and the Objects tab's counts use it).</summary>

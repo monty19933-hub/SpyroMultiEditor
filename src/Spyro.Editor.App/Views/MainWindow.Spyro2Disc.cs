@@ -22,6 +22,13 @@ internal sealed class Spyro2DiscSource : ISpyro2Source
 
     public Task<Spyro2LevelShown> LoadAsync(Spyro2LevelRow level, string pictureFolder, CancellationToken token) =>
         Task.Run(() => Spyro2Display.Load(_disc, _levels[level.Index], pictureFolder, token), token);
+
+    public bool IsGemHolder(int cls) => Spyro2Classes.IsGemHolder(cls);
+
+    public IReadOnlyList<string> Check(Spyro2Edits edits) => Spyro2Export.Check(_disc, edits);
+
+    public async Task<string> BuildAsync(Spyro2Edits edits, string outputBin, CancellationToken token) =>
+        (await Task.Run(() => Spyro2Export.Build(_disc.ImagePath, edits, outputBin), token)).CuePath;
 }
 
 public partial class MainWindow

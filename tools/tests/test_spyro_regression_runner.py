@@ -1013,7 +1013,7 @@ class RunnerOptionsTests(unittest.TestCase):
         name = "UiSmoke"
         expected = [(name, "DRAGON_COLOUR_UI_OK checks=", ["--dragon-colour-ui"]),
                     (name, "EDITOR_NAVIGATION_UI_OK checks=", ["--editor-navigation-ui-only"]),
-                    (name, "SPYRO2_TAB_UI_OK checks=37", ["--spyro2-tab-ui"]),
+                    (name, "SPYRO2_TAB_UI_OK checks=53", ["--spyro2-tab-ui"]),
                     (name, "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
                     (name, "PORTAL_ROUTE_UI_OK checks=18", ["--portal-routes-ui-only"]),
                     (name, "LEVEL_LINKS_UI_OK checks=38", ["--level-links-ui-only"]),
