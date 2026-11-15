@@ -1,0 +1,371 @@
+using System.Buffers.Binary;
+using System.Text;
+using Spyro.Editor.Core.Primitives;
+using Spyro.Editor.Core.Spyro2;
+
+/// <summary>Checks that need no disc: names, songs and skies on synthetic executables and level entries laid out as
+/// the release's, and the edits (file, rules, refusals).</summary>
+internal static class LookFree
+{
+    private static int _checks;
+    private static void Check(bool ok, string what)
+    {
+        _checks++;
+        if (!ok) throw new InvalidOperationException("check failed: " + what);
+    }
+
+    private static string Refusal(Action action)
+    {
+        try { action(); }
+        catch (InvalidDataException e) { return e.Message; }
+        return "";
+    }
+
+    public static int Run()
+    {
+        try
+        {
+            Names();
+            Music();
+            Skies();
+            Edits();
+            Colours();
+            Console.WriteLine($"SPYRO2_LOOK_FREE_OK checks={_checks}");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("FAILED: " + e.Message);
+            return 1;
+        }
+    }
+
+    /// <summary>Where the release keeps each name (the table's 29 pointers).</summary>
+    private static readonly uint[] ReleaseNameAddresses =
+    [
+        0x800106E0, 0x80066EA0, 0x800106D0, 0x800106C4, 0x800106B8, 0x800106A8, 0x8001069C, 0x8001068C, 0x8001067C, 0x8001066C,
+        0x8001065C, 0x8001064C, 0x8001063C, 0x80066E98, 0x8001062C, 0x80066E90, 0x80010620, 0x80010614, 0x80010604, 0x800105F4,
+        0x800105E4, 0x800105D4, 0x800105C4, 0x800105B4, 0x800105A4, 0x80010594, 0x80010588, 0x80010578, 0x80010568,
+    ];
+
+    /// <summary>An executable-sized buffer with the release's name table, names, song table, level songs and SPEECH.STR
+    /// sector at their places; other bytes are a pattern, so any stray write shows.</summary>
+    internal static byte[] SyntheticExecutable()
+    {
+        byte[] exe = new byte[358400];
+        for (int i = 0; i < exe.Length; i++) exe[i] = (byte)(0x40 + i % 31);
+        foreach (var (address, bytes) in Spyro2Names.Pools) Array.Clear(exe, Spyro2Names.Offset(address), bytes);
+        for (int i = 0; i < Spyro2Levels.Count; i++)
+        {
+            Encoding.ASCII.GetBytes(Spyro2Levels.All[i].Name).CopyTo(exe, Spyro2Names.Offset(ReleaseNameAddresses[i]));
+            BinaryPrimitives.WriteUInt32LittleEndian(exe.AsSpan(Spyro2Levels.NameTableOffset + 4 * i), ReleaseNameAddresses[i]);
+        }
+        for (int n = 0; n < Spyro2Music.Songs; n++)
+        {
+            int at = Spyro2Names.Offset(Spyro2Music.SongTableAddress) + 8 * n;
+            var (start, sectors, channel) = SongEntry(n);
+            BinaryPrimitives.WriteInt32LittleEndian(exe.AsSpan(at), start);
+            BinaryPrimitives.WriteUInt16LittleEndian(exe.AsSpan(at + 4), (ushort)sectors);
+            BinaryPrimitives.WriteUInt16LittleEndian(exe.AsSpan(at + 6), (ushort)channel);
+        }
+        for (int i = 0; i < Spyro2Levels.Count; i++) exe[Spyro2Names.Offset(Spyro2Music.LevelSongsAddress) + i] = (byte)Spyro2Music.ReleaseLevelSongs[i];
+        BinaryPrimitives.WriteInt32LittleEndian(exe.AsSpan(Spyro2Names.Offset(Spyro2Music.SpeechSectorAddress)), Spyro2Music.SpeechLba);
+        return exe;
+    }
+
+    private static (int, int, int) SongEntry(int n) { var s = Spyro2Music.All[n]; return (s.StartSector, s.Sectors, s.Channel); }
+
+    private static void Names()
+    {
+        byte[] exe = SyntheticExecutable();
+        Check(Spyro2Names.Read(exe).SequenceEqual(Spyro2Levels.All.Select(l => l.Name)), "names: the synthetic table reads as the release's");
+        Check(Spyro2Levels.All.Sum(l => l.Name.Length + 1) <= Spyro2Names.PoolBytes && Spyro2Names.PoolBytes == 416, "names: the release's fit the 416-byte pools");
+        Check(Spyro2Names.Width("Canyon Speedway") == 151 && Spyro2Names.MaxWidth == 151 && Spyro2Names.Width("Glimmer") == 69, "names: widths in the game's font");
+        Check(Spyro2Levels.All.All(l => Spyro2Names.Problem(l.Name) is null), "names: every release name is allowed");
+        Check(Spyro2Names.Problem("Shimmer Hollow") is null && Spyro2Names.Problem("Up/Down: 9?") is null && Spyro2Names.Problem("Spyro's 100%!") is null, "names: letters, digits, spaces and punctuation the font has");
+        Check(Spyro2Names.Problem("")!.Contains("needs a name", StringComparison.Ordinal) && Spyro2Names.Problem("   ")!.Contains("needs a name", StringComparison.Ordinal), "names: an empty name is refused");
+        Check(Spyro2Names.Problem(" Glimmer")!.Contains("start or end with a space", StringComparison.Ordinal), "names: a leading space is refused");
+        Check(Spyro2Names.Problem("Big  Rock")!.Contains("two spaces", StringComparison.Ordinal), "names: two spaces in a row are refused");
+        Check(Spyro2Names.Problem("Rock & Roll")!.Contains("no '&'", StringComparison.Ordinal) && Spyro2Names.Problem("Café")!.Contains("'é'", StringComparison.Ordinal) && Spyro2Names.Problem("A@B") is not null && Spyro2Names.Problem("<Cave>") is not null, "names: characters the font lacks (or button pictures) are refused");
+        Check(Spyro2Names.Problem("WWWWWWWWWWWW")!.Contains("too wide", StringComparison.Ordinal) && Spyro2Names.Problem("Canyon Speedway!") is not null && Spyro2Names.Problem("Canyon Speedwa") is null, "names: wider than Canyon Speedway is refused");
+        Check(ReferenceEquals(Spyro2Names.Write(exe, new string?[29]), exe), "names: nothing to change leaves the executable as it is");
+
+        string?[] wanted = new string?[29];
+        wanted[1] = "Shimmer Hollow"; wanted[28] = "Ripto's Finale";
+        byte[] written = Spyro2Names.Write(exe, wanted);
+        var read = Spyro2Names.Read(written);
+        Check(read[1] == "Shimmer Hollow" && read[28] == "Ripto's Finale" && read.Where((_, i) => i is not 1 and not 28).SequenceEqual(Spyro2Levels.All.Where(l => l.Index is not 1 and not 28).Select(l => l.Name)), "names: two renamed, the rest kept");
+        var pointers = Enumerable.Range(0, 29).Select(i => BinaryPrimitives.ReadUInt32LittleEndian(written.AsSpan(Spyro2Levels.NameTableOffset + 4 * i))).ToList();
+        Check(pointers.All(p => Spyro2Names.Pools.Any(pool => p >= pool.Address && p + Encoding.ASCII.GetByteCount(read[pointers.IndexOf(p)]) < pool.Address + pool.Bytes)), "names: every name lies inside a pool");
+        Check(pointers.Distinct().Count() == 29, "names: one string each");
+        int tableAt = Spyro2Levels.NameTableOffset;
+        bool outside = Enumerable.Range(0, exe.Length).Any(i => exe[i] != written[i] && !(i >= tableAt && i < tableAt + 4 * 29) && !Spyro2Names.Pools.Any(p => i >= Spyro2Names.Offset(p.Address) && i < Spyro2Names.Offset(p.Address) + p.Bytes));
+        Check(!outside, "names: nothing outside the table and the pools changes");
+        Check(BinaryPrimitives.ReadUInt32LittleEndian(written.AsSpan(tableAt + 4 * 29)) == BinaryPrimitives.ReadUInt32LittleEndian(exe.AsSpan(tableAt + 4 * 29)), "names: the table's three spare entries are kept");
+        Check(Spyro2Names.Read(Spyro2Names.Write(written, [.. Spyro2Levels.All.Select(l => (string?)l.Name)])).SequenceEqual(Spyro2Levels.All.Select(l => l.Name)), "names: writing the release names back restores them");
+
+        var tooLong = Enumerable.Repeat<string?>("iiiiiiiiiiiiiiiiiiiiiiiii", 29).ToArray();
+        Check(Spyro2Names.Problem(tooLong[0]) is null && Refusal(() => Spyro2Names.Write(exe, tooLong)).Contains("too long all together", StringComparison.Ordinal), "names: 29 long names that each fit are refused all together");
+        string?[] bad = new string?[29]; bad[3] = "Rock & Roll";
+        Check(Refusal(() => Spyro2Names.Write(exe, bad)).StartsWith("Colossus: Spyro 2's font has no '&'", StringComparison.Ordinal), "names: the writer refuses a name the rules refuse, naming the level");
+    }
+
+    private static void Music()
+    {
+        byte[] exe = SyntheticExecutable();
+        var (songs, levelSongs) = Spyro2Music.Read(exe);
+        Check(songs.Count == 38 && levelSongs.SequenceEqual(Spyro2Music.ReleaseLevelSongs), "music: 38 songs, the release's level songs");
+        Check(songs[1].Name == "Glimmer" && songs[2].Name == "Idol Springs and Fracture Hills" && songs[17].Name.Contains("not played", StringComparison.Ordinal) && songs[25].Name.StartsWith("Magma Cone (its second", StringComparison.Ordinal), "music: songs named by the levels that play them");
+        Check(songs[20].StartSector == 37353 && songs[20].Channel == 3 && Math.Abs(songs[20].Seconds - 225.6) < 0.1, "music: Zephyr's song: sector, channel, length");
+        Check(songs.All(s => s.Channel is >= 0 and <= 8) && songs.Sum(s => s.Levels.Count) == 29, "music: channels 0-8, every level has a song");
+        Check(ReferenceEquals(Spyro2Music.Write(exe, new int?[29]), exe), "music: no change leaves the executable as it is");
+        int?[] wanted = new int?[29]; wanted[1] = 20; wanted[3] = 17;
+        byte[] written = Spyro2Music.Write(exe, wanted);
+        var after = Spyro2Music.LevelSongs(written);
+        Check(after[1] == 20 && after[3] == 17 && after.Where((_, i) => i is not 1 and not 3).SequenceEqual(Spyro2Music.ReleaseLevelSongs.Where((_, i) => i is not 1 and not 3)), "music: Glimmer plays Zephyr's song, Colossus the unused one, the rest keep theirs");
+        int at = Spyro2Names.Offset(Spyro2Music.LevelSongsAddress);
+        Check(Enumerable.Range(0, exe.Length).Where(i => exe[i] != written[i]).SequenceEqual([at + 1, at + 3]), "music: only the two song bytes change");
+        Check(Spyro2Music.Problem(38)!.Contains("no song 38", StringComparison.Ordinal) && Spyro2Music.Problem(-1) is not null && Spyro2Music.Problem(37) is null, "music: songs 0-37 only");
+        byte[] moved = (byte[])exe.Clone(); moved[Spyro2Names.Offset(Spyro2Music.SongTableAddress) + 8 * 5] ^= 1;
+        Check(Refusal(() => Spyro2Music.Read(moved)).Contains("song table differs", StringComparison.Ordinal), "music: a song table not the release's is refused");
+    }
+
+    private sealed class Writer
+    {
+        private readonly MemoryStream _s = new();
+        public Writer W(params int[] words) { foreach (int w in words) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteInt32LittleEndian(b, w); _s.Write(b); } return this; }
+        public Writer U(params uint[] words) { foreach (uint w in words) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, w); _s.Write(b); } return this; }
+        public Writer H(params int[] halves) { foreach (int h in halves) { Span<byte> b = stackalloc byte[2]; BinaryPrimitives.WriteInt16LittleEndian(b, (short)h); _s.Write(b); } return this; }
+        public Writer B(params byte[] bytes) { _s.Write(bytes); return this; }
+        public Writer Pad(int n) { _s.Write(new byte[n]); return this; }
+        public int Length => (int)_s.Length;
+        public byte[] Bytes => _s.ToArray();
+    }
+
+    private static byte[] Block(byte[] body) => new Writer().W(4 + body.Length).B(body).Bytes;
+
+    private static uint Vertex(int x, int y, int z) => (uint)(x << 21 | y << 10 | z);
+
+    /// <summary>A sky block: part 0 a strip of two triangles (up, east, north, then west), part 1 one triangle low in the
+    /// south; <paramref name="extraParts"/> more copies of part 1 make it larger.</summary>
+    internal static byte[] SyntheticSky(uint background, int extraParts = 0)
+    {
+        List<byte[]> parts = [];
+        // Part 0: offsets x 0, y 0, z -1 (z - offset z = z + 1). Vertices: up (0,0,1024) = (0, 0, 1023);
+        // east (1024,0,0): x 1024 (z 0 -> 1); north (0,1024,0); west needs negative x: offset x -1024, x 0.
+        var p0 = new Writer().H(0, 0, 0, 0).H(0, -1).B(4, 3).H(-1024).H(4, 4);
+        p0.U(Vertex(1024, 0, 1023), Vertex(2047, 0, 0), Vertex(1024, 1024, 0), Vertex(0, 0, 0));
+        p0.B(200, 50, 50, 0x30).B(50, 200, 50, 0x30).B(50, 50, 200, 0x30);
+        // Head: 1 extra triangle, colours 0,1,2, first vertex 0; stream: v1=1, v2=2 | extra: v3 (west), colour 2, no fan.
+        p0.U(1u | 0u << 3 | 1u << 10 | 2u << 17 | 0u << 24);
+        p0.H(1 | 2 << 8, 3 | 2 << 8);
+        parts.Add(p0.Bytes);
+        for (int k = 0; k <= extraParts; k++)
+        {
+            // Part 1: one triangle below the horizon in the south (y negative): offset y 1024 (y - offset y = y - 1024).
+            var p1 = new Writer().H(0, 0, 0, 0).H(1024, 0).B(3, 1).H(-1024).H(2, 4);
+            p1.U(Vertex(1024, 0, 0), Vertex(1124, 100, 0), Vertex(924, 100, 0)).B(10, 20, 30, 0x30);
+            p1.U(0u | 0u << 3 | 0u << 10 | 0u << 17 | 0u << 24).H(1 | 2 << 8);
+            byte[] bytes = p1.Bytes; Array.Resize(ref bytes, (bytes.Length + 3) & ~3);
+            parts.Add(bytes);
+        }
+        var sky = new Writer().U(background).W(parts.Count);
+        int offset = 8 + 4 * parts.Count;
+        foreach (var p in parts) { sky.W(offset); offset += p.Length; }
+        foreach (var p in parts) sky.B(p);
+        return Block(sky.Bytes);
+    }
+
+    /// <summary>A level data entry laid out as the game's (as the reader's own synthetic level, with a real sky and two
+    /// blocks after it, as the release has).</summary>
+    internal static byte[] SyntheticEntry(byte[] sky, int terrainRoom = 0x800)
+    {
+        var textures = new Writer().W(1);
+        for (int k = 0; k < 6; k++) textures.B(0, 0, 0, 0, 31, 31, 0x08, 0);
+        var sector = new Writer().Pad(4).W(0).B(100, 0).B(200, 0).Pad(2).B(50, 0).B(0, 0, 0, 0).B(3, 1, 1, 0).Pad(4);
+        foreach (var (x, y, z) in new[] { (0, 0, 0), (64, 0, 0), (0, 64, 0) }) sector.U((uint)(x << 21 | y << 10 | z / 2));
+        sector.B(128, 128, 128, 0).B(100, 100, 100, 0);
+        sector.B(0, 0, 1, 2).B(0, 0, 0, 0).W(0).B(0, 0, 0, 0);
+        var sectors = new Writer().W(4).W(1).W(12).B(sector.Bytes);
+        var kinds = new Writer().W(1).W(8).W(0, 0, 0);
+        var coll = new Writer().W(1, 1, 0, 0x24, 0x28, 0x2C, 0x38);
+        coll.Pad(0x24 - 0x1C + 4).Pad(4);
+        coll.W(200 * 1 | 0, 100, 50).B(0x00).Pad(3);
+        var terrain = new Writer().B(Block(textures.Bytes)).B(Block(sectors.Bytes)).W(4).W(4).B(Block(kinds.Bytes)).W(4)
+            .W(0x100, 0x100, 0x500).B(Block(coll.Bytes)).B(sky).B(Block(new Writer().W(7, 8, 9).Bytes)).B(Block(new Writer().W(0x55AA).Bytes));
+        byte[] terrainBytes = terrain.Bytes;
+        Array.Resize(ref terrainBytes, (terrainBytes.Length + terrainRoom + 0x7FF) & ~0x7FF);
+        var logic = new Writer().W(1600, 3200, 480).B(0, 0, 64, 0).Pad(0x2C - 16);
+        for (int b = 0; b < 8; b++) logic.W(8, 0);
+        var objects = new Writer().W(1);
+        byte[] r = new byte[Spyro2Object.RecordBytes];
+        BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x0C), 1600); BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x10), 1616); BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x14), 480);
+        BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(0x36), 1); r[0x50] = 5;
+        objects.B(r).Pad(Spyro2Object.RecordBytes);
+        logic.B(Block(objects.Bytes)).W(8, 0);
+        var models = new Writer().W(0).W(-1);
+        byte[] vram = new byte[0x80000];
+        vram[5] = 0x77;
+        byte[][] subs = [vram, terrainBytes, models.Bytes, logic.Bytes];
+        var entry = new Writer();
+        int at = 0x800;
+        foreach (var s in subs) { entry.W(at, s.Length); at += (s.Length + 0x7FF) & ~0x7FF; }
+        // Model registrations as the release's: slot 0 (class 0) at sub-file 2's start, the end marker after it.
+        int modelsAt = 0x800 + vram.Length + terrainBytes.Length;
+        entry.Pad(8 * 4).W(modelsAt, modelsAt + 4).Pad(0x140 - 0x48).B(0, 0, 0, 0).Pad(0x800 - 0x144);
+        foreach (var s in subs) { entry.B(s); entry.Pad(((s.Length + 0x7FF) & ~0x7FF) - s.Length); }
+        byte[] e = entry.Bytes;
+        // The object file is the last sub-file and ends the entry (as the release's); its stored size is whole sectors.
+        return e;
+    }
+
+    private static void Skies()
+    {
+        var level = Spyro2Levels.All[1];
+        byte[] skyA = SyntheticSky(0x00302010), skyB = SyntheticSky(0x00605040, extraParts: 100);
+        var a = Spyro2Sky.Decode(skyA);
+        Check(a.Parts == 2 && a.Triangles.Count == 3 && a.Background == new ColorRgba(0x10, 0x20, 0x30), "sky: two parts, a two-triangle strip and one more triangle, the background colour");
+        var t0 = a.Triangles[0];
+        Check(t0.A == new Spyro.Editor.Core.Sky.SkyVector(0, 0, 1024) && t0.B == new Spyro.Editor.Core.Sky.SkyVector(1023, 0, 1) && t0.C == new Spyro.Editor.Core.Sky.SkyVector(0, 1024, 1), "sky: corners (offset x + x, y - offset y, z - offset z), Z up");
+        Check(t0.ColorA.R == 200 && t0.ColorB.G == 200 && t0.ColorC.B == 200 && t0.Part == 0, "sky: corner colours");
+        var t1 = a.Triangles[1];
+        Check(t1.A == t0.A && t1.B == t0.B && t1.C == new Spyro.Editor.Core.Sky.SkyVector(-1024, 0, 1) && t1.ColorC.B == 200, "sky: a strip's next triangle (the stream's extra corner and colour in the third place)");
+        Check(a.Triangles[2].Part == 1 && a.Triangles[2].A.Y < 0, "sky: the second part's triangle lies south");
+        var picture = Spyro2Sky.Render(a, 256);
+        Check(picture.Width == 256 && picture.Height == 128, "sky: a 2:1 panorama");
+        var top = picture.Pixels[10 * 256 + 96];
+        Check(top.A == 255 && top.R > 60 && top.G > 60 && top.B > 60, "sky: high in the north-east is painted by the strip");
+        var below = picture.Pixels[127 * 256 + 10];
+        Check(below.R == 0x10 && below.G == 0x20 && below.B == 0x30, "sky: the background colour where no triangle reaches");
+        byte[] broken = (byte[])skyA.Clone(); broken[4 + 8 + 4 * 2 + 0x14 + 4 * 4 + 4 * 3 + 3] = 0x30;  // the head's first vertex: 48, outside the part
+        Check(Refusal(() => Spyro2Sky.Decode(broken)).Contains("not a Spyro 2 sky", StringComparison.Ordinal), "sky: a corner outside its part is refused");
+
+        byte[] entry = SyntheticEntry(skyA);
+        var read = Spyro2Sky.Read(level, entry);
+        Check(read.Block.AsSpan().SequenceEqual(skyA), "sky: found after the collision in a level entry");
+        Check(Spyro2LevelData.Parse(level, entry).SkyBackground == read.Background, "sky: the level reader agrees on the background");
+        var subs = Spyro2LevelData.Subfile(entry, level.Name);
+        // Larger: the terrain grows by whole sectors, later sub-files move, everything else stays.
+        byte[] larger = Spyro2Sky.Replace(level, entry, skyB);
+        var ls = Spyro2LevelData.Subfile(larger, level.Name);
+        Check(Spyro2Sky.Read(level, larger).Block.AsSpan().SequenceEqual(skyB) && Spyro2LevelData.Parse(level, larger).SkyBackground == new ColorRgba(0x40, 0x50, 0x60), "sky: a larger sky replaces the level's");
+        Check(ls[1].Size > subs[1].Size && ls[1].Size % 2048 == 0 && ls[2].Offset == subs[2].Offset + (ls[1].Size - subs[1].Size) && ls[3].Offset == subs[3].Offset + (ls[1].Size - subs[1].Size), "sky: a larger sky grows the terrain file by whole sectors and moves the later files");
+        Check(larger.Length == entry.Length + ls[1].Size - subs[1].Size, "sky: the entry grows by the same");
+        var models = Spyro2Models.Registered(entry);
+        Check(models.Count == 2 && models[0].EntryOffset == subs[2].Offset && Spyro2Models.Registered(larger).Select(m => m.EntryOffset).SequenceEqual(models.Select(m => m.EntryOffset + ls[2].Offset - subs[2].Offset)), "sky: the model registrations move with sub-file 2");
+        foreach (int k in new[] { 0, 2, 3 })
+            Check(larger.AsSpan(ls[k].Offset, ls[k].Size).SequenceEqual(entry.AsSpan(subs[k].Offset, subs[k].Size)), $"sky: sub-file {k} is kept");
+        byte[] oldTerrain = entry.AsSpan(subs[1].Offset, subs[1].Size).ToArray(), newTerrain = larger.AsSpan(ls[1].Offset, ls[1].Size).ToArray();
+        var (skyAt, skyLength) = Spyro2Sky.Locate(oldTerrain, level.Name);
+        int kept = Spyro2Memory.Kept(oldTerrain);
+        Check(newTerrain.AsSpan(0, skyAt).SequenceEqual(oldTerrain.AsSpan(0, skyAt)) && newTerrain.AsSpan(skyAt + skyB.Length, kept - skyAt - skyLength).SequenceEqual(oldTerrain.AsSpan(skyAt + skyLength, kept - skyAt - skyLength)), "sky: the blocks before and after the sky are kept, those after moved with it");
+        Check(Spyro2Memory.Kept(newTerrain) - kept == skyB.Length - skyA.Length, "sky: the terrain the game keeps in memory grows by the size difference");
+        // Smaller (back to the first): the terrain keeps its new stored size, zeros after the data.
+        byte[] back = Spyro2Sky.Replace(level, larger, skyA);
+        var bs = Spyro2LevelData.Subfile(back, level.Name);
+        Check(bs[1].Size == ls[1].Size && back.Length == larger.Length && Spyro2Sky.Read(level, back).Block.AsSpan().SequenceEqual(skyA), "sky: a smaller sky keeps the stored size (the entry never shrinks)");
+        Check(back.AsSpan(bs[1].Offset, Spyro2Memory.Kept(oldTerrain)).SequenceEqual(oldTerrain.AsSpan(0, Spyro2Memory.Kept(oldTerrain))) && Spyro2Memory.Kept(back.AsSpan(bs[1].Offset, bs[1].Size)) == Spyro2Memory.Kept(oldTerrain), "sky: putting the sky back gives the original terrain data");
+        Check(ReferenceEquals(Spyro2Sky.Replace(level, entry, skyA), entry), "sky: the same sky changes nothing");
+        // Fits in the zero room: the stored size stays.
+        byte[] roomy = SyntheticEntry(skyA, terrainRoom: 0x4000);
+        var rs = Spyro2LevelData.Subfile(roomy, level.Name);
+        byte[] roomyLarger = Spyro2Sky.Replace(level, roomy, skyB);
+        Check(Spyro2LevelData.Subfile(roomyLarger, level.Name)[1].Size == rs[1].Size && roomyLarger.Length == roomy.Length, "sky: a larger sky that fits the terrain file's zero room keeps the entry's size");
+        Check(Refusal(() => Spyro2Sky.Replace(level, entry, [1, 2, 3, 4])).Contains("not a Spyro 2 sky", StringComparison.Ordinal), "sky: only a sky block replaces a sky");
+    }
+
+    private static void Colours()
+    {
+        Check(Spyro2SpyroColours.Parts.Select(p => p.Key).SequenceEqual(Spyro.Editor.Core.Exporting.NativeSpyroColours.Parts.Select(p => p.Key)), "colours: the same parts as Spyro the Dragon's (keys)");
+        Check(Spyro2SpyroColours.PaletteCount == 24 && Spyro2SpyroColours.Clut(0) == 0x407C && Spyro2SpyroColours.Clut(23) == 0x41BF && Spyro2SpyroColours.VramOffset(0) == (257 * 512 + 448) * 2, "colours: 24 palettes at VRAM (960-1023, 257-262)");
+        // Synthetic palettes: every colour a different purple-ish shade, colour 0 see-through.
+        byte[] palettes = new byte[24 * 32];
+        for (int k = 0; k < 24; k++)
+            for (int i = 1; i < 16; i++)
+                BinaryPrimitives.WriteUInt16LittleEndian(palettes.AsSpan(k * 32 + 2 * i), (ushort)((8 + i % 8) | (4 + k % 6) << 5 | (12 + i % 12) << 10));
+        var body = Spyro2SpyroColours.Recolour(palettes, new Dictionary<string, ColorRgba> { ["body"] = new(40, 200, 60) });
+        var wings = Spyro2SpyroColours.Recolour(palettes, new Dictionary<string, ColorRgba> { ["wingSkin"] = new(40, 90, 230) });
+        var changedBody = Enumerable.Range(0, 24 * 16).Where(n => BinaryPrimitives.ReadUInt16LittleEndian(body.AsSpan(2 * n)) != BinaryPrimitives.ReadUInt16LittleEndian(palettes.AsSpan(2 * n))).ToList();
+        var changedWings = Enumerable.Range(0, 24 * 16).Where(n => BinaryPrimitives.ReadUInt16LittleEndian(wings.AsSpan(2 * n)) != BinaryPrimitives.ReadUInt16LittleEndian(palettes.AsSpan(2 * n))).ToList();
+        Check(changedBody.Count == 100 && changedWings.Count == 75 && !changedBody.Intersect(changedWings).Any(), $"colours: body and wing skin are different colours of the palettes ({changedBody.Count}, {changedWings.Count}, {changedBody.Intersect(changedWings).Count()})");
+        Check(changedBody.All(n => n % 16 != 0) && changedWings.All(n => n % 16 != 0), "colours: colour 0 (see-through) never changes");
+        Check(!changedBody.Any(n => n / 16 is 17 or 18 or 20), "colours: the mouth's and the grey palettes are left alone");
+        var greens = changedBody.Select(n => BinaryPrimitives.ReadUInt16LittleEndian(body.AsSpan(2 * n))).ToList();
+        Check(greens.All(w => (w >> 5 & 31) >= (w & 31) && (w >> 5 & 31) >= (w >> 10 & 31)), "colours: a green body is green everywhere");
+        Check(Refusal(() => Spyro2SpyroColours.Recolour(palettes, new Dictionary<string, ColorRgba> { ["tail"] = new(1, 2, 3) })).Contains("no part called \"tail\"", StringComparison.Ordinal), "colours: an unknown part is refused");
+        Check(Spyro2SpyroColours.ParseColour("#28C83C") == new ColorRgba(0x28, 0xC8, 0x3C) && Spyro2SpyroColours.Format(new(1, 2, 255)) == "#0102FF", "colours: #RRGGBB both ways");
+        Check(Refusal(() => Spyro2SpyroColours.ParseColour("green")).Contains("is not a colour", StringComparison.Ordinal), "colours: a colour must be #RRGGBB");
+        Check(!Spyro2SpyroColours.IsRelease(palettes), "colours: synthetic palettes are not the release's");
+        byte[] entry = SyntheticEntry(SyntheticSky(0x00302010));
+        Check(Refusal(() => Spyro2SpyroColours.Apply(entry, palettes, new Dictionary<string, ColorRgba> { ["body"] = new(1, 2, 3) }, "Glimmer")).Contains("not the release's", StringComparison.Ordinal), "colours: palettes that are not the release's are refused");
+        Check(ReferenceEquals(Spyro2SpyroColours.Apply(entry, palettes, new Dictionary<string, ColorRgba>(), "Glimmer"), entry), "colours: no colours change nothing");
+        // In the edits: set, read back, cleared.
+        var edits = new Spyro2Edits();
+        Spyro2SpyroColours.Set(edits, "body", new(40, 200, 60));
+        Spyro2SpyroColours.Set(edits, "horns", new(230, 40, 40));
+        Check(!edits.IsEmpty && edits.WholeGame?.SpyroColours?["body"] == "#28C83C" && Spyro2SpyroColours.Colours(edits.WholeGame)["horns"] == new ColorRgba(230, 40, 40), "colours: kept in the whole-game edits");
+        string json = edits.ToJson();
+        Check(json.Contains("\"wholeGame\"", StringComparison.Ordinal) && Spyro2Edits.FromJson(json).WholeGame?.SpyroColours?.Count == 2, "colours: the file keeps them");
+        Check(Spyro2Levels.All.All(l => Spyro2LookWriter.Find(edits, l) is { Look: not null, Level: var n } && n == l.Index), "colours: every level is written when Spyro has colours");
+        Check(Refusal(() => Spyro2SpyroColours.Set(edits, "tail", new(1, 1, 1))).Contains("no part", StringComparison.Ordinal), "colours: setting an unknown part is refused");
+        Spyro2SpyroColours.Set(edits, "body", null);
+        Spyro2SpyroColours.Set(edits, "horns", null);
+        Check(edits.IsEmpty && edits.WholeGame is null && Spyro2LookWriter.Find(edits, Spyro2Levels.All[1]) is null, "colours: clearing every part leaves no change");
+        var bad = new Spyro2Edits(); bad.EnsureWholeGame().SpyroColours = new() { ["body"] = "green" };
+        Check(Refusal(() => Spyro2SpyroColours.Colours(bad.WholeGame)).Contains("is not a colour", StringComparison.Ordinal) && Spyro2LookWriter.Find(bad, Spyro2Levels.All[1]) is null, "colours: a colour that cannot be read is refused (not written per level)");
+    }
+
+    private static void Edits()
+    {
+        var edits = new Spyro2Edits();
+        var glimmer = Spyro2Levels.All[1];
+        Check(edits.IsEmpty && Spyro2LookEditing.NameOf(edits, glimmer) == "Glimmer" && Spyro2LookEditing.SongOf(edits, glimmer) == 1 && Spyro2LookEditing.SkyOf(edits, glimmer) == glimmer, "edits: the release's look when nothing is changed");
+        Spyro2LookEditing.SetName(edits, glimmer, "  Shimmer Hollow ");
+        Spyro2LookEditing.SetSong(edits, glimmer, 20);
+        Spyro2LookEditing.SetSky(edits, glimmer, Spyro2Levels.All[16]);
+        Check(!edits.IsEmpty && edits.Find(1) is { } found && found.Look is { Name: "Shimmer Hollow", Song: 20, SkyFrom: 16 }, "edits: name (trimmed), song and sky kept on the level");
+        Check(Spyro2LookEditing.NameOf(edits, glimmer) == "Shimmer Hollow" && Spyro2LookEditing.SongOf(edits, glimmer) == 20 && Spyro2LookEditing.SkyOf(edits, glimmer).Name == "Shady Oasis", "edits: the look read back");
+        Check(Refusal(() => Spyro2LookEditing.SetName(edits, glimmer, "Rock & Roll")).Contains("no '&'", StringComparison.Ordinal) && Spyro2LookEditing.NameOf(edits, glimmer) == "Shimmer Hollow", "edits: a refused name keeps the old one");
+        Check(Refusal(() => Spyro2LookEditing.SetSong(edits, glimmer, 40)).Contains("no song 40", StringComparison.Ordinal), "edits: a song the game lacks is refused");
+        var many = new Spyro2Edits();
+        string overfill = ""; int renamed = 0;
+        foreach (var l in Spyro2Levels.All)
+        {
+            overfill = Refusal(() => Spyro2LookEditing.SetName(many, l, "iiiiiiiiiiiiiiiiiiiiiiiii"));
+            if (overfill.Length > 0) { Check(Spyro2LookEditing.NameOf(many, l) == l.Name, "edits: the refused name is not kept"); break; }
+            renamed++;
+        }
+        Check(overfill.Contains("too long all together", StringComparison.Ordinal) && renamed is > 0 and < 29, $"edits: a name that overfills the pools is refused when set (after {renamed})");
+
+        string json = edits.ToJson();
+        Check(json.Contains("\"look\"", StringComparison.Ordinal) && json.Contains("\"skyFrom\": 16", StringComparison.Ordinal) && json.Contains("\"name\": \"Shimmer Hollow\"", StringComparison.Ordinal), "edits: the file keeps the look");
+        var again = Spyro2Edits.FromJson(json);
+        Check(again.Find(1)?.Look is { Name: "Shimmer Hollow", Song: 20, SkyFrom: 16 }, "edits: the file reads back");
+        // Setting everything back empties the level, and the file drops it.
+        Spyro2LookEditing.SetName(edits, glimmer, "Glimmer");
+        Spyro2LookEditing.SetSong(edits, glimmer, 1);
+        Spyro2LookEditing.SetSky(edits, glimmer, glimmer);
+        Check(edits.IsEmpty && edits.For(glimmer).Look is null, "edits: setting the release's look back leaves no change");
+        string path = Path.Combine(Path.GetTempPath(), "spyro2-look-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var file = new Spyro2Edits();
+            Spyro2LookEditing.SetSong(file, Spyro2Levels.All[3], 17);
+            file.For(Spyro2Levels.All[5]).EnsureLook();
+            file.EnsureWholeGame();
+            file.Write(path);
+            var reread = Spyro2Edits.Read(path);
+            Check(reread.Levels.Count == 1 && reread.Levels[0].Level == 3 && reread.Levels[0].Look?.Song == 17 && reread.WholeGame is null, "edits: the file drops empty looks and an empty whole-game part");
+        }
+        finally { File.Delete(path); }
+        // The executable the export writes: names and songs together.
+        byte[] exe = SyntheticExecutable();
+        var both = new Spyro2Edits();
+        Spyro2LookEditing.SetName(both, Spyro2Levels.All[21], "Frost Hollow");
+        Spyro2LookEditing.SetSong(both, Spyro2Levels.All[21], 0);
+        byte[] written = Spyro2LookWriter.Executable(exe, both);
+        Check(Spyro2Names.Read(written)[21] == "Frost Hollow" && Spyro2Music.LevelSongs(written)[21] == 0, "export: the executable gets the name and the song");
+        Check(ReferenceEquals(Spyro2LookWriter.Executable(exe, new Spyro2Edits()), exe), "export: no look edits leave the executable");
+        Check(Spyro2LookWriter.Possessive("Glimmer") == "Glimmer's" && Spyro2LookWriter.Possessive("Fracture Hills") == "Fracture Hills'", "export: possessives in messages");
+    }
+}

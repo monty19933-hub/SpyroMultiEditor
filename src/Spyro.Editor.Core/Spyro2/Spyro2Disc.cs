@@ -66,7 +66,7 @@ public sealed class Spyro2Disc
             if (_wad[i].Offset < 0 || _wad[i].Size < 0 || (long)_wad[i].Offset + _wad[i].Size > wad.Size) throw new InvalidDataException($"WAD entry {i} lies outside WAD.WAD.");
         }
         byte[] program = DiscImage.ReadFileBytes(fs, _layout, exe.Lba, 0, exe.Size);
-        if (Hash(program) != ExecutableSha256) throw new InvalidDataException("This Spyro 2: Ripto's Rage! disc's executable differs from the USA release (SCUS-94425).");
+        if (verifyRelease && Hash(program) != ExecutableSha256) throw new InvalidDataException("This Spyro 2: Ripto's Rage! disc's executable differs from the USA release (SCUS-94425).");
         _exe = program;
     }
 

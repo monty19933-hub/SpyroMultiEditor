@@ -55,8 +55,10 @@ public sealed class Spyro2LevelEdits
     public List<Spyro2ObjectChange> Objects { get; set; } = [];
     public List<Spyro2AddedObject> Added { get; set; } = [];
     public Spyro2StartChange? Start { get; set; }
+    /// <summary>The level's name, song and sky (the Look tab; <see cref="Spyro2LookEdits"/>).</summary>
+    public Spyro2LookEdits? Look { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => Start is null && Added.Count == 0 && Objects.All(o => o.IsEmpty);
+    [JsonIgnore] public bool IsEmpty => Start is null && Added.Count == 0 && Objects.All(o => o.IsEmpty) && (Look is null || Look.IsEmpty);
 
     /// <summary>The change record of a placed object (created when missing).</summary>
     public Spyro2ObjectChange Change(int index)
@@ -101,7 +103,7 @@ public sealed class Spyro2LevelEdits
     public void ResetStart() => Start = null;
 
     /// <summary>Drops empty change records (kept tidy before saving).</summary>
-    public void Tidy() => Objects.RemoveAll(o => o.IsEmpty);
+    public void Tidy() { Objects.RemoveAll(o => o.IsEmpty); if (Look is { IsEmpty: true }) Look = null; }
 }
 
 /// <summary>All Spyro 2 levels' edits, as stored in one JSON file (<see cref="FileName"/>; the editor keeps it in the
@@ -125,8 +127,10 @@ public sealed class Spyro2Edits
     public int Version { get; set; } = CurrentVersion;
     public string Game { get; set; } = "Spyro 2: Ripto's Rage! (USA)";
     public List<Spyro2LevelEdits> Levels { get; set; } = [];
+    /// <summary>Changes to the whole game (the Game tab; <see cref="Spyro2GameEdits"/>).</summary>
+    public Spyro2GameEdits? WholeGame { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => Levels.All(l => l.IsEmpty);
+    [JsonIgnore] public bool IsEmpty => Levels.All(l => l.IsEmpty) && (WholeGame is null || WholeGame.IsEmpty);
 
     /// <summary>The edits of a level (created when missing).</summary>
     public Spyro2LevelEdits For(Spyro2Level level)
@@ -165,6 +169,7 @@ public sealed class Spyro2Edits
     {
         foreach (var level in Levels) level.Tidy();
         Levels.RemoveAll(l => l.IsEmpty);
+        if (WholeGame is { IsEmpty: true }) WholeGame = null;
         string? folder = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
         string temp = path + ".tmp";
