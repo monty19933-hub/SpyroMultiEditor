@@ -14,12 +14,15 @@ public sealed record Spyro2Object(int Index, int Class, Vector3f Position, int H
 {
     public const int RecordBytes = 0x58;
     public int Byte50 => Record[0x50];
+    /// <summary>Taken out by the editor (<see cref="Spyro2LevelWriter"/>): state 0xFD in the file, the game's state for a
+    /// placed object it has killed or collected; <see cref="Position"/> then gives the place it had.</summary>
+    public bool Removed => Record[0x48] == Spyro2LevelWriter.RemovedState;
     public uint PropertiesOffset => BinaryPrimitives.ReadUInt32LittleEndian(Record);
     /// <summary>The world position as stored (editor units x 16).</summary>
     public (int X, int Y, int Z) WorldPosition => (BinaryPrimitives.ReadInt32LittleEndian(Record.AsSpan(0x0C)),
         BinaryPrimitives.ReadInt32LittleEndian(Record.AsSpan(0x10)), BinaryPrimitives.ReadInt32LittleEndian(Record.AsSpan(0x14)));
     /// <summary>The gems the object is or holds (<see cref="Spyro2Classes.IsGemHolder"/>), 0 for others.</summary>
-    public int Gems => Spyro2Classes.IsGemHolder(Class) && Byte50 is 1 or 2 or 5 or 10 or 25 ? Byte50 : 0;
+    public int Gems => !Removed && Spyro2Classes.IsGemHolder(Class) && Byte50 is 1 or 2 or 5 or 10 or 25 ? Byte50 : 0;
 }
 
 /// <summary>A Spyro 2 level as its WAD data entry stores it (USA). The entry starts with eight (offset, size) pairs, four
@@ -149,6 +152,7 @@ public sealed class Spyro2LevelData
         {
             byte[] r = logic.AsSpan(at + 8 + i * Spyro2Object.RecordBytes, Spyro2Object.RecordBytes).ToArray();
             int x = I32(r, 0x0C), y = I32(r, 0x10), z = I32(r, 0x14);
+            if (r[0x48] == Spyro2LevelWriter.RemovedState) z += Spyro2LevelWriter.RemovedDrop;
             list.Add(new(i, BinaryPrimitives.ReadUInt16LittleEndian(r.AsSpan(0x36)), new(x / 16f, y / 16f, z / 16f), r[0x46], r));
         }
         return (list, at, length);
