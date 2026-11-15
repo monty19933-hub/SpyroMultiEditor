@@ -47,6 +47,19 @@ if (args.Length is 4 or 5 && args[0] == "--build")
     Console.WriteLine($"wrote {result.BinPath} ({result.SectorsWritten} sectors), WAD {result.ReleaseWadBytes} -> {result.WadBytes}, room left {result.WadRoomSectors} sectors");
     return 0;
 }
+if (args.Length == 6 && args[0] == "--kinds")
+{
+    // --kinds SPYRO2.bin level x y radius (world units): collision triangles with a ground kind near a point
+    var data = Spyro2LevelData.Read(new Spyro2Disc(args[1]), Spyro2Levels.Find(args[2]));
+    float cx = float.Parse(args[3]) / 16, cy = float.Parse(args[4]) / 16, r = float.Parse(args[5]) / 16;
+    foreach (var group in data.Collision.Where(t => t.Kind >= 0 && t.Kind < data.GroundKinds.Count).Select(t => (T: t, C: new Spyro.Editor.Core.Primitives.Vector3f((t.A.X + t.B.X + t.C.X) / 3, (t.A.Y + t.B.Y + t.C.Y) / 3, (t.A.Z + t.B.Z + t.C.Z) / 3)))
+        .Where(x => MathF.Abs(x.C.X - cx) < r && MathF.Abs(x.C.Y - cy) < r).GroupBy(x => x.T.Kind))
+    {
+        var k = data.GroundKinds[group.Key];
+        Console.WriteLine($"kind {group.Key} type {k.Type} ({k.Label}) params [{string.Join(",", k.Parameters)}]: {group.Count()} triangles, centre (world) {group.Average(x => x.C.X) * 16:0} {group.Average(x => x.C.Y) * 16:0} {group.Average(x => x.C.Z) * 16:0}");
+    }
+    return 0;
+}
 if (args.Length == 3 && args[0] == "--doorways")
 {
     // --doorways SPYRO2.bin level: centres of the level's doorway (ground kind 6) collision triangles, by portal number
