@@ -1186,10 +1186,39 @@ an object's name finds it in the open level).
   purple, portals blue. Click one, or choose it in the **Objects** tab's list (sorted
   by kind), to see in **Selected** what it is and where it stands.
 
-For now Spyro 2's levels can be looked round, not changed: Save, Create ▾ and Create BIN
-are greyed out on that tab. Changing Spyro 2's levels and building a playable Spyro 2
-game come next. Some objects are not named yet ("Object 0x…"), and orbs and talismans
-appear only when the game gives them, so a level shows none.
+### Changing Spyro 2 levels
+
+- **Drag** an object to move it (it keeps its height above the ground); turn it with its
+  arrow. **Delete** removes it; it stays in the Objects tab as "removed", where **Put Back**
+  returns it. **⌘C** then **⌘V** (or **Add a Copy** in Selected) puts a copy of it beside
+  it. **Put Back** also undoes a move, a turn or a new value.
+- **Gems, vases and baskets**: Selected has **Gives** (1 red, 2 green, 5 blue, 10 gold,
+  25 pink).
+- **Spyro's start** is the orange marker: drag and turn it. It is where he begins on a
+  new game or Load Game; coming back from a level he stands by its portal.
+- Changes are kept in your project as you make them (`_local/spyro2/spyro2-edits.json`).
+  Your Spyro 2 disc is never changed.
+- **Create BIN** makes **Spyro 2 - Edited.bin** and **.cue** in your output folder: your
+  game with your changes. Open the CUE in your emulator. **Show Game File** (bottom bar)
+  shows it.
+
+What Create BIN holds you to, as the game does (it says which level and why):
+
+- **Every level's gems add up as in the game** (400, none in the boss arenas and Dragon
+  Shores): the game counts a level as finished only at exactly that. The line at the top
+  of the Objects tab says how many the level has now. Move gems, change values, add or
+  take out gems, as long as the total stays the same.
+- **Gems, vases and baskets only among a level's first 255 objects**: the game remembers
+  what you collected for those. Glimmer can take about 50 more; Summer Forest, Idol
+  Springs, Hurricos and Aquaria Towers (already over 255 objects) can't take more, but
+  their gems can be moved and given new values.
+- **Memory**: a copy of a gem or basket costs little; a copy of a creature can cost far
+  more, and some levels (Aquaria Towers, Mystic Marsh) have little to spare.
+
+Not yet: changing the ground, the names, music and sky, or adding objects of another level
+or of Spyro the Dragon. Removing a character or a portal can leave a level impossible to
+finish. Some objects are not named yet ("Object 0x…"), and orbs and talismans appear only
+when the game gives them, so a level shows none.
 
 ## What this package does not contain
 
