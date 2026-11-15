@@ -48,11 +48,12 @@ public static class Spyro2Export
         List<string> problems = [];
         foreach (var level in Spyro2Levels.Read(disc))
         {
-            var levelEdits = edits.Find(level.Index);
+            var levelEdits = Spyro2LookWriter.Find(edits, level);
             if (levelEdits is null) continue;
             try { _ = WriteLevel(disc, level, levelEdits, options ?? new()); }
             catch (InvalidDataException e) { problems.Add(e.Message); }
         }
+        problems.AddRange(Spyro2LookWriter.Check(disc, edits));
         return problems;
     }
 
@@ -74,7 +75,7 @@ public static class Spyro2Export
         List<Spyro2ExportLevel> written = [];
         foreach (var level in levels)
         {
-            var levelEdits = edits.Find(level.Index);
+            var levelEdits = Spyro2LookWriter.Find(edits, level);
             if (levelEdits is null) continue;
             var r = WriteLevel(disc, level, levelEdits, options);
             replaced[level.DataEntry] = r.Entry;
@@ -144,6 +145,7 @@ public static class Spyro2Export
                 // The release's last WAD sector loses its end-of-file mark when the WAD grew past it.
                 if (sectors > oldSectors && first < 0) throw new InvalidOperationException("The WAD grew without a changed entry.");
                 if (newSize != wadSize) { PatchSize(fs, rootRecord, newSize); changed++; }
+                changed += Spyro2LookWriter.WriteExecutable(fs, disc, edits);
             }
             File.Move(temp, output, overwrite: true);
         }
@@ -187,7 +189,7 @@ public static class Spyro2Export
     /// <summary>A level's edits written into its data entry, with every check.</summary>
     internal static Spyro2LevelWriteResult WriteLevel(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits edits, Spyro2ExportOptions options)
     {
-        byte[] entry = Spyro2Levels.ReadEntry(disc, level);
+        byte[] entry = Spyro2LookWriter.Entry(disc, level, edits);
         int room = Spyro2Memory.Room(disc.Executable(), disc.WadEntry(0), disc.WadEntrySize(level.OverlayEntry), level, entry);
         var result = Spyro2LevelWriter.Apply(level, entry, edits, room);
         CheckGems(result, options);
