@@ -1215,6 +1215,36 @@ What Create BIN holds you to, as the game does (it says which level and why):
 - **Memory**: a copy of a gem or basket costs little; a copy of a creature can cost far
   more, and some levels (Aquaria Towers, Mystic Marsh) have little to spare.
 
+### Spyro 2: Add Object
+
+**Objects → Add Object…** brings an object of any Spyro 2 level into the open one: a
+vase, a basket, an animal (it becomes a butterfly for Sparx), an enemy, a character…
+Choose the level, then the kind; it is placed beside the selected object (or Spyro's
+start). Its model, pictures, sounds, settings and its behaviour come with it, so it
+works as in its own level. Objects of the open level are added as copies. Brought
+objects are moved, turned, copied and taken away like any other.
+
+Some kinds can't travel, and the window says why when you choose one: level
+controllers, objects that work together with another object of their own level (Scorch's
+boar and the like), objects that would need two levels' behaviour at once. A level can
+also run out of memory, texture room or room for more kinds of objects (62); Create BIN
+says so. Moneybags' gates don't come with him, and portals are part of the ground.
+
+### Spyro 2: Ground
+
+On the **Ground** tab the view works on the ground:
+
+- Click a tile to select it; drag it to move it (the tiles round it follow),
+  **Shift-drag** to raise or lower it; drag one of its corner points to move that corner.
+- **Brush**: Raise, Lower, Smooth or Level, with a size and a strength; drag over the
+  ground. A brush only changes ground at about the height you start on, so cliff tops
+  above are left alone.
+- **Paint**: choose one of the level's own textures, then click tiles.
+- **Selected → Ground** sets what a tile is, among the kinds the level was made with
+  (a level with water can have more water; Glimmer has none, because Spyro 2 stops the
+  moment Spyro steps on a kind of ground its level wasn't made with). **Put Back**
+  returns a tile, **Put Back All of This Level's Ground** the whole level.
+
 ### Spyro 2: Look and Game
 
 - **Look → Level name**: what the game's menus and Guidebook call the level. Letters,
@@ -1230,8 +1260,9 @@ What Create BIN holds you to, as the game does (it says which level and why):
   tip, eyes and pupils, as #RRGGBB, for the whole game (every level, the films and the
   title screen). **Original** puts a part back.
 
-Not yet: changing the ground, songs from other games, painted or imported skies,
-creatures' colours, or adding objects of another level or of Spyro the Dragon. Removing a character or a portal can leave a level impossible to
+Not yet: textures from other levels, songs from other games, painted or imported skies,
+creatures' colours, random levels and objects for Spyro 2, or Spyro the Dragon's objects
+and ground in Spyro 2 (and the other way round). Removing a character or a portal can leave a level impossible to
 finish. Some objects are not named yet ("Object 0x…"), and orbs and talismans appear only
 when the game gives them, so a level shows none.
 

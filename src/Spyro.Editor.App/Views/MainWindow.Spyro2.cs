@@ -25,7 +25,7 @@ public sealed record Spyro2LevelRow(int Index, string Name, string Homeworld, st
 /// …), place (editor units) and heading (0-255); the gems it gives (gems, vases, baskets), whether it was removed, and
 /// for an added copy its number among the copies and the object it copies.</summary>
 public sealed record Spyro2ObjectRow(int Index, int Class, string Name, string Kind, Vector3f Position, int Heading,
-    int Gems = 0, bool Removed = false, int? AddedId = null, int Source = -1);
+    int Gems = 0, bool Removed = false, int? AddedId = null, int Source = -1, int? ImportId = null, int SourceLevel = -1);
 
 /// <summary>A Spyro 2 level ready to show: its terrain as a scene (each surface's material carries its picture file),
 /// its objects, its sky colour and a line about it.</summary>
@@ -471,9 +471,14 @@ public partial class MainWindow
         {
             var present = _spyro2Rows.Where(r => !r.Removed && r.Index != Spyro2StartMarker).ToList();
             var kinds = present.GroupBy(o => o.Kind).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}").ToList();
-            int removed = _spyro2Rows.Count(r => r.Removed), copies = _spyro2Rows.Count(r => r.AddedId != null);
+            int removed = _spyro2Rows.Count(r => r.Removed), copies = _spyro2Rows.Count(r => r.AddedId != null), brought = _spyro2Rows.Count(r => r.ImportId != null);
             _spyro2ObjectsPanel.Children.Add(Spyro2Line($"{present.Count:N0} objects: " + string.Join(", ", kinds) + "." +
-                (removed + copies > 0 ? $" Your changes: {copies} added, {removed} removed." : "")));
+                (removed + copies + brought > 0 ? $" Your changes: {copies} copied, {brought} from other levels, {removed} removed." : "")));
+            var addObject = NewAsyncButton("Add Object…", ShowSpyro2AddObjectAsync);
+            addObject.Name = "Spyro2AddObject"; addObject.IsEnabled = _spyro2Source?.Disc != null;
+            ToolTip.SetTip(addObject, "Bring an object from any Spyro 2 level into this one: a vase, an animal, an enemy, a character… Its model, pictures, sounds and behaviour come with it.");
+            StyleModernPrimaryButton(addObject, ModernBlue, 140);
+            _spyro2ObjectsPanel.Children.Add(addObject);
             _spyro2GemLine = new TextBlock { Name = "Spyro2GemLine", TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.SemiBold };
             _spyro2ObjectsPanel.Children.Add(_spyro2GemLine);
             RefreshSpyro2GemLine();
@@ -537,6 +542,7 @@ public partial class MainWindow
         _spyro2SelectedLines.Children.Add(new TextBlock { Name = "Spyro2SelectedName", Text = row.Name, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(ModernInk) });
         string what = row.Index == Spyro2StartMarker ? "Where Spyro begins"
             : row.AddedId is int copy ? $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · copy {copy} of object {row.Source}"
+            : row.ImportId != null ? $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · object {row.Source} of {Spyro.Editor.Core.Spyro2.Spyro2Levels.All[row.SourceLevel].Name}"
             : $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · object {row.Index}";
         _spyro2SelectedLines.Children.Add(Spyro2Line(what + (row.Gems > 0 ? $" · gives {row.Gems}" : "")));
         _spyro2SelectedLines.Children.Add(Spyro2Line($"At {row.Position.X:0}, {row.Position.Y:0}, {row.Position.Z:0}; faces {Moby.YawByteToDegrees(row.Heading):0.#}°."));
@@ -653,7 +659,7 @@ public partial class MainWindow
     {
         Index = o.Index, TrueIndex = o.Index, Position = o.Position, OriginalPosition = o.Position, Type = o.Class, OriginalType = o.Class,
         YawByte = o.Heading, OriginalYawByte = o.Heading, Label = o.Name, OriginalLabel = o.Name, CandidateKind = o.Kind,
-        Color = Spyro2KindColour(o.Kind), IsRemoved = o.Removed, IsAdded = o.AddedId != null,
+        Color = Spyro2KindColour(o.Kind), IsRemoved = o.Removed, IsAdded = o.AddedId != null || o.ImportId != null,
     };
 
     internal static ColorRgba Spyro2KindColour(string kind) => kind switch

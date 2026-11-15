@@ -115,6 +115,7 @@ public partial class MainWindow
                 Gems = added.GemValue ?? source.Gems, Removed = false, AddedId = added.Id, Source = source.Index,
             });
         }
+        rows.AddRange(Spyro2ImportedRows());
         if (_spyro2Shown is { } shown)
         {
             var start = edits?.Start;
@@ -170,6 +171,7 @@ public partial class MainWindow
         marker.Position = to;
         var edits = EditCurrentSpyro2Level();
         if (row.Index == Spyro2StartMarker) edits.SetStart(to, marker.YawByte);
+        else if (row.ImportId is int brought) edits.Imported!.Move(brought, to);
         else if (row.AddedId is int id) edits.MoveAdded(id, to);
         else edits.Move(row.Index, to);
         int at = _spyro2Rows.IndexOf(row);
@@ -186,6 +188,7 @@ public partial class MainWindow
         marker.YawByte = heading;
         var edits = EditCurrentSpyro2Level();
         if (row.Index == Spyro2StartMarker) edits.SetStart(marker.Position, heading);
+        else if (row.ImportId is int brought) edits.Imported!.Turn(brought, heading);
         else if (row.AddedId is int id) edits.TurnAdded(id, heading);
         else edits.Turn(row.Index, heading);
         _spyro2Rows[_spyro2Rows.IndexOf(row)] = row with { Heading = heading };
@@ -199,19 +202,21 @@ public partial class MainWindow
     {
         if (row.Index == Spyro2StartMarker) { _spyro2Status.Text = "Spyro's start can be moved but not removed."; return; }
         var edits = EditCurrentSpyro2Level();
-        if (row.AddedId is int id) edits.RemoveAdded(id); else edits.Remove(row.Index);
+        if (row.ImportId is int brought) edits.Imported!.Remove(brought);
+        else if (row.AddedId is int id) edits.RemoveAdded(id); else edits.Remove(row.Index);
         RebuildSpyro2Rows();
         Spyro2Changed();
         RefreshSpyro2Panels();
         ShowSpyro2Selection(null);
         string warning = row.Kind is "character" or "portal" ? " Removing a character or a portal can leave the level impossible to finish." : "";
-        _spyro2Status.Text = $"Removed {row.Name}.{(row.AddedId == null ? " Put it back from the Objects tab." : "")}{warning}";
+        _spyro2Status.Text = $"Removed {row.Name}.{(row.AddedId == null && row.ImportId == null ? " Put it back from the Objects tab." : "")}{warning}";
     }
 
     internal void PutBackSpyro2Object(Spyro2ObjectRow row)
     {
         var edits = EditCurrentSpyro2Level();
         if (row.Index == Spyro2StartMarker) edits.ResetStart();
+        else if (row.ImportId is int brought) edits.Imported!.Remove(brought);
         else if (row.AddedId is int id) edits.RemoveAdded(id);
         else edits.Restore(row.Index);
         RebuildSpyro2Rows();
@@ -219,13 +224,23 @@ public partial class MainWindow
         RefreshSpyro2Panels();
         var marker = _spyro2Markers.FirstOrDefault(m => m.Index == row.Index);
         ShowSpyro2Selection(marker);
-        _spyro2Status.Text = row.AddedId != null ? $"Took away {row.Name}." : $"{row.Name} is back as the game has it.";
+        _spyro2Status.Text = row.AddedId != null || row.ImportId != null ? $"Took away {row.Name}." : $"{row.Name} is back as the game has it.";
     }
 
     /// <summary>A copy of an object of the level, beside it (or at <paramref name="at"/>).</summary>
     internal void CopySpyro2Object(Spyro2ObjectRow row, Vector3f? at = null)
     {
         if (row.Index == Spyro2StartMarker || row.Class < 0) { _spyro2Status.Text = "Spyro's start can't be copied."; return; }
+        if (row.ImportId != null && CurrentSpyro2Level() is { } here)
+        {
+            // A copy of an object from another level: brought from there again.
+            var again = (EditCurrentSpyro2Level().Imported ??= new()).Add(Spyro.Editor.Core.Spyro2.Spyro2Levels.All[row.SourceLevel], row.Source,
+                at ?? new Vector3f(row.Position.X + 64, row.Position.Y + 64, row.Position.Z), row.Heading);
+            RebuildSpyro2Rows(); Spyro2Changed(); RefreshSpyro2Panels();
+            if (_spyro2Markers.FirstOrDefault(m => m.Index == Spyro2ImportMarkerBase + again.Id) is { } copied) { _spyro2Viewport.FocusMobys([copied]); ShowSpyro2Selection(copied); }
+            _spyro2Status.Text = $"Added another {row.Name} beside it: drag it where you want it.";
+            return;
+        }
         int source = row.AddedId != null ? row.Source : row.Index;
         var place = at ?? new Vector3f(row.Position.X + 64, row.Position.Y + 64, row.Position.Z);
         if (at == null && _spyro2Viewport.Geometry is { } geometry &&
@@ -245,7 +260,8 @@ public partial class MainWindow
     {
         if (row.Gems == value) return;
         var edits = EditCurrentSpyro2Level();
-        if (row.AddedId is int id) edits.SetAddedGemValue(id, value);
+        if (row.ImportId is int brought) edits.Imported!.SetGemValue(brought, value);
+        else if (row.AddedId is int id) edits.SetAddedGemValue(id, value);
         else if (value == _spyro2Base.First(o => o.Index == row.Index).Gems) { var change = edits.Change(row.Index); change.GemValue = null; }
         else edits.SetGemValue(row.Index, value);
         _spyro2Rows[_spyro2Rows.IndexOf(row)] = row with { Gems = value };
@@ -289,8 +305,8 @@ public partial class MainWindow
                 });
             }
             actions.Children.Add(Action("Add a Copy", "Spyro2AddCopy", () => CopySpyro2Object(row)));
-            actions.Children.Add(Action(row.AddedId != null ? "Take Away" : "Remove", "Spyro2Remove", () => RemoveSpyro2Object(row)));
-            bool changed = row.AddedId == null && CurrentSpyro2Edits()?.Find(row.Index) != null;
+            actions.Children.Add(Action(row.AddedId != null || row.ImportId != null ? "Take Away" : "Remove", "Spyro2Remove", () => RemoveSpyro2Object(row)));
+            bool changed = row.AddedId == null && row.ImportId == null && CurrentSpyro2Edits()?.Find(row.Index) != null;
             if (changed) actions.Children.Add(Action("Put Back", "Spyro2PutBack", () => PutBackSpyro2Object(row)));
             _spyro2SelectedLines.Children.Add(Spyro2Line("Drag to move (it keeps its height above the ground), turn with its arrow, Delete removes, ⌘C ⌘V copies.", true));
         }

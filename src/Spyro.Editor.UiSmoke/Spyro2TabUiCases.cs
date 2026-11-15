@@ -356,6 +356,31 @@ internal static class Spyro2TabUiCases
                     foreach (var v in terrain.Vertices.Take(1)) Console.WriteLine($"probe s{v.Sector} v{v.Vertex}: edit {v.Position}, release {map.Position(v.Sector, v.Vertex)}, made {madeMap.Position(v.Sector, v.Vertex)}");
                     Check(Math.Abs(madeMap.Position(probe.Sector, probe.Vertex).Z - probe.Position.Z) <= 2, "The made game holds the raised ground.");
                     File.Delete(groundBin);
+
+                    // Add Object: an animal of Summer Forest brought into Glimmer; built, Glimmer holds one more object.
+                    tabs.SelectedIndex = 1; Pump();
+                    var forest = Spyro.Editor.Core.Spyro2.Spyro2ObjectCatalog.ForLevel(new Spyro.Editor.Core.Spyro2.Spyro2Disc(spyro2Disc), Spyro.Editor.Core.Spyro2.Spyro2Levels.All[0]);
+                    var animal = forest.First(k => k.Category == Spyro.Editor.Core.Spyro2.Spyro2ClassCategory.Fodder && k.CanTravel);
+                    MainWindow.Spyro2AddObjectChoiceForTesting = () => (0, animal.Class);
+                    int rowsBefore = window.Spyro2RowsForTesting.Count;
+                    var addTask = window.ShowSpyro2AddObjectAsync(); Wait(() => addTask.IsCompleted, 120);
+                    var brought = window.Spyro2RowsForTesting.SingleOrDefault(r => r.ImportId != null);
+                    Check(brought != null && brought.Name.EndsWith("(from Summer Forest)") && window.Spyro2RowsForTesting.Count == rowsBefore + 1 && window.Spyro2EditsForTesting.Find(1)?.Imported?.Objects.Count == 1,
+                        "Add Object brings an animal of Summer Forest into Glimmer: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    window.MoveSpyro2Object(view.Mobys.First(m => m.Index == brought!.Index), 80, 0, 0); Pump();
+                    Check(Math.Abs(window.Spyro2EditsForTesting.Find(1)!.Imported!.Objects[0].Position.X - (brought!.Position.X + 80)) <= 1, $"A brought object can be dragged ({brought.Position.X} → {window.Spyro2EditsForTesting.Find(1)!.Imported!.Objects[0].Position.X}).");
+                    if (shots != null) Snapshot(window, Path.Combine(shots, "spyro2-brought-object.png"));
+                    int animalsBefore = Spyro.Editor.Core.Spyro2.Spyro2LevelData.Read(new Spyro.Editor.Core.Spyro2.Spyro2Disc(spyro2Disc), glimmer).Objects.Count(o => o.Class == animal.Class);
+                    var importBuild = window.CreateSpyro2BinAsync(); Wait(() => importBuild.IsCompleted, 900);
+                    Console.WriteLine("built with a brought animal: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    string importBin = Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin");
+                    var importDisc = (Spyro.Editor.Core.Spyro2.Spyro2Disc)typeof(Spyro.Editor.Core.Spyro2.Spyro2Disc)
+                        .GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(string), typeof(bool)])!.Invoke([importBin, false]);
+                    var withAnimal = Spyro.Editor.Core.Spyro2.Spyro2LevelData.Parse(glimmer, importDisc.WadEntry(glimmer.DataEntry));
+                    int animalsAfter = withAnimal.Objects.Count(o => o.Class == animal.Class);
+                    Check(animalsAfter == animalsBefore + 1, $"The made game's Glimmer holds the brought animal ({animal.Name}: {animalsBefore} → {animalsAfter}).");
+                    File.Delete(importBin);
+                    MainWindow.Spyro2AddObjectChoiceForTesting = null;
                 }
             }
 
