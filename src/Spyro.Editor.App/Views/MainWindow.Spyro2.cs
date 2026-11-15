@@ -432,15 +432,20 @@ public partial class MainWindow
         {
             var kinds = shown.Objects.GroupBy(o => o.Kind).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}").ToList();
             _spyro2ObjectsPanel.Children.Add(Spyro2Line($"{shown.Objects.Count:N0} objects: " + string.Join(", ", kinds) + "."));
+            // By kind (gems first, then orbs, containers, animals, enemies, characters, ways out, the rest), then by name.
+            string[] order = ["gem", "orb", "talisman", "container", "fodder", "enemy", "character", "portal", "other"];
+            int Rank(string kind) => Array.IndexOf(order, kind) is int i and >= 0 ? i : order.Length;
+            var sorted = shown.Objects.Select((o, i) => (Row: o, Marker: _spyro2Markers[i]))
+                .OrderBy(p => Rank(p.Row.Kind)).ThenBy(p => p.Row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Row.Index).ToList();
             var list = new ListBox
             {
                 Name = "Spyro2ObjectList", MaxHeight = 420,
-                ItemsSource = shown.Objects.Select(o => $"{o.Name}  ({o.Kind})").ToList()
+                ItemsSource = sorted.Select(p => $"{p.Row.Name}  ({p.Row.Kind})").ToList()
             };
             list.SelectionChanged += (_, _) =>
             {
-                if (list.SelectedIndex < 0 || list.SelectedIndex >= _spyro2Markers.Count) return;
-                var marker = _spyro2Markers[list.SelectedIndex];
+                if (list.SelectedIndex < 0 || list.SelectedIndex >= sorted.Count) return;
+                var marker = sorted[list.SelectedIndex].Marker;
                 _spyro2Viewport.FocusMobys([marker]);
                 ShowSpyro2Selection(marker);
             };
@@ -596,10 +601,10 @@ public partial class MainWindow
         "gem" => new ColorRgba(64, 200, 90, 255),
         "orb" => new ColorRgba(70, 190, 230, 255),
         "talisman" => new ColorRgba(240, 200, 40, 255),
-        "chest" or "vase" or "basket" => new ColorRgba(176, 118, 60, 255),
+        "chest" or "vase" or "basket" or "container" => new ColorRgba(176, 118, 60, 255),
         "fodder" => new ColorRgba(150, 210, 120, 255),
         "enemy" => new ColorRgba(220, 64, 64, 255),
-        "npc" => new ColorRgba(160, 110, 230, 255),
+        "npc" or "character" => new ColorRgba(160, 110, 230, 255),
         "portal" or "vortex" => new ColorRgba(80, 120, 240, 255),
         _ => new ColorRgba(150, 156, 166, 255),
     };

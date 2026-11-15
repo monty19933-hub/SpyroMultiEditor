@@ -126,6 +126,7 @@ internal static class Spyro2TabUiCases
             tabs.SelectedIndex = 1; Pump();
             var list = Find<ListBox>(window, "Spyro2ObjectList");
             Check(list.ItemCount == 3, "The Objects tab lists the level's objects.");
+            Check(list.Items.OfType<string>().SequenceEqual(["Red gem  (gem)", "Orb  (orb)", "Rhynoc of Glimmer  (enemy)"]), "The Objects list is sorted by kind: gems, orbs, … enemies.");
             list.SelectedIndex = 1; Pump();
             Check(Find<TextBlock>(window, "Spyro2SelectedName").Text == "Orb", "Choosing an object in the list shows it in the Selected box.");
             Check(Find<StackPanel>(window, "Spyro2SelectedLines").Children.OfType<TextBlock>().Any(t => t.Text!.Contains("class 0x0C1")), "Selected names the object's class.");
@@ -169,6 +170,19 @@ internal static class Spyro2TabUiCases
                 Check(worlds.SequenceEqual(["Summer Forest", "Autumn Plains", "Winter Tundra"]) && levels == 29, $"Your disc's 29 levels under its three homeworlds ({levels}: {string.Join(", ", worlds)}).");
                 Console.WriteLine("disc levels: " + string.Join(", ", rows.Children.OfType<Button>().Select(b => b.Name![21..])));
                 if (shots != null) Snapshot(window, Path.Combine(shots, "spyro2-tab-your-disc.png"));
+                // A level of the disc: its ground with pictures, its objects named, the Objects tab counting them.
+                foreach (int index in new[] { 1, 0, 11 })
+                {
+                    Find<Button>(window, "Spyro2NavigatorLevel_" + index).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Wait(() => window.Spyro2LevelForTesting?.Index == index, 120);
+                    var shown = window.Spyro2ShownForTesting!;
+                    int pictured = Get<Dictionary<string, Avalonia.Media.Imaging.Bitmap>>(view, "_authoredTerrainTextureImages").Count;
+                    Console.WriteLine($"{window.Spyro2LevelForTesting!.Name}: {view.Geometry!.Polygons.Count} faces, {pictured} pictured, {view.Mobys.Count} objects; " +
+                        string.Join(", ", shown.Objects.GroupBy(o => o.Kind).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}")));
+                    Check(view.Geometry.Polygons.Count > 1000 && pictured > view.Geometry.Polygons.Count / 2 && view.Mobys.Count == shown.Objects.Count && shown.Objects.Count > 5,
+                        $"{window.Spyro2LevelForTesting!.Name} shows its ground with pictures and its objects.");
+                    if (shots != null) { tabs.SelectedIndex = 1; Pump(); Snapshot(window, Path.Combine(shots, $"spyro2-level-{index:00}.png")); }
+                }
             }
 
             window.Close(); Pump();
@@ -190,5 +204,5 @@ internal static class Spyro2TabUiCases
     private static object? Invoke(object target, string name, params object[] args) => target.GetType().GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(target, args);
     private static T Find<T>(Control root, string name) where T : Control => root.GetLogicalDescendants().OfType<T>().Distinct().Single(c => c.Name == name);
     private static void Pump() { Dispatcher.UIThread.RunJobs(); }
-    private static void Wait(Func<bool> predicate) { var until = DateTime.UtcNow.AddSeconds(20); while (!predicate()) { Pump(); if (DateTime.UtcNow > until) throw new TimeoutException(); Thread.Sleep(5); } Pump(); }
+    private static void Wait(Func<bool> predicate, int seconds = 20) { var until = DateTime.UtcNow.AddSeconds(seconds); while (!predicate()) { Pump(); if (DateTime.UtcNow > until) throw new TimeoutException(); Thread.Sleep(5); } Pump(); }
 }
