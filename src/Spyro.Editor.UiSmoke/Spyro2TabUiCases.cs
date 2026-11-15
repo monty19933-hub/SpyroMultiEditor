@@ -55,7 +55,7 @@ internal static class Spyro2TabUiCases
         }
     }
 
-    internal static void Run(string? shots)
+    internal static void Run(string? shots, string? spyro2Disc = null)
     {
         int checks = 0;
         void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); checks++; }
@@ -153,6 +153,23 @@ internal static class Spyro2TabUiCases
             Check(findAgain.Handled && Get<TextBox>(window, "_commandSearchBox").IsFocused, "⌘K on Spyro the Dragon's tab goes to its own search.");
             tab2.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(window.Spyro2LevelForTesting?.Index == 2 && view.Mobys.Count == 3 && game.Loads == 2, "Spyro 2's open level is kept while the other game is shown (not loaded again).");
+
+            // With the user's Spyro 2 disc (lab only, not in the gate): Open Spyro 2 Disc… remembers it and Your game
+            // lists the game's 29 levels under its three homeworlds.
+            if (spyro2Disc != null)
+            {
+                MainWindow.Spyro2SourceForTesting = null;
+                MainWindow.Spyro2DiscPickerForTesting = () => { Spyro.Editor.Core.Spyro2.Spyro2DiscLocator.Configure(new Spyro.Editor.Core.Workspace.EditorWorkspace(root), spyro2Disc); return Task.CompletedTask; };
+                open.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump();
+                var rows = Find<StackPanel>(window, "Spyro2NavigatorRows");
+                var worlds = rows.Children.OfType<TextBlock>().Select(t => t.Text).ToList();
+                int levels = rows.Children.OfType<Button>().Count(b => b.Name?.StartsWith("Spyro2NavigatorLevel_") == true);
+                Check(window.Spyro2LevelForTesting == null && view.Geometry == null && view.Mobys.Count == 0 && Find<TextBlock>(window, "Spyro2LevelTitle").Text == "",
+                    "Another disc leaves nothing of the last one in the view.");
+                Check(worlds.SequenceEqual(["Summer Forest", "Autumn Plains", "Winter Tundra"]) && levels == 29, $"Your disc's 29 levels under its three homeworlds ({levels}: {string.Join(", ", worlds)}).");
+                Console.WriteLine("disc levels: " + string.Join(", ", rows.Children.OfType<Button>().Select(b => b.Name![21..])));
+                if (shots != null) Snapshot(window, Path.Combine(shots, "spyro2-tab-your-disc.png"));
+            }
 
             window.Close(); Pump();
             Console.WriteLine($"SPYRO2_TAB_UI_OK checks={checks}");

@@ -226,9 +226,10 @@ if (args.Contains("--universal-groups-ui", StringComparer.Ordinal))
 
 if (args.Contains("--spyro2-tab-ui", StringComparer.Ordinal))
 {
-    // --spyro2-tab-ui [pictures folder]: the Spyro 2 tab with a made-up Spyro 2 game (no disc).
+    // --spyro2-tab-ui [pictures folder [Spyro 2 disc]]: the Spyro 2 tab with a made-up Spyro 2 game (no disc); with
+    // the user's Spyro 2 disc, its level list too (lab only).
     HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
-    Spyro2TabUiCases.Run(args.Length > 1 ? args[1] : null);
+    Spyro2TabUiCases.Run(args.Length > 1 ? args[1] : null, args.Length > 2 ? args[2] : null);
     return 0;
 }
 

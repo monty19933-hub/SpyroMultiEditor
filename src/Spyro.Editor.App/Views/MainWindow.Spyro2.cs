@@ -139,6 +139,7 @@ public partial class MainWindow
 
     private Control BuildSpyro2Layout()
     {
+        ConnectSpyro2Disc();
         var root = new Grid
         {
             Name = "Spyro2Layout",
@@ -509,14 +510,27 @@ public partial class MainWindow
 
     private async Task ChooseSpyro2DiscAsync()
     {
-        if (Spyro2DiscPickerForTesting != null) { await Spyro2DiscPickerForTesting(); _spyro2Source = null; OpenSpyro2Source(); return; }
+        if (Spyro2DiscPickerForTesting != null) { await Spyro2DiscPickerForTesting(); CloseSpyro2Game(); OpenSpyro2Source(); return; }
         var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
         { Title = "Select your Spyro 2: Ripto's Rage! (USA) disc image (.bin or .cue)", AllowMultiple = false });
         if (files.FirstOrDefault()?.Path.LocalPath is not { } picked) return;
         try { await ConfigureSpyro2DiscAsync(picked); }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _spyro2Status.Text = e.Message; return; }
-        _spyro2Source = null; _spyro2Level = null; _spyro2Shown = null;
+        CloseSpyro2Game();
         OpenSpyro2Source();
+    }
+
+    /// <summary>Another disc: nothing of the last one stays in the view, the tabs or Your game.</summary>
+    private void CloseSpyro2Game()
+    {
+        _spyro2Loading?.Cancel();
+        _spyro2Source = null; _spyro2Level = null; _spyro2Shown = null; _spyro2Markers = [];
+        _spyro2Viewport.Geometry = null;
+        _spyro2Viewport.Mobys = [];
+        _spyro2Viewport.SetAuthoredTerrainTextureFiles(null);
+        _spyro2Viewport.SetAuthoredSkyColor(null);
+        _spyro2LevelTitle.Text = "";
+        ShowSpyro2Selection(null);
     }
 
     /// <summary>Tests: what Open Spyro 2 Disc… does instead of the file picker.</summary>
