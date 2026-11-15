@@ -321,6 +321,10 @@ ADDITIONAL_CORE_CASES = (
     ("UiSmoke", "EDITOR_NAVIGATION_UI_OK checks=", ["--editor-navigation-ui-only"]),
     # The Spyro 2 tab with a made-up Spyro 2 game (no disc): layout, levels, markers, Selected, search, shortcuts.
     ("UiSmoke", "SPYRO2_TAB_UI_OK checks=37", ["--spyro2-tab-ui"]),
+    # Spyro 2 write side on synthetic level entries (no disc): the edits file, sub-file 3 rebuilt with its fix-up list
+    # (moves, turns, gem values, removals that keep every object's number, copies with their own data, the start),
+    # loaded as the game's loader would, the gem-total and object-number limits, the memory check, the WAD rebuild.
+    ("Spyro2LevelSmoke", "SPYRO2_WRITE_FREE_OK checks=381", ["--write-free"]),
     ("UiSmoke", "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
     ("UiSmoke", "PORTAL_ROUTE_UI_OK checks=18",
      ["--portal-routes-ui-only"]),

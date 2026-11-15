@@ -37,4 +37,16 @@ if (args.Length == 2 && args[0] == "--survey")
     foreach (var level in Spyro2Levels.Read(disc)) Console.WriteLine($"{level.Index,2} {level.Name,-16} {level.Kind,-9} {level.Homeworld,-14} overlay {level.OverlayEntry} data {level.DataEntry}");
     return 0;
 }
-return Fail("usage: --source-free | --disc SPYRO2.bin | --survey SPYRO2.bin");
+if (args.Length is 4 or 5 && args[0] == "--build")
+{
+    // --build SPYRO2.bin edits.json out.bin [--any-gems]: a playable image with the edits (for the emulator)
+    var edits = Spyro2Edits.Read(args[2]);
+    var result = Spyro2Export.Build(args[1], edits, args[3], new Spyro2ExportOptions { AllowGemTotalChange = args.Length == 5 && args[4] == "--any-gems" });
+    foreach (var l in result.Levels)
+        Console.WriteLine($"{l.Level.Name}: {l.PlacedObjects} placed, {l.AddedObjects} added, {l.RemovedObjects} removed, gems {l.Gems}/{l.ReleaseGems}, dynamic slots {l.DynamicSlots}, memory +{l.MemoryGrowth} of {l.MemoryRoom}, entry {l.ReleaseEntryBytes} -> {l.EntryBytes}");
+    Console.WriteLine($"wrote {result.BinPath} ({result.SectorsWritten} sectors), WAD {result.ReleaseWadBytes} -> {result.WadBytes}, room left {result.WadRoomSectors} sectors");
+    return 0;
+}
+if (args.Length == 2 && args[0] == "--write-disc") return WriteChecks.Disc(args[1]);
+if (args.Length == 1 && args[0] == "--write-free") return WriteChecks.Free();
+return Fail("usage: --source-free | --write-free | --disc SPYRO2.bin | --write-disc SPYRO2.bin | --survey SPYRO2.bin | --build SPYRO2.bin edits.json out.bin");

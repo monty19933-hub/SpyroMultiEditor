@@ -28,7 +28,11 @@ public sealed class Spyro2Disc
 
     /// <summary>Opens and checks the disc image (throws <see cref="InvalidDataException"/> when it is not the USA
     /// release).</summary>
-    public Spyro2Disc(string imagePath)
+    public Spyro2Disc(string imagePath) : this(imagePath, verifyRelease: true) { }
+
+    /// <summary>Opens a disc image; without <paramref name="verifyRelease"/> an image the editor built (its WAD table and
+    /// level entries differ from the release) opens too, for checking what was written.</summary>
+    internal Spyro2Disc(string imagePath, bool verifyRelease)
     {
         ImagePath = imagePath;
         using var fs = File.OpenRead(imagePath);
@@ -54,7 +58,7 @@ public sealed class Spyro2Disc
             !System.Text.Encoding.ASCII.GetString(DiscImage.ReadFileBytes(fs, _layout, cnf.Lba, 0, cnf.Size)).Contains(BootName, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("This is not the Spyro 2: Ripto's Rage! (USA) disc (SCUS-94425).");
         byte[] table = DiscImage.ReadFileBytes(fs, _layout, wad.Lba, 0, WadTableBytes);
-        if (Hash(table) != WadTableSha256) throw new InvalidDataException("This Spyro 2: Ripto's Rage! disc's WAD.WAD differs from the USA release.");
+        if (verifyRelease && Hash(table) != WadTableSha256) throw new InvalidDataException("This Spyro 2: Ripto's Rage! disc's WAD.WAD differs from the USA release.");
         _wad = new (int, int)[WadEntries];
         for (int i = 0; i < WadEntries; i++)
         {
