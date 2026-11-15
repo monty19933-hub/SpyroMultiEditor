@@ -1,0 +1,400 @@
+using System.Buffers.Binary;
+using Spyro.Editor.Core.Editing;
+using Spyro.Editor.Core.Primitives;
+using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.Universal;
+
+namespace Spyro.Editor.Spyro2CompilerSmoke;
+
+/// <summary>Checks that need no disc: the drawing tree (block 2) built and walked as the game walks it, and a scene
+/// (a floor, a wall, a ramp, water) compiled into a synthetic Spyro 2 level laid out as the game's: sectors within the
+/// game's limits, the far budget, collision under every floor, the lookup, kinds, the start, objects kept, moved and
+/// taken out, the export's write (later sub-files and model registrations moved), the edits file and the refusals.</summary>
+internal static class Free
+{
+    private static int _checks;
+    private static void Check(bool ok, string what)
+    {
+        _checks++;
+        if (!ok) throw new InvalidOperationException("check failed: " + what);
+    }
+
+    private static void Refused(Action action, string contains, string what)
+    {
+        try { action(); }
+        catch (InvalidDataException e)
+        {
+            Check(e.Message.Contains(contains, StringComparison.Ordinal), $"{what}: refused as '{contains}' (said: {e.Message})");
+            return;
+        }
+        Check(false, what + ": refused");
+    }
+
+    public static int Run()
+    {
+        try
+        {
+            Tree();
+            Compile();
+            Objects();
+            WriteAndEdits();
+            Refusals();
+            Console.WriteLine($"SPYRO2_COMPILER_FREE_OK checks={_checks}");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("FAILED: " + e.Message + (e.Message.StartsWith("check failed", StringComparison.Ordinal) ? "" : "\n" + e.StackTrace));
+            return 1;
+        }
+    }
+
+    // ---- the drawing tree ----
+
+    private static void Tree()
+    {
+        // Lists: take out ascending, add after; 0xFF where the additions would continue the ascending run.
+        Check(Spyro2Visibility.Lists(new HashSet<int>(), new HashSet<int> { 3, 1 }).SequenceEqual(new byte[] { 0xFF, 1, 3 }), "tree: a node that only adds starts with 0xFF");
+        Check(Spyro2Visibility.Lists(new HashSet<int> { 1, 5, 9 }, new HashSet<int> { 9, 2 }).SequenceEqual(new byte[] { 1, 5, 2 }), "tree: out 1, 5 then in 2 (2 < 5 ends the run)");
+        Check(Spyro2Visibility.Lists(new HashSet<int> { 1 }, new HashSet<int> { 7 }).SequenceEqual(new byte[] { 1, 0xFF, 7 }), "tree: out 1, 0xFF, in 7");
+        Check(Spyro2Visibility.Lists(new HashSet<int> { 4, 6 }, new HashSet<int>()).SequenceEqual(new byte[] { 4, 6 }), "tree: only taken out");
+
+        // A row of 40 sectors 300 units apart, each 100 far and 100 near faces: from one end the budget (1,000 far
+        // faces) draws the nearest; from everywhere every sector the camera's cell touches is drawn.
+        var row = Enumerable.Range(0, 40).Select(i => new Spyro2Visibility.Sector(new Vector3f(1000 + 300 * i, 2000, 500), 150, 100, 100)).ToList();
+        var budget = new Spyro2Visibility.Budget(FarFaces: 1000, NearFaces: 2000, Distance: 9000, LeafUnits: 512);
+        byte[] block = Spyro2Visibility.Build(row, new(850, 1850, 350), new(12850, 2150, 650), budget);
+        Check(BinaryPrimitives.ReadInt32LittleEndian(block) == block.Length && block.Length % 4 == 0, "tree: block length word, whole words");
+        var nodes = Spyro2Visibility.Decode(block.AsSpan(4));
+        Check(nodes.Count > 8 && nodes[0].Size == 128, "tree: decoded, the root covers 128 cells of 128 units");
+        var atStart = Spyro2Visibility.DrawnFrom(nodes, new(1000, 2000, 500));
+        Check(atStart.Contains(0) && atStart.Contains(1) && !atStart.Contains(39), "tree: from the row's start its first sectors, not its last");
+        Check(atStart.Sum(s => row[s].FarFaces) <= 1000 + 100 * 4, "tree: from the start within the budget (and what the cell touches)");
+        var atEnd = Spyro2Visibility.DrawnFrom(nodes, new(12700, 2000, 500));
+        Check(atEnd.Contains(39) && !atEnd.Contains(0), "tree: from the row's end its last sectors, not its first");
+        bool every = true;
+        for (float x = 1000; x <= 12700; x += 97)
+        {
+            var drawn = Spyro2Visibility.DrawnFrom(nodes, new(x, 2000, 500));
+            int nearest = Enumerable.Range(0, 40).MinBy(i => MathF.Abs(row[i].Centre.X - x));
+            every &= drawn.Contains(nearest);
+        }
+        Check(every, "tree: everywhere along the row the nearest sector is drawn");
+        // Every node fits its size byte and the offsets lead to the children (decode visited all, no exception).
+        Check(nodes.All(n => n.Drawn.All(s => s < 40)), "tree: only real sectors named");
+        // Few sectors within budget: one node drawing all.
+        byte[] small = Spyro2Visibility.Build(row.Take(5).ToList(), new(850, 1850, 350), new(2350, 2150, 650), budget);
+        var one = Spyro2Visibility.Decode(small.AsSpan(4));
+        Check(one.Count == 1 && one[0].Drawn.SetEquals(Enumerable.Range(0, 5)), "tree: a level within the budget is one node that draws every sector");
+        Check(small.Length == 4 + ((8 + 3) & ~3) && small[4] == 2 + 1 + 5 && small[5] == 0, "tree: [size][no children][0xFF, sectors]");
+        // The first word 0xFFFFFFFF: everything drawn.
+        Check(Spyro2Visibility.Decode(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF })[0].Drawn.Count == 256, "tree: 0xFFFFFFFF draws every sector");
+        Refused(() => Spyro2Visibility.Build(Enumerable.Range(0, 251).Select(i => row[0]).ToList(), default, new(100, 100, 100)), "250", "tree: more sectors than the game draws");
+    }
+
+    // ---- the synthetic level and a scene ----
+
+    private static readonly Spyro2Level Level = Spyro2Levels.All[1];
+
+    /// <summary>A floor 640 x 640 (64-unit quads, two textures), a wall along its north edge, a ramp, a pond (water)
+    /// and a far-off floating slab; Spyro at the floor's middle.</summary>
+    internal static SceneDocument Scene()
+    {
+        List<AuthoredSurface> s = [];
+        int id = 0;
+        AuthoredSurface F(Vector3f[] v, ColorRgba c, AuthoredSurfaceKind? kind = null, int texture = 0) => new($"f{id++}", v, c, new AuthoredMaterial(99, texture)) { Kind = kind };
+        for (int j = 0; j < 10; j++)
+            for (int i = 0; i < 10; i++)
+            {
+                float x = 1000 + 64 * i, y = 1000 + 64 * j;
+                // Anticlockwise seen from above (the front is up).
+                s.Add(F([new(x, y, 500), new(x + 64, y, 500), new(x + 64, y + 64, 500), new(x, y + 64, 500)], (i + j) % 2 == 0 ? new(40, 160, 40) : new(150, 120, 60), texture: (i + j) % 2));
+            }
+        // A wall along y = 1640 facing south (-y): anticlockwise seen from the south.
+        for (int i = 0; i < 10; i++)
+        {
+            float x = 1000 + 64 * i;
+            s.Add(F([new(x + 64, 1640, 500), new(x, 1640, 500), new(x, 1640, 700), new(x + 64, 1640, 700)], new(120, 120, 130), texture: 2));
+        }
+        // A ramp east of the floor, up 160 over 320.
+        s.Add(F([new(1640, 1000, 500), new(1960, 1000, 660), new(1960, 1128, 660), new(1640, 1128, 500)], new(150, 120, 60), texture: 1));
+        // A pond (water) south of the floor.
+        s.Add(F([new(1000, 800, 480), new(1256, 800, 480), new(1256, 1000, 480), new(1000, 1000, 480)], new(40, 80, 200), AuthoredSurfaceKind.Water, 3));
+        // A slab far away (its own sector).
+        s.Add(F([new(5000, 5000, 900), new(5128, 5000, 900), new(5128, 5128, 900), new(5000, 5128, 900)], new(150, 120, 60), texture: 1));
+        return SceneDocument.New("Synthetic ground") with { Surfaces = s, Spawn = new(1320, 1320, 520), Heading = 64 };
+    }
+
+    private static Spyro2TerrainCompileResult CompileScene(SceneDocument scene, Spyro2TerrainCompileOptions? options = null, int? room = 400_000, bool water = false) =>
+        Spyro2TerrainCompiler.Compile(Level, Synthetic.Entry(water), scene, options ?? new(), room, new HashSet<int> { 77 });
+
+    private static void Compile()
+    {
+        var scene = Scene();
+        var r = CompileScene(scene);
+        var ground = r.Ground;
+        Check(ground.Level == 1 && ground.Faces == scene.Surfaces.Count && ground.Sectors.Length > 0 && ground.Collision.Length > 0, "compile: every face compiled");
+        Check(ground.Against.Length == 64, "compile: names the level's terrain it was made against");
+        // Read the built terrain back with the game's layout.
+        var file = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry()), "Synthetic"), ground), "Synthetic");
+        Check(file.Sectors.Count == r.Report.Sectors && r.Report.Sectors >= 2, "compile: sectors read back");
+        Check(file.Sectors.Sum(x => x.NearFaces.Length) == scene.Surfaces.Count, "compile: near faces read back");
+        Check(file.Sectors.All(x => x.NearVertices.Length <= 128 && x.FarVertices.Length <= 128 && x.FarColours.Length <= 128 && x.FarWords <= 255 && x.NearFaces.Length <= 255),
+            "compile: every sector within the game's limits (corners, far budget, faces)");
+        Check(file.Sectors.All(x => x.FarFaces.Length > 0), "compile: every sector has a distant mesh");
+        // Face numbers for the close-up pass run from 1 without gaps.
+        var starts = file.Sectors.Select(x => (Start: BinaryPrimitives.ReadUInt16LittleEndian(x.Header.AsSpan(12)), Count: x.NearFaces.Length)).OrderBy(x => x.Start).ToList();
+        Check(starts[0].Start == 1 && starts.Zip(starts.Skip(1)).All(p => p.First.Start + p.First.Count == p.Second.Start), "compile: face numbers 1.. without gaps");
+        // Every corner unpacks to the scene's place; spheres hold their corners.
+        var corners = scene.Surfaces.SelectMany(x => x.Vertices).ToHashSet();
+        Check(file.Sectors.All(x => Enumerable.Range(0, x.NearVertices.Length).All(v => corners.Contains(x.Near(v)))), "compile: corners where the scene has them");
+        Check(file.Sectors.All(x => Enumerable.Range(0, x.NearVertices.Length).All(v => Spyro2TerrainWriter.Dot(Spyro2TerrainWriter.Sub(x.Near(v), new(x.CentreX, x.CentreY, x.CentreZ)), Spyro2TerrainWriter.Sub(x.Near(v), new(x.CentreX, x.CentreY, x.CentreZ))) <= x.Radius * x.Radius)),
+            "compile: bounding spheres hold their corners");
+        // Textures: floors on the level's floor texture (0), walls on its wall texture (1).
+        var floorFace = file.Sectors.SelectMany(x => Enumerable.Range(0, x.NearFaces.Length).Select(f => (x, f))).First(p => p.x.Near(p.x.FaceVertices(p.f)[0]).Z == 500 && p.x.Near(p.x.FaceVertices(p.f)[2]).Z == 500);
+        Check(floorFace.x.FaceTexture(floorFace.f) == 0, "compile: a floor gets the level's floor texture");
+        var wallFace = file.Sectors.SelectMany(x => Enumerable.Range(0, x.NearFaces.Length).Select(f => (x, f))).First(p => p.x.Near(p.x.FaceVertices(p.f)[0]).Y == 1640 && p.x.Near(p.x.FaceVertices(p.f)[2]).Y == 1640);
+        Check(wallFace.x.FaceTexture(wallFace.f) == 1, "compile: a wall gets the level's wall texture");
+        // Collision: a floor under the middle of every floor quad, floors clockwise from above, all filed.
+        var col = file.Collision;
+        Check(col.Count == r.Report.Triangles && col.Count >= 2 * scene.Surfaces.Count, "compile: collision triangles (two per quad, the ramp and wall cut to 255 units)");
+        bool floors = true;
+        for (int j = 0; j < 10; j++) for (int i = 0; i < 10; i++) floors &= Under(col, 1032 + 64 * i, 1032 + 64 * j, 500);
+        Check(floors, "compile: collision under the middle of every floor tile");
+        Check(Under(col, 1800, 1064, 580), "compile: collision on the ramp's middle at its height");
+        bool clockwise = Enumerable.Range(0, col.Count).All(i => { var (a, b, c, _) = col.Triangle(i); float n = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X); return n <= 0; });
+        Check(clockwise, "compile: every collision triangle clockwise from above (floors) or upright");
+        var filed = Spyro2TerrainWriter.CellLists(col).SelectMany(c => c.Triangles).ToHashSet();
+        Check(filed.Count == col.Count, "compile: every triangle filed in the lookup");
+        Check(col.SectorBytes.Length == col.Count && col.SectorBytes.All(b => b < file.Sectors.Count), "compile: every triangle names its sector");
+        // Water in a level without water: plain ground, said so.
+        Check(col.Kinds.Length == 0 && Enumerable.Range(0, col.Count).All(i => !col.Triangle(i).Water) && r.Report.Notes.Any(n => n.Contains("not made with water")), "compile: water becomes plain ground where the level has none, said so");
+        // A level with swimmable water: the pond keeps its water bit.
+        var wet = CompileScene(scene, water: true);
+        var wetCol = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry(true)), "Synthetic"), wet.Ground), "Synthetic").Collision;
+        var wetTris = Enumerable.Range(0, wetCol.Count).Where(i => wetCol.Triangle(i).Water).Select(i => wetCol.Triangle(i)).ToList();
+        Check(wetTris.Count >= 2 && wetTris.All(t => t.A.Z == 480 && t.B.Z == 480 && t.C.Z == 480 && t.A.Y <= 1000 && t.B.Y <= 1000 && t.C.Y <= 1000), "compile: in a level with water the pond (and only it) is swimmable water");
+        Refused(() => CompileScene(scene, new Spyro2TerrainCompileOptions { PlainGroundForMissingKinds = false }), "not made with water", "compile: water refused when asked");
+        // Block 2: the tree decodes; from the start the floor's sectors are drawn.
+        var drawn = Spyro2Visibility.DrawnFrom(Spyro2Visibility.Decode(ground.Drawing.AsSpan(4)), new(1320, 1320, 520));
+        Check(drawn.Count >= 1 && Enumerable.Range(0, file.Sectors.Count).Where(s => file.Sectors[s].CentreX < 2000).All(drawn.Contains), "compile: from the start the floor's sectors are drawn");
+        // Block 5 empty, the level's colour word kept; block 3 as the level's (empty).
+        Check(file.Block5.Length == 0x1C && BinaryPrimitives.ReadInt32LittleEndian(file.Block5.AsSpan(12)) == 0 && file.Block3.Length == 4, "compile: block 5 without animated sectors, block 3 as the level's");
+        // The start: on the floor, Spyro's height above it.
+        Check(r.Start.X == 1320 && r.Start.Y == 1320 && MathF.Abs(r.Start.Z - (500 + Spyro2TerrainCompiler.SpyroHeight)) < 0.01f && r.Heading == 64, "compile: Spyro starts on the floor under the scene's spawn");
+        // The far mesh of a dense sector is made coarser to fit 255 words.
+        var dense = Enumerable.Range(0, 100).Select(k => new Vector3f(k % 10 * 16, k / 10 * 16, 0)).ToList();
+        List<(int[], bool)> grid = [];
+        for (int j = 0; j < 9; j++) for (int i = 0; i < 9; i++) grid.Add(([j * 10 + i, j * 10 + i + 1, (j + 1) * 10 + i + 1, (j + 1) * 10 + i], false));
+        var (fp, fc, ff) = Spyro2TerrainCompiler.FarMesh(dense, [.. dense.Select(_ => (100f, 100f, 100f))], grid);
+        Check(fp.Count + fc.Count + 2 * ff.Count <= 255 && ff.Count > 0 && fp.Count < 100, "compile: a dense distant mesh made coarser to fit the header's byte");
+    }
+
+    private static bool Under(Spyro2Collision col, float x, float y, float z)
+    {
+        for (int i = 0; i < col.Count; i++)
+        {
+            var (a, b, c, _) = col.Triangle(i);
+            float d = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
+            if (d == 0) continue;
+            float u = ((b.Y - c.Y) * (x - c.X) + (c.X - b.X) * (y - c.Y)) / d, v = ((c.Y - a.Y) * (x - c.X) + (a.X - c.X) * (y - c.Y)) / d, w = 1 - u - v;
+            if (u < -1e-4f || v < -1e-4f || w < -1e-4f) continue;
+            if (MathF.Abs(u * a.Z + v * b.Z + w * c.Z - z) <= 2) return true;
+        }
+        return false;
+    }
+
+    private static void Objects()
+    {
+        // The synthetic level places: 0 a gem on the floor's place (kept), 1 a gem off the new ground and 2 a creature far
+        // off (both moved onto the nearest open floor), 3 a lift of class 77 (moves ground: taken out, parked in a far
+        // corner cell of the object grid), 4 Spyro's marker (kept).
+        var r = CompileScene(Scene());
+        Check(!r.TakenOut.Contains(0) && !r.Moved.Any(m => m.Index == 0), "objects: a gem standing on the new floor stays");
+        Check(r.Moved.Any(m => m.Index == 1) && r.Moved.First(m => m.Index == 1).To.Z is >= 500 and <= 520, "objects: a gem no longer on ground is moved onto the floor");
+        Check(r.Moved.Any(m => m.Index == 2) && !r.TakenOut.Contains(2) && r.Moved.First(m => m.Index == 2).To.Z is 500 or 900, "objects: a creature no longer on ground is moved onto the nearest floor (the slab)");
+        var lift = r.Moved.FirstOrDefault(m => m.Index == 3);
+        Check(r.TakenOut.Contains(3) && lift.To.X is 256 or 16128 && lift.To.Z == 0, "objects: a ground mover is taken out and parked in a far corner cell");
+        Check(!r.TakenOut.Contains(4) && r.Moved.All(m => Distance(m.To, r.Start) >= 80 || m.Index == 3), "objects: the marker stays; nothing is put on Spyro's start");
+        Check(r.Report.ObjectsKept == 2 && r.Report.ObjectsMoved == 2 && r.Report.ObjectsTakenOut == 1, "objects: the report's counts");
+        var all = CompileScene(Scene(), new Spyro2TerrainCompileOptions { Objects = Spyro2ObjectsOnNewGround.ClearAll });
+        Check(all.TakenOut.Count == 4 && !all.TakenOut.Contains(4) && all.Moved.All(m => all.TakenOut.Contains(m.Index) && m.To.Z == 0), "objects: Clear all takes out (parks) all but the helpers");
+    }
+
+    private static float Distance(Vector3f a, Vector3f b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    private static void WriteAndEdits()
+    {
+        var r = CompileScene(Scene());
+        byte[] entry = Synthetic.Entry();
+        var subs = Spyro2LevelData.Subfile(entry, "x");
+        var w = Spyro2TerrainCompiler.Write(Level, entry, r.Ground, 400_000);
+        var newSubs = Spyro2LevelData.Subfile(w.Entry, "x");
+        int shift = newSubs[2].Offset - subs[2].Offset;
+        Check(shift >= 0 && shift % 0x800 == 0 && newSubs[3].Offset - subs[3].Offset == shift, "write: later sub-files move by whole sectors");
+        Check(w.Entry.AsSpan(newSubs[2].Offset, subs[2].Size).SequenceEqual(entry.AsSpan(subs[2].Offset, subs[2].Size)) &&
+              w.Entry.AsSpan(newSubs[3].Offset, subs[3].Size).SequenceEqual(entry.AsSpan(subs[3].Offset, subs[3].Size)), "write: models and objects kept byte for byte");
+        Check(BinaryPrimitives.ReadInt32LittleEndian(w.Entry.AsSpan(Spyro2Models.RegistrationOffsets)) == BinaryPrimitives.ReadInt32LittleEndian(entry.AsSpan(Spyro2Models.RegistrationOffsets)) + shift,
+            "write: the model registrations move with sub-file 2");
+        var data = Spyro2LevelData.Parse(Level, w.Entry);
+        Check(data.Sectors.Count == r.Report.Sectors && data.Collision.Count == r.Report.Triangles, "write: the reader reads the written level");
+        // The edits: ApplyTo, the JSON round trip, the level writer through NewGround.
+        var edits = new Spyro2Edits();
+        var le = edits.For(Level);
+        le.Terrain = new Spyro2TerrainEdits();
+        le.Terrain.Paint(0, 0, 1);
+        r.ApplyTo(le);
+        Check(le.NewGround == r.Ground && le.Terrain is null && le.Start is not null && le.Find(3)?.Removed == true && le.Find(1)?.Position is not null && le.Find(2)?.Position is not null, "edits: ApplyTo sets the ground, start, removals and moves, drops ground edits");
+        var back = Spyro2Edits.FromJson(edits.ToJson()).Find(1)!;
+        Check(back.NewGround is { } g && g.Sectors.AsSpan().SequenceEqual(r.Ground.Sectors) && g.Drawing.AsSpan().SequenceEqual(r.Ground.Drawing) && g.Collision.AsSpan().SequenceEqual(r.Ground.Collision) && g.Faces == r.Ground.Faces,
+            "edits: the new ground survives the edits file");
+        var lw = Spyro2LevelWriter.Apply(Level, entry, back, 400_000);
+        var lwData = Spyro2LevelData.Parse(Level, lw.Entry);
+        Check(lwData.Sectors.Count == r.Report.Sectors && lwData.Objects[3].Removed && !lwData.Objects[2].Removed && lw.MemoryGrowth >= w.MemoryGrowth && lw.MemoryRoom == 400_000,
+            "edits: the level writer writes the new ground then the object changes");
+        Check(MathF.Abs(lwData.Start.X - r.Start.X) < 0.1f && MathF.Abs(lwData.Start.Z - r.Start.Z) < 0.1f, "edits: the start written");
+        // Spyro's colours (game-wide edits) keep the level's new ground (Spyro2LookWriter.Find makes a new edits object).
+        Spyro2SpyroColours.Set(edits, "body", new ColorRgba(10, 200, 10));
+        Check(Spyro2LookWriter.Find(edits, Level)?.NewGround == le.NewGround, "edits: with Spyro recoloured the new ground still goes into the level");
+        le.NewGround = new Spyro2NewGround();
+        le.Tidy();
+        Check(le.NewGround is null, "edits: an empty new ground is tidied away");
+    }
+
+    private static void Refusals()
+    {
+        var scene = Scene();
+        Refused(() => CompileScene(scene with { Surfaces = [] }), "has no faces", "refused: an empty scene");
+        Refused(() => CompileScene(scene with { Surfaces = [new AuthoredSurface("x", [new(-50, 0, 0), new(10, 0, 0), new(10, 10, 0)], new(1, 2, 3), null)] }), "outside the game's space", "refused: a corner below zero");
+        Refused(() => CompileScene(scene, room: 1000), "has no memory for this ground", "refused: past the level's memory");
+        var r = CompileScene(scene);
+        Refused(() => Spyro2TerrainCompiler.Write(Spyro2Levels.All[2], Synthetic.Entry(), r.Ground, null), "was made for Glimmer", "refused: a ground made for another level");
+        Refused(() => r.ApplyTo(new Spyro2Edits().For(Spyro2Levels.All[3])), "was made for Glimmer", "refused: applying it to another level's edits");
+        // Faces that fall together at the game's steps are left out, said so.
+        var tiny = CompileScene(scene with { Surfaces = [.. scene.Surfaces, new AuthoredSurface("t", [new(1000.2f, 1000.1f, 500), new(1000.4f, 1000.2f, 500), new(1000.3f, 1000.4f, 500)], new(1, 2, 3), null)] });
+        Check(tiny.Report.Notes.Any(n => n.Contains("too small")) && tiny.Ground.Faces == scene.Surfaces.Count, "refused: a face too small for the game's steps is left out, said so");
+    }
+}
+
+/// <summary>A synthetic Spyro 2 level laid out as the game's: two textures (floors, walls), one flat sector, a
+/// collision floor with or without a pond of swimmable water, one ground kind (type 8), a sky, sub-file 3 with five
+/// objects (a gem on the floor, a gem and a creature far off, a lift of class 77, Spyro's marker) and the model
+/// registrations.</summary>
+internal static class Synthetic
+{
+    private sealed class W
+    {
+        private readonly MemoryStream _s = new();
+        public W I(params int[] words) { foreach (int x in words) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteInt32LittleEndian(b, x); _s.Write(b); } return this; }
+        public W U(params uint[] words) { foreach (uint x in words) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, x); _s.Write(b); } return this; }
+        public W H(params int[] halves) { foreach (int x in halves) { Span<byte> b = stackalloc byte[2]; BinaryPrimitives.WriteUInt16LittleEndian(b, (ushort)x); _s.Write(b); } return this; }
+        public W B(params byte[] bytes) { _s.Write(bytes); return this; }
+        public W Pad(int n) { _s.Write(new byte[n]); return this; }
+        public byte[] Bytes => _s.ToArray();
+        public int Length => (int)_s.Length;
+    }
+
+    private static byte[] Block(byte[] body) => new W().I(4 + body.Length).B(body).Bytes;
+
+    public static byte[] Terrain(byte[] entry) { var s = Spyro2LevelData.Subfile(entry, "x")[1]; return entry.AsSpan(s.Offset, s.Size).ToArray(); }
+
+    public static byte[] Entry(bool water = false)
+    {
+        // Two textures; texture memory painted so texture 0 is green and texture 1 grey (their pictures' averages).
+        var textures = new W().I(2);
+        textures.B(0, 0, 0, 0, 31, 31, 0x08, 0).B(0, 0, 0, 0, 31, 31, 0x08, 0).B(0, 0, 0, 0, 15, 15, 0x08, 0).B(16, 0, 0, 0, 31, 15, 0x08, 0).B(0, 16, 0, 0, 15, 31, 0x08, 0).B(16, 16, 0, 0, 31, 31, 0x08, 0);
+        textures.B(32, 0, 0, 0, 63, 31, 0x08, 0).B(32, 0, 0, 0, 63, 31, 0x08, 0).B(32, 0, 0, 0, 47, 15, 0x08, 0).B(48, 0, 0, 0, 63, 15, 0x08, 0).B(32, 16, 0, 0, 47, 31, 0x08, 0).B(48, 16, 0, 0, 63, 31, 0x08, 0);
+        // One sector: a 4 x 1 strip of floor (texture 0) and an upright face (texture 1), far mesh of one triangle.
+        var s = new W();
+        s.H(1100, 1100, 300, 500, 1000, 1000, 1, 500);
+        s.B(3, 1, 1, 0, 6, 1, 2, 3 + 1 + 2).U(0xFFFFFFFF);
+        s.U(0, (uint)(200 << 21), (uint)(200 << 10)).B(90, 90, 90, 0).U((uint)(0 << 10 | 1 << 17 | 2 << 24 | 0 << 3), 0);
+        // Near: corners (0,0) (200,0) (200,200) (0,200) at z 500, and (0,0,600) (200,0,600) for the wall.
+        s.U(0, (uint)(200 << 21), (uint)(200 << 21 | 200 << 10), (uint)(200 << 10), 50, (uint)(200 << 21 | 50));
+        s.B(128, 128, 128, 0).B(100, 100, 100, 0);
+        s.B(0, 1, 2, 3).B(0, 0, 0, 0).U(0).B(0, 0).H(0);
+        s.B(1, 0, 4, 5).B(0, 0, 0, 0).U(0).B(1, 0).H(0);
+        var sectors = new W().I(4).I(1).I(12).B(s.Bytes);
+        var kinds = new W().I(1).I(8).I(8);
+        // Collision: the floor (two triangles), with water a pond of two flat water triangles (100,000+ square units).
+        List<(Vector3f A, Vector3f B, Vector3f C, bool Water)> floor = [(new(1000, 1000, 500), new(1200, 1200, 500), new(1200, 1000, 500), false), (new(1000, 1000, 500), new(1000, 1200, 500), new(1200, 1200, 500), false)];
+        if (water)
+            foreach (int y in new[] { 2000, 2255 })
+            {
+                floor.Add((new(2000, y, 480), new(2255, y + 255, 480), new(2255, y, 480), true));
+                floor.Add((new(2000, y, 480), new(2000, y + 255, 480), new(2255, y + 255, 480), true));
+            }
+        var tris = new W();
+        foreach (var (a, b, c, wet) in floor)
+        {
+            int x0 = (int)a.X, y0 = (int)a.Y, z0 = (int)a.Z;
+            tris.U((uint)x0 | ((uint)((int)b.X - x0) & 511) << 14 | ((uint)((int)c.X - x0) & 511) << 23,
+                (uint)y0 | ((uint)((int)b.Y - y0) & 511) << 14 | ((uint)((int)c.Y - y0) & 511) << 23, (uint)z0 | (wet ? 0x4000u : 0));
+        }
+        // The lookup (as the game's): z, y, x segments; every triangle is in the cells x = 3..10 of row y 3..10, z 1..2:
+        // here one z and one y segment each holding the x cells its triangles touch (all lie in x cells 3-10, y 3-10).
+        var lists = new SortedDictionary<(int Y, int X), List<int>>();
+        for (int i = floor.Count - 1; i >= 0; i--)
+        {
+            var (a, b, c, _) = floor[i];
+            for (int y = (int)Math.Min(a.Y, Math.Min(b.Y, c.Y)) / 256; y <= (int)Math.Max(a.Y, Math.Max(b.Y, c.Y)) / 256; y++)
+                for (int x = (int)Math.Min(a.X, Math.Min(b.X, c.X)) / 256; x <= (int)Math.Max(a.X, Math.Max(b.X, c.X)) / 256; x++)
+                { if (!lists.TryGetValue((y, x), out var l)) lists[(y, x)] = l = []; l.Add(i); }
+        }
+        var bw = new W();
+        var groups = new Dictionary<(int, int), int>();
+        foreach (var (key, list) in lists) { groups[key] = bw.Length / 2; for (int k = 0; k < list.Count; k++) bw.H(list[k] | (k == 0 ? 0x8000 : 0)); }
+        bw.H(0x8000);
+        if (bw.Length % 4 != 0) bw.H(0);
+        int maxY = lists.Keys.Max(k => k.Y), maxX = lists.Keys.Max(k => k.X);
+        // z segment: length 2 (z cells 0, 1: the floors at 480-500 lie in cell 1), y segment, then one x segment per row.
+        var tw = new W();
+        int zAt = 0, yAt = 2 + 2 * 2, xAt0 = yAt + 2 + 2 * (maxY + 1);
+        tw.H(2, 0xFFFF, yAt);
+        var yRow = new List<int>();
+        int xAt = xAt0;
+        for (int y = 0; y <= maxY; y++) { if (lists.Keys.Any(k => k.Y == y)) { yRow.Add(xAt); xAt += 2 + 2 * (maxX + 1); } else yRow.Add(0xFFFF); }
+        tw.H(maxY + 1); foreach (int v in yRow) tw.H(v);
+        for (int y = 0; y <= maxY; y++)
+        {
+            if (!lists.Keys.Any(k => k.Y == y)) continue;
+            tw.H(maxX + 1);
+            for (int x = 0; x <= maxX; x++) tw.H(groups.TryGetValue((y, x), out int g) ? g : 0xFFFF);
+        }
+        if (tw.Length % 4 != 0) tw.H(0);
+        byte[] tree = tw.Bytes, blocks = bw.Bytes;
+        int treeAt = 0x24, cellsAt = treeAt + tree.Length, trisAt = cellsAt + blocks.Length, kindsAt = trisAt + 12 * floor.Count, sectorsAt = kindsAt;
+        var col = new W().I(floor.Count, 0, floor.Count, treeAt, cellsAt, trisAt, kindsAt, sectorsAt, 0).B(tree).B(blocks).B(tris.Bytes).B(new byte[(floor.Count + 3) & ~3]);
+        var sky = new W().U(0x00302010).I(1).I(12).Pad(12).B(1, 1).Pad(2).B(0, 0, 0, 0).U(0).U(0);
+        var terrain = new W().B(Block(textures.Bytes)).B(Block(sectors.Bytes)).I(8).U(0xFFFFFFFF).I(4).B(Block(kinds.Bytes))
+            .B(Block(new W().I(0x10, 0x14, 0, 0x0080C0C0, 0, 0).Bytes)).I(0x100, 0x100, 0x500).B(Block(col.Bytes)).B(Block(sky.Bytes)).I(0x0A0B0C0D);
+        // Sub-file 3: the start, blocks 0-7 empty, block 8 five objects, blocks 9 and 10 empty, no fix-ups.
+        var logic = new W().I(1100 * 16, 1100 * 16, 530 * 16).B(0, 0, 64, 0).Pad(0x2C - 16);
+        for (int b = 0; b < 8; b++) logic.I(8, 0);
+        var objects = new W().I(5);
+        foreach (var (cls, x, y, z, gems) in new[] { (1, 1320, 1320, 510, 5), (1, 1300, 3000, 300, 2), (300, 7100, 7000, 300, 255), (77, 1100, 1100, 600, 255), (3, 1100, 1100, 530, 255) })
+        {
+            byte[] r = new byte[Spyro2Object.RecordBytes];
+            BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x0C), x * 16); BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x10), y * 16); BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x14), z * 16);
+            BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(0x36), (ushort)cls); r[0x50] = (byte)gems;
+            objects.B(r);
+        }
+        logic.B(Block(objects.Pad(Spyro2Object.RecordBytes).Bytes)).I(8, 0).I(8, 0).I(0).I(0);
+        var models = new W().I(0).I(1).Pad(0x3C).I(-1);
+        byte[] vram = new byte[0x80000];
+        // Texture 0's picture (x 0-31 of page 8 at x 512: offset 0) green, texture 1's (x 32-63) grey: 16-bit colours.
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 64; x++)
+                BinaryPrimitives.WriteUInt16LittleEndian(vram.AsSpan((y * 512 + x / 2) * 2), (ushort)0);
+        byte[][] subs = [vram, terrain.Bytes, models.Bytes, logic.Bytes];
+        var entry = new W();
+        int at = 0x800;
+        foreach (var sub in subs) { int size = (sub.Length + 0x7FF) & ~0x7FF; entry.I(at, size); at += size; }
+        entry.Pad(0x40 - entry.Length);
+        int modelsAt = 0x800 + ((subs[0].Length + 0x7FF) & ~0x7FF) + ((subs[1].Length + 0x7FF) & ~0x7FF);
+        entry.I(modelsAt, modelsAt + 4, modelsAt + models.Length - 4).Pad(0x140 - 0x40 - 12).H(0, 201, 0);
+        entry.Pad(0x800 - entry.Length);
+        foreach (var sub in subs) { entry.B(sub); entry.Pad(((sub.Length + 0x7FF) & ~0x7FF) - sub.Length); }
+        return entry.Bytes;
+    }
+}

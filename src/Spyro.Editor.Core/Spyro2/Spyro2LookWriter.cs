@@ -27,7 +27,8 @@ public static class Spyro2LookWriter
         return new Spyro2LevelEdits
         {
             Level = level.Index, LevelName = own?.LevelName ?? level.Name, Objects = own?.Objects ?? [], Added = own?.Added ?? [], Start = own?.Start,
-            Look = new Spyro2LookEdits { Name = own?.Look?.Name, Song = own?.Look?.Song, SkyFrom = own?.Look?.SkyFrom, Game = game },
+            Terrain = own?.Terrain, Imported = own?.Imported, NewGround = own?.NewGround,
+            Look =new Spyro2LookEdits { Name = own?.Look?.Name, Song = own?.Look?.Song, SkyFrom = own?.Look?.SkyFrom, Game = game },
         };
     }
 

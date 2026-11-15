@@ -60,8 +60,11 @@ public static class Spyro2LevelWriter
         string name = level.Name;
         if (edits is not null && edits.Level != level.Index) throw new InvalidDataException($"These edits belong to {Spyro2Levels.All[Math.Clamp(edits.Level, 0, Spyro2Levels.Count - 1)].Name}, not {name}.");
         // The ground first (sub-file 1; sub-files 2 and 3 follow it): what it grows by comes off the memory room.
-        var ground = Spyro2TerrainWriter.Apply(level, entry, edits?.Terrain, memoryRoom);
+        var ground = edits?.NewGround is { IsEmpty: false } fresh ? Spyro2TerrainCompiler.Write(level, entry, fresh, memoryRoom) : Spyro2TerrainWriter.Apply(level, entry, edits?.Terrain, memoryRoom);
         entry = ground.Entry;
+        // The result reports the room before the ground (with the growth of ground and objects beside it), as the brought
+        // objects' writer takes room minus growth.
+        int? roomBefore = memoryRoom;
         if (memoryRoom is { } beforeGround) memoryRoom = beforeGround - ground.MemoryGrowth;
         var subs = Spyro2LevelData.Subfile(entry, name);
         var (logicAt, logicSize) = subs[3];
@@ -74,7 +77,7 @@ public static class Spyro2LevelWriter
         var records = Enumerable.Range(0, count).Select(i => logic.AsSpan(objectsAt + 8 + i * Spyro2Object.RecordBytes, Spyro2Object.RecordBytes).ToArray()).ToList();
         int releaseGems = records.Sum(GemsOf);
         if (edits is null || edits.IsEmpty || (edits.Start is null && edits.Added.Count == 0 && edits.Objects.All(o => o.IsEmpty)))
-            return new(level, entry, count, 0, 0, releaseGems, releaseGems, file.DynamicSlots, ground.MemoryGrowth, memoryRoom ?? 0);
+            return new(level, entry, count, 0, 0, releaseGems, releaseGems, file.DynamicSlots, ground.MemoryGrowth, roomBefore ?? 0);
 
         // Placed objects: changes in place.
         if (edits.Objects.Where(c => !c.IsEmpty).GroupBy(c => c.Index).FirstOrDefault(g => g.Count() > 1) is { } twice)
@@ -211,7 +214,7 @@ public static class Spyro2LevelWriter
         entry.AsSpan(0, logicAt).CopyTo(result);
         newLogic.CopyTo(result, logicAt);
         W32(result, 8 * 3 + 4, newLogic.Length);
-        return new(level, result, count, added.Count, removed, gems, releaseGems, rebuilt.DynamicSlots, growth + ground.MemoryGrowth, memoryRoom ?? 0);
+        return new(level, result, count, added.Count, removed, gems, releaseGems, rebuilt.DynamicSlots, growth + ground.MemoryGrowth, roomBefore ?? 0);
     }
 
     private static int Class(byte[] r) => BinaryPrimitives.ReadUInt16LittleEndian(r.AsSpan(0x36));
