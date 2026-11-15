@@ -198,6 +198,11 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
     /// <summary>Faces Spyro collides with that are not drawn (invisible walls, deadly pit floors); null: none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<AuthoredCollisionFace>? CollisionFaces { get; init; }
+    /// <summary>The game whose level this scene shows read-only ("Spyro 2: Ripto's Rage!"); null for a level of this
+    /// editor. Such a view keeps its game's own faces (up to <see cref="MaxViewSurfaces"/>, more than a built level holds)
+    /// and is never compiled: Create BIN refuses it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ViewOnlyGame { get; init; }
     /// <summary>The ground kinds the level's drawn and collision-only faces use (null: solid ground).</summary>
     public IEnumerable<AuthoredSurfaceKind?> GroundKinds() => Surfaces.Select(s => s.Kind).Concat(CollisionFaces?.Select(c => c.Kind) ?? []);
     public LevelDefinition ResolveTarget(LevelCatalog catalog) => TargetBinding == null
@@ -351,10 +356,12 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
     /// <summary>The game keeps one cache byte per drawn face in a 0x1C00-byte table (index 0 unused); its own
     /// levels use up to 7,167 faces (Dark Passage).</summary>
     public const int MaxSurfaces = 7167;
+    /// <summary>The most faces a read-only view of another game's level holds (<see cref="ViewOnlyGame"/>).</summary>
+    public const int MaxViewSurfaces = 16384;
     public void Validate()
     {
         if (SchemaVersion != 1 || !Guid.TryParseExact(Id,"N",out _) || string.IsNullOrWhiteSpace(Name) ||
-            Surfaces.Count > MaxSurfaces || Objects.Count > 256 || Heading is < 0 or > 255 ||
+            Surfaces.Count > (ViewOnlyGame == null ? MaxSurfaces : MaxViewSurfaces) || Objects.Count > 256 || Heading is < 0 or > 255 ||
             !TextTargetCatalog.IsSafeReplacement(Name,19))
             throw new InvalidDataException("Fresh scene document identity, surfaces or settings are invalid.");
         Ledger.Validate();

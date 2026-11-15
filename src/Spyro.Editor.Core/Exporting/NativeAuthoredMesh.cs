@@ -30,6 +30,7 @@ internal static class NativeAuthoredMesh
         IEnumerable<(Vector3f A, Vector3f B, Vector3f C, AuthoredSurfaceKind Kind)>? collisionOnly = null)
     {
         document.Validate();
+        if (document.ViewOnlyGame is { } game) throw new InvalidDataException($"{document.Name} is a view of a {game} level; it cannot be built.");
         List<Triangle> triangles = [];
         foreach (var s in document.Surfaces)
         {

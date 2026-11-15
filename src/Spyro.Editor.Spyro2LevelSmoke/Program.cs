@@ -7,6 +7,7 @@ using Spyro.Editor.Core.Spyro2;
 static int Fail(string message) { Console.WriteLine("FAILED: " + message); return 1; }
 
 if (args.Length == 1 && args[0] == "--source-free") return SourceFree.Run();
+if (args.Length is 2 or 3 && args[0] == "--disc") return DiscBacked.Run(args[1], args.Length == 3 ? args[2] : null);
 if (args.Length == 2 && args[0] == "--survey")
 {
     var disc = new Spyro2Disc(args[1]);
