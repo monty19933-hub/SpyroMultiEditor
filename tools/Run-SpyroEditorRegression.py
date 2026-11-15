@@ -243,6 +243,11 @@ CORE_CASES = (
     # code followed, the brought code run on a test CPU (each class to its own code once, jump tables, the spawn wrapper,
     # two source levels chained), model faces, texture room, sounds, the edits file, a whole bring loaded as the game would.
     ("Spyro2ObjectSmoke", "SPYRO2_OBJECTS_FREE_OK checks=80"),
+    # New Level from Spyro 2 (a Spyro 2 level's ground as a Spyro the Dragon level) on synthetic Spyro 2 levels (no disc):
+    # names, ground kinds, moving ranges, a whole import (Spyro 2's collision: drawn-only faces, undrawn walls and their
+    # winding, a flat half of a quad; water, lava, deadly sinking ground; start where Spyro 2 starts), a trench start with
+    # a landing pad, halves, refusals.
+    ("Spyro2LevelImportSmoke", "SPYRO2_IMPORT_FREE_OK checks=41"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),
@@ -327,6 +332,7 @@ CASE_ARGUMENTS = {
     "Spyro2LookSmoke": ["--source-free"],
     "Spyro2TerrainSmoke": ["--source-free"],
     "Spyro2ObjectSmoke": ["--source-free"],
+    "Spyro2LevelImportSmoke": ["--source-free"],
     "SurfaceLayoutSmoke": ["--source-free"],
 }
 # Additional modes retain their own arguments/markers without replacing the

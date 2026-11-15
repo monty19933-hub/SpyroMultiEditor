@@ -258,6 +258,9 @@ public static class LevelFill
                 if (v.Length < 3 || s.NoCollision) continue;
                 for (int t = 1; t + 1 < v.Length; t++) Add(v[0], v[t], v[t + 1], s.Kind == null, s.TwoSided ? 0 : s.FrontReversed ? -1 : 1);
             }
+            // Undrawn floors Spyro stands on too (an imported level's collision where nothing is drawn); hazard ones are not plain.
+            foreach (var f in scene.CollisionFaces ?? [])
+                for (int t = 1; t + 1 < f.Vertices.Length; t++) Add(f.Vertices[0], f.Vertices[t], f.Vertices[t + 1], f.Kind == null, 0);
             foreach (var list in _cells.Values) list.Sort((a, b) => a.Z.CompareTo(b.Z));
         }
         /// <summary><paramref name="side"/>: 1 the front is the anticlockwise side, -1 the clockwise side, 0 both
