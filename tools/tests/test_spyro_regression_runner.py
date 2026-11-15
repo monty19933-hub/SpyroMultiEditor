@@ -61,7 +61,7 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_spyro2_look_smoke_registration(self):
         name = "Spyro2LookSmoke"
-        self.assertIn((name, "SPYRO2_LOOK_FREE_OK checks=67"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO2_LOOK_FREE_OK checks=85"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 

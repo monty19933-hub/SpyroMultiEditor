@@ -82,6 +82,7 @@ public static class Spyro2Export
             written.Add(new(level, r.PlacedObjects, r.AddedObjects, r.RemovedObjects, r.Gems, r.ReleaseGems, r.DynamicSlots,
                 r.MemoryGrowth, r.MemoryRoom, r.Entry.Length, disc.WadEntrySize(level.DataEntry)));
         }
+        foreach (var (index, bytes) in Spyro2LookWriter.OtherEntries(disc, edits)) replaced[index] = bytes;
 
         // The WAD: entries in order, each at the next 2,048-byte boundary (as the release lays them out). Only what
         // changes is written: the table sector when a size or place changes, then every entry from the first one that

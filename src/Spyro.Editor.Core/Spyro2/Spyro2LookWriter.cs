@@ -15,13 +15,43 @@ public static class Spyro2LookWriter
 {
     public const int ExecutableLba = 24;
 
-    /// <summary>The level's edits to write, or null when nothing of the level changes.</summary>
-    public static Spyro2LevelEdits? Find(Spyro2Edits edits, Spyro2Level level) => edits.Find(level.Index);
+    /// <summary>The level's edits to write, or null when nothing of the level changes. With game-wide edits (Spyro's
+    /// colours) every level is written: its own edits (or none) with the game's linked in.</summary>
+    public static Spyro2LevelEdits? Find(Spyro2Edits edits, Spyro2Level level)
+    {
+        var own = edits.Find(level.Index);
+        if (edits.WholeGame is not { IsEmpty: false } game) return own;
+        // Colours the editor cannot read are refused once, by Check and Build (OtherEntries), not once per level.
+        try { _ = Spyro2SpyroColours.Colours(game); }
+        catch (InvalidDataException) { return own; }
+        return new Spyro2LevelEdits
+        {
+            Level = level.Index, LevelName = own?.LevelName ?? level.Name, Objects = own?.Objects ?? [], Added = own?.Added ?? [], Start = own?.Start,
+            Look = new Spyro2LookEdits { Name = own?.Look?.Name, Song = own?.Look?.Song, SkyFrom = own?.Look?.SkyFrom, Game = game },
+        };
+    }
+
+    /// <summary>The other WAD entries the edits change (the cutscenes' Spyro colours), by entry number.</summary>
+    public static IReadOnlyDictionary<int, byte[]> OtherEntries(Spyro2Disc disc, Spyro2Edits edits)
+    {
+        Dictionary<int, byte[]> result = [];
+        var colours = Spyro2SpyroColours.Colours(edits.WholeGame);
+        if (colours.Count == 0) return result;
+        byte[] originals = Spyro2SpyroColours.ReleasePalettes(disc);
+        foreach (int index in Spyro2SpyroColours.FilmEntries)
+        {
+            byte[] entry = disc.WadEntry(index), recoloured = Spyro2SpyroColours.Apply(entry, originals, colours, $"the film in WAD entry {index}", copies: true);
+            if (!ReferenceEquals(recoloured, entry)) result[index] = recoloured;
+        }
+        return result;
+    }
 
     /// <summary>The level's data entry with its look edits written (its sky); the release's entry when it has none.</summary>
     public static byte[] Entry(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits? edits)
     {
+        var colours = Spyro2SpyroColours.Colours(edits?.Look?.Game);
         byte[] entry = Spyro2Levels.ReadEntry(disc, level);
+        if (colours.Count > 0) entry = Spyro2SpyroColours.Apply(entry, Spyro2SpyroColours.ReleasePalettes(disc), colours, level.Name);
         if (edits?.Look?.SkyFrom is not { } from) return entry;
         if (from is < 0 or >= Spyro2Levels.Count) throw new InvalidDataException($"{level.Name} is given the sky of level {from}, which Spyro 2 does not have.");
         if (from == level.Index) return entry;
@@ -52,8 +82,12 @@ public static class Spyro2LookWriter
     /// <summary>What the executable's edits would be refused with (empty: none).</summary>
     public static IReadOnlyList<string> Check(Spyro2Disc disc, Spyro2Edits edits)
     {
-        try { _ = Executable(disc.Executable(), edits); return []; }
-        catch (InvalidDataException e) { return [e.Message]; }
+        List<string> problems = [];
+        try { _ = Executable(disc.Executable(), edits); }
+        catch (InvalidDataException e) { problems.Add(e.Message); }
+        try { _ = OtherEntries(disc, edits); }
+        catch (InvalidDataException e) { problems.Add(e.Message); }
+        return problems.Distinct().ToList();
     }
 
     /// <summary>Writes the edited executable over SCUS_944.25's sectors of the image being built (only sectors that

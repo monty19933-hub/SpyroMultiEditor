@@ -233,8 +233,8 @@ CORE_CASES = (
     ("Spyro2LevelSmoke", "SPYRO2_LEVEL_FREE_OK checks=47"),
     # Spyro 2 Look and Game tabs (Core), no disc: level names (the game's font and widths, the two string pools, the
     # table), songs (the song table, the level bytes), skies (decoder, panorama, a level's sky replaced with its later
-    # files and model registrations moved), the edits file and its refusals.
-    ("Spyro2LookSmoke", "SPYRO2_LOOK_FREE_OK checks=67"),
+    # files and model registrations moved), Spyro's colours (parts of his 24 palettes), the edits file and its refusals.
+    ("Spyro2LookSmoke", "SPYRO2_LOOK_FREE_OK checks=85"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),

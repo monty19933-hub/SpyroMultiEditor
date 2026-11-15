@@ -145,6 +145,37 @@ internal static class LookDisc
         var refusals = Spyro2Export.Check(disc, big);
         Check(refusals.Count == 1 && refusals[0].Contains("Aquaria Towers has no memory for Fracture Hills' sky", StringComparison.Ordinal), "a sky too large for Aquaria Towers is refused: " + string.Join(" | ", refusals));
 
+        // Spyro's colours: the 24 palettes in every level and film, recoloured there only.
+        foreach (var level in levels)
+            Check(Spyro2SpyroColours.IsRelease(Spyro2SpyroColours.Read(Spyro2LevelData.Parse(level, entries[level.Index]).Vram)), $"{level.Name} holds Spyro's palettes");
+        foreach (int film in Spyro2SpyroColours.FilmEntries.Where(f => f != 95))
+            Check(Spyro2SpyroColours.IsRelease(Spyro2SpyroColours.Read(disc.WadEntry(film).AsSpan(0x800, Spyro2LevelData.VramBytes))), $"film entry {film} holds Spyro's palettes");
+        var paint = new Spyro2Edits();
+        Spyro2SpyroColours.Set(paint, "body", new(40, 200, 60));
+        Spyro2SpyroColours.Set(paint, "wingSkin", new(40, 90, 230));
+        Check(Spyro2Export.Check(disc, paint).Count == 0, "Spyro's colours pass the export check");
+        var films = Spyro2LookWriter.OtherEntries(disc, paint);
+        Check(films.Count == 12, "all eleven films and the title screen are recoloured");
+        foreach (var (index, bytes) in films)
+        {
+            byte[] before = disc.WadEntry(index);
+            int changedHere = Enumerable.Range(0, before.Length).Count(i => before[i] != bytes[i]);
+            int inMemory = Enumerable.Range(0x800, Spyro2LevelData.VramBytes).Count(i => before[i] != bytes[i]);
+            Check(bytes.Length == before.Length && changedHere == inMemory && changedHere > 50, $"film entry {index}: only its texture memory changes ({changedHere} bytes)");
+            Console.WriteLine($"  film entry {index}: {changedHere} bytes recoloured");
+        }
+        byte[] recolouredGlimmer = Spyro2LookWriter.Entry(disc, glimmer, Spyro2LookWriter.Find(paint, glimmer));
+        var diff = Enumerable.Range(0, entries[1].Length).Where(i => entries[1][i] != recolouredGlimmer[i]).ToList();
+        Check(recolouredGlimmer.Length == entries[1].Length && diff.Count > 100 && diff.All(i => Enumerable.Range(0, Spyro2SpyroColours.PaletteCount).Any(k => i >= 0x800 + Spyro2SpyroColours.VramOffset(k) && i < 0x800 + Spyro2SpyroColours.VramOffset(k) + 32)),
+            $"recolouring Spyro changes only his palettes in Glimmer ({diff.Count} bytes)");
+        Check(levels.All(l => Spyro2LookWriter.Find(paint, l) is { Look: not null }) && levels.All(l => Spyro2LookWriter.Find(new Spyro2Edits(), l) is null), "with Spyro's colours every level is written (without, none)");
+        var bad = new Spyro2Edits(); bad.EnsureWholeGame().SpyroColours = new() { ["body"] = "green" };
+        var badProblems = Spyro2Export.Check(disc, bad);
+        Check(badProblems.Count == 1 && badProblems[0].Contains("is not a colour", StringComparison.Ordinal), "a colour the editor cannot read is refused once: " + string.Join(" | ", badProblems));
+        var originalsColours = Spyro2SpyroColours.OriginalColours(Spyro2SpyroColours.Read(Spyro2LevelData.Parse(glimmer, entries[1]).Vram));
+        Console.WriteLine("  Spyro's parts: " + string.Join(", ", originalsColours.Select(p => $"{p.Key} {Spyro2SpyroColours.Format(p.Value)}")));
+        Check(originalsColours.Count == 9 && originalsColours["body"].B > originalsColours["body"].G && originalsColours["belly"].R > originalsColours["belly"].B, "his parts' colours: a purple body, a tan belly");
+
         Console.WriteLine(failures == 0 ? $"SPYRO2_LOOK_DISC_OK checks={checks}" : $"SPYRO2_LOOK_DISC_FAILED failures={failures} checks={checks}");
         return failures == 0 ? 0 : 1;
     }

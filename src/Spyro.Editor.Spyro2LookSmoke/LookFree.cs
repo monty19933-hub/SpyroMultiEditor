@@ -29,6 +29,7 @@ internal static class LookFree
             Music();
             Skies();
             Edits();
+            Colours();
             Console.WriteLine($"SPYRO2_LOOK_FREE_OK checks={_checks}");
             return 0;
         }
@@ -271,6 +272,47 @@ internal static class LookFree
         byte[] roomyLarger = Spyro2Sky.Replace(level, roomy, skyB);
         Check(Spyro2LevelData.Subfile(roomyLarger, level.Name)[1].Size == rs[1].Size && roomyLarger.Length == roomy.Length, "sky: a larger sky that fits the terrain file's zero room keeps the entry's size");
         Check(Refusal(() => Spyro2Sky.Replace(level, entry, [1, 2, 3, 4])).Contains("not a Spyro 2 sky", StringComparison.Ordinal), "sky: only a sky block replaces a sky");
+    }
+
+    private static void Colours()
+    {
+        Check(Spyro2SpyroColours.Parts.Select(p => p.Key).SequenceEqual(Spyro.Editor.Core.Exporting.NativeSpyroColours.Parts.Select(p => p.Key)), "colours: the same parts as Spyro the Dragon's (keys)");
+        Check(Spyro2SpyroColours.PaletteCount == 24 && Spyro2SpyroColours.Clut(0) == 0x407C && Spyro2SpyroColours.Clut(23) == 0x41BF && Spyro2SpyroColours.VramOffset(0) == (257 * 512 + 448) * 2, "colours: 24 palettes at VRAM (960-1023, 257-262)");
+        // Synthetic palettes: every colour a different purple-ish shade, colour 0 see-through.
+        byte[] palettes = new byte[24 * 32];
+        for (int k = 0; k < 24; k++)
+            for (int i = 1; i < 16; i++)
+                BinaryPrimitives.WriteUInt16LittleEndian(palettes.AsSpan(k * 32 + 2 * i), (ushort)((8 + i % 8) | (4 + k % 6) << 5 | (12 + i % 12) << 10));
+        var body = Spyro2SpyroColours.Recolour(palettes, new Dictionary<string, ColorRgba> { ["body"] = new(40, 200, 60) });
+        var wings = Spyro2SpyroColours.Recolour(palettes, new Dictionary<string, ColorRgba> { ["wingSkin"] = new(40, 90, 230) });
+        var changedBody = Enumerable.Range(0, 24 * 16).Where(n => BinaryPrimitives.ReadUInt16LittleEndian(body.AsSpan(2 * n)) != BinaryPrimitives.ReadUInt16LittleEndian(palettes.AsSpan(2 * n))).ToList();
+        var changedWings = Enumerable.Range(0, 24 * 16).Where(n => BinaryPrimitives.ReadUInt16LittleEndian(wings.AsSpan(2 * n)) != BinaryPrimitives.ReadUInt16LittleEndian(palettes.AsSpan(2 * n))).ToList();
+        Check(changedBody.Count == 100 && changedWings.Count == 75 && !changedBody.Intersect(changedWings).Any(), $"colours: body and wing skin are different colours of the palettes ({changedBody.Count}, {changedWings.Count}, {changedBody.Intersect(changedWings).Count()})");
+        Check(changedBody.All(n => n % 16 != 0) && changedWings.All(n => n % 16 != 0), "colours: colour 0 (see-through) never changes");
+        Check(!changedBody.Any(n => n / 16 is 17 or 18 or 20), "colours: the mouth's and the grey palettes are left alone");
+        var greens = changedBody.Select(n => BinaryPrimitives.ReadUInt16LittleEndian(body.AsSpan(2 * n))).ToList();
+        Check(greens.All(w => (w >> 5 & 31) >= (w & 31) && (w >> 5 & 31) >= (w >> 10 & 31)), "colours: a green body is green everywhere");
+        Check(Refusal(() => Spyro2SpyroColours.Recolour(palettes, new Dictionary<string, ColorRgba> { ["tail"] = new(1, 2, 3) })).Contains("no part called \"tail\"", StringComparison.Ordinal), "colours: an unknown part is refused");
+        Check(Spyro2SpyroColours.ParseColour("#28C83C") == new ColorRgba(0x28, 0xC8, 0x3C) && Spyro2SpyroColours.Format(new(1, 2, 255)) == "#0102FF", "colours: #RRGGBB both ways");
+        Check(Refusal(() => Spyro2SpyroColours.ParseColour("green")).Contains("is not a colour", StringComparison.Ordinal), "colours: a colour must be #RRGGBB");
+        Check(!Spyro2SpyroColours.IsRelease(palettes), "colours: synthetic palettes are not the release's");
+        byte[] entry = SyntheticEntry(SyntheticSky(0x00302010));
+        Check(Refusal(() => Spyro2SpyroColours.Apply(entry, palettes, new Dictionary<string, ColorRgba> { ["body"] = new(1, 2, 3) }, "Glimmer")).Contains("not the release's", StringComparison.Ordinal), "colours: palettes that are not the release's are refused");
+        Check(ReferenceEquals(Spyro2SpyroColours.Apply(entry, palettes, new Dictionary<string, ColorRgba>(), "Glimmer"), entry), "colours: no colours change nothing");
+        // In the edits: set, read back, cleared.
+        var edits = new Spyro2Edits();
+        Spyro2SpyroColours.Set(edits, "body", new(40, 200, 60));
+        Spyro2SpyroColours.Set(edits, "horns", new(230, 40, 40));
+        Check(!edits.IsEmpty && edits.WholeGame?.SpyroColours?["body"] == "#28C83C" && Spyro2SpyroColours.Colours(edits.WholeGame)["horns"] == new ColorRgba(230, 40, 40), "colours: kept in the whole-game edits");
+        string json = edits.ToJson();
+        Check(json.Contains("\"wholeGame\"", StringComparison.Ordinal) && Spyro2Edits.FromJson(json).WholeGame?.SpyroColours?.Count == 2, "colours: the file keeps them");
+        Check(Spyro2Levels.All.All(l => Spyro2LookWriter.Find(edits, l) is { Look: not null, Level: var n } && n == l.Index), "colours: every level is written when Spyro has colours");
+        Check(Refusal(() => Spyro2SpyroColours.Set(edits, "tail", new(1, 1, 1))).Contains("no part", StringComparison.Ordinal), "colours: setting an unknown part is refused");
+        Spyro2SpyroColours.Set(edits, "body", null);
+        Spyro2SpyroColours.Set(edits, "horns", null);
+        Check(edits.IsEmpty && edits.WholeGame is null && Spyro2LookWriter.Find(edits, Spyro2Levels.All[1]) is null, "colours: clearing every part leaves no change");
+        var bad = new Spyro2Edits(); bad.EnsureWholeGame().SpyroColours = new() { ["body"] = "green" };
+        Check(Refusal(() => Spyro2SpyroColours.Colours(bad.WholeGame)).Contains("is not a colour", StringComparison.Ordinal) && Spyro2LookWriter.Find(bad, Spyro2Levels.All[1]) is null, "colours: a colour that cannot be read is refused (not written per level)");
     }
 
     private static void Edits()

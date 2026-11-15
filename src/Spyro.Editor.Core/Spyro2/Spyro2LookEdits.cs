@@ -14,6 +14,8 @@ public sealed class Spyro2LookEdits
     public int? Song { get; set; }
     /// <summary>The level (index in the game's order) whose sky this level shows, with that sky's background colour.</summary>
     public int? SkyFrom { get; set; }
+    /// <summary>The whole game's edits, linked in by <see cref="Spyro2LookWriter.Find"/> for writing (not saved).</summary>
+    [JsonIgnore] internal Spyro2GameEdits? Game { get; set; }
 
     [JsonIgnore] public bool IsEmpty => Name is null && Song is null && SkyFrom is null;
 }
@@ -21,7 +23,7 @@ public sealed class Spyro2LookEdits
 /// <summary>Spyro 2 changes that apply to the whole game (the Game tab). Kept in <see cref="Spyro2Edits.WholeGame"/>.</summary>
 public sealed class Spyro2GameEdits
 {
-    /// <summary>Spyro's colours by part key, as "#RRGGBB"; a missing part keeps
+    /// <summary>Spyro's colours by part key (<see cref="Spyro2SpyroColours.Parts"/>), as "#RRGGBB"; a missing part keeps
     /// its colours.</summary>
     public Dictionary<string, string>? SpyroColours { get; set; }
 
