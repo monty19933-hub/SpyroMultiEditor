@@ -22,7 +22,9 @@ public sealed class Spyro2ImportedObject
 /// the level's placed objects and its copies, in this order.</summary>
 public sealed class Spyro2ImportEdits
 {
-    public List<Spyro2ImportedObject> Objects { get; set; } = [];
+    private List<Spyro2ImportedObject> _objects = [];
+    /// <summary>The brought objects (an edits file saying null reads as none).</summary>
+    public List<Spyro2ImportedObject> Objects { get => _objects; set => _objects = value ?? []; }
 
     [JsonIgnore] public bool IsEmpty => Objects.Count == 0;
 

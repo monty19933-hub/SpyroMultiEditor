@@ -205,6 +205,10 @@ internal static class DiscBacked
         Check(Spyro2Export.Check(disc, new Spyro2Edits { Levels = [gems] }).Any(p => p.Contains("410")), "a vase worth 10 brought into Glimmer puts its gems at 410: Create BIN says so");
         var controller = Glimmer((3, Spyro2LevelData.Read(disc, Spyro2Levels.All[3]).Objects.First(o => o.Class == 1031).Index, 4400, 2000));
         Check(Refused(Spyro2Levels.All[1], controller, "no behaviour"), "Colossus's level controller cannot travel");
+        var orb = Glimmer((0, 125, 4400, 2000));
+        Check(Spyro2Export.Preview(disc, Spyro2Levels.All[1], orb).Write.Imported!.Warnings.Any(w => w.Contains("Glimmer's orb 2")), "Summer Forest's orb 2 lying in the world can be Glimmer's orb 2");
+        var orb4 = Glimmer((0, 127, 4400, 2000));
+        Check(Refused(Spyro2Levels.All[1], orb4, "it is orb 4 of Summer Forest, and Glimmer has 3 orbs"), "Summer Forest's orb 4 cannot go to Glimmer, which has 3");
         var boar = Glimmer((15, 38, 4250, 2200));
         Check(Refused(Spyro2Levels.All[1], boar, "works together with object 32 of Scorch"), "Scorch's boar is refused: it works with the pen it starts in");
         var many = Glimmer((3, 45, 4387.5f, 1937.5f), (0, 26, 4400, 2175), (15, 15, 4531.25f, 2062.5f), (16, 3, 4250, 2200), (3, 3, 4300, 2300));

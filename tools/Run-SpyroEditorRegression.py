@@ -234,7 +234,7 @@ CORE_CASES = (
     # Spyro 2 objects from other levels on synthetic overlays and levels (no disc): the class switches read, a class's
     # code followed, the brought code run on a test CPU (each class to its own code once, jump tables, the spawn wrapper,
     # two source levels chained), model faces, texture room, sounds, the edits file, a whole bring loaded as the game would.
-    ("Spyro2ObjectSmoke", "SPYRO2_OBJECTS_FREE_OK checks=78"),
+    ("Spyro2ObjectSmoke", "SPYRO2_OBJECTS_FREE_OK checks=80"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),

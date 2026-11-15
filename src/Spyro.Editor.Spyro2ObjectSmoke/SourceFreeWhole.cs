@@ -187,6 +187,13 @@ internal static partial class SourceFree
         var far = new Spyro2ImportEdits();
         far.Add(colossus, 1, new Vector3f(20000, 1, 1), 0);
         Check(Refused(() => Spyro2ObjectImport.Apply(glimmer, bEntry, bOverlay, far, Source, [], 1 << 20), "outside the level"), "whole: a place outside the level is refused");
+        // Glimmer registering its own (different) model for 300 without code for it: Colossus's model replaces it, in its slot.
+        var withOwn = Entry(bvram, Bank(2), 2, [(100, StaticModel()), (300, StaticModel())], [(100, new byte[24], [])]);
+        var (replacedEntry, _, replacedReport) = Spyro2ObjectImport.Apply(glimmer, withOwn, bOverlay, imports, Source, [], 1 << 20);
+        var rregs = Spyro2Models.Registered(replacedEntry);
+        var rb = Spyro2SourceLevel.From(glimmer, replacedEntry, bOverlay);
+        Check(rregs.Select(r => r.Class).SequenceEqual([0, 100, 300, 301, 0]) && rb.Model(300)!.Value.Bytes.Length == AnimatedModel(0x0C, aclut, 16, 1).Length && replacedReport.Models.Contains(300),
+            "whole: a model of the destination's own for a class whose code comes from the source is replaced by the source's, in the same slot");
         var none = Spyro2ObjectImport.Apply(glimmer, bEntry, bOverlay, new Spyro2ImportEdits(), Source, [], 1 << 20);
         Check(none.Entry.SequenceEqual(bEntry) && none.Overlay.SequenceEqual(bOverlay), "whole: nothing brought, nothing changed");
     }

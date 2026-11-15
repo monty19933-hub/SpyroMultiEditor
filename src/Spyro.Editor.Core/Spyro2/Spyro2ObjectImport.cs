@@ -136,6 +136,9 @@ public static class Spyro2ObjectImport
 
         // Plan: whose code, whose models, whose spawn set-ups.
         Dictionary<int, Spyro2SourceLevel> code = [], models = [];
+        // Classes whose code comes from the source while the destination registers a different model for them: the
+        // source's model replaces it (the copied code steps the source model's animations).
+        HashSet<int> replaced = [];
         Dictionary<int, Spyro2SourceLevel> spawnSetups = [];
         List<(Spyro2ImportedObject Edit, Spyro2SourceLevel From, byte[] Record)> objects = [];
         Dictionary<int, Spyro2SourceLevel> loaded = [];
@@ -164,7 +167,12 @@ public static class Spyro2ObjectImport
             var c = Spyro2CodeReach.Analyse(a.Overlay, cls, withSpawn: false);
             if (c.Problems.Count > 0) throw new InvalidDataException($"{why} can't be brought into {dest}: {Name(cls)}'s behaviour in {a.Level.Name} can't be moved ({c.Problems[0]}).");
             code[cls] = a;
-            NeedModel(a, cls);
+            if (b.Registers(cls) && a.Registers(cls) && !b.Model(cls)!.Value.Bytes.AsSpan().SequenceEqual(a.Model(cls)!.Value.Bytes))
+            {
+                models[cls] = a;
+                replaced.Add(cls);
+            }
+            else NeedModel(a, cls);
             foreach (int s in c.Spawns) NeedSpawned(a, s, why);
             foreach (int y in c.BecomesClasses) NeedCode(a, y, why);
             foreach (int m in c.ModelReads) NeedModel(a, m);
@@ -317,7 +325,7 @@ public static class Spyro2ObjectImport
                 if (bytes[soundAt + k] != 0xFF) bytes[soundAt + k] = (byte)AddSound(a, bytes[soundAt + k], what);
             addedModels.Add((cls, bytes));
         }
-        if (regs.Count + addedModels.Count > Registrations)
+        if (regs.Count + addedModels.Count(m => !replaced.Contains(m.Class)) > Registrations)
             throw new InvalidDataException($"{dest} has no room for more kinds of objects: the game lists at most {Registrations - 2} object models per level and {dest} already has {endSlot - 1} (these need {addedModels.Count} more).");
 
         // Sub-file 2: models appended after the last one, then a non-zero word so the kept data ends after them.
@@ -385,6 +393,16 @@ public static class Spyro2ObjectImport
                 throw new InvalidDataException($"{what} can't be brought into {dest}: it works together with " +
                     string.Join(" and ", links.Select(l => $"object {l} of {a.Level.Name} ({Name(Class(a.Records[l]))})")) + ", which does not come with it, so in " + dest + " it would act on another object.");
             if (settings is not null) MoveCoordinates(settings, inner, (I32(source, 0x0C), I32(source, 0x10), I32(source, 0x14)), (x, y, z));
+            if (cls == OrbGiver && settings is not null && settings.Length >= start + 20)
+            {
+                int orb = BinaryPrimitives.ReadInt16LittleEndian(settings.AsSpan(start + 18));
+                int mask = executable.Length > OrbMaskOffset + level.Index ? executable[OrbMaskOffset + level.Index] : 0;
+                int count = System.Numerics.BitOperations.PopCount((uint)mask);
+                if (orb is < 0 or > 7 || (mask >> orb & 1) == 0)
+                    throw new InvalidDataException($"{what} can't be brought into {dest}: it is orb {orb + 1} of {a.Level.Name}, and {dest} has " +
+                        (count == 0 ? "no orbs" : $"{count} orb{(count == 1 ? "" : "s")}") + "; the game counts each level's orbs against its own number of them (64 in all), so an orb with another number would never let the level be finished.");
+                warnings.Add($"The orb brought into {dest} from {a.Level.Name} counts as {dest}'s orb {orb + 1}: whichever of the two Spyro gets first counts; the other then gives nothing more.");
+            }
             foreign.Add((r, settings, start, inner));
             index++;
         }
@@ -405,8 +423,9 @@ public static class Spyro2ObjectImport
         // Registrations: existing ones move with sub-file 2; the new ones go before the end slot.
         int shift = o2 - subs[2].Offset;
         var finalRegs = new List<(int Class, int Offset)>();
-        foreach (var r in regs.Take(endSlot)) finalRegs.Add((r.Class, r.EntryOffset + shift));
-        foreach (var (cls, off) in placedModels) finalRegs.Add((cls, o2 + off));
+        foreach (var r in regs.Take(endSlot))
+            finalRegs.Add((r.Class, replaced.Contains(r.Class) && r.Slot > 0 ? o2 + placedModels.First(m => m.Class == r.Class).Offset : r.EntryOffset + shift));
+        foreach (var (cls, off) in placedModels.Where(m => !replaced.Contains(m.Class))) finalRegs.Add((cls, o2 + off));
         finalRegs.Add((0, o2 + (addedModels.Count > 0 ? newModelEnd : modelEnd)));
         for (int i = 0; i < Registrations; i++)
         {
@@ -473,6 +492,10 @@ public static class Spyro2ObjectImport
     }
 
     public const uint ObjectArray = 0x80066F14;
+    /// <summary>Class 113: an orb giver (its settings' halfword +18 = the orb's number in the level; the executable keeps
+    /// each level's orbs as a bit mask in a byte table at 0x800648D4, 64 orbs in all).</summary>
+    public const int OrbGiver = 113;
+    public const int OrbMaskOffset = 0x550D4;
     /// <summary>How close (world units, x and y) an object named in another's settings must stand to count as its partner.</summary>
     public const int LinkReach = 512;
 

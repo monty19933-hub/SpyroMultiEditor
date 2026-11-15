@@ -156,5 +156,7 @@ internal static partial class SourceFree
         // An edits file of the earlier editor (no "imported") still reads.
         var old = Spyro2Edits.FromJson("{\"version\":1,\"levels\":[{\"level\":1,\"objects\":[{\"index\":5,\"removed\":true}]}]}");
         Check(old.Find(1) is { Imported: null } l && !l.IsEmpty, "edits: an earlier edits file reads with nothing brought");
+        var nulls = Spyro2Edits.FromJson("{\"version\":1,\"levels\":[{\"level\":1,\"imported\":{\"objects\":null}}]}");
+        Check(nulls.Levels[0].Imported is { IsEmpty: true } && nulls.Levels[0].IsEmpty, "edits: a list of brought objects written as null reads as empty");
     }
 }
