@@ -68,6 +68,8 @@ public static class Spyro2LevelWriter
             return new(level, entry, count, 0, 0, releaseGems, releaseGems, file.DynamicSlots, 0, memoryRoom ?? 0);
 
         // Placed objects: changes in place.
+        if (edits.Objects.Where(c => !c.IsEmpty).GroupBy(c => c.Index).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            throw new InvalidDataException($"The edits list object {twice.Key} in {name} twice.");
         int removed = 0;
         foreach (var change in edits.Objects.Where(c => !c.IsEmpty))
         {

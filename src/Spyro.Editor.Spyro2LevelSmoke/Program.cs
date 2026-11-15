@@ -47,6 +47,17 @@ if (args.Length is 4 or 5 && args[0] == "--build")
     Console.WriteLine($"wrote {result.BinPath} ({result.SectorsWritten} sectors), WAD {result.ReleaseWadBytes} -> {result.WadBytes}, room left {result.WadRoomSectors} sectors");
     return 0;
 }
+if (args.Length == 3 && args[0] == "--doorways")
+{
+    // --doorways SPYRO2.bin level: centres of the level's doorway (ground kind 6) collision triangles, by portal number
+    var data = Spyro2LevelData.Read(new Spyro2Disc(args[1]), Spyro2Levels.Find(args[2]));
+    foreach (var group in data.Collision.Where(t => t.Kind >= 0 && t.Kind < data.GroundKinds.Count && data.GroundKinds[t.Kind].Type == 6).GroupBy(t => data.GroundKinds[t.Kind].Parameters.FirstOrDefault()))
+    {
+        var c = group.Select(t => new Spyro.Editor.Core.Primitives.Vector3f((t.A.X + t.B.X + t.C.X) / 3, (t.A.Y + t.B.Y + t.C.Y) / 3, (t.A.Z + t.B.Z + t.C.Z) / 3)).ToList();
+        Console.WriteLine($"portal {group.Key}: {group.Count()} triangles, centre (world) {c.Average(v => v.X) * 16:0} {c.Average(v => v.Y) * 16:0} {c.Average(v => v.Z) * 16:0}");
+    }
+    return 0;
+}
 if (args.Length == 2 && args[0] == "--write-disc") return WriteChecks.Disc(args[1]);
 if (args.Length == 1 && args[0] == "--write-free") return WriteChecks.Free();
 return Fail("usage: --source-free | --write-free | --disc SPYRO2.bin | --write-disc SPYRO2.bin | --survey SPYRO2.bin | --build SPYRO2.bin edits.json out.bin");

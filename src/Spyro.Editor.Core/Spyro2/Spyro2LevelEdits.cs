@@ -109,6 +109,9 @@ public sealed class Spyro2LevelEdits
 public sealed class Spyro2Edits
 {
     public const string FileName = "spyro2-edits.json";
+
+    /// <summary>Where the editor keeps the edits in a workspace: _local/spyro2/spyro2-edits.json.</summary>
+    public static string WorkspacePath(string workspaceRoot) => Path.Combine(workspaceRoot, "_local", "spyro2", FileName);
     public const int CurrentVersion = 1;
     public static readonly int[] GemValues = [1, 2, 5, 10, 25];
 

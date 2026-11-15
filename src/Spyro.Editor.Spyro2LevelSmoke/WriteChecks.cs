@@ -295,6 +295,7 @@ internal static class WriteChecks
         Spyro2LevelWriter.Apply(level, entry, E(e => e.Move(0, new Vector3f(16383.9f, 16383.9f, 16383.9f))), null);
         Check(true, "limits: the far corner of the grid is allowed");
         Refused(() => Spyro2LevelWriter.Apply(level, entry, new Spyro2LevelEdits { Level = 2 }, null), "belong to Idol Springs", "limits: another level's edits");
+        Refused(() => Spyro2LevelWriter.Apply(level, entry, new Spyro2LevelEdits { Level = 1, Objects = [new() { Index = 0, Removed = true }, new() { Index = 0, Heading = 3 }] }, null), "object 0 in Glimmer twice", "limits: one object listed twice");
         // Gems and gem holders only among the first 255 objects; others only up to 255 unless the release goes higher.
         byte[] full = Entry(254);
         Check(Spyro2LevelData.Parse(level, full).Objects.Count == 254, "limits: a level of 254 objects");
