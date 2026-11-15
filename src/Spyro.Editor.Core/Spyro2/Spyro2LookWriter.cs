@@ -24,9 +24,12 @@ public static class Spyro2LookWriter
         // Colours the editor cannot read are refused once, by Check and Build (OtherEntries), not once per level.
         try { _ = Spyro2SpyroColours.Colours(game); }
         catch (InvalidDataException) { return own; }
+        // Every part of the level's own edits comes along (ground and objects from other levels too): only the look gains the
+        // game's colours.
         return new Spyro2LevelEdits
         {
             Level = level.Index, LevelName = own?.LevelName ?? level.Name, Objects = own?.Objects ?? [], Added = own?.Added ?? [], Start = own?.Start,
+            Terrain = own?.Terrain, Imported = own?.Imported,
             Look = new Spyro2LookEdits { Name = own?.Look?.Name, Song = own?.Look?.Song, SkyFrom = own?.Look?.SkyFrom, Game = game },
         };
     }

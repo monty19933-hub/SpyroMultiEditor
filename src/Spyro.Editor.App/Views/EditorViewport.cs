@@ -605,13 +605,31 @@ public sealed partial class EditorViewport : Control
         _authoredSkyColor=color is { } c?Color.FromRgb(c.R,c.G,c.B):null;InvalidateVisual();
     }
     private readonly Dictionary<string,Bitmap> _authoredTerrainTextureImages = new(StringComparer.Ordinal);
+    /// <summary>One picture per file, shared by every face that shows it (a level's faces share a few dozen pictures).</summary>
+    private readonly Dictionary<string,Bitmap> _authoredTerrainPictures = new(StringComparer.Ordinal);
     public void SetAuthoredTerrainTextureFiles(IReadOnlyDictionary<string,string>? files)
     {
-        foreach(var image in _authoredTerrainTextureImages.Values) image.Dispose();
+        foreach(var image in _authoredTerrainPictures.Values) image.Dispose();
+        _authoredTerrainPictures.Clear();
         _authoredTerrainTextureImages.Clear();
         if(files != null) foreach(var (face,path) in files)
-            if(File.Exists(path)) _authoredTerrainTextureImages[face] = new Bitmap(path);
+            if(AuthoredTerrainPicture(path) is { } picture) _authoredTerrainTextureImages[face] = picture;
         InvalidateVisual();
+    }
+
+    /// <summary>Shows one face with another picture (painting), keeping the others.</summary>
+    public void SetAuthoredTerrainTextureFile(string face, string path)
+    {
+        if(AuthoredTerrainPicture(path) is { } picture) { _authoredTerrainTextureImages[face] = picture; InvalidateVisual(); }
+    }
+
+    private Bitmap? AuthoredTerrainPicture(string path)
+    {
+        if(_authoredTerrainPictures.TryGetValue(path, out var known)) return known;
+        if(!File.Exists(path)) return null;
+        var picture = new Bitmap(path);
+        _authoredTerrainPictures[path] = picture;
+        return picture;
     }
 
     public void SetTerrainTextureImageFiles(

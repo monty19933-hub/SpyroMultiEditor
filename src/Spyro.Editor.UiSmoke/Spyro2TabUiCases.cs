@@ -324,6 +324,38 @@ internal static class Spyro2TabUiCases
                         .GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(string), typeof(bool)])!.Invoke([lookBin, false]);
                     Check(Spyro.Editor.Core.Spyro2.Spyro2Names.Read(lookDisc.Executable())[1] == "Shimmer Hollow", "The made game calls Glimmer Shimmer Hollow.");
                     File.Delete(lookBin);
+
+                    // Ground: a tile near Spyro's start raised, the ground brushed up, a tile painted; built and read back.
+                    tabs.SelectedIndex = 0; Pump();
+                    Wait(() => window.Spyro2MapForTesting != null, 120);
+                    var map = window.Spyro2MapForTesting!;
+                    var startRow = window.Spyro2RowsForTesting.Single(r => r.Kind == "start");
+                    var shownScene = window.Spyro2ShownForTesting!.Scene;
+                    var tile = view.Geometry!.Polygons.Where(p => map.Contains(shownScene.Surfaces[p.SectorIndex].Id) && map.HasGround(shownScene.Surfaces[p.SectorIndex].Id))
+                        .OrderBy(p => Math.Pow(p.Points.Average(q => q.X) - startRow.Position.X, 2) + Math.Pow(p.Points.Average(q => q.Y) - startRow.Position.Y, 2)).First();
+                    float before = tile.ZValues.Average();
+                    window.MoveSpyro2Tile(tile, 0, 0, 48); Pump();
+                    var terrain = window.Spyro2EditsForTesting.Find(1)!.Terrain!;
+                    Check(terrain.Vertices.Count >= 3 && Math.Abs(tile.ZValues.Average() - (before + 48)) < 2, $"Shift-dragging a tile raises it in the view and records its corners ({terrain.Vertices.Count} points, {before:0} → {tile.ZValues.Average():0}).");
+                    int raisedPoints = terrain.Vertices.Count;
+                    var c = tile.Points.Aggregate((a, b) => new Spyro.Editor.Core.Primitives.Vector2f(a.X + b.X, a.Y + b.Y));
+                    window.BrushSpyro2Ground(c.X / tile.Points.Count + 600, c.Y / tile.Points.Count, TerrainBrushAction.Raise, 1); Pump();
+                    Check(terrain.Vertices.Count > raisedPoints, $"The Raise brush moves the ground under it ({terrain.Vertices.Count - raisedPoints} more points).");
+                    var chip = window.GetLogicalDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First(b => b.Name?.StartsWith("Spyro2Texture_") == true);
+                    chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+                    window.PaintSpyro2Tile(tile); Pump();
+                    Check(terrain.Paints.Count == 1 && terrain.Paints[0].Texture == int.Parse(chip.Name!["Spyro2Texture_".Length..]), "Painting a tile records its new texture.");
+                    if (shots != null) Snapshot(window, Path.Combine(shots, "spyro2-ground-tab.png"));
+                    var groundBuild = window.CreateSpyro2BinAsync(); Wait(() => groundBuild.IsCompleted, 900);
+                    Console.WriteLine("built with ground: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    string groundBin = Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin");
+                    var groundDisc = (Spyro.Editor.Core.Spyro2.Spyro2Disc)typeof(Spyro.Editor.Core.Spyro2.Spyro2Disc)
+                        .GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(string), typeof(bool)])!.Invoke([groundBin, false]);
+                    var madeMap = Spyro.Editor.Core.Spyro2.Spyro2TerrainMap.FromEntry(glimmer, groundDisc.WadEntry(glimmer.DataEntry));
+                    var probe = terrain.Vertices[0];
+                    foreach (var v in terrain.Vertices.Take(1)) Console.WriteLine($"probe s{v.Sector} v{v.Vertex}: edit {v.Position}, release {map.Position(v.Sector, v.Vertex)}, made {madeMap.Position(v.Sector, v.Vertex)}");
+                    Check(Math.Abs(madeMap.Position(probe.Sector, probe.Vertex).Z - probe.Position.Z) <= 2, "The made game holds the raised ground.");
+                    File.Delete(groundBin);
                 }
             }
 

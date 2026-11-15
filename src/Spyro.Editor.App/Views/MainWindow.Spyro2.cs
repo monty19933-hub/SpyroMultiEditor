@@ -30,7 +30,7 @@ public sealed record Spyro2ObjectRow(int Index, int Class, string Name, string K
 /// <summary>A Spyro 2 level ready to show: its terrain as a scene (each surface's material carries its picture file),
 /// its objects, its sky colour and a line about it.</summary>
 public sealed record Spyro2LevelShown(SceneDocument Scene, IReadOnlyList<Spyro2ObjectRow> Objects, ColorRgba? Sky, string Summary,
-    Vector3f Start = default, int StartHeading = 0);
+    Vector3f Start = default, int StartHeading = 0, IReadOnlyDictionary<int, string>? Textures = null);
 
 /// <summary>Where the Spyro 2 panel gets the game from (the user's Spyro 2 disc).</summary>
 public interface ISpyro2Source
@@ -182,7 +182,7 @@ public partial class MainWindow
         _spyro2Viewport.ObjectHint = "Click an object to select it  ·  drag to move  ·  Delete removes  ·  ⌘C ⌘V copies";
         _spyro2Viewport.EmptyHeading = "Spyro 2: Ripto's Rage!";
         _spyro2Viewport.EmptyMessage = "Choose a level in Your game on the left.";
-        _spyro2Viewport.SelectionChanged += (_, e) => Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowSpyro2Selection(e.Moby));
+        _spyro2Viewport.SelectionChanged += (_, e) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (e.Terrain != null) ShowSpyro2Tile(e.Terrain); else ShowSpyro2Selection(e.Moby); });
         // Objects: drag, turn, Delete, copy and paste. The ground is not changed in Spyro 2 yet.
         _spyro2Viewport.MobyMoveRequested += (_, e) => MoveSpyro2Object(e.Moby, e.Dx, e.Dy, e.Dz);
         _spyro2Viewport.MobyRotateRequested += (_, e) => TurnSpyro2Object(e.Moby, e.YawByte);
@@ -196,8 +196,13 @@ public partial class MainWindow
             if (_spyro2Clipboard is { } row && _spyro2Rows.Contains(row)) CopySpyro2Object(row);
             else if (_spyro2Clipboard != null) _spyro2Status.Text = "Copy an object of this level first (⌘C).";
         };
-        void NotYet(object? _, EventArgs __) => _spyro2Status.Text = "Changing Spyro 2's ground comes later; its objects can be moved, turned, copied and removed.";
-        _spyro2Viewport.TerrainEditRequested += NotYet; _spyro2Viewport.TerrainBrushRequested += NotYet; _spyro2Viewport.TerrainMoveRequested += NotYet;
+        // The ground (on the Ground tab): tiles, corners, brushes, painting.
+        _spyro2Viewport.TerrainMoveRequested += (_, e) => MoveSpyro2Tile(e.Terrain, e.Dx, e.Dy, e.Dz);
+        _spyro2Viewport.TerrainPointMoveRequested += (_, e) => MoveSpyro2Corner(e.Terrain, e.PointIndex, e.Dx, e.Dy, e.Dz);
+        _spyro2Viewport.TerrainBrushRequested += (_, e) => BrushSpyro2Ground(e.BrushCenter.X, e.BrushCenter.Y, e.Action, e.StrengthScale);
+        _spyro2Viewport.TerrainTexturePaintRequested += (_, e) => PaintSpyro2Tile(e.Terrain);
+        _spyro2Viewport.TerrainTexturePaintCanceled += (_, _) => { _spyro2PaintTexture = null; _spyro2Viewport.TerrainTexturePaintMode = false; RefreshSpyro2Panels(); };
+        _spyro2Viewport.TerrainEditRequested += (_, e) => ShowSpyro2Tile(e.Terrain);
         body.Children.Add(_spyro2Viewport);
         body.Children.Add(Splitter(3));
         var sidebar = BuildSpyro2Sidebar();
@@ -409,7 +414,7 @@ public partial class MainWindow
         _spyro2LookPanel = new StackPanel { Name = "Spyro2LookPanel", Spacing = 8 };
         _spyro2LinksPanel = new StackPanel { Name = "Spyro2LinksPanel", Spacing = 8 };
         _spyro2GamePanel = new StackPanel { Name = "Spyro2GamePanel", Spacing = 8 };
-        var tabs = new TabControl
+        var tabs = _spyro2Tabs = new TabControl
         {
             Name = "Spyro2WorkspaceTabs",
             ItemsSource = new[]
@@ -418,6 +423,13 @@ public partial class MainWindow
                 Tab("Links", _spyro2LinksPanel), Tab("Game", _spyro2GamePanel),
             },
             SelectedIndex = 1
+        };
+        // The Ground tab turns the view to the ground (tiles, brushes, painting); the others to objects.
+        tabs.SelectionChanged += (_, _) =>
+        {
+            bool ground = tabs.SelectedIndex == 0;
+            _spyro2Viewport.TerrainFocusMode = ground;
+            if (!ground) { _spyro2Viewport.TerrainBrushAction = TerrainBrushAction.Off; _spyro2Viewport.TerrainTexturePaintMode = false; _spyro2PaintTexture = null; }
         };
         Grid.SetRow(tabs, 1);
         layout.Children.Add(tabs);
@@ -438,7 +450,6 @@ public partial class MainWindow
         Foreground = new SolidColorBrush(muted ? ModernMutedInk : ModernInk)
     };
 
-    private const string Spyro2EditingLater = "Spyro 2's ground can't be changed yet; its objects can (Objects tab and the view).";
 
     /// <summary>The five tabs' contents for the open level.</summary>
     private void RefreshSpyro2Panels()
@@ -451,7 +462,7 @@ public partial class MainWindow
         _spyro2GroundPanel.Children.Add(ModernSectionHeading("This level's ground"));
         _spyro2GroundPanel.Children.Add(shown == null ? Spyro2Line("Open a level to see its ground.", true)
             : Spyro2Line($"{shown.Scene.Surfaces.Count:N0} faces in {shown.Scene.Surfaces.Where(s => s.Material != null).Select(s => s.Material).Distinct().Count():N0} textures."));
-        _spyro2GroundPanel.Children.Add(Spyro2Line(Spyro2EditingLater, true));
+        AddSpyro2GroundControls(_spyro2GroundPanel);
 
         // Objects: how many of each kind, then every object (click one to find it in the view).
         _spyro2ObjectsPanel.Children.Add(ModernSectionHeading("Objects in this level"));
@@ -627,6 +638,7 @@ public partial class MainWindow
         _spyro2Viewport.SetAuthoredTerrainTextureFiles(faces);
         _spyro2Viewport.ResetView();
         ShowSpyro2Sky();
+        LoadSpyro2Ground();
         _spyro2LevelTitle.Text = _spyro2Source?.Disc != null ? Spyro2NameOf(level) : level.Name;
         var changes = CurrentSpyro2Edits();
         _spyro2Status.Text = $"{level.Name}: {shown.Scene.Surfaces.Count:N0} faces, {shown.Objects.Count:N0} objects" +
