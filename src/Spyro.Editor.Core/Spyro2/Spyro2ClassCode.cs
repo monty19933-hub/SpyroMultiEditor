@@ -8,7 +8,12 @@ public sealed record Spyro2JumpTable(uint Jr, uint Table, int Count);
 
 /// <summary>A hi/lo address pair in copied code: the lui, the instructions that complete the address from its
 /// register, and the full address each forms.</summary>
-public sealed record Spyro2AddressPair(uint Lui, IReadOnlyList<(uint At, uint Address)> Uses);
+public sealed record Spyro2AddressPair(uint Lui, IReadOnlyList<(uint At, uint Address)> Uses)
+{
+    /// <summary>True when the register is set again (or is the assembler temporary, used once) before the code leaves
+    /// the straight run that was searched: then no use was missed.</summary>
+    public bool Closed { get; init; } = true;
+}
 
 /// <summary>What a class's code in one level reaches and needs. <see cref="Code"/>: every instruction address of the
 /// source overlay its update case (and spawn case, when <see cref="SpawnCode"/> is asked for) runs, the shared
@@ -224,16 +229,20 @@ public static class Spyro2CodeReach
             uint hi = (uint)UniversalMips.Imm(w) << 16;
             List<(uint, uint)> uses = [];
             int branches = 0;
-            bool stopAfterSlot = false, inSlot = false;
+            bool stopAfterSlot = false, inSlot = false, closed = false;
             for (uint b = a + 4; b < a + 4 * 48 && code.Contains(b); b += 4)
             {
                 uint v = o.Word(b);
                 int op = UniversalMips.Op(v);
                 if (UniversalMips.Rs(v) == r && (op is 9 or 13 || UniversalMips.IsLoad(v) || UniversalMips.IsStore(v) || op is 50 or 58))
+                {
                     uses.Add((b, op == 13 ? hi | (uint)UniversalMips.Imm(v) : (uint)(hi + UniversalMips.SImm(v))));
+                    // The compiler uses the assembler temporary for one access only.
+                    if (r == 1) { closed = true; break; }
+                }
                 // addu r, r, x keeps the high part (an index added to a table address).
                 bool keeps = op == 0 && UniversalMips.Fn(v) is 0x20 or 0x21 && UniversalMips.Rd(v) == r && (UniversalMips.Rs(v) == r || UniversalMips.Rt(v) == r);
-                if (Writes(v, r) && !keeps) break;
+                if (Writes(v, r) && !keeps) { closed = true; break; }
                 if (inSlot && stopAfterSlot) break;
                 inSlot = false;
                 if (UniversalMips.IsBranch(v) && !UniversalMips.IsJal(v) && !UniversalMips.IsJalr(v) && !(op == 1 && UniversalMips.Rt(v) is 16 or 17))
@@ -242,7 +251,7 @@ public static class Spyro2CodeReach
                     if (++branches > 1 || UniversalMips.IsUnconditionalBranch(v) || op == 2 || UniversalMips.IsJr(v)) stopAfterSlot = true;
                 }
             }
-            pairs.Add(new(a, uses));
+            pairs.Add(new(a, uses) { Closed = closed });
         }
         return pairs;
     }
@@ -345,6 +354,8 @@ public static class Spyro2CodeReach
                     problems.Add($"code at 0x{at:X8} points into the middle of the level's program (0x{address:X8})");
                 if (address >= o.End && address < 0x80200000 && address >= 0x80070000)
                     problems.Add($"code at 0x{at:X8} points straight into the level's own data (0x{address:X8})");
+                if (!p.Closed && (o.Contains(address) || address == Spyro2Overlay.SpawnGlobal))
+                    problems.Add($"an address set at 0x{p.Lui:X8} is used further on than the editor can follow");
             }
         foreach (uint a in code.Order())
         {
