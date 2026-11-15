@@ -231,6 +231,10 @@ CORE_CASES = (
     # Spyro 2: Ripto's Rage! reader on a synthetic level entry: textures, sectors, ground kinds, collision, sky, start,
     # objects, model registrations, the view-only scene (Create BIN refuses it), the level list and the class catalog.
     ("Spyro2LevelSmoke", "SPYRO2_LEVEL_FREE_OK checks=47"),
+    # Spyro 2 ground on a synthetic level (no disc): the terrain codec byte for byte, the view map (faces, corners, seams),
+    # moves (collision and far meshes follow, sectors re-packed, triangles cut and re-filed), paints, water and kinds,
+    # brushes, the edits file, refusals, the level writer with ground and objects.
+    ("Spyro2TerrainSmoke", "SPYRO2_TERRAIN_FREE_OK checks=104"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),
@@ -312,6 +316,7 @@ CASE_ARGUMENTS = {
     "UnusedLevel65MusicOwnershipClosureSmoke": ["--source-free-music-selection"],
     "YearOfTheDragonImportSmoke": ["--source-free"],
     "Spyro2LevelSmoke": ["--source-free"],
+    "Spyro2TerrainSmoke": ["--source-free"],
     "SurfaceLayoutSmoke": ["--source-free"],
 }
 # Additional modes retain their own arguments/markers without replacing the
