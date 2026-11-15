@@ -58,7 +58,10 @@ public sealed class Spyro2LevelEdits
     /// <summary>The level's name, song and sky (the Look tab; <see cref="Spyro2LookEdits"/>).</summary>
     public Spyro2LookEdits? Look { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => Start is null && Added.Count == 0 && Objects.All(o => o.IsEmpty) && (Look is null || Look.IsEmpty);
+    /// <summary>The level's ground edits (<see cref="Spyro2TerrainEdits"/>; null: none).</summary>
+    public Spyro2TerrainEdits? Terrain { get; set; }
+
+    [JsonIgnore] public bool IsEmpty => Start is null && Added.Count == 0 && Objects.All(o => o.IsEmpty) && (Look is null || Look.IsEmpty) && (Terrain is null || Terrain.IsEmpty);
 
     /// <summary>The change record of a placed object (created when missing).</summary>
     public Spyro2ObjectChange Change(int index)
@@ -103,7 +106,7 @@ public sealed class Spyro2LevelEdits
     public void ResetStart() => Start = null;
 
     /// <summary>Drops empty change records (kept tidy before saving).</summary>
-    public void Tidy() { Objects.RemoveAll(o => o.IsEmpty); if (Look is { IsEmpty: true }) Look = null; }
+    public void Tidy() { Objects.RemoveAll(o => o.IsEmpty); if (Look is { IsEmpty: true }) Look = null; if (Terrain is { IsEmpty: true }) Terrain = null; }
 }
 
 /// <summary>All Spyro 2 levels' edits, as stored in one JSON file (<see cref="FileName"/>; the editor keeps it in the
