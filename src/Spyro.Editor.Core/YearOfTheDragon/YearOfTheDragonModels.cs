@@ -89,6 +89,15 @@ public sealed class YearOfTheDragonModels
 
     private static string Hash(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
 
+    /// <summary>A model block decoded with this reader's animated-model decoder (no sounds): Spyro 2 stores its animated
+    /// object models in the same layout and decodes their vertices with the same algorithm over its own 128-entry step
+    /// table (<paramref name="shift"/>).</summary>
+    internal static YearOfTheDragonModels FromBlock(byte[] models, byte[] vram, uint[] shift)
+    {
+        if (shift.Length != 128) throw new ArgumentException("The step table has 128 entries.", nameof(shift));
+        return new(models, vram, shift, [], []);
+    }
+
     private uint U32(int at) => BinaryPrimitives.ReadUInt32LittleEndian(_models.AsSpan(at));
     private int U16(int at) => BinaryPrimitives.ReadUInt16LittleEndian(_models.AsSpan(at));
     private short S16(int at) => BinaryPrimitives.ReadInt16LittleEndian(_models.AsSpan(at));

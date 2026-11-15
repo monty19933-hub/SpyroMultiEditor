@@ -130,53 +130,11 @@ public sealed class YearOfTheDragonLevelData
         if (vramFile.Length < VramBytes) throw new InvalidDataException($"{level.Name}'s texture memory is missing.");
         byte[] vram = vramFile.AsSpan(0, VramBytes).ToArray();
 
-        // Block 0: textures.
-        int textureBlock = Block(terrain, 0, level);
-        int textureCount = I32(terrain, 4);
-        if (textureCount is < 1 or > 128 || 8 + textureCount * TextureRecordBytes > textureBlock) throw new InvalidDataException($"{level.Name}'s texture list is malformed.");
-        List<YotdTerrainTexture> textures = [];
-        for (int t = 0; t < textureCount; t++)
-        {
-            var quads = new YotdTextureQuad[6];
-            for (int k = 0; k < 6; k++)
-            {
-                int at = 8 + t * TextureRecordBytes + k * 8;
-                quads[k] = new(terrain[at], terrain[at + 1], BinaryPrimitives.ReadUInt16LittleEndian(terrain.AsSpan(at + 2)), terrain[at + 4], terrain[at + 5], terrain[at + 6], terrain[at + 7]);
-            }
-            textures.Add(new(quads));
-        }
-
-        // Block 1: sectors.
-        int sectorBlock = textureBlock, sectorBytes = Block(terrain, sectorBlock, level);
-        int headerBytes = I32(terrain, sectorBlock + 4);
-        if (headerBytes < 4 || headerBytes % 4 != 0 || headerBytes > 0x100) throw new InvalidDataException($"{level.Name}'s sector list is malformed.");
-        int sectorCount = I32(terrain, sectorBlock + 4 + headerBytes);
-        if (sectorCount is < 1 or > 1024 || headerBytes + 4 + 4 * sectorCount > sectorBytes) throw new InvalidDataException($"{level.Name}'s sector list is malformed.");
-        var sectorAt = new int[sectorCount];
-        for (int s = 0; s < sectorCount; s++)
-        {
-            sectorAt[s] = sectorBlock + 4 + I32(terrain, sectorBlock + 8 + headerBytes + 4 * s);
-            if (sectorAt[s] < sectorBlock || sectorAt[s] + 0x1C > sectorBlock + sectorBytes) throw new InvalidDataException($"{level.Name}'s sector {s} lies outside its list.");
-        }
-        List<YotdSector> sectors = [];
-        for (int s = 0; s < sectorCount; s++)
-        {
-            int end = s + 1 < sectorCount ? sectorAt[s + 1] : sectorBlock + sectorBytes;
-            sectors.Add(DecodeSector(terrain, sectorAt[s], end, s, textureCount, level));
-        }
-
-        // Block 2: ground kinds.
-        int kindBlock = sectorBlock + sectorBytes, kindBytes = Block(terrain, kindBlock, level);
-        int kindCount = I32(terrain, kindBlock + 4);
-        if (kindCount is < 0 or > 63 || 8 + 4 * kindCount > kindBytes) throw new InvalidDataException($"{level.Name}'s ground kinds are malformed.");
-        List<YotdGroundKind> kinds = [];
-        for (int k = 0; k < kindCount; k++)
-        {
-            int start = kindBlock + 4 + I32(terrain, kindBlock + 8 + 4 * k);
-            int stop = k + 1 < kindCount ? kindBlock + 4 + I32(terrain, kindBlock + 12 + 4 * k) : kindBlock + kindBytes;
-            if (start < kindBlock + 8 || stop > kindBlock + kindBytes || stop < start + 4 || (stop - start) % 4 != 0) throw new InvalidDataException($"{level.Name}'s ground kind {k} is malformed.");
-            kinds.Add(new(I32(terrain, start), [.. Enumerable.Range(1, (stop - start) / 4 - 1).Select(w => I32(terrain, start + 4 * w))]));
-        }
+        // Block 0: textures; block 1: sectors; block 2: ground kinds.
+        var textures = ReadTextures(terrain, 0, level.Name, out int textureBlock);
+        var sectors = ReadSectors(terrain, textureBlock, textures.Count, level.Name, 0x100, out int sectorBytes);
+        int kindBlock = textureBlock + sectorBytes;
+        var kinds = ReadGroundKinds(terrain, kindBlock, level.Name, out int kindBytes);
 
         // Collision: sub-file 1 or 2.
         IReadOnlyList<YotdCollisionTriangle>? collision = null;
@@ -187,28 +145,93 @@ public sealed class YearOfTheDragonLevelData
         return new(level, vram, textures, sectors, kinds, collision, ReadObjects(Sub(3)), FindSky(terrain, kindBlock + kindBytes));
     }
 
+    /// <summary>The terrain texture block at <paramref name="at"/>: [length][count][count x 48-byte records]
+    /// (<paramref name="blockBytes"/>: its length). Spyro 2 stores the same block.</summary>
+    internal static List<YotdTerrainTexture> ReadTextures(byte[] terrain, int at, string name, out int blockBytes)
+    {
+        blockBytes = Block(terrain, at, name);
+        int textureCount = I32(terrain, at + 4);
+        if (textureCount is < 1 or > 128 || 8 + textureCount * TextureRecordBytes > blockBytes) throw new InvalidDataException($"{name}'s texture list is malformed.");
+        List<YotdTerrainTexture> textures = [];
+        for (int t = 0; t < textureCount; t++)
+        {
+            var quads = new YotdTextureQuad[6];
+            for (int k = 0; k < 6; k++)
+            {
+                int q = at + 8 + t * TextureRecordBytes + k * 8;
+                quads[k] = new(terrain[q], terrain[q + 1], BinaryPrimitives.ReadUInt16LittleEndian(terrain.AsSpan(q + 2)), terrain[q + 4], terrain[q + 5], terrain[q + 6], terrain[q + 7]);
+            }
+            textures.Add(new(quads));
+        }
+        return textures;
+    }
+
+    /// <summary>The sector block at <paramref name="sectorBlock"/> (header length H of at most
+    /// <paramref name="maxHeaderBytes"/>, H-4 more header bytes, the sector count, one offset per sector from the block's
+    /// second word; <paramref name="sectorBytes"/>: its length). Spyro 2 stores the same block (some of its levels
+    /// with longer headers).</summary>
+    internal static List<YotdSector> ReadSectors(byte[] terrain, int sectorBlock, int textureCount, string name, int maxHeaderBytes, out int sectorBytes)
+    {
+        sectorBytes = Block(terrain, sectorBlock, name);
+        int headerBytes = I32(terrain, sectorBlock + 4);
+        if (headerBytes < 4 || headerBytes % 4 != 0 || headerBytes > maxHeaderBytes) throw new InvalidDataException($"{name}'s sector list is malformed.");
+        int sectorCount = I32(terrain, sectorBlock + 4 + headerBytes);
+        if (sectorCount is < 1 or > 1024 || headerBytes + 4 + 4 * sectorCount > sectorBytes) throw new InvalidDataException($"{name}'s sector list is malformed.");
+        var sectorAt = new int[sectorCount];
+        for (int s = 0; s < sectorCount; s++)
+        {
+            sectorAt[s] = sectorBlock + 4 + I32(terrain, sectorBlock + 8 + headerBytes + 4 * s);
+            if (sectorAt[s] < sectorBlock || sectorAt[s] + 0x1C > sectorBlock + sectorBytes) throw new InvalidDataException($"{name}'s sector {s} lies outside its list.");
+        }
+        List<YotdSector> sectors = [];
+        for (int s = 0; s < sectorCount; s++)
+        {
+            int end = s + 1 < sectorCount ? sectorAt[s + 1] : sectorBlock + sectorBytes;
+            sectors.Add(DecodeSector(terrain, sectorAt[s], end, s, textureCount, name));
+        }
+        return sectors;
+    }
+
+    /// <summary>The ground-kind block at <paramref name="kindBlock"/>: [length][count][one offset per kind from the
+    /// block's second word][type and parameter words] (<paramref name="kindBytes"/>: its length).</summary>
+    internal static List<YotdGroundKind> ReadGroundKinds(byte[] terrain, int kindBlock, string name, out int kindBytes)
+    {
+        kindBytes = Block(terrain, kindBlock, name);
+        int kindCount = I32(terrain, kindBlock + 4);
+        if (kindCount is < 0 or > 63 || 8 + 4 * kindCount > kindBytes) throw new InvalidDataException($"{name}'s ground kinds are malformed.");
+        List<YotdGroundKind> kinds = [];
+        for (int k = 0; k < kindCount; k++)
+        {
+            int start = kindBlock + 4 + I32(terrain, kindBlock + 8 + 4 * k);
+            int stop = k + 1 < kindCount ? kindBlock + 4 + I32(terrain, kindBlock + 12 + 4 * k) : kindBlock + kindBytes;
+            if (start < kindBlock + 8 || stop > kindBlock + kindBytes || stop < start + 4 || (stop - start) % 4 != 0) throw new InvalidDataException($"{name}'s ground kind {k} is malformed.");
+            kinds.Add(new(I32(terrain, start), [.. Enumerable.Range(1, (stop - start) / 4 - 1).Select(w => I32(terrain, start + 4 * w))]));
+        }
+        return kinds;
+    }
+
     private static int I32(byte[] b, int at) => BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(at));
     private static uint U32(byte[] b, int at) => BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(at));
     private static int U16(byte[] b, int at) => BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(at));
 
     /// <summary>A length-prefixed block's length (checked to lie inside the file).</summary>
-    private static int Block(byte[] b, int at, YearOfTheDragonLevel level)
+    internal static int Block(byte[] b, int at, string name)
     {
-        if (at < 0 || at + 8 > b.Length) throw new InvalidDataException($"{level.Name}'s terrain file ends early.");
+        if (at < 0 || at + 8 > b.Length) throw new InvalidDataException($"{name}'s terrain file ends early.");
         int length = I32(b, at);
-        if (length < 8 || at + length > b.Length) throw new InvalidDataException($"{level.Name}'s terrain file is not laid out as the game's.");
+        if (length < 8 || at + length > b.Length) throw new InvalidDataException($"{name}'s terrain file is not laid out as the game's.");
         return length;
     }
 
-    private static YotdSector DecodeSector(byte[] b, int a, int end, int number, int textureCount, YearOfTheDragonLevel level)
+    private static YotdSector DecodeSector(byte[] b, int a, int end, int number, int textureCount, string name)
     {
         int flags = U16(b, a + 4), originY = U16(b, a + 8), originX = U16(b, a + 10), originZ = U16(b, a + 14);
         int fv = b[a + 0x10], fc = b[a + 0x11], ff = b[a + 0x12], nv = b[a + 0x14], nc = b[a + 0x15], nf = b[a + 0x16], ns = b[a + 0x17];
         int farWords = fv + fc + 2 * ff;
-        if (nf > 0 && ns != farWords) throw new InvalidDataException($"{level.Name}'s sector {number} is not laid out as the game's.");
-        if (a + 0x1C + 4 * (farWords + nv + 2 * nc + 4 * nf) > end) throw new InvalidDataException($"{level.Name}'s sector {number} overruns its list.");
+        if (nf > 0 && ns != farWords) throw new InvalidDataException($"{name}'s sector {number} is not laid out as the game's.");
+        if (a + 0x1C + 4 * (farWords + nv + 2 * nc + 4 * nf) > end) throw new InvalidDataException($"{name}'s sector {number} overruns its list.");
         int heightStep = (flags & FineHeights) != 0 ? 2 : 16;
-        var far = FarMesh(b, a, number, originX, originY, originZ, heightStep, fv, fc, ff, level);
+        var far = FarMesh(b, a, number, originX, originY, originZ, heightStep, fv, fc, ff, name);
         List<YotdNearFace> faces = [];
         if (nf > 0)
         {
@@ -226,10 +249,10 @@ public sealed class YearOfTheDragonLevelData
                 int[] vi = [b[d], b[d + 1], b[d + 2], b[d + 3]], ci = [b[d + 4], b[d + 5], b[d + 6], b[d + 7]];
                 int texture = b[d + 12] & 0x7F, faceFlags = b[d + 13];
                 bool triangle = vi[0] == vi[1];
-                if (vi.Any(k => k >= nv) || texture >= textureCount) throw new InvalidDataException($"{level.Name}'s sector {number} has a face outside its tables.");
+                if (vi.Any(k => k >= nv) || texture >= textureCount) throw new InvalidDataException($"{name}'s sector {number} has a face outside its tables.");
                 // The game repeats colour slot 1 where a triangle's first corner or an unused slot stands (s3level.near_faces).
                 int[] fix = [.. ci.Select((k, j) => k < nc && !(triangle && j == 0) ? k : ci[1])];
-                if (fix.Any(k => k >= nc)) throw new InvalidDataException($"{level.Name}'s sector {number} has a face colour outside its table.");
+                if (fix.Any(k => k >= nc)) throw new InvalidDataException($"{name}'s sector {number} has a face colour outside its table.");
                 faces.Add(new(number, [.. vi.Select(k => v[k])], [.. fix.Select(k => colours[k])], [.. fix.Select(k => colours[nc + k])], texture, faceFlags, triangle));
             }
         }
@@ -237,7 +260,7 @@ public sealed class YearOfTheDragonLevelData
     }
 
     /// <summary>A sector's far mesh in editor units in the scene's corner convention (see <see cref="YearOfTheDragonTerrain"/>).</summary>
-    private static AuthoredFarMesh? FarMesh(byte[] b, int a, int sector, int originX, int originY, int originZ, int heightStep, int vertices, int colours, int faces, YearOfTheDragonLevel level)
+    private static AuthoredFarMesh? FarMesh(byte[] b, int a, int sector, int originX, int originY, int originZ, int heightStep, int vertices, int colours, int faces, string name)
     {
         if (faces == 0 || vertices == 0 || colours == 0) return null;
         int at = a + 0x1C;
@@ -258,7 +281,7 @@ public sealed class YearOfTheDragonLevelData
             int[] order = vi[0] == vi[3] ? [0, 1, 2] : [0, 3, 1, 2];
             int[] corners = [.. order.Select(k => vi[k])], cols = [.. order.Select(k => ci[k])];
             if (corners.Any(k => k >= vertices) || cols.Any(k => k >= colours))
-                throw new InvalidDataException($"A far face of {level.Name}'s sector {sector} points outside its tables.");
+                throw new InvalidDataException($"A far face of {name}'s sector {sector} points outside its tables.");
             if (corners.Distinct().Count() == corners.Length) list.Add(new(corners, cols));
         }
         return list.Count > 0 ? new(sector, v, c, list) : null;
@@ -267,13 +290,18 @@ public sealed class YearOfTheDragonLevelData
     /// <summary>The collision block: [length][triangles][kind bytes][word][0x24][cells][triangle offset][kind offset],
     /// offsets from the second word; triangles are 12 bytes (x, y, z words: 14-bit origin, two deltas), followed by one
     /// kind byte per triangle with a ground kind. Null when the file has none.</summary>
-    internal static IReadOnlyList<YotdCollisionTriangle>? FindCollision(byte[] b)
+    internal static IReadOnlyList<YotdCollisionTriangle>? FindCollision(byte[] b) => FindCollision(b, 0, out _, out _);
+
+    /// <summary>The first collision block at or after <paramref name="from"/> (<paramref name="at"/> and
+    /// <paramref name="length"/>: where it is and its length word). Spyro 2 stores the same block.</summary>
+    internal static IReadOnlyList<YotdCollisionTriangle>? FindCollision(byte[] b, int from, out int at, out int length)
     {
-        for (int o = 0; o + 32 <= b.Length; o += 4)
+        at = -1; length = 0;
+        for (int o = Math.Max(0, from); o + 32 <= b.Length; o += 4)
         {
-            int length = I32(b, o), count = I32(b, o + 4), special = I32(b, o + 8), tree = I32(b, o + 16), cells = I32(b, o + 20), triangles = I32(b, o + 24), kinds = I32(b, o + 28);
+            int size = I32(b, o), count = I32(b, o + 4), special = I32(b, o + 8), tree = I32(b, o + 16), cells = I32(b, o + 20), triangles = I32(b, o + 24), kinds = I32(b, o + 28);
             if (count is < 1 or > 0x8000 || special < 0 || special > count || tree != 0x24 || cells <= tree || triangles <= cells ||
-                (long)triangles + 12L * count != kinds || length < 4 + kinds + special || (long)o + length > b.Length) continue;
+                (long)triangles + 12L * count != kinds || size < 4 + kinds + special || (long)o + size > b.Length) continue;
             int start = o + 4 + triangles, flags = o + 4 + kinds;
             List<YotdCollisionTriangle> list = new(count);
             for (int i = 0; i < count; i++)
@@ -286,6 +314,7 @@ public sealed class YearOfTheDragonLevelData
                 int flag = i < special ? b[flags + i] : 0x3F;
                 list.Add(new(a, p, q, flag & 0x3F, flag >> 6, (z & 0x4000) != 0));
             }
+            at = o; length = I32(b, o);
             return list;
         }
         return null;
@@ -294,7 +323,7 @@ public sealed class YearOfTheDragonLevelData
     /// <summary>The sky block after the ground kinds in sub-file 1: [length][background RGB0][part count n][n offsets from
     /// the second word, the first 8 + 4n][parts: a 0x14-byte header (vertex and colour counts at +12/+13, strip stream and
     /// head byte counts at +16/+18), vertices, colours, heads, stream] (see the Lost Fleet sky converter, s3sky.py).</summary>
-    private static ColorRgba? FindSky(byte[] b, int from)
+    internal static ColorRgba? FindSky(byte[] b, int from)
     {
         for (int o = Math.Max(0, from); o + 16 <= b.Length; o += 4)
         {
@@ -338,18 +367,22 @@ public sealed class YearOfTheDragonLevelData
         return [];
     }
 
-    private ushort Pixel(int x, int y) => x is >= 512 and < 1024 && y is >= 0 and < 512 ? BinaryPrimitives.ReadUInt16LittleEndian(Vram.AsSpan(2 * (y * 512 + x - 512))) : (ushort)0;
-    private ushort Texel(YotdTextureQuad quad, int u, int v)
+    private static ushort Pixel(byte[] vram, int x, int y) => x is >= 512 and < 1024 && y is >= 0 and < 512 ? BinaryPrimitives.ReadUInt16LittleEndian(vram.AsSpan(2 * (y * 512 + x - 512))) : (ushort)0;
+    private static ushort Texel(byte[] vram, YotdTextureQuad quad, int u, int v)
     {
         int px = (quad.Page & 15) * 64, py = ((quad.Page >> 4) & 1) * 256, cx = (quad.Clut & 0x3F) << 4, cy = quad.Clut >> 6;
-        int index = quad.Depth == 4 ? (Pixel(px + u / 4, py + v) >> ((u & 3) * 4)) & 15 : (Pixel(px + u / 2, py + v) >> ((u & 1) * 8)) & 255;
-        return Pixel(cx + index, cy);
+        int index = quad.Depth == 4 ? (Pixel(vram, px + u / 4, py + v) >> ((u & 3) * 4)) & 15 : (Pixel(vram, px + u / 2, py + v) >> ((u & 1) * 8)) & 255;
+        return Pixel(vram, cx + index, cy);
     }
     private static Rgba32 Rgb(ushort c) => new((byte)((c & 31) * 255 / 31), (byte)(((c >> 5) & 31) * 255 / 31), (byte)(((c >> 10) & 31) * 255 / 31), 255);
 
     /// <summary>One texture picture (side x side, top row first, as in texture memory), sampled between its corners as
     /// the game maps it (s3level.Vram.image).</summary>
-    public Rgba32[] Picture(YotdTextureQuad quad, int side)
+    public Rgba32[] Picture(YotdTextureQuad quad, int side) => Picture(Vram, quad, side);
+
+    /// <summary><see cref="Picture(YotdTextureQuad, int)"/> from a level's half of texture memory (x 512-1023, 512 rows),
+    /// which Spyro 2 stores the same way.</summary>
+    internal static Rgba32[] Picture(byte[] vram, YotdTextureQuad quad, int side)
     {
         var uv = quad.Corners();
         var (tl, tr, bl, br) = (uv[3], uv[2], uv[0], uv[1]);
@@ -360,7 +393,7 @@ public sealed class YearOfTheDragonLevelData
                 double fu = (i + 0.5) / side, fv = (j + 0.5) / side;
                 double x = (tl.U * (1 - fu) + tr.U * fu) * (1 - fv) + (bl.U * (1 - fu) + br.U * fu) * fv;
                 double y = (tl.V * (1 - fu) + tr.V * fu) * (1 - fv) + (bl.V * (1 - fu) + br.V * fu) * fv;
-                result[j * side + i] = Rgb(Texel(quad, (int)x, (int)y));
+                result[j * side + i] = Rgb(Texel(vram, quad, (int)x, (int)y));
             }
         return result;
     }
@@ -368,15 +401,18 @@ public sealed class YearOfTheDragonLevelData
     /// <summary>A texture's full-detail picture (64x64): its four close-up quarters (pictures 2-5) as the top-left,
     /// top-right, bottom-left and bottom-right quarters, in texture-memory orientation, as the Lost Fleet build used
     /// (export_scene.picture). Opaque: Spyro the Dragon's terrain has no see-through texels.</summary>
-    public Rgba32[] Picture(int texture)
+    public Rgba32[] Picture(int texture) => Picture(Vram, Textures[texture]);
+
+    /// <summary><see cref="Picture(int)"/> of any texture over a level's half of texture memory.</summary>
+    internal static Rgba32[] Picture(byte[] vram, YotdTerrainTexture texture)
     {
         const int Side = 64, Half = 32;
-        var quads = Textures[texture].Quads;
+        var quads = texture.Quads;
         var result = new Rgba32[Side * Side];
         (int X, int Y)[] spots = [(0, 0), (Half, 0), (0, Half), (Half, Half)];
         for (int k = 0; k < 4; k++)
         {
-            var part = Picture(quads[2 + k], Half);
+            var part = Picture(vram, quads[2 + k], Half);
             for (int j = 0; j < Half; j++)
                 part.AsSpan(j * Half, Half).CopyTo(result.AsSpan((spots[k].Y + j) * Side + spots[k].X, Half));
         }

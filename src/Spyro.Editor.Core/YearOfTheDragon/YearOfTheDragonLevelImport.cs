@@ -209,7 +209,7 @@ public static class YearOfTheDragonLevelImport
     }
 
     /// <summary>One face of the scene before materials and groups are chosen.</summary>
-    private sealed record Piece(int Sector, int Index, Vector3f[] Points, ColorRgba[] Near, ColorRgba[] Far, int Texture, bool TwoSided, bool FrontReversed)
+    internal sealed record Piece(int Sector, int Index, Vector3f[] Points, ColorRgba[] Near, ColorRgba[] Far, int Texture, bool TwoSided, bool FrontReversed)
     {
         public AuthoredSurfaceKind? Kind { get; set; }
         public string Key => string.Join(";", Points.Select(p => $"{p.X},{p.Y},{p.Z}").Order(StringComparer.Ordinal));
@@ -227,7 +227,7 @@ public static class YearOfTheDragonLevelImport
         List<string> warnings = [];
 
         // 1. Faces.
-        var (pieces, empty, repaired, duplicate, collinear) = Pieces(data);
+        var (pieces, empty, repaired, duplicate, collinear) = Pieces(data.Sectors);
         int yotdFaces = data.Sectors.Sum(s => s.NearFaces.Count);
         if (pieces.Count == 0) throw new YearOfTheDragonImportException($"{level.Name} has no faces this importer can read.");
         if (pieces.Count > SceneDocument.MaxSurfaces)
@@ -242,7 +242,7 @@ public static class YearOfTheDragonLevelImport
         var average = pictures.ToDictionary(p => p.Key, p => (R: p.Value.Average(c => c.R), G: p.Value.Average(c => c.G), B: p.Value.Average(c => c.B)));
 
         // 3. Ground kinds from the collision.
-        var (kindCounts, unsupported, unmatched) = AssignKinds(data, pieces, average, options);
+        var (kindCounts, unsupported, unmatched) = AssignKinds(data.Collision, data.GroundKinds, pieces, average, options, Map);
         foreach (var (label, count) in unsupported.OrderByDescending(u => u.Value))
             warnings.Add($"{count} collision triangles of {label} ground have no Spyro the Dragon equivalent and are solid ground.");
         if (unmatched > 0) warnings.Add($"{unmatched} collision triangles with a special ground kind match no drawn face (invisible ground; left out).");
@@ -364,12 +364,12 @@ public static class YearOfTheDragonLevelImport
 
     /// <summary>The faces: each near face's drawn corners (<see cref="YotdNearFace.DrawnCorners"/>). A face that needed
     /// repair is left out when a face with the same corners exists; a face whose corners lie on one line is left out.</summary>
-    private static (List<Piece> Pieces, int Empty, int Repaired, int Duplicate, int Collinear) Pieces(YearOfTheDragonLevelData data)
+    internal static (List<Piece> Pieces, int Empty, int Repaired, int Duplicate, int Collinear) Pieces(IReadOnlyList<YotdSector> sectors)
     {
         List<Piece> pieces = [];
         List<(Piece Piece, YotdNearFace Face)> repairs = [];
         int empty = 0, collinear = 0, duplicate = 0;
-        foreach (var sector in data.Sectors)
+        foreach (var sector in sectors)
             for (int i = 0; i < sector.NearFaces.Count; i++)
             {
                 var f = sector.NearFaces[i];
@@ -395,8 +395,9 @@ public static class YearOfTheDragonLevelImport
 
     /// <summary>Ground kinds: every collision triangle with a kind (or the water bit) votes for the face that has its
     /// three corners; a face takes its most voted kind.</summary>
-    private static (Dictionary<string, int> Counts, Dictionary<string, int> Unsupported, int Unmatched) AssignKinds(YearOfTheDragonLevelData data, List<Piece> pieces,
-        Dictionary<int, (double R, double G, double B)> average, YearOfTheDragonImportOptions options)
+    internal static (Dictionary<string, int> Counts, Dictionary<string, int> Unsupported, int Unmatched) AssignKinds(IReadOnlyList<YotdCollisionTriangle> collision,
+        IReadOnlyList<YotdGroundKind> groundKinds, List<Piece> pieces, Dictionary<int, (double R, double G, double B)> average, YearOfTheDragonImportOptions options,
+        Func<YotdGroundKind, (double R, double G, double B)?, bool, AuthoredSurfaceKind?> map)
     {
         Dictionary<(int, int, int), List<int>> byCorner = [];
         for (int i = 0; i < pieces.Count; i++)
@@ -410,14 +411,14 @@ public static class YearOfTheDragonLevelImport
         var votes = new Dictionary<int, Dictionary<AuthoredSurfaceKind, int>>();
         Dictionary<string, int> unsupported = [];
         int unmatched = 0;
-        foreach (var t in data.Collision)
+        foreach (var t in collision)
         {
             AuthoredSurfaceKind? kind = null;
             bool special = false;
-            if (t.Kind != 0x3F && t.Kind < data.GroundKinds.Count)
+            if (t.Kind != 0x3F && t.Kind < groundKinds.Count)
             {
-                var k = data.GroundKinds[t.Kind];
-                kind = Map(k, null);
+                var k = groundKinds[t.Kind];
+                kind = map(k, null, true);
                 special = true;
                 if (kind == null && k.Type is not (6)) { string label = k.Label; unsupported[label] = unsupported.GetValueOrDefault(label) + 1; }
             }
@@ -433,11 +434,11 @@ public static class YearOfTheDragonLevelImport
                 var resolved = kind;
                 // Hot ground: lava, or ooze where the face is drawn green (Lost Fleet's acid: a grey texture tinted by
                 // its corner colours; the game multiplies texel by colour / 128).
-                if (t.Kind != 0x3F && t.Kind < data.GroundKinds.Count && data.GroundKinds[t.Kind].Type == 1)
+                if (t.Kind != 0x3F && t.Kind < groundKinds.Count && groundKinds[t.Kind].Type == 1)
                 {
                     var (r, g, b) = average[pieces[i].Texture];
                     var near = pieces[i].Near;
-                    resolved = Map(data.GroundKinds[t.Kind], (r * near.Average(c => c.R) / 128, g * near.Average(c => c.G) / 128, b * near.Average(c => c.B) / 128), options.HotGroundIsDeadly);
+                    resolved = map(groundKinds[t.Kind], (r * near.Average(c => c.R) / 128, g * near.Average(c => c.G) / 128, b * near.Average(c => c.B) / 128), options.HotGroundIsDeadly);
                 }
                 if (resolved == null) continue;
                 if (!votes.TryGetValue(i, out var v)) votes[i] = v = [];
@@ -479,7 +480,7 @@ public static class YearOfTheDragonLevelImport
         }
     }
 
-    private static string Name(AuthoredSurfaceKind k) =>
+    internal static string Name(AuthoredSurfaceKind k) =>
         k == AuthoredSurfaceKind.Water ? "water" : k == AuthoredSurfaceKind.DeadlyWater ? "deadly water" : k == AuthoredSurfaceKind.Lava ? "lava" :
         k == AuthoredSurfaceKind.DeadlyLava ? "deadly lava" : k == AuthoredSurfaceKind.Ooze ? "ooze" : k == AuthoredSurfaceKind.DeadlyOoze ? "deadly ooze" :
         k == AuthoredSurfaceKind.Supercharge ? "supercharge" : k == AuthoredSurfaceKind.InvisibleWall ? "invisible wall" : $"kind {k.Type}";

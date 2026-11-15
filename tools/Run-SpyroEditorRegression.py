@@ -228,6 +228,9 @@ CORE_CASES = (
     ("NativeClearedLevelCompositionSmoke", "NATIVE_CLEARED_LEVEL_COMPOSITION_CHECKS_OK checks="),
     # Year of the Dragon level importer on a synthetic level: decoder, face rules, ground kinds, merging, sectors, start.
     ("YearOfTheDragonImportSmoke", "YOTD_IMPORT_FREE_OK checks=48"),
+    # Spyro 2: Ripto's Rage! reader on a synthetic level entry: textures, sectors, ground kinds, collision, sky, start,
+    # objects, model registrations, the view-only scene (Create BIN refuses it), the level list and the class catalog.
+    ("Spyro2LevelSmoke", "SPYRO2_LEVEL_FREE_OK checks=47"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),
@@ -308,6 +311,7 @@ CASE_ARGUMENTS = {
     "Id65AuthoringRewardStagingRuntimeCandidatePublisherSmoke": ["--source-free-fixture-lookup"],
     "UnusedLevel65MusicOwnershipClosureSmoke": ["--source-free-music-selection"],
     "YearOfTheDragonImportSmoke": ["--source-free"],
+    "Spyro2LevelSmoke": ["--source-free"],
     "SurfaceLayoutSmoke": ["--source-free"],
 }
 # Additional modes retain their own arguments/markers without replacing the
