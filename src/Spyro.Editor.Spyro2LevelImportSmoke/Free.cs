@@ -10,7 +10,8 @@ using Spyro.Editor.Core.YearOfTheDragon;
 /// a whole import (faces, Spyro 2's collision: drawn-only faces, undrawn walls and their winding, a flat half of a quad,
 /// water, lava, deadly sinking ground, unmapped kinds, the moving and the water-bit sliver left out; pictures, sky, gem
 /// places, the start exactly where Spyro 2 starts, identities shared with the Spyro 2 tab's view, lifting), a start in a
-/// trench with a landing pad, a level cut in halves, and refusals (too many faces, no floor to start on).</summary>
+/// trench with a landing pad, none on a ledge over a drop, a level cut in halves, and refusals (too many faces, no floor
+/// to start on).</summary>
 static class Free
 {
     static int checks;
@@ -26,6 +27,7 @@ static class Free
         {
             Whole(folder).GetAwaiter().GetResult();
             Trench(folder).GetAwaiter().GetResult();
+            Ledge(folder).GetAwaiter().GetResult();
             Halves(folder).GetAwaiter().GetResult();
             Refusals(folder).GetAwaiter().GetResult();
         }
@@ -139,6 +141,18 @@ static class Free
         NativeAuthoredSpawn.RequirePortalArrivalSupported(r.Scene);
     }
 
+    static async Task Ledge(string folder)
+    {
+        // A start on a ledge 192 wide with the ground 100 below all round: a pad there would make a floor over the drop.
+        var data = Spyro2LevelData.Parse(Spyro2Levels.Find("Glimmer"), Synthetic.Entry(trench: false, ledge: true));
+        var r = await Spyro2LevelImport.BuildAsync(data, null, Carriers, null, Options(folder));
+        // Not on the ledge with a pad at its height: down on the ground beside it (any pad there lies under that ground).
+        Check(r.Scene.Spawn.Z == Synthetic.Floor - 100 + 32 && r.Report.SpawnSource.Contains("units from") &&
+            (r.Scene.CollisionFaces ?? []).Where(f => f.Vertices.Length == 4).All(f => f.Vertices.All(v => v.Z <= Synthetic.Floor - 100 - 2)),
+            "no landing pad over a drop more than 90 units deep: the start moves down to the nearest floor that takes the arrival");
+        NativeAuthoredSpawn.RequirePortalArrivalSupported(r.Scene);
+    }
+
     static async Task Halves(string folder)
     {
         var level = Spyro2Levels.Find("Glimmer");
@@ -191,7 +205,7 @@ static class Synthetic
 
     /// <summary><paramref name="tiny"/>: instead, that many tiny faces (a level too big); <paramref name="allWater"/>: every
     /// tile swimmable water (nowhere to start).</summary>
-    public static byte[] Entry(bool trench, int tiny = 0, bool allWater = false)
+    public static byte[] Entry(bool trench, int tiny = 0, bool allWater = false, bool ledge = false)
     {
         // Sub-file 0: texture memory, page x 512 (8-bit); palette row 500. Texture t's texels are index t.
         byte[] vram = new byte[0x80000];
@@ -213,7 +227,7 @@ static class Synthetic
         // Sectors and collision.
         List<Sector> sectors = [];
         List<Tri> tris = [];
-        int Z(int c, int r) => trench && c is 5 or 6 && r is >= 2 and <= 5 ? Floor - 100 : Floor;
+        int Z(int c, int r) => ledge ? (c is 5 or 6 && r is >= 2 and <= 5 ? Floor : Floor - 100) : trench && c is 5 or 6 && r is >= 2 and <= 5 ? Floor - 100 : Floor;
         if (tiny > 0)
         {
             // Sectors of 14 x 15 tiny quads (240 corners each).
@@ -296,7 +310,7 @@ static class Synthetic
         terrain.AddRange(Block(coll)); terrain.AddRange(Block(sky)); W32(terrain, 0);
 
         // Sub-file 3: Spyro's start (world units) and heading; eight empty blocks; the objects (two gems and a marker).
-        int sx = trench ? TrenchX : StartX, sy = trench ? TrenchY : StartY, sz = trench ? Floor - 100 : Floor;
+        int sx = trench || ledge ? TrenchX : StartX, sy = trench || ledge ? TrenchY : StartY, sz = trench ? Floor - 100 : Floor;
         List<byte> logic = []; W32(logic, sx * 16); W32(logic, sy * 16); W32(logic, sz * 16 + 410); logic.AddRange([0, 0, Heading, 0]);
         while (logic.Count < 0x2C) logic.Add(0);
         for (int b = 0; b < 8; b++) { W32(logic, 8); W32(logic, 0); }

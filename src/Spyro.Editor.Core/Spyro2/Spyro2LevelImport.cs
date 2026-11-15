@@ -235,8 +235,8 @@ public static class Spyro2LevelImport
     /// Spyro 2 starts Spyro in narrower places than that, so when the floor is too narrow an undrawn square of solid floor
     /// (<see cref="PadHalf"/> each way) is laid 2 units under the lowest floor round the start, as the Crash importer does:
     /// only where every point of the square has ground or something solid within 128 below to 220 above the start's floor
-    /// (no hole or drop the pad would bridge), no water, lava or other special ground lies in it, and the floors in it
-    /// differ by at most 90 units (so the pad stays under the drawn floor). The anchor itself first, then the nearest
+    /// (no hole the pad would bridge), no water, lava or other special ground lies in it, and no floor in it lies more
+    /// than 90 units under the start's floor (the pad never makes a floor over a drop; it stays under the drawn floor). The anchor itself first, then the nearest
     /// points round it (every 32 units within 1,200, then every 64 within 3,000) on open, solid floor near its height
     /// whose surroundings take the arrival (as they are or with a pad). Null when none does.</summary>
     internal static (Vector3f Spawn, AuthoredCollisionFace? Pad, string How)? StartAt(SceneDocument doc, Vector3f anchor, string words)
@@ -332,9 +332,9 @@ public static class Spyro2LevelImport
                 {
                     var around = Heights(x + dx, y + dy);
                     if (around.Any(h => h.Hazard && h.Z >= f - 128 && h.Z <= f + 24) || !around.Any(h => h.Z >= f - 128 && h.Z <= f + 220)) fits = false;
-                    else foreach (var h in around.Where(h => h.Floor && h.Z >= f - 90 && h.Z <= f + 24)) lowest = Math.Min(lowest, h.Z);
+                    else foreach (var h in around.Where(h => h.Floor && h.Z >= f - 128 && h.Z <= f + 24)) lowest = Math.Min(lowest, h.Z);
                 }
-            if (!fits || x - PadHalf < 0 || y - PadHalf < 0 || x + PadHalf > 16383 || y + PadHalf > 16383 || lowest < 2) continue;
+            if (!fits || x - PadHalf < 0 || y - PadHalf < 0 || x + PadHalf > 16383 || y + PadHalf > 16383 || lowest < 2 || f - lowest > 90) continue;
             float z = MathF.Floor((float)lowest) - 2;
             var pad = new AuthoredCollisionFace([new((float)x - PadHalf, (float)y - PadHalf, z), new((float)x + PadHalf, (float)y - PadHalf, z),
                 new((float)x + PadHalf, (float)y + PadHalf, z), new((float)x - PadHalf, (float)y + PadHalf, z)]);
