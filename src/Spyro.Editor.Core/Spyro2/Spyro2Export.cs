@@ -78,6 +78,7 @@ public static class Spyro2Export
             if (levelEdits is null) continue;
             var r = WriteLevel(disc, level, levelEdits, options);
             replaced[level.DataEntry] = r.Entry;
+            if (r.Overlay is { } code) replaced[level.OverlayEntry] = code;
             written.Add(new(level, r.PlacedObjects, r.AddedObjects, r.RemovedObjects, r.Gems, r.ReleaseGems, r.DynamicSlots,
                 r.MemoryGrowth, r.MemoryRoom, r.Entry.Length, disc.WadEntrySize(level.DataEntry)));
         }
@@ -189,7 +190,7 @@ public static class Spyro2Export
     {
         byte[] entry = Spyro2Levels.ReadEntry(disc, level);
         int room = Spyro2Memory.Room(disc.Executable(), disc.WadEntry(0), disc.WadEntrySize(level.OverlayEntry), level, entry);
-        var result = Spyro2LevelWriter.Apply(level, entry, edits, room);
+        var result = Spyro2ObjectImport.Write(disc, Spyro2LevelWriter.Apply(level, entry, edits, room), edits);
         CheckGems(result, options);
         return result;
     }

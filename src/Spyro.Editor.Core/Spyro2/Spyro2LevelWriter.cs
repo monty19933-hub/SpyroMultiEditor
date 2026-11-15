@@ -6,7 +6,12 @@ namespace Spyro.Editor.Core.Spyro2;
 /// <summary>What a level's edits come to once written: the new data entry and the figures the checks used.</summary>
 public sealed record Spyro2LevelWriteResult(
     Spyro2Level Level, byte[] Entry, int PlacedObjects, int AddedObjects, int RemovedObjects, int Gems, int ReleaseGems,
-    int DynamicSlots, int MemoryGrowth, int MemoryRoom);
+    int DynamicSlots, int MemoryGrowth, int MemoryRoom)
+{
+    /// <summary>The level's code overlay when objects brought from other levels changed it (<see cref="Spyro2ObjectImport"/>).</summary>
+    public byte[]? Overlay { get; init; }
+    public Spyro2ImportReport? Imported { get; init; }
+}
 
 /// <summary>Writes a Spyro 2 level's edits (<see cref="Spyro2LevelEdits"/>) into its WAD data entry, the way the game's
 /// loader (0x8001C734, USA) reads sub-file 3 (<see cref="Spyro2LogicFile"/>):

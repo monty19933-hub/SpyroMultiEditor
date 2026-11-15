@@ -55,8 +55,10 @@ public sealed class Spyro2LevelEdits
     public List<Spyro2ObjectChange> Objects { get; set; } = [];
     public List<Spyro2AddedObject> Added { get; set; } = [];
     public Spyro2StartChange? Start { get; set; }
+    /// <summary>Objects brought from other levels (<see cref="Spyro2ObjectImport"/>); null when there are none.</summary>
+    public Spyro2ImportEdits? Imported { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => Start is null && Added.Count == 0 && Objects.All(o => o.IsEmpty);
+    [JsonIgnore] public bool IsEmpty => Start is null && Added.Count == 0 && Objects.All(o => o.IsEmpty) && (Imported?.IsEmpty ?? true);
 
     /// <summary>The change record of a placed object (created when missing).</summary>
     public Spyro2ObjectChange Change(int index)
