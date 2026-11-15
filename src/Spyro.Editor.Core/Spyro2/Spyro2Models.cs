@@ -25,8 +25,9 @@ public sealed record Spyro2Mesh(int Class, Vector3f[] Vertices, IReadOnlyList<Sp
 /// <summary>The object models of a Spyro 2 level (USA). The data entry's header after its eight sub-file pairs holds the
 /// model registrations as Spyro the Dragon's does at 0x50/0x150 (here 0x40/0x140): 64 entry offsets (words; 0 ends the
 /// list) and 64 class ids (16 bits); slot 0 is class 0, Spyro's own animation pieces, at the start of sub-file 2; the
-/// next slots point at the models laid back to back in sub-file 2, and a last class-0 slot marks their end. An animated model (positive first word: its
-/// animation count; 16 sound slot bytes; +0x38 the data block; +0x3C one header per animation) is laid out and
+/// next slots point at the models laid back to back in sub-file 2, and a last class-0 slot marks their end. An animated
+/// model (positive first word: its animation count; 16 sound slot bytes; +0x38 the data block; +0x3C one header per
+/// animation) is laid out and
 /// decoded as Year of the Dragon's (<see cref="YearOfTheDragonModels"/>; per-vertex steps from the executable's
 /// 125-entry table at 0x80062674, file offset 0x52E74, read here as 128 words as the game indexes it). Static models
 /// (negative first word) are not decoded yet.</summary>
@@ -101,7 +102,8 @@ public sealed class Spyro2Models
         model.Animated ? _decoder.Animated(model.Offset) : throw new InvalidDataException($"Model {model.Class} is a static model; static models are not decoded yet.");
 
     /// <summary>The first frame of the first animation as a display mesh (null for a static model or one that does not
-    /// decode). Model units are world units (x forward, y, z down); the mesh is in editor units with z up.</summary>
+    /// decode). Model units are world units (x forward, y right, z down: a sign's lettering reads correctly so); the mesh is
+    /// in editor units with y left and z up.</summary>
     public Spyro2Mesh? Mesh(int cls)
     {
         if (Find(cls) is not { Animated: true } model) return null;
@@ -110,7 +112,7 @@ public sealed class Spyro2Models
         catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException) { return null; }
         if (animations.Count == 0 || animations[0].Frames.Count == 0) return null;
         var frame = animations[0].Frames[0];
-        var vertices = frame.Select(p => new Vector3f(p.X / 16f, p.Y / 16f, -p.Z / 16f)).ToArray();
+        var vertices = frame.Select(p => new Vector3f(p.X / 16f, -p.Y / 16f, -p.Z / 16f)).ToArray();
         var faces = animations[0].Faces.Where(f => f.Vertices.All(v => v >= 0 && v < vertices.Length))
             .Select(f => new Spyro2MeshFace(f.Vertices, [.. f.Colours.Select(c => new ColorRgba(c.R, c.G, c.B))], f.TwoSided, f.Texture)).ToList();
         return new(cls, vertices, faces);
