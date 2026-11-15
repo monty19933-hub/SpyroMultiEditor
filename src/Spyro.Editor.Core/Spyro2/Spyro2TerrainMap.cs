@@ -114,7 +114,8 @@ public sealed class Spyro2TerrainMap
 
     /// <summary>Whether Spyro touches a view face (it has collision triangles): a face without is scenery whose ground
     /// cannot be changed (<see cref="Spyro2TerrainWriter"/> refuses it), only its look.</summary>
-    public bool HasGround(string surfaceId) { var (s, f) = Face(surfaceId); return Spyro2TerrainWriter.TrianglesOn(_file, s, f).Count > 0; }
+    public bool HasGround(string surfaceId) => (_ground ??= Spyro2TerrainWriter.FacesWithGround(_file)).Contains(Face(surfaceId));
+    private HashSet<(int Sector, int Face)>? _ground;
 
     /// <summary>The scene of a level with its edits written (objects and ground), as the game will have it: the view to
     /// show after reopening or after an edit. Its faces keep the release's ids (<see cref="SurfaceId"/>), so this map

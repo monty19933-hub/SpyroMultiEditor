@@ -72,6 +72,7 @@ internal static class Disc
         var edits = new Spyro2TerrainEdits();
         string id = Spyro2TerrainMap.SurfaceId(level, fs, ff);
         Check(map.Contains(id), $"{level.Name}: the picked face is a view face");
+        Check(map.HasGround(id) && map.SurfaceIds.Count(map.HasGround) > map.SurfaceIds.Count() / 4, $"{level.Name}: the map tells ground from scenery");
         edits.MoveSurface(map, id, new Vector3f(0, 0, 40));
         int textures = data.Textures.Count;
         int newTexture = (file.Sectors[fs].FaceTexture(ff) + 1) % textures;

@@ -239,6 +239,7 @@ internal static class Free
         var seam = map.Coincident(0, 4);
         Check(seam.Count == 2 && seam[0] == (0, 4) && seam[1] == (1, 0), "map: a seam vertex has its twin in the next sector");
         Check(map.Coincident(0, 6).Count == 1, "map: an inner vertex stands alone");
+        Check(map.HasGround(id) && !map.HasGround(Spyro2TerrainMap.SurfaceId(Level, 1, 3)) && map.SurfaceIds.Count(map.HasGround) == 19, "map: faces with ground; sector 1's last face is scenery");
         Check(map.Places().Count() == 25 + 9 - 3, "map: places (shared seam counted once)");
         // Edits by the view.
         var edits = new Spyro2TerrainEdits();

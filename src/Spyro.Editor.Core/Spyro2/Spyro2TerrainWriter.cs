@@ -154,6 +154,22 @@ public static class Spyro2TerrainWriter
         return area;
     }
 
+    /// <summary>The near faces Spyro touches (sector, face): those a collision triangle's middle lies on, found in one
+    /// pass over the level's collision (the view's quick way to tell ground from scenery).</summary>
+    public static HashSet<(int Sector, int Face)> FacesWithGround(Spyro2TerrainFile file)
+    {
+        var geometry = new Geometry(file);
+        var col = file.Collision;
+        HashSet<(int, int)> result = [];
+        for (int i = 0; i < col.Count; i++)
+        {
+            var (a, b, c, _) = col.Triangle(i);
+            var m = new Vector3f((a.X + b.X + c.X) / 3, (a.Y + b.Y + c.Y) / 3, (a.Z + b.Z + c.Z) / 3);
+            if (geometry.Nearest(m) is { } n) result.Add((n.Facet.Sector, n.Facet.Face));
+        }
+        return result;
+    }
+
     /// <summary>The collision triangles lying on near face <paramref name="face"/> of <paramref name="sector"/> (a face
     /// with none is scenery Spyro never touches).</summary>
     public static IReadOnlyList<int> TrianglesOn(Spyro2TerrainFile file, int sector, int face) => new Geometry(file).TrianglesOn(sector, face);
