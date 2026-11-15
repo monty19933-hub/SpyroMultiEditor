@@ -8,7 +8,7 @@ internal static class DiscBacked
         var disc = new Spyro2Disc(image);
         var levels = Spyro2Levels.Read(disc);
         string folder = outFolder ?? Path.Combine(Path.GetTempPath(), "spyro2-smoke-" + Guid.NewGuid().ToString("N"));
-        int checks = 0, failures = 0;
+        int checks = 0, failures = 0, totalModels = 0, totalAnimated = 0, totalObjects = 0, namedObjects = 0;
         void Check(bool ok, string what) { checks++; if (!ok) { failures++; Console.WriteLine("FAILED: " + what); } }
         try
         {
@@ -29,12 +29,21 @@ internal static class DiscBacked
                 Check(scene.Scene.Surfaces.All(s => s.Material?.Image is { } png && File.Exists(png)), $"{level.Name}'s pictures are written");
                 Check(level.Kind is Spyro2LevelKind.Boss or Spyro2LevelKind.Bonus or Spyro2LevelKind.Speedway ? data.PlacedGems == 0 : data.PlacedGems == 400,
                     $"{level.Name}'s placed gems ({data.PlacedGems}) match the game's total");
+                var models = Spyro2Models.Read(disc, level);
+                var animated = models.Entries.Where(e => e.Slot > 0 && e.Animated).ToList();
+                int decoded = animated.Count(e => models.Mesh(e.Class) != null), drawn = animated.Count(e => models.Mesh(e.Class) is { Faces.Count: > 0 });
+                Check(decoded == animated.Count, $"{level.Name}'s animated models decode ({decoded} of {animated.Count})");
+                Check(models.Entries[0].Class == 0 && models.Entries.Skip(1).All(e => e.Class > 0), $"{level.Name}'s model registrations");
+                totalModels += models.Entries.Count - 1; totalAnimated += animated.Count;
+                totalObjects += data.Objects.Count; namedObjects += data.Objects.Count(o => Spyro2Classes.Find(o.Class).Known);
+                Console.WriteLine($"     models: {models.Entries.Count - 1} ({animated.Count} animated: {decoded} decoded, {animated.Count - drawn} of them only sprites; {models.Entries.Count - 1 - animated.Count} static, not decoded); objects of a named class: {data.Objects.Count(o => Spyro2Classes.Find(o.Class).Known)} of {data.Objects.Count}");
             }
         }
         finally
         {
             if (outFolder == null && Directory.Exists(folder)) Directory.Delete(folder, true);
         }
+        Console.WriteLine($"all levels: {totalObjects} objects, {namedObjects} of a named class; {totalModels} models, {totalAnimated} animated (decoded)");
         Console.WriteLine(failures == 0 ? $"SPYRO2_LEVEL_DISC_OK levels={levels.Count} checks={checks}" : $"SPYRO2_LEVEL_DISC_FAILED failures={failures}");
         return failures == 0 ? 0 : 1;
     }
