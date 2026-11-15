@@ -65,12 +65,13 @@ public sealed class Spyro2LevelImportException(string message) : YearOfTheDragon
 /// <item>textures become 64x64 pictures carried by Spyro the Dragon texture slots, merged by likeness until they fit the
 /// carriers and the built level's free texture memory (special ground never merged);</item>
 /// <item>the sky clears to Spyro 2's sky background colour (the level it replaces may borrow a Spyro the Dragon sky);</item>
-/// <item>Spyro starts where he starts in Spyro 2, facing the same way, when a doorway arrival is certified there; else
-/// on the nearest open, level floor; a half that is not the first starts where the first half ends;</item>
+/// <item>Spyro starts where he starts in Spyro 2, facing the same way, when a doorway arrival is certified there (as the
+/// floor is, or with an undrawn landing pad under it), else at the nearest point that takes one (<see cref="StartAt"/>);
+/// a half that is not the first starts where the first half ends;</item>
 /// <item>the level keeps its heights above the replaced level's lowest kill height (it is lifted when lower), and is
 /// compiled as Create BIN compiles it: over the game's face, sector, collision or terrain-data limits it is refused with
-/// the numbers. Summer Forest and Autumn Plains have more faces than a Spyro the Dragon level holds: they are imported in
-/// halves (<see cref="Spyro2LevelImportOptions.Part"/>).</item>
+/// the numbers. Summer Forest, Autumn Plains and two speedways are too big for one Spyro the Dragon level: they are
+/// imported in halves (<see cref="Spyro2LevelImportOptions.Part"/>, <see cref="TooBigWhole"/>).</item>
 /// </list>
 /// Spyro 2's objects are not brought over: Fill In What the Level Needs adds the replaced level's dragons, egg thieves,
 /// Return Home and gems, the gems where Spyro 2 had its gems (<see cref="SceneDocument.GemSpots"/>).</summary>
@@ -91,15 +92,18 @@ public static class Spyro2LevelImport
         return name.Length <= 19 ? name : name[..19].TrimEnd();
     }
 
-    /// <summary>The levels whose faces are more than a Spyro the Dragon level holds (checked on the release): they are
-    /// imported in halves.</summary>
+    /// <summary>The levels too big for one Spyro the Dragon level (checked on the release): more faces than it holds (Summer
+    /// Forest 8,158, Autumn Plains 7,360, Metro Speedway 7,822 of 7,167) or more terrain and collision data (Ocean
+    /// Speedway). They are imported in halves.</summary>
     public static IReadOnlySet<string> TooBigWhole { get; } = new HashSet<string>(["Summer Forest", "Autumn Plains", "Metro Speedway", "Ocean Speedway"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A plain note on what the level is in Spyro 2 when it is not an ordinary level (shown before importing),
-    /// null for an ordinary level or homeworld. Every level can be imported.</summary>
+    /// null for an ordinary level or homeworld. (Canyon Speedway and Metro Speedway's first half are refused: no floor near
+    /// their starts takes a doorway arrival.)</summary>
     public static string? Note(Spyro2Level level) => level.Kind switch
     {
-        Spyro2LevelKind.Speedway => $"{level.Name} is a flying course in Spyro 2: much of it is water and open air, and Spyro walks it here.",
+        Spyro2LevelKind.Speedway => $"{level.Name} is a flying course in Spyro 2: much of it is water and open air, and Spyro walks it here" +
+            (TooBigWhole.Contains(level.Name) ? "; it comes in two halves." : "."),
         Spyro2LevelKind.Boss => $"{level.Name} is a boss arena in Spyro 2: a small level, without the boss.",
         Spyro2LevelKind.Homeworld => TooBigWhole.Contains(level.Name) ? $"{level.Name} is a homeworld, too big for one Spyro the Dragon level: it comes in two halves." : null,
         _ => null,
@@ -344,7 +348,7 @@ public static class Spyro2LevelImport
 
     /// <summary>One half of a level: its sectors, the collision on them (a triangle on a face goes with the face's sector,
     /// one on no face with the side of the cut its middle lies on), whether a point lies in it, and where Spyro enters
-    /// it from the other half (the middle of its faces' corners near the cut, facing away from the cut).</summary>
+    /// it from the other half (the floor nearest the middle of its floors near the cut, facing away from the cut).</summary>
     internal sealed record LevelHalf(IReadOnlyList<YotdSector> Sectors, IReadOnlyList<YotdCollisionTriangle> Collision, Func<Vector3f, bool> Keeps,
         Vector3f Entry, int EntryHeading, double AxisX, double AxisY, double Cut);
 
@@ -388,8 +392,9 @@ public static class Spyro2LevelImport
             var on = byXY.TryGetValue(((int)t.A.X, (int)t.A.Y), out var list) ? list.Where(i => Has(pieces[i], t.A) && Has(pieces[i], t.B) && Has(pieces[i], t.C)).ToList() : [];
             if (on.Count > 0 ? on.Any(i => keep.Contains(pieces[i].Sector)) : Side((t.A.X + t.B.X + t.C.X) / 3, (t.A.Y + t.B.Y + t.C.Y) / 3)) collision.Add(t);
         }
-        // The entry: of the kept half's floors (faces turned up, no special ground) within 384 units of the cut (else all
-        // of them), the one nearest their middle; Spyro stands 26 units above its middle.
+        // The entry: of the kept half's floors (faces turned up; ground kinds are not known yet, the start search skips
+        // water and lava) within 384 units of the cut (else all of them), the one nearest their middle; Spyro stands 26
+        // units above its middle.
         static bool Up(YearOfTheDragonLevelImport.Piece p)
         {
             var (a, b, c) = (p.Points[0], p.Points[1], p.Points[2]);
