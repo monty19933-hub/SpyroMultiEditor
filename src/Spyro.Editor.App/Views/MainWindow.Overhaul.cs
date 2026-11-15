@@ -335,7 +335,7 @@ public sealed partial class MainWindow
         _commandList.Tapped += async (_, _) => await RunEditorCommandAsync(_commandList.SelectedItem as EditorCommand);
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.K && (e.KeyModifiers == KeyModifiers.Meta || e.KeyModifiers == KeyModifiers.Control))
+            if (_editorGame == EditorGame.Spyro1 && e.Key == Key.K && (e.KeyModifiers == KeyModifiers.Meta || e.KeyModifiers == KeyModifiers.Control))
             {
                 _commandSearchBox?.Focus();
                 _commandSearchBox?.SelectAll();

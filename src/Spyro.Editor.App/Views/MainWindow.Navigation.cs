@@ -45,6 +45,8 @@ public sealed partial class MainWindow
             return;
         // Tunnel first so the viewport never interprets Cmd/Ctrl+S as camera movement.
         e.Handled = true;
+        // With Spyro 2 shown, Spyro the Dragon's hidden level is never saved by a keystroke.
+        if (_editorGame == EditorGame.Spyro2) { _spyro2Status.Text = "Spyro 2 levels can't be changed yet, so there is nothing to save."; return; }
         await SaveFromToolbarAsync();
     }
 

@@ -8488,8 +8488,13 @@ public sealed partial class EditorViewport : Control
         }
         if (IsTerrainVisualFocusActive())
             return $"Click a tile to select it  ·  drag to move  ·  Shift-drag changes height  ·  {(OperatingSystem.IsMacOS() ? "⌘" : "Ctrl")}-click selects several  ·  {move}";
+        if (LookOnly)
+            return $"Click an object to see what it is  ·  {move}";
         return $"Click an object to select it  ·  drag to move  ·  double-click to edit  ·  {move}";
     }
+
+    /// <summary>A view to look round in, not to change (Spyro 2's levels for now): its hint says so.</summary>
+    public bool LookOnly { get; set; }
 
     private void DrawTerrainTargetReadout(DrawingContext context, Rect bounds)
     {

@@ -555,7 +555,7 @@ public sealed partial class MainWindow : Window
         MinHeight = 640;
         Background = new SolidColorBrush(Color.FromRgb(238, 241, 244));
 
-        Content = BuildModernLayout();
+        Content = BuildGameTabsRoot(BuildModernLayout());
         AddHandler(Avalonia.Input.InputElement.KeyDownEvent, HandleEditorSaveShortcut, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         SetMapOrientation(EditorUiDefaults.UseGameViewMapOrientation, announce: false);
         RefreshDiagnosticContext();

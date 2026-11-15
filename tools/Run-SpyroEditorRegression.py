@@ -315,6 +315,8 @@ CASE_ARGUMENTS = {
 ADDITIONAL_CORE_CASES = (
     ("UiSmoke", "DRAGON_COLOUR_UI_OK checks=", ["--dragon-colour-ui"]),
     ("UiSmoke", "EDITOR_NAVIGATION_UI_OK checks=", ["--editor-navigation-ui-only"]),
+    # The Spyro 2 tab with a made-up Spyro 2 game (no disc): layout, levels, markers, Selected, search, shortcuts.
+    ("UiSmoke", "SPYRO2_TAB_UI_OK checks=36", ["--spyro2-tab-ui"]),
     ("UiSmoke", "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
     ("UiSmoke", "PORTAL_ROUTE_UI_OK checks=18",
      ["--portal-routes-ui-only"]),
@@ -779,6 +781,7 @@ def main():
             ("--plant-snow",): "-plant-snow",
             ("--dragon-colour-ui",): "-dragon-colour-ui",
             ("--editor-navigation-ui-only",): "-editor-navigation-ui",
+            ("--spyro2-tab-ui",): "-spyro2-tab-ui",
             ("--portal-routes-ui-only",): "-portal-routes-ui",
             ("--level-links-ui-only",): "-level-links-ui",
             ("--high-value-gems-ui-only",): "-high-value-gems-ui",

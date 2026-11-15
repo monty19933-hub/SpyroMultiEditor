@@ -224,6 +224,14 @@ if (args.Contains("--universal-groups-ui", StringComparer.Ordinal))
     return 0;
 }
 
+if (args.Contains("--spyro2-tab-ui", StringComparer.Ordinal))
+{
+    // --spyro2-tab-ui [pictures folder]: the Spyro 2 tab with a made-up Spyro 2 game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro2TabUiCases.Run(args.Length > 1 ? args[1] : null);
+    return 0;
+}
+
 if (args.Contains("--editor-navigation-ui-only", StringComparer.Ordinal))
 {
     if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --editor-navigation-ui-only");
