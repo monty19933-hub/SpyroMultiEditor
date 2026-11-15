@@ -73,6 +73,9 @@ public sealed class Spyro2LevelImportException(string message) : YearOfTheDragon
 /// the numbers. Summer Forest, Autumn Plains and two speedways are too big for one Spyro the Dragon level: they are
 /// imported in halves (<see cref="Spyro2LevelImportOptions.Part"/>, <see cref="TooBigWhole"/>).</item>
 /// </list>
+/// The level records that it came from Spyro 2 (<see cref="SceneDocument.SourceGame"/>) and keeps Spyro 2's rules, but
+/// Spyro the Dragon cannot swim: what Spyro 2's Spyro reaches only by swimming is reported (<see cref="Swimming"/>), its
+/// gem places there are left out, and Fill In's walk keeps out of water and what lies beyond it.
 /// Spyro 2's objects are not brought over: Fill In What the Level Needs adds the replaced level's dragons, egg thieves,
 /// Return Home and gems, the gems where Spyro 2 had its gems (<see cref="SceneDocument.GemSpots"/>).</summary>
 public static class Spyro2LevelImport
@@ -164,7 +167,7 @@ public static class Spyro2LevelImport
     /// texture memory (null: not checked); <paramref name="killHeight"/> is the lowest kill height the replaced level can
     /// have (<see cref="NativeKillHeights.Minimum"/>); <paramref name="moving"/>: the collision triangles the level moves at
     /// run time (<see cref="MovingTriangles"/>; they never become undrawn collision).</summary>
-    public static Task<YearOfTheDragonImportResult> BuildAsync(Spyro2LevelData data, SceneTargetBinding? binding, IReadOnlyList<YearOfTheDragonLevelImport.Carrier> carriers,
+    public static async Task<YearOfTheDragonImportResult> BuildAsync(Spyro2LevelData data, SceneTargetBinding? binding, IReadOnlyList<YearOfTheDragonLevelImport.Carrier> carriers,
         Func<IReadOnlyList<AuthoredMaterial>, (bool Fits, int FreeBytes, string? Reason)>? vram, Spyro2LevelImportOptions options,
         IProgress<string>? progress = null, CancellationToken token = default, float killHeight = 0, IReadOnlyCollection<int>? moving = null)
     {
@@ -207,7 +210,88 @@ public static class Spyro2LevelImport
             WaterCostsALife = options.WaterCostsALife, MaxTextures = options.MaxTextures, CheckTextureMemory = options.CheckTextureMemory,
             TextureMemoryReserve = options.TextureMemoryReserve, Spawn = options.Spawn, Heading = options.Heading,
         };
-        return YearOfTheDragonLevelImport.BuildAsync(source, binding, carriers, vram, shared, progress, token, killHeight);
+        var result = await YearOfTheDragonLevelImport.BuildAsync(source, binding, carriers, vram, shared, progress, token, killHeight);
+        progress?.Report("Finding what only swimming reaches…");
+        return Swimming(result with { Scene = result.Scene with { SourceGame = Game } }, collision);
+    }
+
+    /// <summary>Places smaller than this many 32-unit cells are not named in the swimming report (counted in its total).</summary>
+    public const int SwimOnlyPlaceCells = 8;
+
+    /// <summary>The level keeps Spyro 2's own rules (<see cref="SceneDocument.SourceGame"/>): there Spyro swims in deep water,
+    /// here water costs a life. What Spyro 2's Spyro reaches only by swimming is found with Fill In's walk
+    /// (<see cref="LevelFill.FloorGrid"/>: from the start, steps, jumps, drops and glides) once as Spyro the Dragon's Spyro
+    /// walks (no water; floors under water, lava or mud out of reach) and once also swimming across Spyro 2's swimmable water
+    /// (the collision's water bit; its sinking mud is no water to swim in) and along the floors under it: dry ground only the
+    /// second reaches is reported (places, biggest first). Spyro 2's gem places there or under water are left out of the
+    /// level's gem places, so Fill In puts no gems there; its walk avoids those places by itself (it never goes under water
+    /// in a level from another game), so dragons, egg thieves and Return Home stay out of them too.</summary>
+    internal static YearOfTheDragonImportResult Swimming(YearOfTheDragonImportResult result, IReadOnlyList<YotdCollisionTriangle> collision)
+    {
+        var scene = result.Scene;
+        float lift = result.Report.Lift;
+        // Spyro 2's swimmable water: water faces with three corners on a water-bit triangle's corners (heights within a unit).
+        HashSet<(int, int, int)> swimCorners = [];
+        foreach (var t in collision.Where(t => t.Water))
+            foreach (var v in new[] { t.A, t.B, t.C })
+                for (int dz = -1; dz <= 1; dz++) swimCorners.Add(((int)v.X, (int)v.Y, (int)(v.Z + lift) + dz));
+        bool Swim(Vector3f[] v, AuthoredSurfaceKind? k) => k is { Type: 0, Param2: 0 } && v.Count(p => swimCorners.Contains(((int)p.X, (int)p.Y, (int)MathF.Round(p.Z)))) >= 3;
+        // For the swimming walk, water that is not Spyro 2's swimmable water (its sinking mud) is ooze: no water to swim in.
+        var analysis = scene with
+        {
+            Surfaces = [.. scene.Surfaces.Select(s => s.Kind is { Type: 0, Param2: 0 } && !Swim(s.Vertices, s.Kind) ? s with { Kind = AuthoredSurfaceKind.DeadlyOoze } : s)],
+            CollisionFaces = scene.CollisionFaces is { } faces ? [.. faces.Select(f => f.Kind is { Type: 0, Param2: 0 } && !Swim(f.Vertices, f.Kind) ? f with { Kind = AuthoredSurfaceKind.DeadlyOoze } : f)] : null,
+        };
+        var grid = new LevelFill.FloorGrid(analysis);
+        var dry = grid.Walk(scene.Spawn);
+        var wet = grid.Walk(scene.Spawn, swim: true);
+        var dryCells = dry.Keys.ToHashSet();
+        // Dry ground (plain, not under anything) reached only when swimming, grouped into places (8 neighbours).
+        var only = wet.Keys.Where(p => !dryCells.Contains(p) && !grid.IsWater(p) && !grid.Covered(p)).ToList();
+        var byCell = only.GroupBy(p => (p.X, p.Y)).ToDictionary(g => g.Key, g => g.First());
+        HashSet<(int, int)> done = [];
+        List<List<LevelFill.FloorGrid.Place>> places = [];
+        foreach (var start in byCell.Keys)
+        {
+            if (!done.Add(start)) continue;
+            List<LevelFill.FloorGrid.Place> group = [byCell[start]];
+            var queue = new Queue<(int, int)>([start]);
+            while (queue.Count > 0)
+            {
+                var (x, y) = queue.Dequeue();
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                        if (byCell.TryGetValue((x + dx, y + dy), out var q) && done.Add((x + dx, y + dy))) { group.Add(q); queue.Enqueue((x + dx, y + dy)); }
+            }
+            places.Add(group);
+        }
+        float cellArea = LevelFill.Cell * LevelFill.Cell;
+        var named = places.Where(g => g.Count >= SwimOnlyPlaceCells).OrderByDescending(g => g.Count)
+            .Select(g => (Centre: new Vector3f(g.Average(p => grid.Point(p).X), g.Average(p => grid.Point(p).Y), g.Average(p => grid.Point(p).Z)), Area: g.Count * cellArea)).ToList();
+        int underWater = wet.Keys.Count(p => grid.Covered(p) && !dryCells.Contains(p));
+        // Spyro 2's gem places under water or reached only by swimming.
+        var gems = scene.GemSpots ?? [];
+        var kept = gems.Where(g => { var p = grid.Nearest(g); return dryCells.Contains(p) || !wet.ContainsKey(p) && !grid.Covered(p); }).ToList();
+        int dropped = gems.Count - kept.Count;
+        List<string> words = [];
+        float total = only.Count * cellArea;
+        if (only.Count == 0 && underWater == 0 && dropped == 0)
+            words.Add("everything Spyro walks to in Spyro 2 he can reach here without swimming (water still costs a life).");
+        else
+        {
+            List<string> parts = [];
+            if (named.Count > 0) parts.Add($"{named.Count} {(named.Count == 1 ? "place" : "places")} of dry ground reached only by swimming (about {total:N0} square units)");
+            else if (only.Count > 0) parts.Add($"a few small bits of dry ground reached only by swimming (about {total:N0} square units)");
+            if (underWater > 0) parts.Add($"about {underWater * cellArea:N0} square units of floor under water");
+            words.Add("in Spyro 2 Spyro swims in deep water; here water costs a life (Spyro the Dragon cannot swim)" +
+                (parts.Count > 0 ? $", so these are out of reach: {string.Join(", and ", parts)}. Fill In puts nothing there." : "."));
+            if (named.Count > 0)
+                words.Add("reached only by swimming: " + string.Join("; ", named.Take(5).Select(p => $"about {p.Area:N0} square units around ({p.Centre.X:0}, {p.Centre.Y:0})")) +
+                    (named.Count > 5 ? $"; and {named.Count - 5} smaller" : "") + ".");
+            if (dropped > 0) words.Add($"{dropped} of Spyro 2's {gems.Count} gem places are under water or reached only by swimming: they are left out (Fill In puts its gems elsewhere).");
+        }
+        var report = result.Report with { SwimOnlyPlaces = named, SwimOnlyGemPlaces = dropped, Swimming = words };
+        return result with { Scene = scene with { GemSpots = kept }, Report = report };
     }
 
     /// <summary>A Spyro 2 ground kind as Spyro the Dragon's (null: none). Sinking ground (type 0) is the hazard record all

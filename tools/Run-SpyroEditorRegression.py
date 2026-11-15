@@ -247,7 +247,7 @@ CORE_CASES = (
     # names, ground kinds, moving ranges, a whole import (Spyro 2's collision: drawn-only faces, undrawn walls and their
     # winding, a flat half of a quad; water, lava, deadly sinking ground; start where Spyro 2 starts), a trench start with
     # a landing pad, halves, refusals.
-    ("Spyro2LevelImportSmoke", "SPYRO2_IMPORT_FREE_OK checks=42"),
+    ("Spyro2LevelImportSmoke", "SPYRO2_IMPORT_FREE_OK checks=51"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),

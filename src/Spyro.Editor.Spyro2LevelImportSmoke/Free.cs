@@ -28,6 +28,8 @@ static class Free
             Whole(folder).GetAwaiter().GetResult();
             Trench(folder).GetAwaiter().GetResult();
             Ledge(folder).GetAwaiter().GetResult();
+            Lake(folder).GetAwaiter().GetResult();
+            Pool();
             Halves(folder).GetAwaiter().GetResult();
             Refusals(folder).GetAwaiter().GetResult();
         }
@@ -106,6 +108,7 @@ static class Free
             "Spyro starts exactly where he starts in Spyro 2, facing the same way");
         NativeAuthoredSpawn.RequirePortalArrivalSupported(scene);
         Check(r.TerrainBytes > 0 && r.NativeSectors <= 127, "compiled as Create BIN compiles it");
+        Check(scene.SourceGame == "Spyro 2" && r.SwimOnlyPlaces.Count == 0 && r.Swimming.Single().StartsWith("everything Spyro walks to"), "nothing here needs swimming");
         // The faces are the ones the Spyro 2 tab shows (the same identities).
         var view = await Spyro2Scene.BuildAsync(data, Path.Combine(folder, "view"));
         Check(scene.Surfaces.Select(s => s.Id).Order().SequenceEqual(view.Scene.Surfaces.Select(s => s.Id).Order()), "face identities are the Spyro 2 tab's");
@@ -151,6 +154,51 @@ static class Free
             (r.Scene.CollisionFaces ?? []).Where(f => f.Vertices.Length == 4).All(f => f.Vertices.All(v => v.Z <= Synthetic.Floor - 100 - 2)),
             "no landing pad over a drop more than 90 units deep: the start moves down to the nearest floor that takes the arrival");
         NativeAuthoredSpawn.RequirePortalArrivalSupported(r.Scene);
+    }
+
+    static async Task Lake(string folder)
+    {
+        // An island beyond a lake 576 units wide (wider than a glide): Spyro 2's Spyro swims there; here it is out of reach.
+        var data = Spyro2LevelData.Parse(Spyro2Levels.Find("Glimmer"), Synthetic.Entry(trench: false, lake: true));
+        var r = await Spyro2LevelImport.BuildAsync(data, null, Carriers, null, Options(folder));
+        var places = r.Report.SwimOnlyPlaces;
+        float islandX = Synthetic.OriginX + 10 * Synthetic.Tile;
+        Check(r.Scene.SourceGame == "Spyro 2", "the level records the game it came from");
+        Check(places.Count == 1 && places[0].Centre.X > islandX && places[0].Area >= 2 * 8 * Synthetic.Tile * Synthetic.Tile && places[0].Area <= 2 * 8 * Synthetic.Tile * Synthetic.Tile + 8 * 1024,
+            "the island across the lake (and the odd quad's floor beside it) is the one place only swimming reaches, with its size");
+        Check(r.Report.SwimOnlyGemPlaces == 1 && r.Scene.GemSpots!.Count == 1 && r.Scene.GemSpots[0].X < islandX, "the island's gem place is left out");
+        Check(r.Report.Swimming.Count >= 2 && r.Report.Swimming[0].Contains("Fill In puts nothing there") && r.Report.Lines().Any(l => l.StartsWith("swimming: reached only by swimming")),
+            "the swimming report in plain words");
+        var plan = LevelFill.Make(r.Scene, dragons: 3, thiefRoutes: [8], exit: true, gemTotal: 100);
+        Check(plan.Dragons.Count > 0 && plan.Dragons.All(d => d.Position.X < islandX - 300) && plan.Exit is { } exit && exit.Position.X < islandX - 300 &&
+            plan.Thieves.All(t => t.Position.X < islandX - 300) && plan.Gems.All(g => g.Position.X < islandX - 300), "Fill In puts dragons, the egg thief, Return Home and gems on this side of the lake");
+        var applied = r.ApplyTo(SceneDocument.New("STONE HILL"));
+        Check(applied.SourceGame == "Spyro 2" && SceneDocument.Read(Save(applied, folder)).SourceGame == "Spyro 2", "the game it came from is kept on the level and in its file");
+    }
+
+    static string Save(SceneDocument scene, string folder)
+    {
+        string path = Path.Combine(folder, "saved.scene.json");
+        File.WriteAllBytes(path, scene.Serialize());
+        return path;
+    }
+
+    /// <summary>A floor 100 units under a water surface: walked as before in the editor's own levels, out of reach in a
+    /// level from Spyro 2 (unless swimming).</summary>
+    static void Pool()
+    {
+        AuthoredSurface Quad(float x, float y, float z, AuthoredSurfaceKind? kind = null) =>
+            new(Guid.NewGuid().ToString("N"), [new(x, y, z), new(x + 400, y, z), new(x + 400, y + 400, z), new(x, y + 400, z)], new(128, 128, 128), null) { Kind = kind };
+        var own = SceneDocument.New("POOL") with
+        {
+            Spawn = new(1200, 1200, 1032),
+            Surfaces = [Quad(1000, 1000, 1000), Quad(1400, 1000, 900), Quad(1400, 1000, 1000, AuthoredSurfaceKind.Water)],
+        };
+        bool Reaches(SceneDocument scene, bool swim) => new LevelFill.FloorGrid(scene).Walk(scene.Spawn, swim: swim).Keys.Any(p => p.X * LevelFill.Cell > 1450);
+        var ownGrid = new LevelFill.FloorGrid(own);
+        Check(ownGrid.Walk(own.Spawn).Keys.Any(p => p.X * LevelFill.Cell > 1450 && ownGrid.Point(p).Z < 950), "a level of this game walks along a pool's bottom as before");
+        var imported = own with { SourceGame = "Spyro 2" };
+        Check(!Reaches(imported, false) && Reaches(imported, true), "a level from Spyro 2 keeps out of the pool unless swimming");
     }
 
     static async Task Halves(string folder)
@@ -205,7 +253,7 @@ static class Synthetic
 
     /// <summary><paramref name="tiny"/>: instead, that many tiny faces (a level too big); <paramref name="allWater"/>: every
     /// tile swimmable water (nowhere to start).</summary>
-    public static byte[] Entry(bool trench, int tiny = 0, bool allWater = false, bool ledge = false)
+    public static byte[] Entry(bool trench, int tiny = 0, bool allWater = false, bool ledge = false, bool lake = false)
     {
         // Sub-file 0: texture memory, page x 512 (8-bit); palette row 500. Texture t's texels are index t.
         byte[] vram = new byte[0x80000];
@@ -247,7 +295,7 @@ static class Synthetic
                     int x = OriginX + c * Tile, y = OriginY + r * Tile, z = Z(c, r);
                     // Row 0: water, lava (drawn red), ice, deadly sinking ground; the rest grass and stone.
                     int kind = r == 0 && c is >= 1 and <= 3 ? c - 1 : 0x3F;
-                    bool water = allWater || r == 0 && c == 0;
+                    bool water = allWater || r == 0 && c == 0 || lake && c is >= 4 and <= 9;
                     int texture = water ? 2 : kind == 0 ? 3 : (c + r) % 2;
                     sectors.Add(new([(x, y, z), (x + Tile, y, z), (x + Tile, y + Tile, z), (x, y + Tile, z)], [new([0, 1, 2, 3], texture)], (128, 128, 128)));
                     // Spyro 2's floors: clockwise seen from above.

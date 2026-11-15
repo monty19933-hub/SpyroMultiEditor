@@ -52,6 +52,13 @@ public sealed record YearOfTheDragonImportReport
     public int DrawnOnlyFaces { get; init; }
     /// <summary>Collision its game has where it draws nothing (invisible walls and floors), kept as undrawn collision faces.</summary>
     public int UndrawnCollisionFaces { get; init; }
+    /// <summary>Dry ground its game's Spyro reaches only by swimming (here water costs a life): each place's middle and
+    /// area (square units), biggest first; empty: none (or not looked for).</summary>
+    public IReadOnlyList<(Vector3f Centre, float Area)> SwimOnlyPlaces { get; init; } = [];
+    /// <summary>Its game's gem places under water or reachable only by swimming (left out of the gem places).</summary>
+    public int SwimOnlyGemPlaces { get; init; }
+    /// <summary>The swimming report in plain words (empty: not looked for).</summary>
+    public IReadOnlyList<string> Swimming { get; init; } = [];
     public int YotdSectors { get; init; }
     public int FarOnlySectors { get; init; }
     public int SectorGroups { get; init; }
@@ -103,6 +110,7 @@ public sealed record YearOfTheDragonImportReport
         ];
         if (DrawnOnlyFaces > 0 || UndrawnCollisionFaces > 0)
             l.Add($"collision as in {Game}: {DrawnOnlyFaces} faces drawn only (no collision there), {UndrawnCollisionFaces} undrawn collision faces (its invisible walls and floors)");
+        l.AddRange(Swimming.Select(w => "swimming: " + w));
         if (DrawLoad.Length > 0) l.Add("draw load: " + DrawLoad);
         l.AddRange(Warnings.Select(w => "warning: " + w));
         return l;
@@ -114,10 +122,10 @@ public sealed record YearOfTheDragonImportResult(SceneDocument Scene, YearOfTheD
 {
     /// <summary>The imported terrain, name, start, sky colour and distant meshes on a Start Blank scene (keeping its
     /// identity, save rows, objects, borrowed retail sky if any, and music); undrawn collision faces when the import made
-    /// some (Spyro 2's invisible walls and floors).</summary>
+    /// some (Spyro 2's invisible walls and floors), and the game the level came from (<see cref="SceneDocument.SourceGame"/>).</summary>
     public SceneDocument ApplyTo(SceneDocument blank) =>
         blank with { Name = Scene.Name, Spawn = Scene.Spawn, Heading = Scene.Heading, Surfaces = Scene.Surfaces, FarMeshes = Scene.FarMeshes, SkyColor = Scene.SkyColor, GemSpots = Scene.GemSpots,
-            CollisionFaces = Scene.CollisionFaces ?? blank.CollisionFaces };
+            CollisionFaces = Scene.CollisionFaces ?? blank.CollisionFaces, SourceGame = Scene.SourceGame };
 }
 
 /// <summary>Why an import was refused (a limit the level cannot be brought under without losing parts of it). Spyro 2's

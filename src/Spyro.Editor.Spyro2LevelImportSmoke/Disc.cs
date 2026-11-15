@@ -40,7 +40,9 @@ static class Disc
                         var r = (await Spyro2LevelImport.BuildAsync(data, binding, carriers, vram.Test, new() { PictureFolder = folder, Part = part }, killHeight: kill, moving: moving)).Report;
                         done[label] = r;
                         Console.WriteLine($"{level.Index,2} {label,-20} faces {r.Faces,5} (drawn only {r.DrawnOnlyFaces,4}, undrawn collision {r.UndrawnCollisionFaces,5}) sectors {r.NativeSectors,3} " +
-                            $"textures {r.Textures,3}->{r.KeptTextures,3} terrain {r.TerrainBytes,7:N0} ground [{string.Join(", ", r.GroundKinds.Select(k => $"{k.Value} {k.Key}"))}] start: {r.SpawnSource}");
+                            $"textures {r.Textures,3}->{r.KeptTextures,3} terrain {r.TerrainBytes,7:N0} ground [{string.Join(", ", r.GroundKinds.Select(k => $"{k.Value} {k.Key}"))}] " +
+                            $"swim-only {r.SwimOnlyPlaces.Count} places {r.SwimOnlyPlaces.Sum(p => p.Area):N0} sq, gem places {r.SwimOnlyGemPlaces} start: {r.SpawnSource}");
+                        Console.WriteLine("     " + string.Join(" | ", r.Swimming));
                     }
                     catch (Spyro2LevelImportException e) { refused[label] = e.Message; Console.WriteLine($"{level.Index,2} {label,-20} REFUSED {e.Message}"); }
                 }
@@ -60,6 +62,7 @@ static class Disc
         bool Speedway(string label) => Spyro2Levels.All.Any(l => l.Kind == Spyro2LevelKind.Speedway && label.StartsWith(l.Name, StringComparison.Ordinal));
         Check(done.Where(d => !d.Key.EndsWith(" 2/2") && !Speedway(d.Key)).All(d => d.Value.SpawnSource.Contains("Spyro 2's own start")), "every first half and whole level but the speedways starts at or near Spyro 2's own start");
         Check(done.Where(d => d.Key.EndsWith(" 2/2")).All(d => d.Value.SpawnSource.Contains("where the first half ends")), "every second half starts where its first half ends");
+        Check(done.Values.All(r => r.Swimming.Count > 0), "every level says what only swimming reaches (or that nothing does)");
         Check(done.Values.All(r => r.NativeSectors <= 127 && r.TerrainBytes <= 0xA0000 && r.Faces <= 7167 && r.KeptTextures <= 127), "within the game's limits");
         var glimmer = done["Glimmer"];
         Check(glimmer.Faces == 6399 && glimmer.Spawn.X == 4294 && glimmer.Spawn.Y == 2073 && glimmer.Heading == 101 && glimmer.SpawnSource.Contains("landing pad"), "Glimmer: 6,399 faces; Spyro starts where Spyro 2 starts him, on a landing pad");
