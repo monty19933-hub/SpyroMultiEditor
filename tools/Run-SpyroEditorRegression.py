@@ -263,6 +263,11 @@ CORE_CASES = (
     # (never drawn, blended, solid; distance rows), the importers' see-through textures and merging, and levels without
     # see-through faces pinned byte for byte to the code before them.
     ("SeeThroughSmoke", "SEE_THROUGH_FREE_OK checks=55"),
+    # Spyro the Dragon objects in Spyro 2 on synthetic models and levels (no disc): Spyro 1 models read (deltas, quads,
+    # textures, a gem's still model), Spyro 2 models written and read back by the game's decoder, palette stacks, the
+    # edits file, a gem, a chest and a prop converted into a synthetic level, the host code run on a test CPU under the
+    # new classes (own-class tests renamed, chained after objects from other Spyro 2 levels), refusals.
+    ("Spyro2FromSpyro1Smoke", "SPYRO2_FROM_SPYRO1_FREE_OK checks=74"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),
@@ -354,6 +359,7 @@ CASE_ARGUMENTS = {
     "Spyro2LevelImportSmoke": ["--source-free"],
     "Spyro2CompilerSmoke": ["--source-free"],
     "Spyro2IntoSpyro1Smoke": ["--source-free"],
+    "Spyro2FromSpyro1Smoke": ["--source-free"],
     "SurfaceLayoutSmoke": ["--source-free"],
 }
 # Additional modes retain their own arguments/markers without replacing the

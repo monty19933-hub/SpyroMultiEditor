@@ -66,8 +66,10 @@ public sealed class Spyro2LevelEdits
 
     /// <summary>The level's whole ground replaced by another (<see cref="Spyro2TerrainCompiler"/>); null: its own.</summary>
     public Spyro2NewGround? NewGround { get; set; }
+    /// <summary>Objects from Spyro the Dragon (<see cref="Spyro2Spyro1Import"/>); null when there are none.</summary>
+    public Spyro2Spyro1Edits? FromSpyro1 { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => Start is null && Added.Count == 0 && Objects.All(o => o.IsEmpty) && (Look is null || Look.IsEmpty) && (Terrain is null || Terrain.IsEmpty) && (Imported?.IsEmpty ?? true) && (NewGround?.IsEmpty ?? true);
+    [JsonIgnore] public bool IsEmpty => Start is null && Added.Count == 0 && Objects.All(o => o.IsEmpty) && (Look is null || Look.IsEmpty) && (Terrain is null || Terrain.IsEmpty) && (Imported?.IsEmpty ?? true) && (NewGround?.IsEmpty ?? true) && (FromSpyro1?.IsEmpty ?? true);
 
     /// <summary>The change record of a placed object (created when missing).</summary>
     public Spyro2ObjectChange Change(int index)
@@ -112,7 +114,7 @@ public sealed class Spyro2LevelEdits
     public void ResetStart() => Start = null;
 
     /// <summary>Drops empty change records (kept tidy before saving).</summary>
-    public void Tidy() { Objects.RemoveAll(o => o.IsEmpty); if (Look is { IsEmpty: true }) Look = null; if (Terrain is { IsEmpty: true }) Terrain = null; if (Imported is { IsEmpty: true }) Imported = null; if (NewGround is { IsEmpty: true }) NewGround = null; }
+    public void Tidy() { Objects.RemoveAll(o => o.IsEmpty); if (Look is { IsEmpty: true }) Look = null; if (Terrain is { IsEmpty: true }) Terrain = null; if (Imported is { IsEmpty: true }) Imported = null; if (NewGround is { IsEmpty: true }) NewGround = null; if (FromSpyro1 is { IsEmpty: true }) FromSpyro1 = null; }
 }
 
 /// <summary>All Spyro 2 levels' edits, as stored in one JSON file (<see cref="FileName"/>; the editor keeps it in the

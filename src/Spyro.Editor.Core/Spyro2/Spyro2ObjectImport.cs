@@ -449,7 +449,7 @@ public static class Spyro2ObjectImport
 
     /// <summary>The model's texture fields in groups that read overlapping texels of the same page and depth (each
     /// group is copied as one block, so separate pictures on a page need no room between them).</summary>
-    private static List<List<Spyro2TextureField>> Clusters(List<Spyro2TextureField> fields)
+    internal static List<List<Spyro2TextureField>> Clusters(List<Spyro2TextureField> fields)
     {
         List<List<Spyro2TextureField>> result = [];
         foreach (var page in fields.GroupBy(f => (f.PageX, f.PageY, f.Depth)))
@@ -485,7 +485,7 @@ public static class Spyro2ObjectImport
 
     private static Spyro2ImportReport Empty(Spyro2Level level) => new(level, 0, [], [], [], [], 0, 0, 0, 0, 0, 0, 0, 0, 0, []);
 
-    private static bool Same(Spyro2TextureSpace space, byte[] source, int x, int y, int w, int h)
+    internal static bool Same(Spyro2TextureSpace space, byte[] source, int x, int y, int w, int h)
     {
         for (int j = 0; j < h; j++)
             for (int i = 0; i < w; i++)
@@ -564,7 +564,7 @@ public static class Spyro2ObjectImport
     /// pointers lead to there (each region up to the next object's settings, or the whole rest of block 9 when the
     /// object's settings are not a fixed record), as one block; <paramref name="inner"/> lists the block's pointer words
     /// and where they point (offsets in the block). Null when the record points at no settings of its own.</summary>
-    private static byte[]? OwnData(Spyro2SourceLevel a, byte[] record, string what, string dest, out List<(int Word, int Target)> inner, out int start)
+    internal static byte[]? OwnData(Spyro2SourceLevel a, byte[] record, string what, string dest, out List<(int Word, int Target)> inner, out int start)
     {
         inner = []; start = 0;
         var logic = a.LogicBytes;
@@ -649,7 +649,7 @@ public static class Spyro2ObjectImport
     /// <summary>Sub-file 3 with records appended after its objects (block 8 grows by 0x58 per record, so its spare room,
     /// the game's dynamic slots, keeps its size) and their own data at the end of block 9, with fix-ups for each record's
     /// +0x00 and the data's pointers. Every stored offset after block 8 moves with the growth (as the writer's copies).</summary>
-    private static byte[] AppendObjects(byte[] sub3, List<(byte[] Record, byte[]? Data, int Start, List<(int Word, int Target)> Inner)> foreign, string dest)
+    internal static byte[] AppendObjects(byte[] sub3, List<(byte[] Record, byte[]? Data, int Start, List<(int Word, int Target)> Inner)> foreign, string dest)
     {
         if (foreign.Count == 0) return sub3;
         var file = Spyro2LogicFile.Parse(sub3, dest);
