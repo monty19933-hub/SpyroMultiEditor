@@ -268,6 +268,18 @@ public static partial class Spyro2Scatter
             var s = survey.Spot(c);
             spotsAt[s.At].Add((c, q, s.FootX, s.FootY, s.OutX, s.OutY, s.Wall));
         }
+        // Spyro 2 spreads its treasure along the way through a level, not by floor area (its gems lie a quarter, half and
+        // two thirds of the way along at the quartiles over all its levels): each tenth of the walk gets the share of the
+        // groups the level's own treasure has there on its own ground (on a new ground an even share), however much floor
+        // it has, so a wide start area does not gather them.
+        int Tenth(Spyro2ScatterFloor.Place c) => Math.Min(9, (int)(survey.Depth(c) * 10));
+        var spotsByTenth = spotsAt.Values.SelectMany(l => l).GroupBy(s => Tenth(s.C)).ToDictionary(g => g.Key, g => g.Count());
+        var wantByTenth = new double[10];
+        Array.Fill(wantByTenth, 1);
+        if (seeds is not null)
+            foreach (var o in release.Objects.Where(o => o.Gems > 0))
+                if (floor.Under(o.Position, 16, 120) is { } u && survey.Reached(u)) wantByTenth[Tenth(u)] += 1;
+        double SpotWeight(Spyro2ScatterFloor.Place c) => wantByTenth[Tenth(c)] / Math.Max(1, spotsByTenth.GetValueOrDefault(Tenth(c)));
 
         // A creature's places (home, path) moved to a new place must lie over ground and out of walls there.
         bool PathFits(Spyro2Object o, Vector3f at)
@@ -292,7 +304,7 @@ public static partial class Spyro2Scatter
         List<(Spyro2Object O, Vector3f P, int Heading, Spyro2ScatterWhere At, int Group, double Hard)> placed = [];
         int group = 0;
         double Hardness(Spyro2ScatterFloor.Place c, Spyro2ScatterWhere at) =>
-            (survey.Raised(c) ? 1.0 : 0) + 1.4 * survey.Depth(c) + (at == Spyro2ScatterWhere.Corner ? 0.25 : 0) + (survey.Openness(c) <= 1 ? 0.2 : 0);
+            (survey.Raised(c) ? 0.6 : 0) + 0.7 * survey.Depth(c) + (at == Spyro2ScatterWhere.Corner ? 0.15 : 0) + (survey.Openness(c) <= 1 ? 0.15 : 0);
         Vector3f Stand(Spyro2Object o, float x, float y, float z) => new(x, y, z + lift.GetValueOrDefault(o.Class));
         bool Clear(Vector3f at, char kind) => kind switch
         {
@@ -339,7 +351,7 @@ public static partial class Spyro2Scatter
             if (kinds.Count == 0) break;
             var where = rnd.Pick<Spyro2ScatterWhere>(kinds);
             var spots = spotsAt[where];
-            var spot = spots[rnd.Next(spots.Count)];
+            var spot = rnd.Pick<(Spyro2ScatterFloor.Place C, Vector3f P, float FootX, float FootY, float OutX, float OutY, bool Wall)>([.. spots.Select(s => (s, SpotWeight(s.C)))]);
             var pool = Spyro2Arrangements.By[where].Select(a => (a, 0.01 + Math.Pow(a.Members.Average(m => Need(m.Kind)), 2))).ToList();
             var arrangement = rnd.Pick<Spyro2Arrangements.Arrangement>(pool);
             List<(Spyro2Arrangements.Member M, Vector3f P)>? stood = null;
@@ -404,10 +416,11 @@ public static partial class Spyro2Scatter
         };
         foreach (var (pool, prefer, kind) in lone)
         {
-            var candidates = order.Where(c => (c.X + c.Y) % 2 == 0).ToList();
-            rnd.Shuffle(candidates);
-            candidates = [.. candidates.OrderBy(c => Array.IndexOf(prefer, survey.Spot(c).At) is int k && k >= 0 ? k : prefer.Length)];
-            foreach (var c in candidates)
+            // In the order of the kinds of place it prefers, and along the walk as the groups are (a random order
+            // weighted by each place's share).
+            var candidates = order.Where(c => (c.X + c.Y) % 2 == 0).Select(c => (C: c, Key: Math.Pow(rnd.NextDouble(), 1.0 / SpotWeight(c)))).ToList();
+            candidates = [.. candidates.OrderBy(c => Array.IndexOf(prefer, survey.Spot(c.C).At) is int k && k >= 0 ? k : prefer.Length).ThenByDescending(c => c.Key)];
+            foreach (var (c, _) in candidates)
             {
                 if (pool.Count == 0) break;
                 var at = floor.Point(c);
@@ -459,12 +472,14 @@ public static partial class Spyro2Scatter
     }
 
     /// <summary>The gem values of <paramref name="items"/> dealt out again among them: the same values (so the same
-    /// total), the better ones to the harder groups, and a group's gems one colour where the values allow.</summary>
+    /// total), the better ones more often to the harder groups (Spyro 2's own lean that way only a little: its gems are
+    /// worth 2.0 by walls and 2.4 on raised places on average, 2.3 near the start and 2.5 at the end), and a group's gems
+    /// one colour where the values allow (68% of the game's groups are).</summary>
     private static void Deal(List<(Spyro2Object O, Vector3f P, int Heading, Spyro2ScatterWhere At, int Group, double Hard)> items, Dictionary<int, int> values, LevelRandom rnd)
     {
         if (items.Count == 0) return;
         var bag = items.Select(i => i.O.Byte50).OrderByDescending(v => v).ToList();
-        var groups = items.GroupBy(i => i.Group).Select(g => (Items: g.ToList(), Hard: g.Average(i => i.Hard) + rnd.NextDouble() * 0.6))
+        var groups = items.GroupBy(i => i.Group).Select(g => (Items: g.ToList(), Hard: g.Average(i => i.Hard) + rnd.NextDouble() * 1.6))
             .OrderByDescending(g => g.Hard).ToList();
         foreach (var (members, _) in groups)
         {
