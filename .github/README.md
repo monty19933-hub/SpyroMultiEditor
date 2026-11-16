@@ -16,7 +16,7 @@ level editor for the PlayStation game *Spyro the Dragon*. It has everything Spyr
 - **Spyro's look**: Spyro 2's own Spyro while he swims and hovers;
 - the games' **own trees and rocks** in random levels.
 
-The [CHANGELOG](docs/multi-editor/CHANGELOG.md) lists all of it. It is a beta: what it adds is newer and less played
+The [CHANGELOG](https://github.com/monty19933-hub/SpyroMultiEditor/blob/main/docs/multi-editor/CHANGELOG.md) lists all of it. It is a beta: what it adds is newer and less played
 than the rest, so keep copies of work you care about.
 
 ## A separate app from Spyro Editor
@@ -77,8 +77,8 @@ a downloaded update is installed by hand.
 - **Windows x64:** unzip and open `Launch Spyro Multi-Editor.bat`.
 
 The full guide is `support/docs/release-user-guide.md` in the download
-([source](docs/multi-editor/release-user-guide.md)); what is supported and verified is in
-`support/docs/known-limitations.md` ([source](docs/multi-editor/known-limitations.md)).
+([source](https://github.com/monty19933-hub/SpyroMultiEditor/blob/main/docs/multi-editor/release-user-guide.md)); what is supported and verified is in
+`support/docs/known-limitations.md` ([source](https://github.com/monty19933-hub/SpyroMultiEditor/blob/main/docs/multi-editor/known-limitations.md)).
 
 ## Building from source
 
