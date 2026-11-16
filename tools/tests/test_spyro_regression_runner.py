@@ -150,7 +150,7 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_spyro_look_smoke_registration(self):
         name = "SpyroLookSmoke"
-        self.assertIn((name, "SPYRO_LOOK_FREE_OK checks=41"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO_LOOK_FREE_OK checks=62"), RUNNER.CORE_CASES)
         self.assertIn((name, "SPYRO_LOOK_SOURCE_OK checks=14", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)

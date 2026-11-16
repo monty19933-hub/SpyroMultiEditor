@@ -334,9 +334,9 @@ CORE_CASES = (
     ("SwimmingSmoke", "SWIM_FREE_OK checks=86"),
     # New Game starting outside Artisans marks Artisans visited as a level is entered, so Load Game lists its saves.
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_FREE_OK checks=45"),
-    # Spyro's look (Spyro 2's Spyro while he swims and hovers): the setting, the refusals, the executable's routine, a
-    # level's code; --source hooks the USA game's renderer and adds the look to Dark Hollow (Twilight Harbor refused).
-    ("SpyroLookSmoke", "SPYRO_LOOK_FREE_OK checks=41"),
+    # Spyro's look (Spyro 2's Spyro in Spyro's place, his moves in step with Spyro's): the setting, the refusals, the
+    # executable's routine, the moves and each level's plan, a level's code; --source hooks the USA game's renderer and adds the look to Dark Hollow (Twilight Harbor refused).
+    ("SpyroLookSmoke", "SPYRO_LOOK_FREE_OK checks=62"),
     # Spyro's colours (Game Settings): the saved colours, the recolour (parts, shading, transparency, the mouth) and Create
     # BIN's scope; --source recolours the USA game's WAD: 35 levels, the title screen and 3 cutscenes change only in
     # Spyro's palettes, other objects' copies stay, applying again changes nothing, the whole-WAD form matches.

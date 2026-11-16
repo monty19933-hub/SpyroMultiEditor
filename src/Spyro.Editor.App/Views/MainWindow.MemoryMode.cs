@@ -147,11 +147,11 @@ public sealed partial class MainWindow
     private static async Task<(string Image, string Cue)> ApplyMemoryModeStageAsync(string sourceImage, string currentImage,
         string currentCue, string tempDir, int step, Spyro.Editor.Core.Levels.LevelCatalog catalog)
     {
-        if (!GameRam.Extended && !NativeHover.Enabled && !NativeSpyroColours.Enabled || !File.Exists(currentImage))
+        if (!GameRam.Extended && !NativeHover.Enabled && !NativeSpyroColours.Enabled && !NativeSpyroLook.Enabled || !File.Exists(currentImage))
             return (currentImage, currentCue);
         bool disposable = IsDisposableCombinedBuildImage(currentImage, tempDir);
-        // From the original game itself only for Hover or Spyro's colours: they alone make a game worth creating.
-        if (!disposable && !(PathsEqual(currentImage, sourceImage) && (NativeHover.Enabled || NativeSpyroColours.Enabled)))
+        // From the original game itself only for Hover, Spyro's colours or Spyro's look: they alone make a game worth creating.
+        if (!disposable && !(PathsEqual(currentImage, sourceImage) && (NativeHover.Enabled || NativeSpyroColours.Enabled || NativeSpyroLook.Enabled)))
             return (currentImage, currentCue);
         string image = Path.Combine(tempDir, $"{step:00}-game-settings.bin");
         await Task.Run(async () =>
@@ -162,7 +162,7 @@ public sealed partial class MainWindow
             // Hover's wing flap in every level that lacks it (the levels grow, so the WAD is rebuilt).
             Dictionary<int, byte[]> replacements = [];
             await NativeHoverFlap.ApplyForExportAsync(sourceImage, replacements, disc.EntryBytes, exe, catalog.Levels);
-            // Spyro 2's Spyro (Spyro's look) where he has something to show: his wing flap where Hover is on.
+            // Spyro 2's Spyro (Spyro's look) in every level with room for him.
             await NativeSpyroLook.ApplyForExportAsync(sourceImage, replacements, disc.EntryBytes, exe, catalog.Levels);
             byte[] Entry(int entry) => replacements.TryGetValue(entry, out var bytes) ? bytes : disc.EntryBytes(entry);
             if (GameRam.Extended) NativeExtendedRam.ApplyForExport(exe, Entry, catalog.Levels, UniversalDiscImage.Read(sourceImage));
