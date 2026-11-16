@@ -169,7 +169,9 @@ internal static class Combined
 /// <summary>Compiling scenes into Spyro 2 levels from the command line (manual research and emulator images).</summary>
 internal static class CompileCommands
 {
-    public const string Cache = "/private/tmp/claude-501/-Users-john-Documents-Codex-2026-07-13-i-needed-to-make-a-new/17fbebd3-ae48-415f-9248-7612870f4697/scratchpad/v23/snap/editor-cache";
+    /// <summary>The editor-cache folder of a project that has read Spyro the Dragon's levels (research commands only):
+    /// SPYRO_RESEARCH_CACHE, else ./editor-cache.</summary>
+    public static string Cache => Environment.GetEnvironmentVariable("SPYRO_RESEARCH_CACHE") is { Length: > 0 } c ? c : Path.Combine(Environment.CurrentDirectory, "editor-cache");
 
     /// <summary>A scene named on the command line: spyro2:LEVEL (that level's own faces), random:SEED:STYLE:SIZE[:LAYOUT]
     /// (RandomLevelGenerator, game textures), spyro1:KEY (a Spyro the Dragon level from the editor's level cache).</summary>
