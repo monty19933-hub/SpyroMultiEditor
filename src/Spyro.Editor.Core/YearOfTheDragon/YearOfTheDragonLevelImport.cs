@@ -103,7 +103,8 @@ public sealed record YearOfTheDragonImportResult(SceneDocument Scene, YearOfTheD
     /// <summary>The imported terrain, name, start, sky colour and distant meshes on a Start Blank scene (keeping its
     /// identity, save rows, objects, borrowed retail sky if any, and music).</summary>
     public SceneDocument ApplyTo(SceneDocument blank) =>
-        blank with { Name = Scene.Name, Spawn = Scene.Spawn, Heading = Scene.Heading, Surfaces = Scene.Surfaces, FarMeshes = Scene.FarMeshes, SkyColor = Scene.SkyColor, GemSpots = Scene.GemSpots };
+        blank with { Name = Scene.Name, Spawn = Scene.Spawn, Heading = Scene.Heading, Surfaces = Scene.Surfaces, FarMeshes = Scene.FarMeshes, SkyColor = Scene.SkyColor, GemSpots = Scene.GemSpots,
+            SourceGame = Scene.SourceGame };
 }
 
 /// <summary>Why an import was refused (a limit the level cannot be brought under without losing parts of it).</summary>
@@ -305,6 +306,8 @@ public static class YearOfTheDragonLevelImport
         // 8. The start.
         var doc = SceneDocument.New(level.SpyroName) with { TargetBinding = binding, Surfaces = surfaces, FarMeshes = farMeshes,
             GemSpots = [.. data.Objects.Where(o => o.Class is GemClass or 200 or 201).Select(o => o.Position)] };
+        // Year of the Dragon's swimmable water (its collision's water bit) is swim water: Spyro swims there (NativeSwimming).
+        doc = NativeSwimming.MarkSwimWater(doc, data.Collision.Where(t => t.Water).Select(t => (t.A, t.B, t.C)), lift, NativeSwimming.YearOfTheDragon);
         // The sky's own parts are not converted; the screen clears to Year of the Dragon's sky background colour.
         if (data.SkyBackground is { } sky) doc = doc with { SkyColor = sky };
         else warnings.Add("The level file has no sky block; the sky keeps the scene's plain colour.");

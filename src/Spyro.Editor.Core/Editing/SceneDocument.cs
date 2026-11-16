@@ -86,8 +86,11 @@ public sealed record AuthoredSurfaceKind(int Type, int Param1, int Param2)
     public static readonly AuthoredSurfaceKind Water = new(0, 0, 0), DeadlyWater = new(0, 1, 0), Lava = new(0, 0, 1),
         DeadlyLava = new(0, 1, 1), Ooze = new(0, 0, 2), DeadlyOoze = new(0, 1, 2), Supercharge = new(4, 0, 0), InvisibleWall = new(5, 0, 0);
     public static IReadOnlyList<AuthoredSurfaceKind> All { get; } = [Water, DeadlyWater, Lava, DeadlyLava, Ooze, DeadlyOoze, Supercharge, InvisibleWall];
+    /// <summary>Water Spyro swims in, in a level made for Spyro 2 or Year of the Dragon (native type 3, which the executable
+    /// ignores; <see cref="Spyro.Editor.Core.Exporting.NativeSwimming"/>); elsewhere Create BIN makes it <see cref="Water"/>.</summary>
+    public static readonly AuthoredSurfaceKind SwimWater = new(3, 0, 0);
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsSupported => All.Contains(this);
+    public bool IsSupported => All.Contains(this) || this == SwimWater;
     /// <summary>A homeworld doorway's entry (type 6): the destination level and the doorway's index in the level's
     /// portal table. Built from <see cref="SceneDocument.Portals"/>, never chosen as a tile type.</summary>
     public static AuthoredSurfaceKind Portal(int destinationLevelId, int portalIndex) => new(6, destinationLevelId, portalIndex);
@@ -203,6 +206,12 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
     /// and is never compiled: Create BIN refuses it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ViewOnlyGame { get; init; }
+    /// <summary>The game this level's ground was imported from ("Spyro 2"), whose own rules the level was made for (there
+    /// Spyro swims in deep water; here water costs a life); null: Spyro the Dragon's own level or one made in the editor
+    /// (and levels imported before this was kept). Fill In treats floors under such a level's water as out of reach
+    /// (<see cref="LevelFill.FloorGrid"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceGame { get; init; }
     /// <summary>The ground kinds the level's drawn and collision-only faces use (null: solid ground).</summary>
     public IEnumerable<AuthoredSurfaceKind?> GroundKinds() => Surfaces.Select(s => s.Kind).Concat(CollisionFaces?.Select(c => c.Kind) ?? []);
     public LevelDefinition ResolveTarget(LevelCatalog catalog) => TargetBinding == null

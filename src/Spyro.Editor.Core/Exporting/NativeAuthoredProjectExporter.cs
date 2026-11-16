@@ -84,6 +84,7 @@ public static class NativeAuthoredProjectExporter
         foreach(var scene in scenes)
         {
             NativeAuthoredSpawn.RequireSupported(scene.Document);
+            if(NativeSwimming.WhyNot(scene.Document) is {} noSwim)throw new InvalidDataException(noSwim);
             if(scene.Document.TargetBinding!=null || portalRoutes?.Destinations.Any(d=>d.DestinationLevelId==65)==true)
                 NativeAuthoredSpawn.RequirePortalArrivalSupported(scene.Document);
         }
@@ -132,10 +133,13 @@ public static class NativeAuthoredProjectExporter
             if(eggs.Any(e=>e.LevelIndex==UniversalMobyExport.CollectedMaskIndex(target))||signs.Contains(target.Key)||
                 names.Any(n=>n.Target.LevelKey==target.Key))
                 throw new InvalidDataException("Saved retail edits must not also target a cleared replacement level.");
-            var compiled=await NativeClearedLevelCompilation.CaptureAsync(donors.ImagePath,doc,catalog,Path.Combine(scratch,target.Key+"-host.bin"),token,DestinationSky);
+            // Swimming (a level made for Spyro 2 or Year of the Dragon): its swim floors; elsewhere swim water costs a life.
+            if(NativeSwimming.WhyNot(doc,target) is {} noSwim)throw new InvalidDataException(noSwim);
+            var built=NativeSwimming.Prepare(doc);
+            var compiled=await NativeClearedLevelCompilation.CaptureAsync(donors.ImagePath,built,catalog,Path.Combine(scratch,target.Key+"-host.bin"),token,DestinationSky);
             nearDistances[target.LevelId]=compiled.NearDistance;
             exe=NativeClearedRetailBinding.Prepare(donors.Disc.Exe,exe,target);
-            NativeKillHeights.LowerFor(donors.Disc.Exe,exe,target.LevelId,doc);
+            NativeKillHeights.LowerFor(donors.Disc.Exe,exe,target.LevelId,built);
             var result=!compiled.NeedsComposition(scene.Placements)?null:compiled.ComposeWithExecutable(donors,scene.Placements,exe,special);
             exe=result?.Executable??exe;
             // Arriving by balloon in a rebuilt homeworld: the balloon comes down and Spyro steps off at its own start
@@ -149,6 +153,8 @@ public static class NativeAuthoredProjectExporter
             replacements.Add(target.SourceWadEntry,result?.LevelData??compiled.CopyLevelData());
             if(compiled.Supercharge is {} supercharge)supercharged.Add((target.SourceWadEntry,supercharge));
             replacements.Add(target.SourceWadEntry-1,result?.Overlay??compiled.CopyOverlay());
+            if(NativeSwimming.Applies(doc))replacements[target.SourceWadEntry-1]=NativeSwimming.Install(exe,target.LevelId,
+                replacements[target.SourceWadEntry-1],replacements[target.SourceWadEntry],doc.Name).Overlay;
             for(int i=0;i<scene.Placements.Count;i++)
             {
                 var p=scene.Placements[i];if(p.Retired)continue;
@@ -190,7 +196,8 @@ public static class NativeAuthoredProjectExporter
         var fresh=scenes.SingleOrDefault(s=>s.Document.TargetBinding==null);
         if(fresh!=null)
         {
-            var compilation=await NativeFreshMainCompilation.CaptureAsync(donors.ImagePath,fresh.Document,
+            // The new level slot cannot swim (refused above); swim water from another game costs a life there.
+            var compilation=await NativeFreshMainCompilation.CaptureAsync(donors.ImagePath,NativeSwimming.Prepare(fresh.Document),
                 Path.Combine(scratch,"fresh-host.bin"),token,flight);
             void RequirePublication()
             {
