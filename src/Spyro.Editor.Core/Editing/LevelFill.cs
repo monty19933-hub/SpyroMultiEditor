@@ -243,26 +243,50 @@ public static class LevelFill
     private static float Dist2(Vector3f a, Vector3f b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
 
     /// <summary>Floors on a grid: per cell the heights of the floors above it (faces turned more than about 40° up), and
-    /// whether that floor is plain ground (no water, lava or other special ground).</summary>
+    /// whether that floor is plain ground (no water, lava or other special ground).
+    /// <para>In a level imported from another game (<see cref="SceneDocument.SourceGame"/>: Spyro 2 lets Spyro swim) a
+    /// plain floor with water, lava or other special ground 4 to 200 units above it (a pool's bottom) is out of reach:
+    /// <see cref="Walk"/> does not go there, so Fill In puts nothing there nor beyond it. A walk that may swim
+    /// (<c>swim</c>) also crosses water surfaces and the floors under them (as the level's own game lets Spyro do), for
+    /// telling what can only be reached by swimming. Levels of this game and the editor's own walk as before.</para></summary>
     public sealed class FloorGrid
     {
         private readonly Dictionary<(int, int), List<(float Z, bool Plain)>> _cells = [];
         /// <summary>Floors that slope too much to stand things on (cell, height in fours).</summary>
         private readonly HashSet<(int, int, int)> _steep = [];
+        /// <summary>Water floors (cell, height in fours); plain floors under special ground (cell, layer), and those only
+        /// under water.</summary>
+        private readonly HashSet<(int, int, int)> _water = [], _covered = [], _underWater = [];
+        private readonly bool _coveredOutOfReach;
         public FloorGrid(SceneDocument scene)
         {
+            _coveredOutOfReach = scene.SourceGame != null;
+            static bool Water(AuthoredSurfaceKind? k) => k is { Type: 0, Param2: 0 };
             foreach (var s in scene.Surfaces)
             {
                 var v = s.Vertices;
                 // A face Spyro falls through is no floor (water laid out to the horizon, a bridge's underside).
                 if (v.Length < 3 || s.NoCollision) continue;
-                for (int t = 1; t + 1 < v.Length; t++) Add(v[0], v[t], v[t + 1], s.Kind == null, s.TwoSided ? 0 : s.FrontReversed ? -1 : 1);
+                for (int t = 1; t + 1 < v.Length; t++) Add(v[0], v[t], v[t + 1], s.Kind == null, s.TwoSided ? 0 : s.FrontReversed ? -1 : 1, Water(s.Kind));
             }
+            // Undrawn floors Spyro stands on too (an imported level's collision where nothing is drawn); hazard ones are not plain.
+            foreach (var f in scene.CollisionFaces ?? [])
+                for (int t = 1; t + 1 < f.Vertices.Length; t++) Add(f.Vertices[0], f.Vertices[t], f.Vertices[t + 1], f.Kind == null, 0, Water(f.Kind));
             foreach (var list in _cells.Values) list.Sort((a, b) => a.Z.CompareTo(b.Z));
+            if (_coveredOutOfReach)
+                foreach (var ((x, y), list) in _cells)
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        if (!list[i].Plain) continue;
+                        var over = list.Where(e => !e.Plain && e.Z > list[i].Z + 4 && e.Z <= list[i].Z + 200).ToList();
+                        if (over.Count == 0) continue;
+                        _covered.Add((x, y, i));
+                        if (over.All(e => _water.Contains((x, y, (int)MathF.Round(e.Z / 4))))) _underWater.Add((x, y, i));
+                    }
         }
         /// <summary><paramref name="side"/>: 1 the front is the anticlockwise side, -1 the clockwise side, 0 both
         /// (a floor is a face whose shown side looks up).</summary>
-        private void Add(Vector3f a, Vector3f b, Vector3f c, bool plain, int side)
+        private void Add(Vector3f a, Vector3f b, Vector3f c, bool plain, int side, bool water = false)
         {
             float ux = b.X - a.X, uy = b.Y - a.Y, uz = b.Z - a.Z, vx = c.X - a.X, vy = c.Y - a.Y, vz = c.Z - a.Z;
             float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -284,6 +308,7 @@ public static class LevelFill
                     int near = list.FindIndex(e => Math.Abs(e.Z - z) < 4);
                     if (near < 0) list.Add((z, plain));
                     else if (!plain) list[near] = (list[near].Z, false);
+                    if (water) _water.Add((i, j, (int)MathF.Round((near < 0 ? z : list[near].Z) / 4)));
                     // Steeper than about twenty degrees.
                     if (Math.Abs(nz) / len < 0.94f) _steep.Add((i, j, (int)MathF.Round((near < 0 ? z : list[near].Z) / 4)));
                 }
@@ -325,21 +350,36 @@ public static class LevelFill
             return below.Count > 0 ? below[^1].Z : list.MinBy(e => Math.Abs(e.Z - z)).Z;
         }
 
-        private Place? At(int x, int y, float z, float up, float down)
+        private Place? At(int x, int y, float z, float up, float down, bool swim = false)
         {
             if (!_cells.TryGetValue((x, y), out var list)) return null;
             int best = -1;
             for (int i = 0; i < list.Count; i++)
-                if (list[i].Plain && list[i].Z <= z + up && list[i].Z >= z - down) best = i;   // the highest it can reach
+                if (Reachable(x, y, i, list[i], swim) && list[i].Z <= z + up && list[i].Z >= z - down) best = i;   // the highest it can reach
             return best < 0 ? null : new Place(x, y, best);
         }
 
+        /// <summary>Plain floor (not under special ground, in an imported level), or when swimming also a water surface and
+        /// the floor under water.</summary>
+        private bool Reachable(int x, int y, int layer, (float Z, bool Plain) e, bool swim) => e.Plain
+            ? !_coveredOutOfReach || !_covered.Contains((x, y, layer)) || swim && _underWater.Contains((x, y, layer))
+            : swim && _water.Contains((x, y, (int)MathF.Round(e.Z / 4)));
+
+        /// <summary>Whether a place is plain floor under water, lava or other special ground in a level imported from
+        /// another game (out of reach for <see cref="Walk"/>).</summary>
+        public bool Covered(Place p) => _covered.Contains((p.X, p.Y, p.Layer));
+
+        /// <summary>Whether a place is a water surface (reached only by a walk that may swim).</summary>
+        public bool IsWater(Place p) => _cells.TryGetValue((p.X, p.Y), out var list) && p.Layer < list.Count && !list[p.Layer].Plain &&
+            _water.Contains((p.X, p.Y, (int)MathF.Round(list[p.Layer].Z / 4)));
+
         /// <summary>Every floor walkable from <paramref name="start"/>, with its walking distance in cells.</summary>
         /// <param name="from">Filled, when given, with the place each place was first reached from (for study).</param>
-        public Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from = null)
+        /// <param name="swim">Also across water surfaces and the floors under them (as a game where Spyro swims lets him).</param>
+        public Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from = null, bool swim = false)
         {
             Dictionary<Place, int> seen = [];
-            var first = At((int)MathF.Floor(start.X / Cell), (int)MathF.Floor(start.Y / Cell), start.Z, 8, 400);
+            var first = At((int)MathF.Floor(start.X / Cell), (int)MathF.Floor(start.Y / Cell), start.Z, 8, 400, swim);
             if (first is not { } s) return seen;
             var queue = new Queue<Place>();
             seen[s] = 0; queue.Enqueue(s);
@@ -353,8 +393,8 @@ public static class LevelFill
                         if (dx == 0 && dy == 0) continue;
                         // The next cell, or (over a crack or a gap Spyro jumps) the one after it when the next has no floor.
                         int step = 1;
-                        var n = At(c.X + dx, c.Y + dy, z, StepUp, StepDown);
-                        if (n == null && !_cells.ContainsKey((c.X + dx, c.Y + dy))) { n = At(c.X + 2 * dx, c.Y + 2 * dy, z, StepUp, StepDown); step = 2; }
+                        var n = At(c.X + dx, c.Y + dy, z, StepUp, StepDown, swim);
+                        if (n == null && !_cells.ContainsKey((c.X + dx, c.Y + dy))) { n = At(c.X + 2 * dx, c.Y + 2 * dy, z, StepUp, StepDown, swim); step = 2; }
                         if (n is not { } next)
                         {
                             // An edge (nothing next to it but a drop, a pit or special ground): jump and glide straight on,
@@ -368,7 +408,7 @@ public static class LevelFill
                                 float height = z + Generation.SpyroMoves.GlideHeight(k * stride);
                                 var under = _cells.TryGetValue((c.X + k * dx, c.Y + k * dy), out var list) ? list : [];
                                 if (under.Any(e => e.Z > height)) break;
-                                if (k >= 2 && At(c.X + k * dx, c.Y + k * dy, height, 0, height - (z - StepDown)) is { } land) { next = land; step = k; break; }
+                                if (k >= 2 && At(c.X + k * dx, c.Y + k * dy, height, 0, height - (z - StepDown), swim) is { } land) { next = land; step = k; break; }
                                 if (height < z - StepDown) break;
                             }
                             if (step == 0) continue;

@@ -38,10 +38,27 @@ public sealed record YearOfTheDragonImportOptions
     public int? Heading { get; init; }
 }
 
-/// <summary>What an import produced and what it could not keep. <see cref="Lines"/> is the readable report.</summary>
+/// <summary>What an import produced and what it could not keep. <see cref="Lines"/> is the readable report. Also the report
+/// of the other importer of a game that stores its terrain as Year of the Dragon does (Spyro 2: Ripto's Rage!,
+/// <see cref="Spyro.Editor.Core.Spyro2.Spyro2LevelImport"/>); "Yotd" fields then count that game's.</summary>
 public sealed record YearOfTheDragonImportReport
 {
     public required string Level { get; init; }
+    /// <summary>The game the level came from, as the report names it.</summary>
+    public string Game { get; init; } = "Year of the Dragon";
+    /// <summary>Which part of the level was imported ("" the whole level).</summary>
+    public string Part { get; init; } = "";
+    /// <summary>Faces drawn only (their game has no collision there: Spyro passes through them, as he did there).</summary>
+    public int DrawnOnlyFaces { get; init; }
+    /// <summary>Collision its game has where it draws nothing (invisible walls and floors), kept as undrawn collision faces.</summary>
+    public int UndrawnCollisionFaces { get; init; }
+    /// <summary>Dry ground its game's Spyro reaches only by swimming (here water costs a life): each place's middle and
+    /// area (square units), biggest first; empty: none (or not looked for).</summary>
+    public IReadOnlyList<(Vector3f Centre, float Area)> SwimOnlyPlaces { get; init; } = [];
+    /// <summary>Its game's gem places under water or reachable only by swimming (left out of the gem places).</summary>
+    public int SwimOnlyGemPlaces { get; init; }
+    /// <summary>The swimming report in plain words (empty: not looked for).</summary>
+    public IReadOnlyList<string> Swimming { get; init; } = [];
     public int YotdSectors { get; init; }
     public int FarOnlySectors { get; init; }
     public int SectorGroups { get; init; }
@@ -82,15 +99,18 @@ public sealed record YearOfTheDragonImportReport
     {
         List<string> l =
         [
-            $"{Level}: {Faces} faces from {YotdFaces} ({RepairedFaces} repaired triangles, {EmptyFaces} empty, {DuplicateFaces} duplicate and {CollinearFaces} flat faces left out), {TwoSidedFaces} two-sided, {ReversedFaces} reversed",
-            $"sectors: {YotdSectors} in Year of the Dragon ({FarOnlySectors} distant-only), {SectorGroups} groups, {NativeSectors} of the game's 127; {FarMeshes} distant meshes",
+            $"{Level}{(Part.Length > 0 ? $" ({Part})" : "")}: {Faces} faces from {YotdFaces} ({RepairedFaces} repaired triangles, {EmptyFaces} empty, {DuplicateFaces} duplicate and {CollinearFaces} flat faces left out), {TwoSidedFaces} two-sided, {ReversedFaces} reversed",
+            $"sectors: {YotdSectors} in {Game} ({FarOnlySectors} distant-only), {SectorGroups} groups, {NativeSectors} of the game's 127; {FarMeshes} distant meshes",
             $"textures: {Textures} used, {KeptTextures} kept on {Carriers} carriers" + (FreeTextureBytes >= 0 ? $", {FreeTextureBytes:N0} bytes of texture memory left for objects" : "") +
                 (Merges.Count > 0 ? $"; merged {string.Join(" ", Merges.OrderBy(m => m.Key).Select(m => $"{m.Key}->{m.Value}"))}" : ""),
             $"ground: {string.Join(", ", GroundKinds.Select(k => $"{k.Value} {k.Key}"))} (of {CollisionTriangles} collision triangles)",
             $"start: ({Spawn.X:0},{Spawn.Y:0},{Spawn.Z:0}) heading {Heading}, {SpawnSource}",
             $"terrain data: {TerrainBytes:N0} of {NativeAuthoredMesh.MaxSurfaceBytes:N0} bytes" +
-                (SkyBackground is { } sky ? $"; sky colour ({sky.R},{sky.G},{sky.B}), Year of the Dragon's sky background (its sky shapes are not converted)" : ""),
+                (SkyBackground is { } sky ? $"; sky colour ({sky.R},{sky.G},{sky.B}), {Game}'s sky background (its sky shapes are not converted)" : ""),
         ];
+        if (DrawnOnlyFaces > 0 || UndrawnCollisionFaces > 0)
+            l.Add($"collision as in {Game}: {DrawnOnlyFaces} faces drawn only (no collision there), {UndrawnCollisionFaces} undrawn collision faces (its invisible walls and floors)");
+        l.AddRange(Swimming.Select(w => "swimming: " + w));
         if (DrawLoad.Length > 0) l.Add("draw load: " + DrawLoad);
         l.AddRange(Warnings.Select(w => "warning: " + w));
         return l;
@@ -101,13 +121,16 @@ public sealed record YearOfTheDragonImportReport
 public sealed record YearOfTheDragonImportResult(SceneDocument Scene, YearOfTheDragonImportReport Report, IReadOnlyList<AuthoredMaterial> Materials)
 {
     /// <summary>The imported terrain, name, start, sky colour and distant meshes on a Start Blank scene (keeping its
-    /// identity, save rows, objects, borrowed retail sky if any, and music).</summary>
+    /// identity, save rows, objects, borrowed retail sky if any, and music); undrawn collision faces when the import made
+    /// some (Spyro 2's invisible walls and floors), and the game the level came from (<see cref="SceneDocument.SourceGame"/>).</summary>
     public SceneDocument ApplyTo(SceneDocument blank) =>
-        blank with { Name = Scene.Name, Spawn = Scene.Spawn, Heading = Scene.Heading, Surfaces = Scene.Surfaces, FarMeshes = Scene.FarMeshes, SkyColor = Scene.SkyColor, GemSpots = Scene.GemSpots };
+        blank with { Name = Scene.Name, Spawn = Scene.Spawn, Heading = Scene.Heading, Surfaces = Scene.Surfaces, FarMeshes = Scene.FarMeshes, SkyColor = Scene.SkyColor, GemSpots = Scene.GemSpots,
+            CollisionFaces = Scene.CollisionFaces ?? blank.CollisionFaces, SourceGame = Scene.SourceGame };
 }
 
-/// <summary>Why an import was refused (a limit the level cannot be brought under without losing parts of it).</summary>
-public sealed class YearOfTheDragonImportException(string message) : Exception(message);
+/// <summary>Why an import was refused (a limit the level cannot be brought under without losing parts of it). Spyro 2's
+/// importer refuses with its own kind of it (<see cref="Spyro.Editor.Core.Spyro2.Spyro2LevelImportException"/>).</summary>
+public class YearOfTheDragonImportException(string message) : Exception(message);
 
 /// <summary>Rebuilds the main area of a Spyro: Year of the Dragon level as a Spyro the Dragon scene (the pipeline first
 /// used by hand for Lost Fleet):
@@ -219,57 +242,143 @@ public static class YearOfTheDragonLevelImport
     /// free texture memory (null: not checked); <paramref name="killHeight"/> is the lowest kill height the replaced level
     /// can have (<see cref="NativeKillHeights.Minimum"/>): the level is lifted until its lowest face is
     /// <see cref="KillHeightMargin"/> above it.</summary>
-    public static async Task<YearOfTheDragonImportResult> BuildAsync(YearOfTheDragonLevelData data, SceneTargetBinding? binding, IReadOnlyList<Carrier> carriers,
+    public static Task<YearOfTheDragonImportResult> BuildAsync(YearOfTheDragonLevelData data, SceneTargetBinding? binding, IReadOnlyList<Carrier> carriers,
         Func<IReadOnlyList<AuthoredMaterial>, (bool Fits, int FreeBytes, string? Reason)>? vram, YearOfTheDragonImportOptions options,
         IProgress<string>? progress = null, CancellationToken token = default, float killHeight = 0)
     {
         var level = data.Level;
+        // Year of the Dragon's own start is not stored as a position this reads; every level where Spyro plays has
+        // one object of class 1002 (1003 in a few) hovering 32 units above the floor where the level begins (in Lost
+        // Fleet's demo the player's recorded start lies 72 units from it). The start is the certified floor nearest
+        // to it, else nearest the level's centre.
+        var anchor = data.Objects.Where(o => o.Class is 1002 or 1003).OrderBy(o => o.Class).FirstOrDefault();
+        var source = new TerrainFamilyLevel
+        {
+            Game = "Year of the Dragon", LevelName = level.Name, SceneName = level.SpyroName, IdPrefix = $"yotd:{level.Index}",
+            Sectors = data.Sectors, Textures = data.Textures, Picture = data.Picture, Collision = data.Collision, GroundKinds = data.GroundKinds,
+            Map = Map, Unmapped = k => k.Type is 6 ? null : k.Label, SkyBackground = data.SkyBackground,
+            GemSpots = [.. data.Objects.Where(o => o.Class is GemClass or 200 or 201).Select(o => o.Position)],
+            PicturePath = (folder, t) => PicturePath(folder, level, t),
+            Anchor = anchor is { } a ? a.Position : null, AnchorWords = "Year of the Dragon's start object",
+            Refuse = m => new YearOfTheDragonImportException(m),
+        };
+        return BuildAsync(source, binding, carriers, vram, options, progress, token, killHeight);
+    }
+
+    /// <summary>A level of a game that stores its terrain as Year of the Dragon does (Year of the Dragon itself, Spyro 2),
+    /// as <see cref="BuildAsync(TerrainFamilyLevel, SceneTargetBinding?, IReadOnlyList{Carrier}, Func{IReadOnlyList{AuthoredMaterial}, ValueTuple{bool, int, string?}}?, YearOfTheDragonImportOptions, IProgress{string}?, CancellationToken, float)"/>
+    /// rebuilds it: its game's name for the report, the level's names, its faces' identity prefix, the decoded terrain,
+    /// its ground-kind mapping (<see cref="Map"/>'s shape) and which unmapped kinds the report names, its sky colour, gem
+    /// places, picture files, where it begins, and how a refusal is thrown.</summary>
+    internal sealed record TerrainFamilyLevel
+    {
+        public required string Game { get; init; }
+        public required string LevelName { get; init; }
+        /// <summary>The scene's name (a safe Spyro the Dragon level name).</summary>
+        public required string SceneName { get; init; }
+        /// <summary>Faces are identified as "&lt;prefix&gt;:&lt;sector&gt;:&lt;face&gt;".</summary>
+        public required string IdPrefix { get; init; }
+        public required IReadOnlyList<YotdSector> Sectors { get; init; }
+        public required IReadOnlyList<YotdTerrainTexture> Textures { get; init; }
+        public required Func<int, Rgba32[]> Picture { get; init; }
+        public required IReadOnlyList<YotdCollisionTriangle> Collision { get; init; }
+        public required IReadOnlyList<YotdGroundKind> GroundKinds { get; init; }
+        public required Func<YotdGroundKind, (double R, double G, double B)?, bool, AuthoredSurfaceKind?> Map { get; init; }
+        /// <summary>The words an unmapped ground kind is reported under (null: not reported).</summary>
+        public required Func<YotdGroundKind, string?> Unmapped { get; init; }
+        public ColorRgba? SkyBackground { get; init; }
+        public IReadOnlyList<Vector3f> GemSpots { get; init; } = [];
+        public required Func<string, int, string> PicturePath { get; init; }
+        /// <summary>Where the level begins (editor units, before any lift; null: the start is found near the centre), and
+        /// the report's words for it.</summary>
+        public Vector3f? Anchor { get; init; }
+        public string AnchorWords { get; init; } = "";
+        /// <summary>The level's own start heading: the start is first tried exactly at <see cref="Anchor"/>, facing this way
+        /// (null: Year of the Dragon's rule, the open floor nearest the anchor facing the longest open run).</summary>
+        public int? AnchorHeading { get; init; }
+        /// <summary>The level's own collision decides what is solid (Spyro 2): a face its collision does not cover is drawn
+        /// only, and its collision where nothing is drawn (invisible walls and floors) becomes undrawn collision faces.
+        /// False: every face is solid, collision without a face is left out (Year of the Dragon).</summary>
+        public bool CollisionFromSource { get; init; }
+        /// <summary>With <see cref="CollisionFromSource"/>: whether a collision triangle that lies on no face may become an
+        /// undrawn collision face (null: every one; Spyro 2 leaves out the triangles its levels move at run time).</summary>
+        public Func<YotdCollisionTriangle, bool>? Undrawable { get; init; }
+        /// <summary>A solid quad with a half of no area (the compiler refuses its collision) is drawn only, and its other half
+        /// becomes an undrawn collision face (Spyro 2 has such quads). False: such a level is refused (Year of the Dragon).</summary>
+        public bool RepairFlatHalves { get; init; }
+        /// <summary>Words added to the report's level line ("" none).</summary>
+        public string Part { get; init; } = "";
+        /// <summary>The start at <see cref="Anchor"/> (lifted) on the built scene, with an undrawn landing pad for the doorway
+        /// arrival when the floor there is narrower than one needs (null: none works there; then the start is searched as
+        /// <see cref="FindSpawn"/> does). Null: no such rule (Year of the Dragon).</summary>
+        public Func<SceneDocument, Vector3f, (Vector3f Spawn, AuthoredCollisionFace? Pad, string How)?>? StartAt { get; init; }
+        public required Func<string, Exception> Refuse { get; init; }
+    }
+
+    /// <summary>The import of any level of Year of the Dragon's terrain family (see <see cref="TerrainFamilyLevel"/>).</summary>
+    internal static async Task<YearOfTheDragonImportResult> BuildAsync(TerrainFamilyLevel source, SceneTargetBinding? binding, IReadOnlyList<Carrier> carriers,
+        Func<IReadOnlyList<AuthoredMaterial>, (bool Fits, int FreeBytes, string? Reason)>? vram, YearOfTheDragonImportOptions options,
+        IProgress<string>? progress = null, CancellationToken token = default, float killHeight = 0)
+    {
+        string name = source.LevelName;
+        var refuse = source.Refuse;
         List<string> warnings = [];
 
         // 1. Faces.
-        var (pieces, empty, repaired, duplicate, collinear) = Pieces(data.Sectors);
-        int yotdFaces = data.Sectors.Sum(s => s.NearFaces.Count);
-        if (pieces.Count == 0) throw new YearOfTheDragonImportException($"{level.Name} has no faces this importer can read.");
+        var (pieces, empty, repaired, duplicate, collinear) = Pieces(source.Sectors);
+        int yotdFaces = source.Sectors.Sum(s => s.NearFaces.Count);
+        if (pieces.Count == 0) throw refuse($"{name} has no faces this importer can read.");
         if (pieces.Count > SceneDocument.MaxSurfaces)
-            throw new YearOfTheDragonImportException($"{level.Name} has {pieces.Count:N0} faces; a Spyro the Dragon level holds at most {SceneDocument.MaxSurfaces:N0} (the game's per-face table). It cannot be imported whole.");
-        int farOnly = data.Sectors.Count(s => s.FarOnly && s.Far != null);
-        if (farOnly > 0) warnings.Add($"{farOnly} distant-only sectors (scenery drawn only far away, {data.Sectors.Where(s => s.FarOnly && s.Far != null).Sum(s => s.Far!.Faces.Count)} faces) are not imported: a Spyro the Dragon sector needs near faces.");
+            throw refuse($"{name} has {pieces.Count:N0} faces; a Spyro the Dragon level holds at most {SceneDocument.MaxSurfaces:N0} (the game's per-face table). It cannot be imported whole.");
+        int farOnly = source.Sectors.Count(s => s.FarOnly && s.Far != null);
+        if (farOnly > 0) warnings.Add($"{farOnly} distant-only sectors (scenery drawn only far away, {source.Sectors.Where(s => s.FarOnly && s.Far != null).Sum(s => s.Far!.Faces.Count)} faces) are not imported: a Spyro the Dragon sector needs near faces.");
         token.ThrowIfCancellationRequested();
 
         // 2. Pictures (64x64) of the textures in use, and their average colours.
         var use = pieces.GroupBy(p => p.Texture).ToDictionary(g => g.Key, g => g.Count());
-        var pictures = use.Keys.Order().ToDictionary(t => t, data.Picture);
+        var pictures = use.Keys.Order().ToDictionary(t => t, source.Picture);
         var average = pictures.ToDictionary(p => p.Key, p => (R: p.Value.Average(c => c.R), G: p.Value.Average(c => c.G), B: p.Value.Average(c => c.B)));
 
         // 3. Ground kinds from the collision.
-        var (kindCounts, unsupported, unmatched) = AssignKinds(data.Collision, data.GroundKinds, pieces, average, options, Map);
+        var (kindCounts, unsupported, unmatched) = AssignKinds(source.Collision, source.GroundKinds, pieces, average, options, source.Map, source.Unmapped);
         foreach (var (label, count) in unsupported.OrderByDescending(u => u.Value))
             warnings.Add($"{count} collision triangles of {label} ground have no Spyro the Dragon equivalent and are solid ground.");
-        if (unmatched > 0) warnings.Add($"{unmatched} collision triangles with a special ground kind match no drawn face (invisible ground; left out).");
-        int seeThrough = pieces.Where(p => data.Textures[p.Texture].SeeThrough).Select(p => p.Texture).Distinct().Count();
+        // The level's own collision: faces it does not cover are drawn only; where it has collision and draws nothing, an
+        // undrawn collision face with the same ground.
+        HashSet<int>? covered = null;
+        List<AuthoredCollisionFace>? undrawn = null;
+        if (source.CollisionFromSource)
+        {
+            (covered, var rest) = Cover(source.Collision, pieces);
+            undrawn = [.. rest.Where(t => source.Undrawable?.Invoke(t) ?? true).Select(t => UndrawnFace(t, source, options)).OfType<AuthoredCollisionFace>()];
+            int special = undrawn.Count(f => f.Kind != null);
+            if (special > 0) warnings.Add($"{special} of {source.Game}'s collision triangles with a special ground kind lie where it draws nothing; they are kept as undrawn {string.Join(", ", undrawn.Where(f => f.Kind != null).GroupBy(f => Name(f.Kind!)).Select(g => $"{g.Key} ({g.Count()})"))}.");
+        }
+        else if (unmatched > 0) warnings.Add($"{unmatched} collision triangles with a special ground kind match no drawn face (invisible ground; left out).");
+        int seeThrough = pieces.Where(p => source.Textures[p.Texture].SeeThrough).Select(p => p.Texture).Distinct().Count();
         if (seeThrough > 0) warnings.Add($"{seeThrough} see-through textures (water, glass, acid) are drawn opaque.");
-        int turned = data.Sectors.SelectMany(s => s.NearFaces).Count(f => f.Triangle && f.Rotation != 0 && f.DrawnCorners().Length == 3);
-        if (turned > 0) warnings.Add($"{turned} triangles use a turned texture corner in Year of the Dragon; they show their picture's usual three corners.");
+        int turned = source.Sectors.SelectMany(s => s.NearFaces).Count(f => f.Triangle && f.Rotation != 0 && f.DrawnCorners().Length == 3);
+        if (turned > 0) warnings.Add($"{turned} triangles use a turned texture corner in {source.Game}; they show their picture's usual three corners.");
 
         // 4. Textures: merge until they fit the carriers and the texture memory.
         var hazard = pieces.Where(p => p.Kind != null).Select(p => p.Texture).ToHashSet();
         int limit = Math.Min(Math.Min(options.MaxTextures, 127), carriers.Count);
         if (hazard.Count > limit)
-            throw new YearOfTheDragonImportException($"{level.Name} needs {hazard.Count} textures for its special ground alone; only {limit} carriers are available.");
-        var merger = new TextureMerger(pictures, use, hazard);
+            throw refuse($"{name} needs {hazard.Count} textures for its special ground alone; only {limit} carriers are available.");
+        var merger = new TextureMerger(pictures, use, hazard, refuse);
         merger.MergeTo(limit);
         int free = -1;
         List<AuthoredMaterial> materials;
         while (true)
         {
-            materials = [.. merger.Kept.Select((t, i) => new AuthoredMaterial(carriers[i].Wad, carriers[i].Id) { Image = PicturePath(options.PictureFolder, level, t) })];
+            materials = [.. merger.Kept.Select((t, i) => new AuthoredMaterial(carriers[i].Wad, carriers[i].Id) { Image = source.PicturePath(options.PictureFolder, t) })];
             if (vram == null) break;
             progress?.Report($"Fitting {materials.Count} textures into texture memory…");
             var (fits, bytes, reason) = vram(materials);
             if (fits && bytes >= options.TextureMemoryReserve) { free = bytes; break; }
             reason ??= $"{bytes:N0} bytes would be left for objects; {options.TextureMemoryReserve:N0} are kept";
             if (!merger.CanMerge)
-                throw new YearOfTheDragonImportException($"{level.Name}'s textures do not fit the built level's texture memory even merged to {merger.Kept.Count} " +
+                throw refuse($"{name}'s textures do not fit the built level's texture memory even merged to {merger.Kept.Count} " +
                     $"({hazard.Count} of them special ground, which is never merged): {reason}");
             merger.MergeTo(merger.Kept.Count - 1);
             token.ThrowIfCancellationRequested();
@@ -277,47 +386,74 @@ public static class YearOfTheDragonLevelImport
         var materialOf = merger.Kept.Select((t, i) => (t, i)).ToDictionary(x => x.t, x => materials[x.i]);
 
         // 5. Sector groups within the game's 127 sectors.
-        var surfaces = pieces.Select(p => Surface(level, p, materialOf[merger.Target(p.Texture)], p.Sector)).ToList();
-        var (groupOf, groups, nativeSectors) = GroupSectors(level, pieces, surfaces);
+        var surfaces = pieces.Select((p, i) => Surface(source.IdPrefix, p, materialOf[merger.Target(p.Texture)], p.Sector) with { NoCollision = covered != null && !covered.Contains(i) }).ToList();
+        if (source.RepairFlatHalves)
+        {
+            // A solid quad whose second (or first) triangle has no area cannot give the game collision: it is drawn only,
+            // and its triangle with an area becomes an undrawn collision face (the compiler would refuse the level).
+            undrawn ??= [];
+            for (int i = 0; i < surfaces.Count; i++)
+            {
+                var s = surfaces[i];
+                if (s.NoCollision || s.Vertices.Length != 4) continue;
+                var v = s.Vertices;
+                (Vector3f, Vector3f, Vector3f)[] halves = [(v[0], v[1], v[2]), (v[0], v[2], v[3])];
+                if (halves.All(Area)) continue;
+                surfaces[i] = s with { NoCollision = true };
+                foreach (var (a, b, c) in halves.Where(Area)) undrawn.Add(new(s.FrontReversed ? [a, c, b] : [a, b, c], s.Kind));
+            }
+            if (undrawn.Count == 0 && !source.CollisionFromSource) undrawn = null;
+            static bool Area((Vector3f A, Vector3f B, Vector3f C) t)
+            {
+                float ux = t.B.X - t.A.X, uy = t.B.Y - t.A.Y, uz = t.B.Z - t.A.Z, wx = t.C.X - t.A.X, wy = t.C.Y - t.A.Y, wz = t.C.Z - t.A.Z;
+                return uy * wz - uz * wy != 0 || uz * wx - ux * wz != 0 || ux * wy - uy * wx != 0;
+            }
+        }
+        var (groupOf, groups, nativeSectors) = GroupSectors(name, pieces, surfaces, refuse);
         surfaces = [.. surfaces.Select((s, i) => s with { Sector = groupOf[pieces[i].Sector] })];
 
         // 6. Distant meshes per group.
         List<AuthoredFarMesh> farMeshes = [];
         foreach (var g in groups.OrderBy(g => g.Key))
         {
-            var meshes = g.Value.Select(s => data.Sectors[s].Far).OfType<AuthoredFarMesh>().ToList();
+            var meshes = g.Value.Select(s => source.Sectors.First(x => x.Number == s).Far).OfType<AuthoredFarMesh>().ToList();
             if (meshes.Count > 0) farMeshes.Add(MergeFar(g.Key, meshes));
         }
 
         // 7. Above the replaced level's kill height (Spyro dies below it wherever he stands).
         float lowest = surfaces.Min(s => s.Vertices.Min(v => v.Z));
+        if (undrawn is { Count: > 0 }) lowest = Math.Min(lowest, undrawn.Min(f => f.Vertices.Min(v => v.Z)));
         float lift = killHeight > 0 ? Math.Max(0, MathF.Ceiling(killHeight + KillHeightMargin - lowest)) : 0;
         if (lift > 0)
         {
             Vector3f Up(Vector3f v) => v with { Z = v.Z + lift };
-            if (surfaces.Max(s => s.Vertices.Max(v => v.Z)) + lift > 16383 || farMeshes.Any(m => m.Vertices.Any(v => v.Z + lift > 16383)))
-                throw new YearOfTheDragonImportException($"{level.Name} is too tall to lift above the replaced level's kill height ({killHeight:0}).");
+            if (surfaces.Max(s => s.Vertices.Max(v => v.Z)) + lift > 16383 || farMeshes.Any(m => m.Vertices.Any(v => v.Z + lift > 16383)) ||
+                undrawn != null && undrawn.Any(f => f.Vertices.Any(v => v.Z + lift > 16383)))
+                throw refuse($"{name} is too tall to lift above the replaced level's kill height ({killHeight:0}).");
             surfaces = [.. surfaces.Select(s => s with { Vertices = [.. s.Vertices.Select(Up)] })];
             farMeshes = [.. farMeshes.Select(m => m with { Vertices = [.. m.Vertices.Select(Up)] })];
+            if (undrawn != null) undrawn = [.. undrawn.Select(f => f with { Vertices = [.. f.Vertices.Select(Up)] })];
             warnings.Add($"Raised {lift:0} units: the replaced level kills Spyro below height {killHeight:0}, and this level's lowest face was at {lowest:0}.");
         }
 
         // 8. The start.
-        var doc = SceneDocument.New(level.SpyroName) with { TargetBinding = binding, Surfaces = surfaces, FarMeshes = farMeshes,
-            GemSpots = [.. data.Objects.Where(o => o.Class is GemClass or 200 or 201).Select(o => o.Position)] };
-        // The sky's own parts are not converted; the screen clears to Year of the Dragon's sky background colour.
-        if (data.SkyBackground is { } sky) doc = doc with { SkyColor = sky };
+        var doc = SceneDocument.New(source.SceneName) with { TargetBinding = binding, Surfaces = surfaces, FarMeshes = farMeshes,
+            GemSpots = [.. source.GemSpots], CollisionFaces = undrawn };
+        // The sky's own parts are not converted; the screen clears to the level's sky background colour.
+        if (source.SkyBackground is { } sky) doc = doc with { SkyColor = sky };
         else warnings.Add("The level file has no sky block; the sky keeps the scene's plain colour.");
         string spawnSource;
         if (options.Spawn is { } chosen) { doc = doc with { Spawn = chosen, Heading = options.Heading ?? 0 }; spawnSource = "chosen by the caller"; }
         else
         {
-            // Year of the Dragon's own start is not stored as a position this reads; every level where Spyro plays has
-            // one object of class 1002 (1003 in a few) hovering 32 units above the floor where the level begins (in Lost
-            // Fleet's demo the player's recorded start lies 72 units from it). The start is the certified floor nearest
-            // to it, else nearest the level's centre.
-            var anchor = data.Objects.Where(o => o.Class is 1002 or 1003).OrderBy(o => o.Class).FirstOrDefault();
-            var (spawn, heading, how) = FindSpawn(doc, anchor is { } a ? a.Position with { Z = a.Position.Z + lift } : null);
+            Vector3f? anchor = source.Anchor is { } a ? a with { Z = a.Z + lift } : null;
+            (Vector3f Spawn, int Heading, string How)? found = null;
+            if (source.StartAt is { } startAt && anchor is { } at && source.AnchorHeading is int own && startAt(doc, at) is { } there)
+            {
+                if (there.Pad is { } pad) doc = doc with { CollisionFaces = [.. doc.CollisionFaces ?? [], pad] };
+                found = (there.Spawn, own & 0xFF, there.How);
+            }
+            var (spawn, heading, how) = found ?? FindSpawn(doc, anchor, source.AnchorWords, source.AnchorHeading, refuse);
             doc = doc with { Spawn = spawn, Heading = options.Heading ?? heading };
             spawnSource = how;
         }
@@ -327,7 +463,7 @@ public static class YearOfTheDragonLevelImport
         byte[] bundle;
         NativeAuthoredMeshRenderer.DrawPlan? drawPlan;
         try { bundle = NativeAuthoredMesh.Compile(doc, materials); drawPlan = NativeAuthoredMeshRenderer.LastDrawPlan; }
-        catch (InvalidDataException e) { throw new YearOfTheDragonImportException($"{level.Name} cannot be built as a Spyro the Dragon level: {e.Message}"); }
+        catch (InvalidDataException e) { throw refuse($"{name} cannot be built as a Spyro the Dragon level: {e.Message}"); }
         var (compiledSectors, _, _) = NativeAuthoredMeshRenderer.LastReport;
         if (drawPlan?.Note() is { } drawNote) warnings.Add(drawNote);
         try { NativeAuthoredSpawn.RequirePortalArrivalSupported(doc); }
@@ -336,18 +472,59 @@ public static class YearOfTheDragonLevelImport
         // 10. Pictures.
         Directory.CreateDirectory(options.PictureFolder);
         foreach (int t in merger.Kept)
-            await TerrainTexturePngWriter.WriteRgbaAsync(PicturePath(options.PictureFolder, level, t), 64, 64, pictures[t], token);
+            await TerrainTexturePngWriter.WriteRgbaAsync(source.PicturePath(options.PictureFolder, t), 64, 64, pictures[t], token);
 
         var report = new YearOfTheDragonImportReport
         {
-            Level = level.Name, YotdSectors = data.Sectors.Count, FarOnlySectors = farOnly, SectorGroups = groups.Count, NativeSectors = compiledSectors,
+            Level = name, Game = source.Game, Part = source.Part, YotdSectors = source.Sectors.Count, FarOnlySectors = farOnly, SectorGroups = groups.Count, NativeSectors = compiledSectors,
             YotdFaces = yotdFaces, Faces = surfaces.Count, RepairedFaces = repaired, EmptyFaces = empty, DuplicateFaces = duplicate, CollinearFaces = collinear,
             TwoSidedFaces = surfaces.Count(s => s.TwoSided), ReversedFaces = surfaces.Count(s => s.FrontReversed),
             Textures = use.Count, KeptTextures = merger.Kept.Count, Merges = merger.Merges(), Carriers = carriers.Count, FreeTextureBytes = free,
-            GroundKinds = kindCounts, CollisionTriangles = data.Collision.Count, Spawn = doc.Spawn, Heading = doc.Heading, SpawnSource = spawnSource,
-            TerrainBytes = bundle.Length, DrawLoad = drawPlan?.Describe() ?? "", FarMeshes = farMeshes.Count, SkyBackground = data.SkyBackground, Lift = lift, Warnings = warnings,
+            GroundKinds = kindCounts, CollisionTriangles = source.Collision.Count, Spawn = doc.Spawn, Heading = doc.Heading, SpawnSource = spawnSource,
+            TerrainBytes = bundle.Length, DrawLoad = drawPlan?.Describe() ?? "", FarMeshes = farMeshes.Count, SkyBackground = source.SkyBackground, Lift = lift, Warnings = warnings,
+            DrawnOnlyFaces = surfaces.Count(s => s.NoCollision), UndrawnCollisionFaces = undrawn?.Count ?? 0,
         };
         return new(doc, report, materials);
+    }
+
+    /// <summary>The level's collision against its faces: the faces some collision triangle lies on (its three corners
+    /// are corners of the face, heights within a unit), and the triangles that lie on no face.</summary>
+    internal static (HashSet<int> Covered, List<YotdCollisionTriangle> Undrawn) Cover(IReadOnlyList<YotdCollisionTriangle> collision, List<Piece> pieces)
+    {
+        Dictionary<(int, int), List<int>> byXY = [];
+        for (int i = 0; i < pieces.Count; i++)
+            foreach (var p in pieces[i].Points)
+            {
+                var key = ((int)p.X, (int)p.Y);
+                if (!byXY.TryGetValue(key, out var list)) byXY[key] = list = [];
+                if (list.Count == 0 || list[^1] != i) list.Add(i);
+            }
+        bool Has(Piece p, Vector3f v) => p.Points.Any(q => q.X == v.X && q.Y == v.Y && Math.Abs(q.Z - v.Z) <= 1);
+        HashSet<int> covered = [];
+        List<YotdCollisionTriangle> rest = [];
+        foreach (var t in collision)
+        {
+            bool hit = false;
+            if (byXY.TryGetValue(((int)t.A.X, (int)t.A.Y), out var list))
+                foreach (int i in list)
+                    if (Has(pieces[i], t.A) && Has(pieces[i], t.B) && Has(pieces[i], t.C)) { covered.Add(i); hit = true; }
+            if (!hit) rest.Add(t);
+        }
+        return (covered, rest);
+    }
+
+    /// <summary>A collision triangle the level draws nothing on, as an undrawn collision face with its ground (null when it
+    /// has no area). Its corners are given the other way round: the compiler stores a wall clockwise from its solid side
+    /// (<see cref="NativeAuthoredMesh.CollisionWinding"/> turns the given order round for a wall), and the level stored it
+    /// so already.</summary>
+    private static AuthoredCollisionFace? UndrawnFace(YotdCollisionTriangle t, TerrainFamilyLevel source, YearOfTheDragonImportOptions options)
+    {
+        float ux = t.B.X - t.A.X, uy = t.B.Y - t.A.Y, uz = t.B.Z - t.A.Z, wx = t.C.X - t.A.X, wy = t.C.Y - t.A.Y, wz = t.C.Z - t.A.Z;
+        if (uy * wz - uz * wy == 0 && uz * wx - ux * wz == 0 && ux * wy - uy * wx == 0) return null;
+        if (new[] { t.A, t.B, t.C }.Any(v => v.X is < 0 or > 16383 || v.Y is < 0 or > 16383 || v.Z is < 0 or > 16383)) return null;
+        AuthoredSurfaceKind? kind = t.Kind != 0x3F && t.Kind < source.GroundKinds.Count ? source.Map(source.GroundKinds[t.Kind], null, options.HotGroundIsDeadly) : null;
+        if (kind == null && t.Water && options.WaterCostsALife) kind = AuthoredSurfaceKind.Water;
+        return new([t.A, t.C, t.B], kind);
     }
 
     /// <summary>Where a texture's picture is written: &lt;folder&gt;/&lt;level&gt;-NN.png.</summary>
@@ -356,8 +533,8 @@ public static class YearOfTheDragonLevelImport
     public static string Slug(string name) => string.Join('-', new string([.. name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : ' ')])
         .Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
-    private static AuthoredSurface Surface(YearOfTheDragonLevel level, Piece p, AuthoredMaterial material, int sector) =>
-        new(StableId($"yotd:{level.Index}:{p.Sector}:{p.Index}"), p.Points, p.Near[0], material, p.Near, p.Far)
+    private static AuthoredSurface Surface(string idPrefix, Piece p, AuthoredMaterial material, int sector) =>
+        new(StableId($"{idPrefix}:{p.Sector}:{p.Index}"), p.Points, p.Near[0], material, p.Near, p.Far)
         { Kind = p.Kind, Sector = sector, TwoSided = p.TwoSided, FrontReversed = p.FrontReversed };
 
     private static string StableId(string key) => new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16)).ToString("N");
@@ -394,11 +571,13 @@ public static class YearOfTheDragonLevelImport
     }
 
     /// <summary>Ground kinds: every collision triangle with a kind (or the water bit) votes for the face that has its
-    /// three corners; a face takes its most voted kind.</summary>
+    /// three corners; a face takes its most voted kind. <paramref name="unmapped"/>: the words a kind the map has no
+    /// equivalent for is reported under (null: not reported; default Year of the Dragon's, every kind but doorways).</summary>
     internal static (Dictionary<string, int> Counts, Dictionary<string, int> Unsupported, int Unmatched) AssignKinds(IReadOnlyList<YotdCollisionTriangle> collision,
         IReadOnlyList<YotdGroundKind> groundKinds, List<Piece> pieces, Dictionary<int, (double R, double G, double B)> average, YearOfTheDragonImportOptions options,
-        Func<YotdGroundKind, (double R, double G, double B)?, bool, AuthoredSurfaceKind?> map)
+        Func<YotdGroundKind, (double R, double G, double B)?, bool, AuthoredSurfaceKind?> map, Func<YotdGroundKind, string?>? unmapped = null)
     {
+        unmapped ??= k => k.Type is 6 ? null : k.Label;
         Dictionary<(int, int, int), List<int>> byCorner = [];
         for (int i = 0; i < pieces.Count; i++)
             foreach (var p in pieces[i].Points)
@@ -420,7 +599,7 @@ public static class YearOfTheDragonLevelImport
                 var k = groundKinds[t.Kind];
                 kind = map(k, null, true);
                 special = true;
-                if (kind == null && k.Type is not (6)) { string label = k.Label; unsupported[label] = unsupported.GetValueOrDefault(label) + 1; }
+                if (kind == null && unmapped(k) is { } label) unsupported[label] = unsupported.GetValueOrDefault(label) + 1;
             }
             if (kind == null && t.Water && options.WaterCostsALife) { kind = AuthoredSurfaceKind.Water; special = true; }
             if (kind == null) continue;
@@ -494,9 +673,10 @@ public static class YearOfTheDragonLevelImport
         private readonly Dictionary<int, int> _weight, _target = [];
         private readonly HashSet<int> _fixed;
         private readonly SortedSet<int> _keep;
-        public TextureMerger(Dictionary<int, Rgba32[]> pictures, Dictionary<int, int> use, HashSet<int> fixedTextures)
+        private readonly Func<string, Exception> _refuse;
+        public TextureMerger(Dictionary<int, Rgba32[]> pictures, Dictionary<int, int> use, HashSet<int> fixedTextures, Func<string, Exception> refuse)
         {
-            _weight = new(use); _fixed = fixedTextures; _keep = [.. use.Keys];
+            _weight = new(use); _fixed = fixedTextures; _keep = [.. use.Keys]; _refuse = refuse;
             foreach (var (t, p) in pictures)
             {
                 var b = new double[64 * 3];
@@ -535,7 +715,7 @@ public static class YearOfTheDragonLevelImport
                     double cost = _weight[t] * d;
                     if (best == null || cost < best.Value.Cost) best = (cost, t, u);
                 }
-                if (best is not { } b) throw new YearOfTheDragonImportException("No texture is left that can be merged.");
+                if (best is not { } b) throw _refuse("No texture is left that can be merged.");
                 _keep.Remove(b.T); _weight[b.U] += _weight[b.T];
                 foreach (var k in _target.Keys.ToList()) if (_target[k] == b.T) _target[k] = b.U;
             }
@@ -545,7 +725,8 @@ public static class YearOfTheDragonLevelImport
     /// <summary>Groups the sectors (each starts alone) until they need at most 127 native sectors: repeatedly the two
     /// groups whose merged box is smallest among those that then need fewer native sectors (counted exactly as the
     /// compiler splits them). Group numbers are the smallest sector number in the group.</summary>
-    private static (Dictionary<int, int> GroupOf, Dictionary<int, List<int>> Groups, int NativeSectors) GroupSectors(YearOfTheDragonLevel level, List<Piece> pieces, List<AuthoredSurface> surfaces)
+    private static (Dictionary<int, int> GroupOf, Dictionary<int, List<int>> Groups, int NativeSectors) GroupSectors(string name, List<Piece> pieces, List<AuthoredSurface> surfaces,
+        Func<string, Exception> refuse)
     {
         var bySector = Enumerable.Range(0, pieces.Count).GroupBy(i => pieces[i].Sector).ToDictionary(g => g.Key, g => g.ToList());
         var groups = bySector.Keys.ToDictionary(s => s, s => new List<int> { s });
@@ -581,7 +762,7 @@ public static class YearOfTheDragonLevelImport
                 }
             }
             if (best is not { } m)
-                throw new YearOfTheDragonImportException($"{level.Name} needs {total} terrain sectors and no two neighbouring sectors can share one; the game holds {NativeAuthoredMeshRenderer.MaxSectors}.");
+                throw refuse($"{name} needs {total} terrain sectors and no two neighbouring sectors can share one; the game holds {NativeAuthoredMeshRenderer.MaxSectors}.");
             groups[m.A].AddRange(groups[m.B]); members[m.A].AddRange(members[m.B]);
             groups.Remove(m.B); members.Remove(m.B); count.Remove(m.B); box.Remove(m.B);
             count[m.A] = m.Count; box[m.A] = Box(members[m.A]);
@@ -616,19 +797,24 @@ public static class YearOfTheDragonLevelImport
 
     /// <summary>The start: the floor point nearest <paramref name="anchor"/> (within 1,024 units, on a floor within 160 of
     /// the anchor's) else nearest the level's centre (its faces' box) where a doorway arrival is certified (<see cref="NativeAuthoredSpawn.RequirePortalArrivalSupported"/>: solid floor across 384 units within
-    /// 128 below the start) on solid, level ground with room above, facing the longest open run of floor.</summary>
-    internal static (Vector3f Spawn, int Heading, string How) FindSpawn(SceneDocument doc, Vector3f? anchor = null)
+    /// 128 below the start) on solid, level ground with room above, facing the longest open run of floor.
+    /// <paramref name="anchorWords"/> name the anchor in the answer. With <paramref name="anchorHeading"/> (the level's own
+    /// start, Spyro 2) the start is first tried exactly at the anchor, facing that way, and a floor found within 512 units
+    /// of it faces that way too. Faces drawn only are no floor; undrawn collision faces are (hazard ones are hazards).</summary>
+    internal static (Vector3f Spawn, int Heading, string How) FindSpawn(SceneDocument doc, Vector3f? anchor = null, string anchorWords = "Year of the Dragon's start object",
+        int? anchorHeading = null, Func<string, Exception>? refuse = null)
     {
+        refuse ??= m => new YearOfTheDragonImportException(m);
         var tris = new List<(Vector3f A, Vector3f B, Vector3f C, bool Hazard, bool Floor)>();
-        foreach (var s in doc.Surfaces)
+        foreach (var (v, hazard) in doc.Surfaces.Where(s => !s.NoCollision).Select(s => (s.Vertices, s.Kind != null))
+            .Concat((doc.CollisionFaces ?? []).Select(f => (f.Vertices, f.Kind != null))))
         {
-            var v = s.Vertices;
             foreach (var (a, b, c) in v.Length == 4 ? new[] { (v[0], v[1], v[2]), (v[0], v[2], v[3]) } : [(v[0], v[1], v[2])])
             {
                 double nx = (b.Y - a.Y) * (c.Z - a.Z) - (b.Z - a.Z) * (c.Y - a.Y), ny = (b.Z - a.Z) * (c.X - a.X) - (b.X - a.X) * (c.Z - a.Z), nz = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
                 double len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
                 if (len == 0) continue;
-                tris.Add((a, b, c, s.Kind != null, Math.Abs(nz) / len >= 0.9));
+                tris.Add((a, b, c, hazard, Math.Abs(nz) / len >= 0.9));
             }
         }
         const int Cell = 64;
@@ -665,15 +851,35 @@ public static class YearOfTheDragonLevelImport
         float minX = doc.Surfaces.Min(s => s.Vertices.Min(v => v.X)), maxX = doc.Surfaces.Max(s => s.Vertices.Max(v => v.X));
         float minY = doc.Surfaces.Min(s => s.Vertices.Min(v => v.Y)), maxY = doc.Surfaces.Max(s => s.Vertices.Max(v => v.Y));
         double cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+        // The level's own start exactly, when a doorway arrival is certified there.
+        if (anchor is { } a1 && anchorHeading is int own)
+        {
+            double x = Math.Round(a1.X), y = Math.Round(a1.Y);
+            if (Floor(x, y, a1.Z - 32) is double z && Open(x, y, z))
+            {
+                var spawn = new Vector3f((float)x, (float)y, MathF.Round((float)z + 32));
+                try
+                {
+                    NativeAuthoredSpawn.RequirePortalArrivalSupported(doc with { Spawn = spawn });
+                    return (spawn, own & 0xFF, $"{anchorWords} (at {a1.X:0},{a1.Y:0},{a1.Z:0}), as it is");
+                }
+                catch (InvalidDataException) { }
+            }
+        }
         // Near the anchor (within 1,024 units, its floor first), else near the centre.
         if (anchor is { } a0 && a0.X >= minX && a0.X <= maxX && a0.Y >= minY && a0.Y <= maxY)
         {
             var near = Spot(a0.X, a0.Y, 1024, a0.Z);
-            if (near != null) return (near.Value.Spawn, near.Value.Heading, $"the open, level floor nearest Year of the Dragon's start object (at {a0.X:0},{a0.Y:0},{a0.Z:0})");
+            if (near != null)
+            {
+                var (spot, facing) = near.Value;
+                bool close = anchorHeading != null && (spot.X - a0.X) * (spot.X - a0.X) + (spot.Y - a0.Y) * (spot.Y - a0.Y) <= 512 * 512;
+                return (spot, close ? anchorHeading!.Value & 0xFF : facing, $"the open, level floor nearest {anchorWords} (at {a0.X:0},{a0.Y:0},{a0.Z:0})");
+            }
         }
         var central = Spot(cx, cy, double.MaxValue, null);
         if (central != null) return (central.Value.Spawn, central.Value.Heading, $"the open, level floor nearest the level's centre ({cx:0},{cy:0}) with room for a doorway arrival");
-        throw new YearOfTheDragonImportException("No floor in this level is level and open across the 384 units a doorway arrival needs; choose the start yourself (Spawn option).");
+        throw refuse("No floor in this level is level and open across the 384 units a doorway arrival needs; choose the start yourself (Spawn option).");
 
         (Vector3f Spawn, int Heading)? Spot(double ox, double oy, double reach, float? height)
         {

@@ -203,6 +203,12 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
     /// and is never compiled: Create BIN refuses it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ViewOnlyGame { get; init; }
+    /// <summary>The game this level's ground was imported from ("Spyro 2"), whose own rules the level was made for (there
+    /// Spyro swims in deep water; here water costs a life); null: Spyro the Dragon's own level or one made in the editor
+    /// (and levels imported before this was kept). Fill In treats floors under such a level's water as out of reach
+    /// (<see cref="LevelFill.FloorGrid"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceGame { get; init; }
     /// <summary>The ground kinds the level's drawn and collision-only faces use (null: solid ground).</summary>
     public IEnumerable<AuthoredSurfaceKind?> GroundKinds() => Surfaces.Select(s => s.Kind).Concat(CollisionFaces?.Select(c => c.Kind) ?? []);
     public LevelDefinition ResolveTarget(LevelCatalog catalog) => TargetBinding == null
