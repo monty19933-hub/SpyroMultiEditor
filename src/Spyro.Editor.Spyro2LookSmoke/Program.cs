@@ -6,10 +6,20 @@
 //                                          level (memory), the executable written and read back, look-only edits leave the
 //                                          object file byte for byte; with a folder, each sky as a panorama picture
 //   --build SPYRO2.bin edits.json out.bin  a playable image with the edits (for the emulator)
+//   --creature-colours SPYRO2.bin          This level's colours on the real game (Glimmer's kinds recoloured, checked)
+//   --creature-survey SPYRO2.bin           every level's kinds: how much colour of their own, palettes (study)
 using Spyro.Editor.Core.Spyro2;
 
 if (args.Length == 1 && args[0] == "--source-free") return LookFree.Run();
 if (args.Length is 2 or 3 && args[0] == "--disc") return LookDisc.Run(args[1], args.Length == 3 ? args[2] : null);
+if (args.Length == 2 && args[0] == "--creature-survey")
+{
+    var disc = new Spyro2Disc(args[1]);
+    foreach (var level in Spyro2Levels.All)
+        foreach (string line in Spyro2CreatureColours.Survey(Spyro2Levels.ReadEntry(disc, level), level.Name)) Console.WriteLine(line);
+    return 0;
+}
+if (args.Length == 2 && args[0] == "--creature-colours") return CreatureColoursDisc.Run(args[1]);
 if (args.Length == 4 && args[0] == "--build")
 {
     var edits = Spyro2Edits.Read(args[2]);

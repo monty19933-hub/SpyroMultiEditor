@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Spyro.Editor.Core.Primitives;
 
 namespace Spyro.Editor.Core.Spyro2;
 
@@ -14,10 +15,19 @@ public sealed class Spyro2LookEdits
     public int? Song { get; set; }
     /// <summary>The level (index in the game's order) whose sky this level shows, with that sky's background colour.</summary>
     public int? SkyFrom { get; set; }
+    /// <summary>This level's colours: a kind (class id) given a colour of its own, as "#RRGGBB"
+    /// (<see cref="Spyro2CreatureColours"/>).</summary>
+    public Dictionary<int, string>? Colours { get; set; }
     /// <summary>The whole game's edits, linked in by <see cref="Spyro2LookWriter.Find"/> for writing (not saved).</summary>
     [JsonIgnore] internal Spyro2GameEdits? Game { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => Name is null && Song is null && SkyFrom is null;
+    [JsonIgnore] public bool IsEmpty => Name is null && Song is null && SkyFrom is null && (Colours is null || Colours.Count == 0);
+
+    /// <summary>A copy of these edits with the whole game's linked in (for writing): every field comes along.</summary>
+    internal Spyro2LookEdits WithGame(Spyro2GameEdits game) => new()
+    {
+        Name = Name, Song = Song, SkyFrom = SkyFrom, Colours = Colours is null ? null : new(Colours), Game = game,
+    };
 }
 
 /// <summary>Spyro 2 changes that apply to the whole game (the Game tab). Kept in <see cref="Spyro2Edits.WholeGame"/>.</summary>
@@ -77,6 +87,22 @@ public static class Spyro2LookEditing
         if (from is null || from.Index == level.Index) { look.SkyFrom = null; Tidy(all.For(level)); return; }
         look.SkyFrom = from.Index;
     }
+
+    /// <summary>Gives kind <paramref name="cls"/> of the level a colour of its own (null: back to its own colours).
+    /// Whether the level has the kind and room for its colours is checked by <see cref="Spyro2Export.Check"/>.</summary>
+    public static void SetColour(Spyro2Edits all, Spyro2Level level, int cls, ColorRgba? colour)
+    {
+        if (colour is not null && !Spyro2CreatureColours.Offered(cls)) throw new InvalidDataException(Spyro2CreatureColours.KeepsWhy(cls));
+        var look = all.For(level).EnsureLook();
+        if (colour is { } c) (look.Colours ??= [])[cls] = Spyro2SpyroColours.Format(c);
+        else look.Colours?.Remove(cls);
+        if (look.Colours is { Count: 0 }) look.Colours = null;
+        Tidy(all.For(level));
+    }
+
+    /// <summary>The colour kind <paramref name="cls"/> has in the level with the edits (null: its own).</summary>
+    public static ColorRgba? ColourOf(Spyro2Edits all, Spyro2Level level, int cls) =>
+        all.Levels.FirstOrDefault(l => l.Level == level.Index)?.Look?.Colours?.TryGetValue(cls, out var text) == true ? Spyro2SpyroColours.ParseColour(text) : null;
 
     /// <summary>The level whose sky the level shows with the edits.</summary>
     public static Spyro2Level SkyOf(Spyro2Edits all, Spyro2Level level) =>

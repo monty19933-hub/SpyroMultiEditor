@@ -194,6 +194,9 @@ public static class Spyro2Export
         byte[] entry = Spyro2LookWriter.Entry(disc, level, edits);
         int room = Spyro2Memory.Room(disc.Executable(), disc.WadEntry(0), disc.WadEntrySize(level.OverlayEntry), level, entry);
         var result = Spyro2ObjectImport.Write(disc, Spyro2LevelWriter.Apply(level, entry, edits, room), edits);
+        // This level's colours last, so kinds brought from other levels can be given one too.
+        var colours = Spyro2CreatureColours.Colours(edits.Look);
+        if (colours.Count > 0) result = result with { Entry = Spyro2CreatureColours.Apply(result.Entry, level.Name, colours) };
         CheckGems(result, options);
         return result;
     }
