@@ -85,7 +85,7 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_spyro2_scatter_smoke_registration(self):
         name = "Spyro2ScatterSmoke"
-        self.assertIn((name, "SPYRO2_SCATTER_FREE_OK checks=142"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO2_SCATTER_FREE_OK checks=143"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 

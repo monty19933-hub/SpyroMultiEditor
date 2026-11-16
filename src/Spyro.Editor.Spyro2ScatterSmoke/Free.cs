@@ -127,7 +127,8 @@ internal static class Free
         Check(parsed.Count == 2 && parsed[0].At == Spyro2ScatterWhere.Corner && parsed[0].FromWall && parsed[0].Members[1] == new Spyro2Arrangements.Member('g', 2, -37, 51) && !parsed[1].FromWall, "a group line reads");
         Check(Spyro2Scatter.Role(1) == Spyro2ScatterRole.Gem && Spyro2Scatter.Role(201) == Spyro2ScatterRole.Holder && Spyro2Scatter.Role(208) == Spyro2ScatterRole.Fixed &&
               Spyro2Scatter.Role(496) == Spyro2ScatterRole.Enemy && Spyro2Scatter.Role(189) == Spyro2ScatterRole.Fodder && Spyro2Scatter.Role(272) == Spyro2ScatterRole.Fixed &&
-              Spyro2Scatter.Role(143) == Spyro2ScatterRole.Fixed && Spyro2Scatter.Role(559) == Spyro2ScatterRole.Fixed, "roles");
+              Spyro2Scatter.Role(143) == Spyro2ScatterRole.Fixed && Spyro2Scatter.Role(559) == Spyro2ScatterRole.Fixed && Spyro2Scatter.Role(95) == Spyro2ScatterRole.Fixed &&
+              Spyro2Scatter.Role(300) == Spyro2ScatterRole.Fodder, "roles (fish stay in their water)");
         Check(Spyro2Scatter.Refusal(Spyro2Levels.Find("Glimmer")) is null && Spyro2Scatter.Refusal(Spyro2Levels.Find("Summer Forest")) is null, "levels and homeworlds are arranged");
         Check(Spyro2Scatter.Refusal(Spyro2Levels.Find("Ocean Speedway"))!.Contains("speedway") && Spyro2Scatter.Refusal(Spyro2Levels.Find("Crush's Dungeon"))!.Contains("boss")
               && Spyro2Scatter.Refusal(Spyro2Levels.Find("Dragon Shores"))!.Contains("bonus"), "speedways, bosses and the bonus level are refused");
@@ -187,6 +188,7 @@ internal static class Free
         Check(r.Placed.Where(p => p.Role is Spyro2ScatterRole.Enemy or Spyro2ScatterRole.Fodder).All(p => p.GemValue is null), "creatures have no gem value");
         Check(r.Words[0].Contains("add up to 127") && r.Words.Any(w => w.StartsWith("Left where they are", StringComparison.Ordinal) && w.Contains("Zoe")), "the words say the total and what stays");
         Check(r.Words.Any(w => w.Contains("over water")), "the words say the gem over water stays");
+        Check(r.Words.Any(w => w.Contains("live in the water") && w.Contains("Fish")), "the words say the fish stays in its water");
         // The seed.
         var again = Arrange(new() { Seed = 5 });
         Check(again.Placed.SequenceEqual(r.Placed), "the same seed gives the same arrangement");

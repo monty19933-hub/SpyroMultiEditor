@@ -105,13 +105,18 @@ public static partial class Spyro2Scatter
     /// <summary>The bosses (never moved; their arenas are not offered anyway).</summary>
     public static readonly IReadOnlySet<int> Bosses = new HashSet<int> { 143, 401, 687, 688 };
 
+    /// <summary>Creatures that live in the water and swim its paths (fish 95, 368 and 415, Mystic Marsh's duck-fish 509,
+    /// Aquaria Towers' sharks 156, shark submarine 160 and divers 163, Idol Springs' spotted rays 286): they stay in their
+    /// water even where one stands at its edge.</summary>
+    public static readonly IReadOnlySet<int> Swimmers = new HashSet<int> { 95, 156, 160, 163, 286, 368, 415, 509 };
+
     /// <summary>What Random objects does with objects of class <paramref name="cls"/> (before it looks at where each one
     /// stands: only those standing on plain floor move).</summary>
     public static Spyro2ScatterRole Role(int cls)
     {
         if (cls == 1) return Spyro2ScatterRole.Gem;
         if (MovingHolders.Contains(cls)) return Spyro2ScatterRole.Holder;
-        if (Bosses.Contains(cls)) return Spyro2ScatterRole.Fixed;
+        if (Bosses.Contains(cls) || Swimmers.Contains(cls)) return Spyro2ScatterRole.Fixed;
         if (MoreEnemies.Contains(cls)) return Spyro2ScatterRole.Enemy;
         return Spyro2Classes.Find(cls).Category switch
         {
@@ -465,6 +470,8 @@ public static partial class Spyro2Scatter
                 (others.Any(c => c.Id == 559) ? ", and the little red creatures, which live in their holes" : ""));
         }
         if (fixedObjects.Any(o => Bosses.Contains(o.Class))) why.Add("bosses");
+        var swimmers = fixedObjects.Where(o => Swimmers.Contains(o.Class)).Select(o => Spyro2Classes.Find(o.Class).Name).Distinct().ToList();
+        if (swimmers.Count > 0) why.Add($"creatures that live in the water ({string.Join(", ", swimmers)})");
         words.Add("Left where they are: " + string.Join("; ", why) + ".");
         foreach (var (reason, names) in stays.OrderBy(s => s.Key))
             words.Add($"Also left where they are, {reason}: {string.Join(", ", names.GroupBy(n => n).Select(g => g.Count() > 1 ? $"{g.Count()} × {g.Key}" : g.Key).Take(8))}.");

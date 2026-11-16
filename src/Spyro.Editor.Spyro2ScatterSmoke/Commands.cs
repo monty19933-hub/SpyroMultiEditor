@@ -12,6 +12,7 @@ internal static class Commands
     {
         var disc = new Spyro2Disc(discPath);
         var level = Spyro2Levels.Find(levelName);
+        editsOut = Path.GetFullPath(editsOut);
         var all = editsIn == "-" ? new Spyro2Edits() : Spyro2Edits.Read(editsIn);
         var edits = all.For(level);
         var options = new Spyro2ScatterOptions { Seed = seed };
