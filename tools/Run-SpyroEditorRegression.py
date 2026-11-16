@@ -298,7 +298,7 @@ CORE_CASES = (
     # sentence every window says, the world named after its homeworld, Create BIN's way-in refusals and their repairs,
     # and where a balloonist is stood (open floor near the start, clear of water, doorways, objects and roofs).
     ("BalloonTravelSmoke", "BALLOON_TRAVEL_FREE_OK checks=2962"),
-    ("RandomLevelSmoke", "RANDOM_LEVEL_SMOKE_OK checks=930"),
+    ("RandomLevelSmoke", "RANDOM_LEVEL_SMOKE_OK checks=942"),
     # Supercharge ground in built levels and in the game's own levels (Tile Type…): which scenes and saved terrain edits
     # need Spyro's supercharge animations 25 and 45, the texture rectangles a face table draws from (every command shape,
     # merged rows and palettes, refusals), the plain refusals (--source compiles a New Level and a rebuilt Tree Tops with
@@ -351,7 +351,7 @@ ADDITIONAL_CORE_CASES = (
     # Spyro 2 write side on synthetic level entries (no disc): the edits file, sub-file 3 rebuilt with its fix-up list
     # (moves, turns, gem values, removals that keep every object's number, copies with their own data, the start),
     # loaded as the game's loader would, the gem-total and object-number limits, the memory check, the WAD rebuild.
-    ("Spyro2LevelSmoke", "SPYRO2_WRITE_FREE_OK checks=382", ["--write-free"]),
+    ("Spyro2LevelSmoke", "SPYRO2_WRITE_FREE_OK checks=384", ["--write-free"]),
     ("UiSmoke", "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
     ("UiSmoke", "PORTAL_ROUTE_UI_OK checks=18",
      ["--portal-routes-ui-only"]),

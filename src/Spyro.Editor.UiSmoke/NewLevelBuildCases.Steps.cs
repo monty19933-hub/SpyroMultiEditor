@@ -80,6 +80,7 @@ internal static partial class NewLevelBuildCases
             case "reward-chests": RewardChestsStep(window, outDir); return true;
             case "creature-colours": CreatureColoursStep(window, outDir); return true;
             case "random-level": RandomLevelStep(window, outDir); return true;
+            case "random-trees": RandomTreesStep(window, outDir); return true;
             case "random-dialog": RandomDialogStep(window, outDir); return true;
             case "random-objects": RandomObjectsStep(window, outDir); return true;
             case "random-homeworld": RandomHomeworldStep(window, outDir); return true;

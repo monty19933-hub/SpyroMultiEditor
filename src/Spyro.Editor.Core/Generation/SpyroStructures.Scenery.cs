@@ -232,7 +232,7 @@ internal static partial class SpyroStructures
                 if (OnFloor(x, y, radius) is not { } a || plan.Land(x, y) > -(radius + 36)) return false;
                 ground = plan.Height(a.Zone.Id, x, y);
             }
-            var made = MakeTree(kind, x, y, ground, height, radius, Range(rnd, 0, 6.2832), rnd).ToList();
+            var made = MakeTree(kind, x, y, ground, height, radius, Range(rnd, 0, 6.2832), rnd).Select(p => p with { Group = $"tree {treeCount + 1}" }).ToList();
             pieces.AddRange(made); faces += made.Count; treeCount++;
             placed.Add((x, y, radius));
             return true;
@@ -281,7 +281,7 @@ internal static partial class SpyroStructures
                 double radius = spire ? Range(rnd, 42, 60) : Range(rnd, 38, 72) * (n == 1 ? 0.7 : 1), height = spire ? Range(rnd, 190, 300) : radius * Range(rnd, 0.8, 1.5);
                 double px = x + (n == 0 ? 0 : Range(rnd, -1, 1) * 120), py = y + (n == 0 ? 0 : Range(rnd, -1, 1) * 120);
                 if (!Room(px, py, radius) || OnFloor(px, py, radius) is not { } a || plan.Land(px, py) > -(radius + 14)) continue;
-                var made = Boulder(px, py, plan.Height(a.Zone.Id, px, py), height, radius, Range(rnd, 0, 6.2832), rnd, rock).ToList();
+                var made = Boulder(px, py, plan.Height(a.Zone.Id, px, py), height, radius, Range(rnd, 0, 6.2832), rnd, rock).Select(p => p with { Group = $"rock {rockCount + 1}" }).ToList();
                 pieces.AddRange(made); faces += made.Count; rockCount++; any = true;
                 placed.Add((px, py, radius));
             }

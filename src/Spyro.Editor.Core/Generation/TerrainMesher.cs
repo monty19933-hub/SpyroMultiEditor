@@ -8,6 +8,8 @@ namespace Spyro.Editor.Core.Generation;
 internal sealed record TerrainPiece(Vector3f[] Corners, SurfaceRole Role, double[] Light, AuthoredSurfaceKind? Kind, int Layer, bool Wall)
 {
     public bool Collides { get; init; } = true;
+    /// <summary>The piece of scenery the face belongs to ("tree 3", "rock 7"; <see cref="AuthoredSurface.Group"/>).</summary>
+    public string? Group { get; init; }
     public bool TwoSided { get; init; }
     public bool FrontReversed { get; init; }
     /// <summary>A face lifted from the look's level keeps that level's texture and its own colours, not a role's.</summary>

@@ -57,7 +57,7 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertIn((name, "SPYRO2_LEVEL_FREE_OK checks=47"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
-        self.assertIn((name, "SPYRO2_WRITE_FREE_OK checks=382", ["--write-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "SPYRO2_WRITE_FREE_OK checks=384", ["--write-free"]), RUNNER.ADDITIONAL_CORE_CASES)
 
     def test_spyro2_look_smoke_registration(self):
         name = "Spyro2LookSmoke"

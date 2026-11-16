@@ -479,10 +479,11 @@ public sealed partial class MainWindow : Window
         };
         _viewport.ObjectPlacementRequested += async (_, e) =>
         {
+            if (PlaceMovingPiece(e.ScreenPoint)) return;
             if (!TryBlockId65ObjectMutation("Object placement"))
                 await PlacePendingMobyAtViewportAsync(e.ScreenPoint);
         };
-        _viewport.ObjectPlacementCanceled += (_, _) => CancelPendingMobyPlacement();
+        _viewport.ObjectPlacementCanceled += (_, _) => { CancelMovingPiece(); CancelPendingMobyPlacement(); };
         _viewport.ObjectCopyRequested += (_, _) => CopySelectedMoby();
         _viewport.AllowTerrainLookKeys = !_releaseMode;
         _viewport.ObjectRemoveRequested += (_, _) =>

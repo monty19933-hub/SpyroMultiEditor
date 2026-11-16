@@ -267,7 +267,7 @@ public static class RandomLevelGenerator
             var ramp = Ramp(theme, role, material);
             var near = p.Light.Select(u => Paint(ramp, u)).ToArray();
             surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(near), material, near)
-            { Kind = p.Kind, NoCollision = !p.Collides && material != null, TwoSided = p.TwoSided, DistantColors = Distant(near, material, averages) });
+            { Kind = p.Kind, NoCollision = !p.Collides && material != null, TwoSided = p.TwoSided, DistantColors = Distant(near, material, averages), Group = p.Group });
         }
         // Sectors: faces are grouped by where they are (squares a few faces across), as the game's levels group theirs.
         // A face with a sector keeps its four corners, as the game's own faces do (they are not flat either); without

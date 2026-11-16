@@ -147,6 +147,16 @@ internal static class RandomLevelCases
             check(unreachable.Count == 0, $"variety {style}: floors out of reach in seeds {string.Join(", ", unreachable)}");
             check(made.Select(r => r.Scene.Fingerprint()).Distinct().Count() == made.Count, $"variety {style}: two seeds made the same level");
             check(made.All(r => r.Report.Faces <= RandomLevelGenerator.FaceTarget(LevelSize.Medium) + SpyroStructuresFaces + SceneryFaces), $"variety {style}: a level of {faces[^1]} faces");
+            // Each made tree and boulder is one group of faces (the editor selects, moves and removes it whole).
+            var ungrouped = made.Where(r => r.Report.Counts.GetValueOrDefault("tree") + r.Report.Counts.GetValueOrDefault("rock")
+                != r.Scene.Surfaces.Where(f => f.Group != null).Select(f => f.Group).Distinct().Count()).Select(r => r.Report.Seed).ToList();
+            check(ungrouped.Count == 0, $"variety {style}: each tree and rock is one group of faces (not in seeds {string.Join(", ", ungrouped)})");
+            // Saved by the editor (shown in the view, then captured), a level keeps every face setting the generator gave.
+            var shownScene = made[0].Scene with { LevelSourceEntry = _ => 0 };
+            var saved = shownScene.Capture(shownScene.ProjectGeometry(), []);
+            check(saved.Surfaces.Count == shownScene.Surfaces.Count && saved.Surfaces.Zip(shownScene.Surfaces).All(f => f.First.CloseDetail == f.Second.CloseDetail && f.First.Group == f.Second.Group
+                && f.First.Sector == f.Second.Sector && f.First.NoCollision == f.Second.NoCollision && (f.First.DistantColors ?? []).SequenceEqual(f.Second.DistantColors ?? [])),
+                $"variety {style}: saved by the editor, a level keeps its faces' close-up cutting, scenery groups and distant colours");
         }
         check(SpyroPlannerLayouts.All(l => seen.GetValueOrDefault(l) >= 5), $"variety: layouts over all kinds {string.Join(", ", seen.OrderBy(l => l.Key, StringComparer.Ordinal).Select(l => $"{l.Key} {l.Value}"))}");
         // Every layout by name, in every size.

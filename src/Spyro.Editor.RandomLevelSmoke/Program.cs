@@ -121,6 +121,19 @@ if (args.Length >= 3 && args[0] == "--cuts")
     }
     return 0;
 }
+if (args.Length == 2 && args[0] == "--capture-probe")
+{
+    // --capture-probe <repo>: a random level as the editor saves it (projected to the view, then captured): which of the
+    // generator's face settings survive.
+    var catalog = Spyro.Editor.Core.Levels.LevelCatalog.Load(args[1]);
+    var made = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(new Spyro.Editor.Core.Generation.RandomLevelOptions { Seed = 4242, Style = Spyro.Editor.Core.Generation.LevelStyle.Valley, Size = Spyro.Editor.Core.Generation.LevelSize.Medium }, catalog, compile: false);
+    var scene = made.Scene with { LevelSourceEntry = key => catalog.FindByKey(key)!.SourceWadEntry };
+    var back = scene.Capture(scene.ProjectGeometry(), []);
+    string Line(Spyro.Editor.Core.Editing.SceneDocument d) => $"{d.Surfaces.Count} faces: close detail {d.Surfaces.Count(f => f.CloseDetail)}, distant colours {d.Surfaces.Count(f => f.DistantColors != null)}, sector {d.Surfaces.Count(f => f.Sector != null)}, group {d.Surfaces.Count(f => f.Group != null)}, kind {d.Surfaces.Count(f => f.Kind != null)}, no collision {d.Surfaces.Count(f => f.NoCollision)}, two-sided {d.Surfaces.Count(f => f.TwoSided)}";
+    Console.WriteLine("made:  " + Line(scene));
+    Console.WriteLine("saved: " + Line(back));
+    return 0;
+}
 if (args.Length >= 3 && args[0] == "--tree-gallery")
 {
     // --tree-gallery <look> <out.json>: every kind of made tree, six of each, in the look's textures, on a flat floor
@@ -205,7 +218,7 @@ if (args.Length >= 2 && args[0] == "--variety")
     return failed == 0 ? 0 : 1;
 }
 // Gate (no disc): [repo root] [--maps <folder>] [--seeds N]
-if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--prop-faces" or "--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts"))
+if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--capture-probe" or "--prop-faces" or "--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts"))
 {
     string repo = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : Directory.GetCurrentDirectory();
     string? maps = args.SkipWhile(a => a != "--maps").Skip(1).FirstOrDefault();

@@ -47,6 +47,10 @@ public sealed record AuthoredSurface(string Id, Vector3f[] Vertices, ColorRgba C
     /// drawing comes from its collision pieces, so it always keeps them).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool NoCollision { get; init; }
+    /// <summary>The piece of scenery this face belongs to ("tree 3", "rock 7" in a random level): the editor selects,
+    /// moves and removes it whole. Null: an ordinary face. Not written into the game.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Group { get; init; }
     /// <summary>The colours of the face's untextured distant copy (the far tier, beyond the near-detail distance), when
     /// they differ from <see cref="FarColors"/> (null: the far colours). <see cref="FarColors"/> also fill the first
     /// near-tier table, which modulates the textured face up close, so colours meant for the untextured copy belong here.</summary>
@@ -285,7 +289,14 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
             surfaces.Add(new(identity,
                 p.Points.Select((v,i) => new Vector3f(v.X,v.Y,p.ZValues[i])).ToArray(), p.TextureVisualEdit?.AverageNearColor ?? p.FaceColor, material,
                 Enumerable.Range(0,p.Points.Count).Select(i => { int slot=Enumerable.Range(0,p.CornerPointIndexes.Count).FirstOrDefault(k=>p.CornerPointIndexes[k]==i); return p.TextureVisualEdit?.Corners.ElementAtOrDefault(slot)?.NearColor ?? p.NearColors.ElementAtOrDefault(slot); }).ToArray(),
-                Enumerable.Range(0,p.Points.Count).Select(i => { int slot=Enumerable.Range(0,p.CornerPointIndexes.Count).FirstOrDefault(k=>p.CornerPointIndexes[k]==i); return p.TextureVisualEdit?.Corners.ElementAtOrDefault(slot)?.FarColor ?? p.FarColors.ElementAtOrDefault(slot); }).ToArray()) { Kind = kind, Sector = old?.Sector, TwoSided = old?.TwoSided ?? false, FrontReversed = old?.FrontReversed ?? false, NoCollision = old?.NoCollision ?? false });
+                Enumerable.Range(0,p.Points.Count).Select(i => { int slot=Enumerable.Range(0,p.CornerPointIndexes.Count).FirstOrDefault(k=>p.CornerPointIndexes[k]==i); return p.TextureVisualEdit?.Corners.ElementAtOrDefault(slot)?.FarColor ?? p.FarColors.ElementAtOrDefault(slot); }).ToArray()) {
+                    Kind = kind, Sector = old?.Sector, TwoSided = old?.TwoSided ?? false, FrontReversed = old?.FrontReversed ?? false, NoCollision = old?.NoCollision ?? false,
+                    // Kept as made: the close-up cutting of a sector's faces, the scenery piece (not for a copy: it is a tile of
+                    // its own), and the distant copy's colours while the face keeps its picture (a new picture: the
+                    // compiler's own from the far colours).
+                    CloseDetail = old?.CloseDetail ?? false, Group = p.IsTerrainAddClone ? null : old?.Group,
+                    DistantColors = old?.DistantColors is { } distant && distant.Length == p.Points.Count && Equals(material, old.Material) && !p.HasTextureVisualEdit ? distant : null,
+                });
         }
         var ledger = ReconcileLedger(mobys);
         var captured = this with { Surfaces = surfaces, Objects = mobys.Select(m => new AuthoredObject(m.UniversalPlacementId,m)).ToArray(), Ledger = ledger };

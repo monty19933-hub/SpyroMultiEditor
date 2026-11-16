@@ -427,7 +427,7 @@ public sealed partial class MainWindow
             Child = new StackPanel { Spacing = 6, Children = { _selectedElsewhereText, _selectedElsewhereButton } }
         };
         // Its heading folds it away (to give the tabs the room) and back.
-        var body = new StackPanel { Spacing = 8, Children = { summary, objectActions, _selectedElsewhere } };
+        var body = new StackPanel { Spacing = 8, Children = { summary, objectActions, _selectedElsewhere, BuildSelectedPiecePanel() } };
         var label = new Button
         {
             Name = "SelectedBoxFold",
@@ -480,6 +480,7 @@ public sealed partial class MainWindow
         bool tile = _selectedMoby == null && _selectedTerrain != null;
         _selectedElsewhere.IsVisible = tile && !IsTerrainWorkspaceTabSelected();
         _selectedElsewhereText.Text = tile ? "Move it, change its corners or its kind, or add tiles beside it on the Ground tab." : "";
+        RefreshSelectedPiece();
     }
 
     // ---------------------------------------------------------------- Tabs
