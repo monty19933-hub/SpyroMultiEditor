@@ -264,7 +264,8 @@ internal static class Free
             "edits: the new ground survives the edits file");
         var lw = Spyro2LevelWriter.Apply(Level, entry, back, 400_000);
         var lwData = Spyro2LevelData.Parse(Level, lw.Entry);
-        Check(lwData.Sectors.Count == r.Report.Sectors && lwData.Objects[3].Removed && !lwData.Objects[2].Removed && lw.MemoryGrowth >= w.MemoryGrowth && lw.MemoryRoom == 400_000,
+        // Taken out: marked removed when the game remembers it as collected, else sent away under the level (the writer's rule).
+        Check(lwData.Sectors.Count == r.Report.Sectors && (lwData.Objects[3].Removed || lwData.Objects[3].WorldPosition.Z < 0) && !lwData.Objects[2].Removed && lwData.Objects[2].WorldPosition.Z >= 0 && lw.MemoryGrowth >= w.MemoryGrowth && lw.MemoryRoom == 400_000,
             "edits: the level writer writes the new ground then the object changes");
         Check(MathF.Abs(lwData.Start.X - r.Start.X) < 0.1f && MathF.Abs(lwData.Start.Z - r.Start.Z) < 0.1f, "edits: the start written");
         // Spyro's colours (game-wide edits) keep the level's new ground (Spyro2LookWriter.Find makes a new edits object).

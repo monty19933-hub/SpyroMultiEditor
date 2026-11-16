@@ -79,10 +79,31 @@ public static class Spyro2LevelWriter
         if (edits is null || edits.IsEmpty || (edits.Start is null && edits.Added.Count == 0 && edits.Objects.All(o => o.IsEmpty)))
             return new(level, entry, count, 0, 0, releaseGems, releaseGems, file.DynamicSlots, ground.MemoryGrowth, roomBefore ?? 0);
 
+        int RecordAt(int i) => objectsAt + 8 + i * Spyro2Object.RecordBytes;
         // Placed objects: changes in place.
         if (edits.Objects.Where(c => !c.IsEmpty).GroupBy(c => c.Index).FirstOrDefault(g => g.Count() > 1) is { } twice)
             throw new InvalidDataException($"The edits list object {twice.Key} in {name} twice.");
         int removed = 0;
+        // Removing: gems, gem holders and whatever else the game remembers as collected are marked collected (state 0xFD) and
+        // dropped under the level, as the game leaves them. Anything else (creatures, people, things) is not marked: the game
+        // brings such objects back to life at their home when the level loads (Glimmer's ladybird: state back to 0, at the
+        // place its own data keeps), and one marked removed is then filed twice in its cell of the object grid, whose list
+        // loops: the game stops when Spyro comes near. Such an object is sent away whole instead, record and home: to a
+        // corner cell of the object grid away from every object of the level, far under the ground, where it lives out of
+        // reach and that cell is never walked.
+        List<(int Index, (int X, int Y, int Z) Home)> exiled = [];
+        Vector3f? park = null;
+        Vector3f Park()
+        {
+            if (park is { } known) return known;
+            float lx = float.MaxValue, ly = float.MaxValue, hx = float.MinValue, hy = float.MinValue;
+            foreach (var r in records)
+            {
+                float x = I32(r, 0x0C) / 16f, y = I32(r, 0x10) / 16f;
+                lx = Math.Min(lx, x); ly = Math.Min(ly, y); hx = Math.Max(hx, x); hy = Math.Max(hy, y);
+            }
+            return (park = Spyro2TerrainCompiler.Park(new(lx, ly, 0), new(hx, hy, 0))).Value;
+        }
         foreach (var change in edits.Objects.Where(c => !c.IsEmpty))
         {
             if (change.Index < 0 || change.Index >= count) throw new InvalidDataException($"{name} has no object {change.Index} (it places {count}).");
@@ -93,8 +114,18 @@ public static class Spyro2LevelWriter
             if (change.GemValue is { } v) SetGems(r, v, what);
             if (change.Removed)
             {
-                r[0x48] = RemovedState;
-                W32(r, 0x14, I32(r, 0x14) - RemovedDrop);
+                if (Remembered(r))
+                {
+                    r[0x48] = RemovedState;
+                    W32(r, 0x14, I32(r, 0x14) - RemovedDrop);
+                }
+                else
+                {
+                    byte[] release = logic.AsSpan(RecordAt(change.Index), Spyro2Object.RecordBytes).ToArray();
+                    exiled.Add((change.Index, (I32(release, 0x0C), I32(release, 0x10), I32(release, 0x14))));
+                    var at = Park();
+                    W32(r, 0x0C, (int)(at.X * 16)); W32(r, 0x10, (int)(at.Y * 16)); W32(r, 0x14, I32(release, 0x14) - RemovedDrop);
+                }
                 removed++;
             }
         }
@@ -104,7 +135,6 @@ public static class Spyro2LevelWriter
         int ownEnd = ownAt + ownLength;
         var starts = records.Select(r => I32(r, 0)).Where(o => o > ownAt && o < ownEnd).Append(ownEnd).Distinct().Order().ToList();
         var fixups = new HashSet<int>(file.Fixups);
-        int RecordAt(int i) => objectsAt + 8 + i * Spyro2Object.RecordBytes;
         List<byte[]> added = [];
         // Per added object: its own data copied (null: it shares the target, as the release's objects whose word +0x00
         // points outside block 9's data do), where the copy came from, and the copy's pointer words (from its start).
@@ -160,6 +190,20 @@ public static class Spyro2LevelWriter
         W32(block9, 0, block9.Length);
         for (int k = 0; k < copies.Count; k++)
             if (copies[k].Data is { } data) data.CopyTo(block9, copyAt[k] - delta8 - ownAt);
+        // An object sent away takes its home along: the place its own data keeps that is exactly where it stood (its own
+        // data only, up to the next object's).
+        foreach (var (i, home) in exiled)
+        {
+            int own = I32(records[i], 0);
+            if (own <= ownAt || own >= ownEnd) continue;
+            int next = starts.First(o => o > own);
+            for (int k = own; k + 12 <= next; k += 4)
+                if (I32(block9, k - ownAt) == home.X && I32(block9, k - ownAt + 4) == home.Y && I32(block9, k - ownAt + 8) == home.Z)
+                {
+                    W32(block9, k - ownAt, I32(records[i], 0x0C)); W32(block9, k - ownAt + 4, I32(records[i], 0x10)); W32(block9, k - ownAt + 8, I32(records[i], 0x14));
+                    k += 8;
+                }
+        }
         var blocks = file.Blocks.Select(x => (byte[])x.Clone()).ToList();
         blocks[Spyro2LogicFile.ObjectBlock] = block8;
         blocks[Spyro2LogicFile.OwnDataBlock] = block9;
@@ -270,6 +314,15 @@ public static class Spyro2LevelWriter
     {
         if (!Spyro2Classes.IsGemHolder(Class(r))) throw new InvalidDataException($"{what} is not a gem and holds no gems, so it has no gem value.");
         r[0x50] = (byte)Spyro2Edits.CheckGemValue(value);
+    }
+
+    /// <summary>Whether the game remembers the object as collected (gems, gem holders, orbs and the like keep a removed
+    /// state); creatures, people and things it brings back each time the level loads.</summary>
+    private static bool Remembered(byte[] r)
+    {
+        int cls = Class(r);
+        return r[0x3B] == PersistCollected || Spyro2Classes.IsGemHolder(cls)
+            || Spyro2Classes.Find(cls).Category is Spyro2ClassCategory.Gem or Spyro2ClassCategory.Orb or Spyro2ClassCategory.Talisman;
     }
 
     private static void SetPosition(byte[] r, Vector3f p, string what)

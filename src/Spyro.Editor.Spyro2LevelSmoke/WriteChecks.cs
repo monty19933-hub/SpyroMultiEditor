@@ -211,6 +211,16 @@ internal static class WriteChecks
         Check(data.Objects.Count == 5 && data.Objects[3].Class == 496 && data.Objects[4].Class == 201, "reader: five objects, the copies last");
         Check(data.Objects[0].Removed && data.Objects[0].Position == new Vector3f(150, 250, 40) && data.Objects[0].Gems == 0 && data.Objects[0].Record[0x48] == 0xFD, "reader: the removed gem keeps its number and (moved) place, state 0xFD, no gems");
         Check(data.Objects[0].WorldPosition.Z == 40 * 16 - Spyro2LevelWriter.RemovedDrop, "writer: a removed object drops below zero");
+        // A removed creature (anything the game doesn't remember as collected) is not marked removed but sent away to a far
+        // corner cell of the object grid, under the level: marked removed, one that its own code brings back at its home
+        // would be filed twice in its cell and the game would stop there.
+        var lizardEdits = new Spyro2LevelEdits { Level = 1 };
+        lizardEdits.Remove(2);
+        var lizard = Spyro2LevelData.Parse(level, Spyro2LevelWriter.Apply(level, entry, lizardEdits, null).Entry).Objects;
+        static (int, int) Cell(Vector3f p) => ((int)(p.X / 512), (int)(p.Y / 512));
+        Check(!lizard[2].Removed && new[] { (256f, 256f), (16128f, 16128f), (256f, 16128f), (16128f, 256f) }.Contains((lizard[2].Position.X, lizard[2].Position.Y))
+            && lizard.Where(o => o.Index != 2).All(o => Cell(o.Position) != Cell(lizard[2].Position)), "writer: a removed creature is sent to a corner cell no other object is in, not marked removed");
+        Check(lizard[2].WorldPosition.Z < 0 && lizard[0].Position == data0.Objects[0].Position, "writer: parked under the level; the others stay put");
         Check(data.Objects[1].Gems == 25 && data.Objects[2].Heading == 99, "reader: gem value and heading");
         Check(data.Objects[3].Position == new Vector3f(300, 301, 32) && data.Objects[3].Heading == 7 && data.Objects[4].Gems == 2 && data.Objects[4].Heading == 8, "reader: the copies' places, headings and gem value");
         Check(data.Objects[3].Record.AsSpan(4, 0x58 - 4).SequenceEqual(MergeRecord(data0.Objects[2].Record, data.Objects[3].Record).AsSpan(4)), "writer: a copy is the source's record but for place and heading");
