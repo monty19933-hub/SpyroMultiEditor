@@ -74,14 +74,17 @@ internal static class Spyro2TabUiCases
         }
     }
 
-    internal static void Run(string? shots, string? spyro2Disc = null)
+    internal static void Run(string? shots, string? spyro2Disc = null, string? spyro1Disc = null)
     {
         int checks = 0;
         void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); checks++; }
         string root = Directory.CreateTempSubdirectory("spyro2-tab-ui-").FullName;
         string previous = Environment.CurrentDirectory;
         string? workspace = Environment.GetEnvironmentVariable("SPYRO_EDITOR_WORKSPACE"), release = Environment.GetEnvironmentVariable("SPYRO_EDITOR_RELEASE");
-        File.WriteAllText(Path.Combine(root, "spyro-level-catalog.json"), "{\"levels\":[]}");
+        // Spyro the Dragon's levels only when its disc is given (its objects into Spyro 2 need them); else an empty catalogue.
+        string realCatalog = Path.Combine(Environment.CurrentDirectory, "spyro-level-catalog.json");
+        if (spyro1Disc != null && File.Exists(realCatalog)) File.Copy(realCatalog, Path.Combine(root, "spyro-level-catalog.json"));
+        else File.WriteAllText(Path.Combine(root, "spyro-level-catalog.json"), "{\"levels\":[]}");
         MainWindow? window = null;
         try
         {
@@ -435,6 +438,29 @@ internal static class Spyro2TabUiCases
                     window.PutBackSpyro2Ground(); Wait(() => window.Spyro2ShownForTesting?.Scene.Surfaces.Count == releaseFaces, 300);
                     Check(window.Spyro2EditsForTesting.Find(1)?.NewGround == null && window.Spyro2EditsForTesting.Find(1)?.Look?.Name == "Shimmer Hollow", "Put Back Its Own Ground gives Glimmer its own ground again and keeps its look.");
                     window.Spyro2GroundChoiceForTesting = null;
+
+                    // From Spyro the Dragon (with its disc): a sheep brought into Glimmer, Spyro the Dragon's look on one of
+                    // Glimmer's animals' behaviour; a row of its own; built, the made Glimmer holds an object where it stands.
+                    if (spyro1Disc != null)
+                    {
+                        ((TextBox)typeof(MainWindow).GetField("_discImagePathBox", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!).Text = spyro1Disc;
+                        tabs.SelectedIndex = 1; Pump();
+                        MainWindow.Spyro2AddObjectChoiceForTesting = () => (MainWindow.Spyro2FromSpyro1Source, 0x00A);
+                        var s1Task = window.ShowSpyro2AddObjectAsync(); Wait(() => s1Task.IsCompleted, 300);
+                        var sheep = window.Spyro2RowsForTesting.SingleOrDefault(r => r.Spyro1Id != null);
+                        Check(sheep != null && sheep.Name.StartsWith("Sheep") && window.Spyro2EditsForTesting.Find(1)?.FromSpyro1?.Objects.Count == 1,
+                            "Add Object brings Spyro the Dragon's sheep into Glimmer: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                        var s1Build = window.CreateSpyro2BinAsync(); Wait(() => s1Build.IsCompleted, 900);
+                        Console.WriteLine("built with Spyro the Dragon's sheep: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                        string s1Bin = Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin");
+                        var s1Disc = (Spyro.Editor.Core.Spyro2.Spyro2Disc)typeof(Spyro.Editor.Core.Spyro2.Spyro2Disc)
+                            .GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(string), typeof(bool)])!.Invoke([s1Bin, false]);
+                        var withSheep = Spyro.Editor.Core.Spyro2.Spyro2LevelData.Parse(glimmer, s1Disc.WadEntry(glimmer.DataEntry));
+                        Check(withSheep.Objects.Any(o => Math.Abs(o.Position.X - sheep!.Position.X) <= 1 && Math.Abs(o.Position.Y - sheep.Position.Y) <= 1),
+                            $"The made game's Glimmer holds the sheep from Spyro the Dragon at ({sheep!.Position.X:0}, {sheep.Position.Y:0}).");
+                        File.Delete(s1Bin);
+                        MainWindow.Spyro2AddObjectChoiceForTesting = null;
+                    }
                 }
             }
 

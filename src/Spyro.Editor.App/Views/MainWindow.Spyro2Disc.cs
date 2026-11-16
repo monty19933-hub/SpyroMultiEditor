@@ -27,10 +27,15 @@ internal sealed class Spyro2DiscSource : ISpyro2Source
 
     public bool IsGemHolder(int cls) => Spyro2Classes.IsGemHolder(cls);
 
-    public IReadOnlyList<string> Check(Spyro2Edits edits) => Spyro2Export.Check(_disc, edits);
+    /// <summary>Spyro the Dragon's disc library, for objects from Spyro the Dragon (null: none open).</summary>
+    public Func<Spyro.Editor.Core.Universal.UniversalSourceLibrary?>? Spyro1 { get; set; }
+
+    private Spyro2ExportOptions Options() => new() { Spyro1 = Spyro1?.Invoke() };
+
+    public IReadOnlyList<string> Check(Spyro2Edits edits) => Spyro2Export.Check(_disc, edits, Options());
 
     public async Task<string> BuildAsync(Spyro2Edits edits, string outputBin, CancellationToken token) =>
-        (await Task.Run(() => Spyro2Export.Build(_disc.ImagePath, edits, outputBin), token)).CuePath;
+        (await Task.Run(() => Spyro2Export.Build(_disc.ImagePath, edits, outputBin, Options()), token)).CuePath;
 }
 
 public partial class MainWindow
@@ -42,7 +47,7 @@ public partial class MainWindow
         _openSpyro2Source ??= () =>
         {
             string path = Spyro2DiscLocator.Find(_workspace);
-            return path.Length > 0 && Spyro2DiscLocator.IsUsable(path) ? new Spyro2DiscSource(new Spyro2Disc(path)) : null;
+            return path.Length > 0 && Spyro2DiscLocator.IsUsable(path) ? new Spyro2DiscSource(new Spyro2Disc(path)) { Spyro1 = Spyro2Spyro1Library } : null;
         };
         _configureSpyro2Disc ??= picked => Task.Run(() => Spyro2DiscLocator.Configure(_workspace, DiscImageLocator.ResolveImagePath(picked)));
     }

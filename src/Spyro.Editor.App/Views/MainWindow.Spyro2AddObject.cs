@@ -88,21 +88,51 @@ public partial class MainWindow
     internal async Task ShowSpyro2AddObjectAsync()
     {
         if (_spyro2Source?.Disc == null || _spyro2Level == null) { _spyro2Status.Text = "Open a level of your Spyro 2 disc first."; return; }
+        NoteSpyro2Spyro1Disc();
         if (Spyro2AddObjectChoiceForTesting != null)
         {
-            if (Spyro2AddObjectChoiceForTesting() is { } choice) AddSpyro2ObjectFrom(choice.Level, choice.Class);
+            if (Spyro2AddObjectChoiceForTesting() is { } choice)
+            {
+                if (choice.Level == Spyro2FromSpyro1Source)
+                {
+                    var current = CurrentSpyro2Level()!;
+                    await Task.Run(() => Spyro2Spyro1ChoicesFor(current));
+                    AddSpyro2FromSpyro1(choice.Class);
+                }
+                else AddSpyro2ObjectFrom(choice.Level, choice.Class);
+            }
             return;
         }
         var levels = Spyro2Levels.All.ToList();
-        var levelPick = new ComboBox { Name = "Spyro2AddObjectLevel", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = levels.Select(l => l.Name).ToArray(), SelectedIndex = _spyro2Level.Index };
+        // The first source is Spyro the Dragon (its objects on Spyro 2 behaviours); then every Spyro 2 level.
+        var levelPick = new ComboBox
+        {
+            Name = "Spyro2AddObjectLevel", HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = new[] { "Spyro the Dragon (its objects, doing what Spyro 2's do)" }.Concat(levels.Select(l => l.Name)).ToArray(), SelectedIndex = _spyro2Level.Index + 1,
+        };
         var list = new ListBox { Name = "Spyro2AddObjectList", Height = 320 };
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(ModernMutedInk) };
         var add = NewButton("Add"); add.Name = "Spyro2AddObjectConfirm"; StyleModernPrimaryButton(add, ModernBlue, 100);
         var cancel = NewButton("Cancel");
         IReadOnlyList<Spyro2TravelClass> shown = [];
+        IReadOnlyList<Spyro2Spyro1Choice> fromSpyro1 = [];
+        var here = CurrentSpyro2Level()!;
         async Task Fill()
         {
-            int at = levelPick.SelectedIndex;
+            if (levelPick.SelectedIndex == 0)
+            {
+                note.Text = "Reading Spyro the Dragon's objects for this level (a few seconds)…"; list.ItemsSource = null; shown = [];
+                if (Spyro2Spyro1Library() is null) { note.Text = "Spyro the Dragon's objects come from your Spyro the Dragon (USA) disc: open it on Spyro the Dragon's tab first."; return; }
+                try { fromSpyro1 = await Task.Run(() => Spyro2Spyro1ChoicesFor(here)); }
+                catch (Exception e) when (e is IOException or InvalidDataException) { note.Text = e.Message; return; }
+                if (levelPick.SelectedIndex != 0) return;
+                fromSpyro1 = [.. fromSpyro1.OrderBy(c => c.Refusal != null).ThenBy(c => c.Kind.Role).ThenBy(c => c.Kind.Name)];
+                list.ItemsSource = fromSpyro1.Select(c => $"{c.Kind.Name}  (does what {c.HostName} does){(c.Refusal != null ? "  — can't come in" : "")}").ToList();
+                note.Text = "Each keeps Spyro the Dragon's look and does what the Spyro 2 object named beside it does. Some can't come in: choose one to see why.";
+                return;
+            }
+            fromSpyro1 = [];
+            int at = levelPick.SelectedIndex - 1;
             note.Text = $"Reading {levels[at].Name}'s objects…"; list.ItemsSource = null;
             try { shown = await Task.Run(() => Spyro2Catalog(at)); }
             catch (Exception e) when (e is IOException or InvalidDataException) { note.Text = e.Message; return; }
@@ -114,21 +144,35 @@ public partial class MainWindow
         levelPick.SelectionChanged += async (_, _) => await Fill();
         list.SelectionChanged += (_, _) =>
         {
+            if (levelPick.SelectedIndex == 0)
+            {
+                if (list.SelectedIndex < 0 || list.SelectedIndex >= fromSpyro1.Count) return;
+                var f = fromSpyro1[list.SelectedIndex];
+                note.Text = f.Refusal ?? $"{f.Kind.Name}: looks as in Spyro the Dragon and does what {f.HostLevel}'s {f.HostName} does." + (f.Kind.Role == Spyro2Spyro1Role.LifeChest ? " " + Spyro2Spyro1Catalog.LifeChestNote : "");
+                add.IsEnabled = f.Refusal == null;
+                return;
+            }
             if (list.SelectedIndex < 0 || list.SelectedIndex >= shown.Count) return;
             var c = shown[list.SelectedIndex];
             note.Text = c.Refusal ?? $"{c.Name}: about {(c.CodeBytes + c.ModelBytes + c.SettingsBytes) / 1024.0:0.#} KB of the level's memory{(c.Sounds > 0 ? $", {c.Sounds} sounds" : "")}.";
             add.IsEnabled = c.Refusal == null;
         };
         var content = new StackPanel { Margin = new Thickness(20), Spacing = 10 };
-        content.Children.Add(new TextBlock { Text = "Add an object from any Spyro 2 level", FontSize = 18, FontWeight = FontWeight.SemiBold });
+        content.Children.Add(new TextBlock { Text = "Add an object from any Spyro 2 level, or from Spyro the Dragon", FontSize = 18, FontWeight = FontWeight.SemiBold });
         content.Children.Add(levelPick); content.Children.Add(list); content.Children.Add(note);
         content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, add } });
         var dialog = new Window { Name = "Spyro2AddObjectDialog", Title = "Spyro 2: Add Object", Width = 560, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
         int? chosenLevel = null, chosenClass = null;
-        add.Click += (_, _) => { if (list.SelectedIndex >= 0 && list.SelectedIndex < shown.Count) { chosenLevel = levelPick.SelectedIndex; chosenClass = shown[list.SelectedIndex].Class; } dialog.Close(); };
+        add.Click += (_, _) =>
+        {
+            if (levelPick.SelectedIndex == 0 && list.SelectedIndex >= 0 && list.SelectedIndex < fromSpyro1.Count) { chosenLevel = Spyro2FromSpyro1Source; chosenClass = fromSpyro1[list.SelectedIndex].Kind.Class; }
+            else if (list.SelectedIndex >= 0 && list.SelectedIndex < shown.Count) { chosenLevel = levelPick.SelectedIndex - 1; chosenClass = shown[list.SelectedIndex].Class; }
+            dialog.Close();
+        };
         cancel.Click += (_, _) => dialog.Close();
         _ = Fill();
         await dialog.ShowDialog(this);
-        if (chosenLevel is int l && chosenClass is int k) AddSpyro2ObjectFrom(l, k);
+        if (chosenLevel == Spyro2FromSpyro1Source && chosenClass is int s1) AddSpyro2FromSpyro1(s1);
+        else if (chosenLevel is int l && chosenClass is int k) AddSpyro2ObjectFrom(l, k);
     }
 }

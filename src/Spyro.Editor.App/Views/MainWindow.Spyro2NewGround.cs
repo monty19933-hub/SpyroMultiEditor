@@ -88,7 +88,20 @@ public partial class MainWindow
             return;
         }
         if (CurrentSpyro2Level()?.Index != level.Index) return;
-        result.ApplyTo(EditCurrentSpyro2Level());
+        var levelEdits = EditCurrentSpyro2Level();
+        // The level's own object changes and start as they were, for Put Back Its Own Ground (kept once: a second new
+        // ground replaces the first, and Put Back still returns to before both).
+        string before = Spyro2BeforeNewGroundPath(level);
+        if (levelEdits.NewGround == null)
+        {
+            var kept = new Spyro2Edits();
+            var copy = kept.For(level);
+            copy.Objects = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).Find(level.Index)?.Objects ?? [];
+            copy.Start = levelEdits.Start;
+            Directory.CreateDirectory(Path.GetDirectoryName(before)!);
+            File.WriteAllText(before, kept.ToJson());
+        }
+        result.ApplyTo(levelEdits);
         Spyro2Changed();
         SaveSpyro2Edits();
         await OpenSpyro2LevelAsync(row);
@@ -99,14 +112,25 @@ public partial class MainWindow
 
     /// <summary>The level's own ground again, with its start and its objects where the game has them (copies, objects
     /// brought from other levels and its look stay).</summary>
+    private string Spyro2BeforeNewGroundPath(Spyro2Level level) =>
+        Path.Combine(_workspace.RootPath, "_local", "spyro2", $"before-new-ground-{level.Index:00}.json");
+
     internal void PutBackSpyro2Ground()
     {
-        if (CurrentSpyro2Edits() is not { NewGround: not null } edits || _spyro2Level is not { } row) { _spyro2Status.Text = "This level has its own ground."; return; }
-        edits.NewGround = null; edits.Start = null; edits.Objects.Clear();
+        if (CurrentSpyro2Edits() is not { NewGround: not null } edits || _spyro2Level is not { } row || CurrentSpyro2Level() is not { } level) { _spyro2Status.Text = "This level has its own ground."; return; }
+        edits.NewGround = null;
+        // The objects and start as they were before the new ground (the user's own changes); none kept: the game's own.
+        string before = Spyro2BeforeNewGroundPath(level);
+        Spyro2LevelEdits? kept = null;
+        try { if (File.Exists(before)) kept = Spyro2Edits.FromJson(File.ReadAllText(before)).Find(level.Index); }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or InvalidDataException) { }
+        edits.Objects = kept?.Objects ?? [];
+        edits.Start = kept?.Start;
+        try { File.Delete(before); } catch (IOException) { }
         Spyro2Changed();
         SaveSpyro2Edits();
         _ = OpenSpyro2LevelAsync(row);
-        _spyro2Status.Text = $"{row.Name} has its own ground, start and objects again.";
+        _spyro2Status.Text = $"{row.Name} has its own ground again, with its objects and start as they were before the new ground.";
     }
 
     /// <summary>The open level as its new ground makes it, for the view (null when it has none or the writer refuses).</summary>

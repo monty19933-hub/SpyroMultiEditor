@@ -1271,6 +1271,17 @@ boar and the like), objects that would need two levels' behaviour at once. A lev
 also run out of memory, texture room or room for more kinds of objects (62); Create BIN
 says so. Moneybags' gates don't come with him, and portals are part of the ground.
 
+**Spyro the Dragon's objects** come in from the top of the same window's list ("Spyro the
+Dragon"), with your Spyro the Dragon disc open on its tab: gems, chests, the life chest,
+animals, enemies, the crystal dragon statue, pedestals and scenery. Each keeps Spyro the
+Dragon's look and does what the Spyro 2 object named beside it does: a gem is a Spyro 2
+gem of the same value (the level's gems must still add up to 400), a flame chest breaks
+like a basket, a charge or metal chest like a vase, the life chest gives a life like the
+life jar, an animal turns into a butterfly, an enemy fights with a Spyro 2 enemy's moves,
+and the statue talks (Spyro 2 has no dragons to free). Gems lean as they spin, as Spyro
+2's do. A level holds up to 28 kinds from Spyro the Dragon; small levels (Colossus,
+Aquaria Towers, Mystic Marsh) have room for few.
+
 ### Spyro 2: Ground
 
 On the **Ground** tab the view works on the ground:
