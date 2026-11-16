@@ -263,7 +263,7 @@ public static class RandomLevelGenerator
         var lookLevel = catalog.FindByKey(theme.Key);
         var propMaterials = new Dictionary<int, AuthoredMaterial>();
         var sceneryMaterials = new Dictionary<int, AuthoredMaterial?>();
-        // A picture of the games' own pieces as a texture of the level (null: none could be given; its faces are left out).
+        // A picture of the games' own pieces as a texture of the level (null: none could be given).
         AuthoredMaterial? SceneryMaterial(int at)
         {
             if (sceneryMaterials.TryGetValue(at, out var known)) return known;

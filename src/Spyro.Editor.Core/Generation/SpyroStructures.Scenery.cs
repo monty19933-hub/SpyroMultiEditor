@@ -337,6 +337,7 @@ internal static partial class SpyroStructures
             if (realTrees && real!.Used.Count(u => real.Trees.Any(t => t.Id == u.Key)) == 0 && madeTrees)
             {
                 realTrees = false;
+                real.Notes.Add("None of the look's own trees found room in this level, so its trees are made ones.");
                 Grove(edge, within, 330, false, most * 5 / 10);
                 Grove(open, (int)Math.Round(open.Count * step * step / (1000.0 * 1000) * Range(rnd, 0.6, 1.3)), 520, false, most * 6 / 10);
                 Grove(hill, (int)Math.Round(hill.Count * step * step / (460.0 * 260) * Range(rnd, 0.8, 1.15)), 300, true, most * 82 / 100);
