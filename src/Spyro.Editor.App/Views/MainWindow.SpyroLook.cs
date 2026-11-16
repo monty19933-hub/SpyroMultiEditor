@@ -20,12 +20,14 @@ public sealed partial class MainWindow
 
     /// <summary>What Spyro 2's Spyro covers (one place, so the card and the user guide say the same).</summary>
     internal const string SpyroLookCovers =
-        "Spyro 2's Spyro, with Spyro 2's own animations, takes the game's Spyro's place while he swims (in levels from Spyro 2 " +
-        "and Year of the Dragon) and while he hovers (Hover, above: his own wing flap). The rest of the time the game's own " +
-        "Spyro shows. Spyro's colours (above) colour him too. With the 2 MB memory setting 14 of the game's levels have no " +
-        "room for him, so the game's own Spyro shows there; the 8 MB setting gives every level room. In a few levels with no " +
-        "picture memory to spare he has his colours painted on. It needs your Spyro 2: Ripto's Rage! (USA) disc (choose it " +
-        "on the Spyro 2 tab), and it can't go with Play as Crash.";
+        "Spyro 2's Spyro takes the game's Spyro's place, Spyro 2's own animations in step with every move: standing, running, " +
+        "jumping, gliding, charging, flaming, rolling, hurt, losing a life, waiting, flying in the flight levels, swimming (in " +
+        "levels from Spyro 2 and Year of the Dragon) and hovering (Hover, above: his own wing flap). In the films (a dragon's " +
+        "rescue, flying into or out of a level, the title) the game's own Spyro shows. Spyro's colours (above) colour him too. " +
+        "He needs memory in every level: with the 8 MB memory setting every level has him (the fullest with fewer frames of " +
+        "his moves or only his main ones); with 2 MB 14 of the game's levels have no room and some only part of him, and " +
+        "Create BIN names them. In a few levels with no picture memory to spare he has his colours painted on. It needs your " +
+        "Spyro 2: Ripto's Rage! (USA) disc (choose it on the Spyro 2 tab), and it can't go with Play as Crash.";
 
     private Control BuildSpyroLookSection()
     {
@@ -114,7 +116,7 @@ public sealed partial class MainWindow
     private static string SpyroLookExportNote()
     {
         if (!NativeSpyroLook.Enabled) return "";
-        string note = NativeSpyroLook.NoRoomNote(NativeSpyroLook.CurrentLevelsWithout);
+        string note = NativeSpyroLook.NoRoomNote(NativeSpyroLook.CurrentLevelsWithout) + NativeSpyroLook.PartNote(NativeSpyroLook.CurrentPlans);
         var plain = NativeSpyroLook.CurrentPlainLevels;
         if (plain.Count > 0) note += $" Spyro 2's Spyro has his colours painted on, without his pictures, in {string.Join(", ", plain)} (no picture memory to spare there).";
         return note;

@@ -22,7 +22,8 @@ namespace Spyro.Editor.Core.Spyro2ToSpyro1;
 /// 0-9 and its lookup bytes at 20-31, all from the frame's stream offset), the neck (x bits 21-31, y 10-20, z 0-9 doubled,
 /// the head's origin on the body) and eight bytes of shadow. The renderer (0x80041DBC) decodes the body and the head with
 /// the object models' vertex coding (lookup bytes into the step table 0x80062674, 16-bit steps and absolute escapes) and
-/// may play another animation on the head; here the head plays the body's, at the neck.</item>
+/// may play another animation on the head; here the head plays the body's, at the neck. An absolute vertex keeps its z in
+/// bits 1-11 of its first halfword at 1 unit (the object models' coding reads bits 2-11 at 2 units).</item>
 /// <item>Faces: a halfword length, then 20 bytes each: four corner bytes (a triangle repeats its first), a word of four colour
 /// indices laid out as the object faces' (no flags), and a 12-byte texture field: every face is textured, on page
 /// 0x1F (x 960-1023, y 256-511, 4-bit) with palettes in rows 257-262, the same in every level's texture memory.</item>
@@ -40,6 +41,10 @@ public sealed class Spyro2SpyroModel
     public const int Idle = 0, Hover = 17, Dive = 40, UnderwaterIdle = 41, Dash = 42, SurfaceSwim = 43, SurfaceIdle = 44;
     /// <summary>The water level whose pieces hold the swimming (Idol Springs: 40-44).</summary>
     public const int SwimmingLevel = 2;
+    /// <summary>The levels whose pieces hold the moves the look shows (Idol Springs first, for his pictures and the swims):
+    /// Summer Forest (18, 19, 38), Glimmer (26, 32, the flying 33-35), Colossus (9, 27, 29), Aquaria Towers (8, 36), Crush's
+    /// Dungeon (28) and Crystal Glacier (30).</summary>
+    public static readonly int[] MoveLevels = [SwimmingLevel, 0, 1, 3, 5, 8, 11];
 
     private readonly byte[] _package;
     private readonly int _data;
@@ -181,7 +186,9 @@ public sealed class Spyro2SpyroModel
                 if ((d & 2) != 0)
                 {
                     int e = BinaryPrimitives.ReadInt16LittleEndian(buf.AsSpan(stream)); stream += 2;
-                    z = (d & 0xFFC) << 20 >> 20;
+                    // Spyro's own decoder (0x800418C8; his renderer 0x80041DBC the same) keeps an absolute z in bits 1-11, at
+                    // 1 unit: half of what the object models' coding gives (read that way he stretched tall).
+                    z = d << 20 >> 21;
                     y = (e << 26 >> 21) | ((d & 0xF000) >> 11);
                     x = e >> 5;
                 }
