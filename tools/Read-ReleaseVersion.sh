@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shared build/verifier preflight. Select channels before parsing internal versions.
-SOURCE_RELEASE_VALUES="$(python3 - "$1" <<'PY'
+# Spyro Multi-Editor (SPYRO_PRODUCT=MultiEditor) reads its own release numbers (MultiEditor*) from the same project.
+SOURCE_RELEASE_VALUES="$(python3 - "$1" "${SPYRO_PRODUCT:-SpyroEditor}" <<'PY'
 import sys,xml.etree.ElementTree as ET
 root=ET.parse(sys.argv[1]).getroot()
 def first(name):
@@ -8,7 +9,9 @@ def first(name):
         node=group.find(name)
         if node is not None and node.text and '$(' not in node.text:return node.text
     return ''
-print('\n'.join(first(n) for n in ('ReleaseChannel','StableReleaseVersion','Version','LegacyBetaInternalVersion','PreviousStableReleaseVersion')))
+names=('ReleaseChannel','StableReleaseVersion','Version','LegacyBetaInternalVersion','PreviousStableReleaseVersion')
+if sys.argv[2]=='MultiEditor':names=('ReleaseChannel','MultiEditorReleaseVersion','MultiEditorVersion','LegacyBetaInternalVersion','MultiEditorPreviousReleaseVersion')
+print('\n'.join(first(n) for n in names))
 PY
 )"
 SOURCE_RELEASE_CHANNEL="$(printf '%s\n' "$SOURCE_RELEASE_VALUES" | sed -n '1p')"
@@ -17,6 +20,10 @@ SOURCE_STABLE_INTERNAL_VERSION="$(printf '%s\n' "$SOURCE_RELEASE_VALUES" | sed -
 SOURCE_BETA_INTERNAL_VERSION="$(printf '%s\n' "$SOURCE_RELEASE_VALUES" | sed -n '4p')"
 SOURCE_PREVIOUS_STABLE_VERSION="$(printf '%s\n' "$SOURCE_RELEASE_VALUES" | sed -n '5p')"
 RELEASE_CHANNEL="${SPYRO_EDITOR_RELEASE_CHANNEL:-${SOURCE_RELEASE_CHANNEL:-beta}}"
+if [[ "${SPYRO_PRODUCT:-SpyroEditor}" == MultiEditor && "$RELEASE_CHANNEL" != stable ]]; then
+    echo 'Spyro Multi-Editor has no beta channel: its releases are stable-channel releases.' >&2
+    exit 1
+fi
 if [[ "$RELEASE_CHANNEL" == stable ]]; then
     PROJECT_VERSION="${SPYRO_EDITOR_STABLE_INTERNAL_VERSION:-$SOURCE_STABLE_INTERNAL_VERSION}"
     BASE_VERSION="$PROJECT_VERSION"

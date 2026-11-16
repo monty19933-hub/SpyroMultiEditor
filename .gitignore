@@ -194,6 +194,11 @@ unsafe-tests/
 /docs/terrain-side-collision-plan.md
 /tools/*
 !/tools/Build-SpyroEditorRelease.sh
+!/tools/Build-SpyroMultiEditorRelease.sh
+!/tools/Verify-SpyroMultiEditorRelease.sh
+!/tools/ReleaseProduct.sh
+!/tools/Make-SpyroMultiEditorDocs.py
+!/tools/Test-MultiEditorRelease.py
 !/tools/Build-SpyroEditorBetaBridge.sh
 !/tools/Run-SpyroEditorOfflineQa.sh
 !/tools/Run-SpyroEditorRegression.py

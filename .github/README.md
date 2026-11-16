@@ -1,0 +1,96 @@
+# Spyro Multi-Editor
+
+**Current release: Spyro Multi-Editor 0.1 (beta).** Download it from this repository's
+[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V0.1-osx-arm64.zip`
+for an Apple Silicon Mac, `SpyroMultiEditor-V0.1-win-x64.zip` for Windows x64.
+
+Spyro Multi-Editor is the multi-game beta of [Spyro Editor](https://github.com/monty19933-hub/Spyro1Editor), the
+level editor for the PlayStation game *Spyro the Dragon*. It has everything Spyro Editor 2.6 has, and adds:
+
+- a **Spyro 2: Ripto's Rage!** tab: open every level of your Spyro 2 disc, move, copy and remove its objects, change
+  its gems, ground, colours, names, music and skies, bring objects from one Spyro 2 level into another, place random
+  objects, give a level a new ground, and build a playable Spyro 2 game with **Create BIN**;
+- **crossovers** between the games: New Level from Spyro 2 in Spyro the Dragon, Spyro 2's objects in Spyro the
+  Dragon's levels and Spyro the Dragon's objects in Spyro 2's, Spyro the Dragon's ground in a Spyro 2 level;
+- **swimming** in levels brought from Spyro 2 and Year of the Dragon, with see-through water;
+- **Spyro's look**: Spyro 2's own Spyro while he swims and hovers;
+- the games' **own trees and rocks** in random levels.
+
+The [CHANGELOG](docs/multi-editor/CHANGELOG.md) lists all of it. It is a beta: what it adds is newer and less played
+than the rest, so keep copies of work you care about.
+
+## A separate app from Spyro Editor
+
+Spyro Multi-Editor installs beside Spyro Editor and shares nothing with it:
+
+| | Spyro Multi-Editor | Spyro Editor |
+|---|---|---|
+| Mac app | `Spyro Multi-Editor.app` (`local.spyro.multieditor`) | `Spyro Editor.app` (`local.spyro.editor`) |
+| Windows | `Launch Spyro Multi-Editor.bat` | `Launch Spyro Editor.bat` |
+| Projects | `Documents/Spyro Multi-Editor/Projects` | `Documents/Spyro Editor/Projects` |
+| Settings, backups (Mac) | `~/Library/Application Support/Spyro Multi-Editor` | `~/Library/Application Support/Spyro Editor` |
+| Settings, backups (Windows) | `%LOCALAPPDATA%\Spyro Multi-Editor` | `%LOCALAPPDATA%\Spyro Editor` |
+| Logs (Mac) | `~/Library/Logs/Spyro Multi-Editor` | `~/Library/Logs/Spyro Editor` |
+| Updates from | this repository (`SpyroMultiEditor`) | `Spyro1Editor` |
+
+Spyro Multi-Editor keeps its own projects so that the beta can never change a project into something Spyro Editor
+cannot read: it never opens a project kept in Spyro Editor's folders.
+
+### Bringing a Spyro Editor project over
+
+Choose **☰ → Copy a Spyro Editor Project In…** (the editor also offers it at the top of the window while it has no
+project with work in it). It lists the projects in `Documents/Spyro Editor/Projects`, or choose another folder, and
+copies the one you pick into Spyro Multi-Editor as a new project, with its saved changes, its chosen game and what was
+read from the disc.
+
+- The Spyro Editor project is only read: it is not changed, moved or locked, and Spyro Editor goes on using it.
+- A name Spyro Multi-Editor already has a project under is refused: a copy never replaces a project.
+- The games the project made (its `output` folder, often several GB) stay where they are unless you tick
+  **Also copy the games it made**.
+- A copy that fails, or a project that changes while it is copied (Spyro Editor saving it), leaves nothing behind.
+- A project changed in Spyro Multi-Editor is not meant to go back to Spyro Editor.
+
+## The discs it uses
+
+Your own disc images, which the editor only reads (it never changes them, and this repository and its releases contain
+no game data):
+
+- *Spyro the Dragon* (USA): needed.
+- *Spyro 2: Ripto's Rage!* (USA): for the Spyro 2 tab and everything from Spyro 2 (choose it on the Spyro 2 tab).
+- *Spyro: Year of the Dragon* (USA): for New Level from Year of the Dragon.
+- *Spyro the Dragon* (Japan): for dragonfly eggs and signs.
+- *Crash Bandicoot: Warped* (USA): for Crash's boxes and enemies and Play as Crash.
+
+## Updates
+
+**Check for Updates** reads only this repository's releases, named "Spyro Multi-Editor X.Y" (tags `vX.Y`, normal
+releases rather than pre-releases), and accepts a package only when its name, manifest, changelog, app and SHA-256
+digest all say Spyro Multi-Editor and agree. Spyro Editor never offers a Spyro Multi-Editor release, and Spyro
+Multi-Editor never offers a Spyro Editor one. Before downloading, the editor makes a verified snapshot of your project;
+a downloaded update is installed by hand.
+
+## Opening it
+
+- **Mac (Apple Silicon):** unzip and open `Spyro Multi-Editor.app`. If macOS blocks the first launch, see
+  `MACOS-OPEN-INSTRUCTIONS.txt` in the download. macOS asks once whether the editor may use your Documents folder;
+  choose Allow.
+- **Windows x64:** unzip and open `Launch Spyro Multi-Editor.bat`.
+
+The full guide is `support/docs/release-user-guide.md` in the download
+([source](docs/multi-editor/release-user-guide.md)); what is supported and verified is in
+`support/docs/known-limitations.md` ([source](docs/multi-editor/known-limitations.md)).
+
+## Building from source
+
+This repository is the same code as Spyro Editor; a build-time switch makes the Multi-Editor:
+
+```sh
+dotnet build src/Spyro.Editor.App/Spyro.Editor.App.csproj -c Release -p:SpyroProduct=MultiEditor
+SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V0.1
+SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V0.1
+```
+
+Without `-p:SpyroProduct=MultiEditor` the same code builds Spyro Editor. Every name, folder and repository of each app
+is in `src/Spyro.Editor.Core/Product/ProductIdentity.cs` (and `tools/ReleaseProduct.sh` for the release scripts); the
+Multi-Editor's version is `MultiEditorReleaseVersion` in `src/Spyro.Editor.App/Spyro.Editor.App.csproj`.
+`python3 tools/Run-SpyroEditorRegression.py --build-all` runs the source-free regression gate.

@@ -2,6 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Which app: Spyro Editor (default) or Spyro Multi-Editor (SPYRO_PRODUCT=MultiEditor); see tools/ReleaseProduct.sh.
+source "$ROOT_DIR/tools/ReleaseProduct.sh"
 CONFIGURATION="${CONFIGURATION:-Release}"
 DIST_DIR="${DIST_DIR:-$ROOT_DIR/dist/release}"
 APP_PROJECT="$ROOT_DIR/src/Spyro.Editor.App/Spyro.Editor.App.csproj"
@@ -395,9 +397,14 @@ PY
 }
 
 validate_public_changelog_contract() {
-    local changelog="$ROOT_DIR/CHANGELOG.md"
+    local changelog="$PRODUCT_CHANGELOG"
     local expected_delta_heading="## Changes since $PREVIOUS_PUBLIC_RELEASE_NAME"
     local release_heading_count
+
+    if [[ "$SPYRO_PRODUCT" == MultiEditor ]]; then
+        validate_multi_editor_changelog_contract "$changelog"
+        return
+    fi
 
     [[ -f "$changelog" ]] || {
         echo "Missing public release changelog: $changelog" >&2
@@ -426,6 +433,43 @@ validate_public_changelog_contract() {
     }
 }
 
+# Spyro Multi-Editor: exactly one "# Spyro Multi-Editor X.Y" heading and no Spyro Editor release heading; line 3 is
+# "## Changes since Spyro Multi-Editor <previous>" or, for its first release, "## What it has beyond Spyro Editor X.Y".
+validate_multi_editor_changelog_contract() {
+    local changelog="$1"
+    local line3
+    [[ -f "$changelog" ]] || { echo "Missing public release changelog: $changelog" >&2; return 1; }
+    [[ "$(sed -n '1p' "$changelog")" == "# $PUBLIC_RELEASE_NAME" ]] || {
+        echo "$changelog must begin with '# $PUBLIC_RELEASE_NAME'." >&2
+        return 1
+    }
+    [[ -z "$(sed -n '2p' "$changelog")" ]] || { echo "$changelog must contain a blank line after its release heading." >&2; return 1; }
+    line3="$(sed -n '3p' "$changelog")"
+    if [[ -n "$PREVIOUS_PUBLIC_RELEASE_NAME" ]]; then
+        [[ "$line3" == "## Changes since $PREVIOUS_PUBLIC_RELEASE_NAME" ]] || {
+            echo "$changelog line 3 must be '## Changes since $PREVIOUS_PUBLIC_RELEASE_NAME'." >&2
+            return 1
+        }
+    else
+        [[ "$line3" =~ ^"## What it has beyond Spyro Editor "[1-9][0-9]*\.[0-9]+$ ]] || {
+            echo "$changelog line 3 must be '## What it has beyond Spyro Editor X.Y' for the first Spyro Multi-Editor release." >&2
+            return 1
+        }
+    fi
+    [[ "$(grep -Ec '^# Spyro Multi-Editor ' "$changelog" || true)" == "1" ]] || {
+        echo "$changelog must contain exactly one public release heading (the delta, not accumulated history)." >&2
+        return 1
+    }
+    [[ "$(grep -Ec '^# Spyro Editor ' "$changelog" || true)" == "0" ]] || {
+        echo "$changelog must not carry Spyro Editor's release headings." >&2
+        return 1
+    }
+    awk 'NR > 3 && NF { found = 1 } END { exit(found ? 0 : 1) }' "$changelog" || {
+        echo "$changelog must describe at least one change after its line-3 heading." >&2
+        return 1
+    }
+}
+
 preflight_release_build() {
     local mac_build_mode
 
@@ -437,6 +481,14 @@ preflight_release_build() {
         return 1
     }
     validate_public_changelog_contract
+    if [[ "$SPYRO_PRODUCT" == MultiEditor ]]; then
+        # The Multi-Editor's packaged guide and limitations are made from Spyro Editor's: refuse stale copies.
+        python3 "$ROOT_DIR/tools/Make-SpyroMultiEditorDocs.py" --check || {
+            echo "docs/multi-editor is stale: run tools/Make-SpyroMultiEditorDocs.py and commit the result." >&2
+            return 1
+        }
+        [[ -f "$PRODUCT_README" ]] || { echo "Missing the Spyro Multi-Editor repository README: $PRODUCT_README" >&2; return 1; }
+    fi
 
     mac_build_mode="$(resolve_mac_build_mode)"
     if [[ "$mac_build_mode" == "local" ]]; then
@@ -488,8 +540,8 @@ copy_release_files() {
         cp "$ROOT_DIR/docs/release-user-guide.md" "$support_dir/docs/release-user-guide.md"
         cp "$ROOT_DIR/docs/known-limitations.md" "$support_dir/docs/known-limitations.md"
     else
-        cp "$ROOT_DIR/docs/public-user-guide.md" "$support_dir/docs/release-user-guide.md"
-        cp "$ROOT_DIR/docs/public-known-limitations.md" "$support_dir/docs/known-limitations.md"
+        cp "$PRODUCT_PUBLIC_GUIDE" "$support_dir/docs/release-user-guide.md"
+        cp "$PRODUCT_PUBLIC_LIMITATIONS" "$support_dir/docs/known-limitations.md"
     fi
 
     find "$ROOT_DIR" -maxdepth 1 \
@@ -533,6 +585,58 @@ a particular level or donor set before that maximum. Matching staged
 donor/material rows can be reused without consuming another row. The wider
 50-row policy is static-only and runtime-unverified; normal release
 authorization is unchanged.
+
+More detail:
+  support/docs/release-user-guide.md
+  support/docs/known-limitations.md
+README
+    elif [[ "$SPYRO_PRODUCT" == MultiEditor ]]; then
+        cp "$PRODUCT_CHANGELOG" "$package_dir/CHANGELOG.md"
+        cat > "$package_dir/README.txt" <<README
+$PUBLIC_RELEASE_NAME
+Internal build: $PROJECT_VERSION
+
+Spyro Multi-Editor is the multi-game beta of Spyro Editor: everything Spyro
+Editor 2.6 does for Spyro the Dragon, plus a tab for Spyro 2: Ripto's Rage!,
+levels and objects carried between the games, swimming and Spyro 2's Spyro.
+It is a separate app with its own projects, settings and updates, so it can be
+installed beside Spyro Editor. This is a beta: keep copies of work you care
+about.
+
+QUICK START
+
+1. Open the editor.
+   Mac: open "$PRODUCT_MAC_APP" (see MACOS-OPEN-INSTRUCTIONS.txt the first time).
+   Windows: open "$PRODUCT_WIN_LAUNCHER".
+2. To go on with a Spyro Editor project here, choose
+   "Copy a Spyro Editor Project In..." (in the menu at the top right; the
+   editor also offers it while it has no project of its own). The Spyro Editor
+   project is only read: it is not changed, moved or locked.
+3. Choose "Open Game..." and select your own unchanged USA Spyro the Dragon
+   disc image (.bin or .cue). For the Spyro 2 tab, choose your own USA
+   Spyro 2: Ripto's Rage! disc on that tab. The editor only reads them.
+4. Pick a level in "Your game" on the left and change it in the tabs on the
+   right. Press Save, then Create BIN: the new BIN and CUE go in your project's
+   "output" folder. Open that CUE in your PlayStation emulator.
+
+GOOD TO KNOW
+
+- Your original disc images are never changed.
+- Your projects live in Documents/$PRODUCT_FOLDER, apart from Spyro Editor's
+  (Documents/Spyro Editor). Spyro Multi-Editor never opens a project kept in
+  Spyro Editor's folders, so it cannot change one into something Spyro Editor
+  cannot read. Replacing the app with a newer version keeps your work.
+- Settings and backups: Library/Application Support/$PRODUCT_FOLDER on a Mac,
+  %LOCALAPPDATA%\\$PRODUCT_FOLDER on Windows. Logs: Library/Logs/$PRODUCT_FOLDER.
+- Check for Updates offers only Spyro Multi-Editor releases, from
+  github.com/$PRODUCT_REPOSITORY. Spyro Editor never offers this beta.
+- On a Mac, macOS asks once whether the editor may use your Documents folder
+  (and the folders your disc images are in). Choose Allow; the editor's window
+  appears after you answer.
+- Help is under "More" at the top right of the editor.
+
+This package does not include game data, BIOS files, emulator files, RAM dumps,
+patched discs, or extracted assets.
 
 More detail:
   support/docs/release-user-guide.md
@@ -652,40 +756,40 @@ LAUNCHER
 
 write_macos_open_instructions() {
     local package_dir="$1"
-    cat > "$package_dir/MACOS-OPEN-INSTRUCTIONS.txt" <<'INSTRUCTIONS'
-Spyro Editor macOS emergency opening instructions
+    cat > "$package_dir/MACOS-OPEN-INSTRUCTIONS.txt" <<INSTRUCTIONS
+$PRODUCT_NAME macOS emergency opening instructions
 
 This build is Developer ID signed and hardened, but it has not completed Apple's
-notarization service. First, try opening Spyro Editor.app normally.
+notarization service. First, try opening $PRODUCT_MAC_APP normally.
 
 If macOS blocks it:
 1. Open System Settings > Privacy & Security.
-2. Find the message about Spyro Editor in the Security section.
+2. Find the message about $PRODUCT_NAME in the Security section.
 3. Click Open Anyway, authenticate if asked, then confirm Open.
 
 Open Anyway bypasses Apple's missing-notarization warning for this app. Use it
-only if this ZIP came from the official Spyro Editor GitHub release; do not use
+only if this ZIP came from the official $PRODUCT_NAME GitHub release; do not use
 it for a copy from another source. The normal release path remains notarized.
 INSTRUCTIONS
 }
 
 write_macos_community_open_instructions() {
     local package_dir="$1"
-    cat > "$package_dir/MACOS-OPEN-INSTRUCTIONS.txt" <<'INSTRUCTIONS'
-Spyro Editor macOS community opening instructions
+    cat > "$package_dir/MACOS-OPEN-INSTRUCTIONS.txt" <<INSTRUCTIONS
+$PRODUCT_NAME macOS community opening instructions
 
 This emergency package is ad-hoc signed and hardened, but it is not Apple-signed
 or notarized because the Developer ID certificate was unavailable for this
 release. macOS is expected to block the first launch.
 
-Only continue if this ZIP came from the official Spyro Editor GitHub release.
+Only continue if this ZIP came from the official $PRODUCT_NAME GitHub release.
 The release page publishes the ZIP's SHA-256 digest so the download can be
 checked before opening it.
 
 If macOS blocks it:
-1. Try opening Spyro Editor.app once so macOS records the block.
+1. Try opening $PRODUCT_MAC_APP once so macOS records the block.
 2. Open System Settings > Privacy & Security.
-3. Find the message about Spyro Editor in the Security section.
+3. Find the message about $PRODUCT_NAME in the Security section.
 4. Click Open Anyway, authenticate if asked, then confirm Open.
 
 Open Anyway accepts the risk for this exact app copy. Do not use it for a copy
@@ -695,7 +799,7 @@ INSTRUCTIONS
 
 write_mac_app_bundle() {
     local package_dir="$1"
-    local app_bundle="$package_dir/Spyro Editor.app"
+    local app_bundle="$package_dir/$PRODUCT_MAC_APP"
     local contents_dir="$app_bundle/Contents"
     local macos_dir="$contents_dir/MacOS"
     local resources_dir="$contents_dir/Resources"
@@ -717,11 +821,11 @@ write_mac_app_bundle() {
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>local.spyro.editor</string>
+    <string>$PRODUCT_MAC_BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Spyro Editor</string>
+    <string>$PRODUCT_NAME</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -871,7 +975,7 @@ set "SPYRO_EDITOR_ENABLE_APPENDED_PRIVATE_TEXTURES=1"
 "%~dp0support\app\Spyro.Editor.App.exe"
 LAUNCHER
     else
-        cat > "$package_dir/Launch Spyro Editor.bat" <<'LAUNCHER'
+        cat > "$package_dir/$PRODUCT_WIN_LAUNCHER" <<'LAUNCHER'
 @echo off
 setlocal
 cd /d "%~dp0"
@@ -906,7 +1010,7 @@ publish_release_package() {
     if [[ "$rid" == osx-* ]]; then
         local mac_build_mode
         write_mac_app_bundle "$package_dir"
-        install_portable_macos_compression_runtime "$package_dir/Spyro Editor.app"
+        install_portable_macos_compression_runtime "$package_dir/$PRODUCT_MAC_APP"
         write_mac_launcher "$package_dir"
         mac_build_mode="$(resolve_mac_build_mode)"
         case "$mac_build_mode" in
@@ -924,20 +1028,20 @@ publish_release_package() {
         fi
         case "$mac_build_mode" in
             production)
-                sign_macos_bundle_developer_id "$package_dir/Spyro Editor.app"
-                notarize_macos_bundle "$package_dir/Spyro Editor.app"
+                sign_macos_bundle_developer_id "$package_dir/$PRODUCT_MAC_APP"
+                notarize_macos_bundle "$package_dir/$PRODUCT_MAC_APP"
                 ;;
             signed-only)
                 echo "Building emergency Developer ID-signed macOS package without notarization."
-                sign_macos_bundle_developer_id "$package_dir/Spyro Editor.app"
+                sign_macos_bundle_developer_id "$package_dir/$PRODUCT_MAC_APP"
                 ;;
             community)
                 echo "Building explicitly approved ad-hoc-signed macOS community package."
-                sign_macos_bundle_community "$package_dir/Spyro Editor.app"
+                sign_macos_bundle_community "$package_dir/$PRODUCT_MAC_APP"
                 ;;
             local)
                 echo "Building explicitly local, non-notarized macOS package."
-                sign_macos_bundle_local "$package_dir/Spyro Editor.app"
+                sign_macos_bundle_local "$package_dir/$PRODUCT_MAC_APP"
                 ;;
         esac
     elif [[ "$rid" == win-* ]]; then

@@ -2,6 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Which app: Spyro Editor (default) or Spyro Multi-Editor (SPYRO_PRODUCT=MultiEditor); see tools/ReleaseProduct.sh.
+source "$ROOT_DIR/tools/ReleaseProduct.sh"
 DIST_DIR="${DIST_DIR:-$ROOT_DIR/dist/release}"
 ALLOW_HOST_PROVENANCE="${SPYRO_EDITOR_ALLOW_HOST_PROVENANCE:-0}"
 ALLOW_UNNOTARIZED="${SPYRO_EDITOR_ALLOW_UNNOTARIZED:-0}"
@@ -24,11 +26,11 @@ EXPECTED_MAC_TEAM_ID="694865MF93"
     exit 2
 }
 usage() {
-    echo "Usage: tools/Verify-SpyroEditorRelease.sh <release-name>" >&2
+    echo "Usage: [SPYRO_PRODUCT=MultiEditor] tools/Verify-SpyroEditorRelease.sh <release-name>" >&2
 }
 
 fail() {
-    echo "Spyro Editor package verification failed: $*" >&2
+    echo "$PRODUCT_NAME package verification failed: $*" >&2
     exit 1
 }
 
@@ -114,22 +116,36 @@ source "$ROOT_DIR/tools/ReleaseChannel.sh"
 [[ "$RELEASE_NAME" == "$EXPECTED_RELEASE_NAME" ]] || \
     fail "Release name '$RELEASE_NAME' must be '$EXPECTED_RELEASE_NAME'."
 
-[[ "$(sed -n '1p' "$ROOT_DIR/CHANGELOG.md")" == "# $PUBLIC_RELEASE_NAME" ]] || \
+[[ "$(sed -n '1p' "$PRODUCT_CHANGELOG")" == "# $PUBLIC_RELEASE_NAME" ]] || \
     fail "CHANGELOG.md must begin with '# $PUBLIC_RELEASE_NAME'."
-[[ -z "$(sed -n '2p' "$ROOT_DIR/CHANGELOG.md")" ]] || \
+[[ -z "$(sed -n '2p' "$PRODUCT_CHANGELOG")" ]] || \
     fail "CHANGELOG.md must contain a blank line after its release heading."
-[[ "$(sed -n '3p' "$ROOT_DIR/CHANGELOG.md")" == "## Changes since $PREVIOUS_PUBLIC_RELEASE_NAME" ]] || \
-    fail "CHANGELOG.md must be the exact delta headed 'Changes since $PREVIOUS_PUBLIC_RELEASE_NAME'."
-[[ "$(grep -Ec '^# Spyro Editor ' "$ROOT_DIR/CHANGELOG.md" || true)" == "1" ]] || \
-    fail "CHANGELOG.md must contain exactly one public release heading."
-awk 'NR > 3 && NF { found = 1 } END { exit(found ? 0 : 1) }' "$ROOT_DIR/CHANGELOG.md" || \
+if [[ "$SPYRO_PRODUCT" == MultiEditor ]]; then
+    if [[ -n "$PREVIOUS_PUBLIC_RELEASE_NAME" ]]; then
+        [[ "$(sed -n '3p' "$PRODUCT_CHANGELOG")" == "## Changes since $PREVIOUS_PUBLIC_RELEASE_NAME" ]] || \
+            fail "The Multi-Editor changelog must be the exact delta headed 'Changes since $PREVIOUS_PUBLIC_RELEASE_NAME'."
+    else
+        [[ "$(sed -n '3p' "$PRODUCT_CHANGELOG")" =~ ^"## What it has beyond Spyro Editor "[1-9][0-9]*\.[0-9]+$ ]] || \
+            fail "The first Multi-Editor changelog must be headed 'What it has beyond Spyro Editor X.Y'."
+    fi
+    [[ "$(grep -Ec '^# Spyro Multi-Editor ' "$PRODUCT_CHANGELOG" || true)" == "1" ]] || \
+        fail "The Multi-Editor changelog must contain exactly one public release heading."
+    [[ "$(grep -Ec '^# Spyro Editor ' "$PRODUCT_CHANGELOG" || true)" == "0" ]] || \
+        fail "The Multi-Editor changelog must not carry Spyro Editor's release headings."
+else
+    [[ "$(sed -n '3p' "$PRODUCT_CHANGELOG")" == "## Changes since $PREVIOUS_PUBLIC_RELEASE_NAME" ]] || \
+        fail "CHANGELOG.md must be the exact delta headed 'Changes since $PREVIOUS_PUBLIC_RELEASE_NAME'."
+    [[ "$(grep -Ec '^# Spyro Editor ' "$PRODUCT_CHANGELOG" || true)" == "1" ]] || \
+        fail "CHANGELOG.md must contain exactly one public release heading."
+fi
+awk 'NR > 3 && NF { found = 1 } END { exit(found ? 0 : 1) }' "$PRODUCT_CHANGELOG" || \
     fail "CHANGELOG.md must describe at least one change after its previous-release heading."
 
 MAC_DIR="$DIST_DIR/$RELEASE_NAME-osx-arm64"
 WIN_DIR="$DIST_DIR/$RELEASE_NAME-win-x64"
 MAC_ZIP="$MAC_DIR.zip"
 WIN_ZIP="$WIN_DIR.zip"
-MAC_APP="$MAC_DIR/Spyro Editor.app"
+MAC_APP="$MAC_DIR/$PRODUCT_MAC_APP"
 MAC_EXE="$MAC_APP/Contents/MacOS/Spyro.Editor.App"
 MAC_APP_DIR="$MAC_APP/Contents/MacOS"
 MAC_OPEN_INSTRUCTIONS="$MAC_DIR/MACOS-OPEN-INSTRUCTIONS.txt"
@@ -533,17 +549,24 @@ if command -v plutil >/dev/null 2>&1; then
         fail "macOS CFBundleShortVersionString does not equal $MAC_BUNDLE_SHORT_VERSION."
     [[ "$(plutil -extract CFBundleDisplayName raw "$PLIST")" == "$PUBLIC_RELEASE_NAME" ]] || \
         fail "macOS CFBundleDisplayName does not equal '$PUBLIC_RELEASE_NAME'."
-    [[ "$(plutil -extract CFBundleIdentifier raw "$PLIST")" == "local.spyro.editor" ]] || \
-        fail "macOS CFBundleIdentifier is not local.spyro.editor."
+    [[ "$(plutil -extract CFBundleIdentifier raw "$PLIST")" == "$PRODUCT_MAC_BUNDLE_ID" ]] || \
+        fail "macOS CFBundleIdentifier is not $PRODUCT_MAC_BUNDLE_ID."
+    [[ "$(plutil -extract CFBundleName raw "$PLIST")" == "$PRODUCT_NAME" ]] || \
+        fail "macOS CFBundleName is not $PRODUCT_NAME."
 fi
 validate_mac_distribution "$MAC_APP" "Built"
 validate_mac_dependency_closure "$MAC_APP" "Built"
 run_package_compression_smoke "$MAC_EXE" "Built"
 
-WIN_LAUNCHER="$WIN_DIR/Launch Spyro Editor.bat"
+WIN_LAUNCHER="$WIN_DIR/$PRODUCT_WIN_LAUNCHER"
 require_file "$WIN_LAUNCHER"
-[[ ! -e "$MAC_DIR/Launch Spyro Editor.command" ]] || \
-    fail "macOS package must launch the notarized Spyro Editor.app directly, not through a .command launcher."
+[[ ! -e "$MAC_DIR/Launch $PRODUCT_NAME.command" ]] || \
+    fail "macOS package must launch the notarized $PRODUCT_MAC_APP directly, not through a .command launcher."
+if [[ "$SPYRO_PRODUCT" == MultiEditor ]]; then
+    # Nothing of Spyro Editor's own package may be in the Multi-Editor's.
+    [[ ! -e "$MAC_DIR/Spyro Editor.app" && ! -e "$WIN_DIR/Launch Spyro Editor.bat" ]] || \
+        fail "The Multi-Editor package contains Spyro Editor's app or launcher."
+fi
 rg -F 'SPYRO_EDITOR_RELEASE=1' "$WIN_LAUNCHER" >/dev/null || fail "Windows launcher is not in release mode."
 rg -F 'SPYRO_EDITOR_INSTALL_ROOT=%CD%' "$WIN_LAUNCHER" >/dev/null || fail "Windows launcher does not identify its replaceable install root."
 if rg -F 'SPYRO_EDITOR_WORKSPACE=%CD%' "$WIN_LAUNCHER" >/dev/null; then
@@ -554,11 +577,11 @@ fi
 [[ "$(sed -n '2p' "$MAC_DIR/README.txt")" == "Internal build: $PROJECT_VERSION" ]] || fail "macOS README internal build is stale."
 [[ "$(sed -n '2p' "$WIN_DIR/README.txt")" == "Internal build: $PROJECT_VERSION" ]] || fail "Windows README internal build is stale."
 
-for versioned_document in "$ROOT_DIR/README.md" "$ROOT_DIR/docs/release-user-guide.md" "$ROOT_DIR/docs/known-limitations.md" "$ROOT_DIR/CHANGELOG.md"; do
+for versioned_document in "${PRODUCT_VERSIONED_DOCS[@]}"; do
     rg -F "$PUBLIC_RELEASE_NAME" "$versioned_document" >/dev/null || \
         fail "Versioned source document does not identify $PUBLIC_RELEASE_NAME: $versioned_document"
 done
-rg -F "$PROJECT_VERSION" "$ROOT_DIR/docs/release-user-guide.md" >/dev/null || \
+rg -F "$PROJECT_VERSION" "$PRODUCT_VERSIONED_GUIDE" >/dev/null || \
     fail "Release guide does not identify internal build $PROJECT_VERSION."
 strings "$MAC_APP_DIR/Spyro.Editor.App.dll" | rg -F "$PROJECT_VERSION" >/dev/null || fail "macOS app DLL version is stale."
 strings "$WIN_APP_DIR/Spyro.Editor.App.dll" | rg -F "$PROJECT_VERSION" >/dev/null || fail "Windows app DLL version is stale."
@@ -583,11 +606,11 @@ compare_packaged_file() {
         fail "Windows package has stale support file: $package_relative_path"
 }
 
-compare_packaged_file "$ROOT_DIR/docs/public-user-guide.md" "support/docs/release-user-guide.md"
-compare_packaged_file "$ROOT_DIR/docs/public-known-limitations.md" "support/docs/known-limitations.md"
+compare_packaged_file "$PRODUCT_PUBLIC_GUIDE" "support/docs/release-user-guide.md"
+compare_packaged_file "$PRODUCT_PUBLIC_LIMITATIONS" "support/docs/known-limitations.md"
 compare_packaged_file "$ROOT_DIR/spyro-level-catalog.json" "support/spyro-level-catalog.json"
 compare_packaged_file "$ROOT_DIR/spyro-object-templates.json" "support/spyro-object-templates.json"
-compare_packaged_file "$ROOT_DIR/CHANGELOG.md" "CHANGELOG.md"
+compare_packaged_file "$PRODUCT_CHANGELOG" "CHANGELOG.md"
 
 validate_release_manifest() {
     local manifest_path="$1"
@@ -630,8 +653,8 @@ compare_internal_mac_support_file() {
         fail "macOS app-internal support file is stale: $package_relative_path"
 }
 
-compare_internal_mac_support_file "$ROOT_DIR/docs/public-user-guide.md" "docs/release-user-guide.md"
-compare_internal_mac_support_file "$ROOT_DIR/docs/public-known-limitations.md" "docs/known-limitations.md"
+compare_internal_mac_support_file "$PRODUCT_PUBLIC_GUIDE" "docs/release-user-guide.md"
+compare_internal_mac_support_file "$PRODUCT_PUBLIC_LIMITATIONS" "docs/known-limitations.md"
 compare_internal_mac_support_file "$ROOT_DIR/spyro-level-catalog.json" "spyro-level-catalog.json"
 compare_internal_mac_support_file "$ROOT_DIR/spyro-object-templates.json" "spyro-object-templates.json"
 [[ ! -d "$MAC_APP_DIR/support/app" ]] || fail "macOS app-internal support copy unexpectedly contains application binaries."
@@ -704,12 +727,12 @@ validate_package_tree "$WIN_ROUNDTRIP_DIR"
 validate_mac_xattrs "$MAC_ROUNDTRIP_DIR" || fail "macOS archive roundtrip contains non-signature extended attributes."
 diff -qr "$MAC_DIR" "$MAC_ROUNDTRIP_DIR" >/dev/null || fail "macOS archive roundtrip differs from its built package directory."
 diff -qr "$WIN_DIR" "$WIN_ROUNDTRIP_DIR" >/dev/null || fail "Windows archive roundtrip differs from its built package directory."
-[[ -x "$MAC_ROUNDTRIP_DIR/Spyro Editor.app/Contents/MacOS/Spyro.Editor.App" ]] || \
+[[ -x "$MAC_ROUNDTRIP_DIR/$PRODUCT_MAC_APP/Contents/MacOS/Spyro.Editor.App" ]] || \
     fail "macOS archive lost the app executable bit."
-validate_mac_distribution "$MAC_ROUNDTRIP_DIR/Spyro Editor.app" "Archive-roundtrip"
-validate_mac_dependency_closure "$MAC_ROUNDTRIP_DIR/Spyro Editor.app" "Archive-roundtrip"
+validate_mac_distribution "$MAC_ROUNDTRIP_DIR/$PRODUCT_MAC_APP" "Archive-roundtrip"
+validate_mac_dependency_closure "$MAC_ROUNDTRIP_DIR/$PRODUCT_MAC_APP" "Archive-roundtrip"
 run_package_compression_smoke \
-    "$MAC_ROUNDTRIP_DIR/Spyro Editor.app/Contents/MacOS/Spyro.Editor.App" \
+    "$MAC_ROUNDTRIP_DIR/$PRODUCT_MAC_APP/Contents/MacOS/Spyro.Editor.App" \
     "Archive-roundtrip"
 
 echo "Package verification passed for $RELEASE_NAME."
