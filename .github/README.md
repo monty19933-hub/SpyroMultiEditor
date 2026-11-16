@@ -13,7 +13,8 @@ level editor for the PlayStation game *Spyro the Dragon*. It has everything Spyr
 - **crossovers** between the games: New Level from Spyro 2 in Spyro the Dragon, Spyro 2's objects in Spyro the
   Dragon's levels and Spyro the Dragon's objects in Spyro 2's, Spyro the Dragon's ground in a Spyro 2 level;
 - **swimming** in levels brought from Spyro 2 and Year of the Dragon, with see-through water;
-- **Spyro's look**: Spyro 2's own Spyro while he swims and hovers;
+- **Spyro's look**: Spyro 2's own Spyro in the whole game, with Spyro 2's animations in step with every move
+  (swimming, the hover and flying too);
 - the games' **own trees and rocks** in random levels.
 
 The [CHANGELOG](https://github.com/monty19933-hub/SpyroMultiEditor/blob/main/docs/multi-editor/CHANGELOG.md) lists all of it. It is a beta: what it adds is newer and less played
