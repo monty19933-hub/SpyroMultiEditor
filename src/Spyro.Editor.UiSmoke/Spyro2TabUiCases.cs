@@ -427,6 +427,15 @@ internal static class Spyro2TabUiCases
                     tabs.SelectedIndex = 0; Pump();
                     Check(window.GetLogicalDescendants().OfType<Button>().Any(b => b.Name == "Spyro2PutBackGround"), "The Ground tab says the level has a new ground and offers its own back.");
                     if (shots != null) { Snapshot(window, Path.Combine(shots, "spyro2-new-ground.png")); File.WriteAllText(Path.Combine(shots, "spyro2-new-ground-edits.json"), window.Spyro2EditsForTesting.ToJson()); }
+                    // Random Objects on the new ground: the level's own treasure and creatures placed afresh; the build below
+                    // proves the gems still add up to 400.
+                    window.Spyro2ScatterChoiceForTesting = () => new Spyro.Editor.Core.Spyro2.Spyro2ScatterOptions { Seed = 11 };
+                    var placesBefore = window.Spyro2EditsForTesting.Find(1)!.Objects.Where(o => o.Position != null).ToDictionary(o => o.Index, o => o.Position!.Value);
+                    var scatterTask = window.Spyro2RandomObjectsAsync(); Wait(() => scatterTask.IsCompleted, 300);
+                    int newPlaces = window.Spyro2EditsForTesting.Find(1)!.Objects.Count(o => o.Position is { } p && (!placesBefore.TryGetValue(o.Index, out var was) || was != p));
+                    Console.WriteLine("random objects: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    Check(newPlaces > 20 && Find<TextBlock>(window, "Spyro2Status").Text!.Contains("add up to 400", StringComparison.OrdinalIgnoreCase), $"Random Objects places Glimmer's own objects afresh on the new ground ({newPlaces} in new places; the level's gems still 400).");
+                    window.Spyro2ScatterChoiceForTesting = null;
                     var freshBuild = window.CreateSpyro2BinAsync(); Wait(() => freshBuild.IsCompleted, 900);
                     Console.WriteLine("built with a new ground: " + Find<TextBlock>(window, "Spyro2Status").Text);
                     string freshBin = Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin");

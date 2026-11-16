@@ -449,7 +449,10 @@ public static partial class Spyro2Scatter
             values.TryGetValue(p.O.Index, out int v) ? v : null, p.At, p.Group)).OrderBy(p => p.Index).ToList();
 
         // In words: what was placed, what stays and why.
-        int gems = now.Objects.Take(count).Where((o, i) => !removed.Contains(i)).Sum(o => values.TryGetValue(o.Index, out int v) ? v : o.Gems);
+        // The level's whole total: its own objects (with their values dealt out again) and the copies and objects brought from
+        // other levels after them, which stay where the user put them.
+        int gems = now.Objects.Take(count).Where((o, i) => !removed.Contains(i)).Sum(o => values.TryGetValue(o.Index, out int v) ? v : o.Gems)
+            + now.Objects.Skip(count).Where(o => !o.Removed).Sum(o => o.Gems);
         var byRole = result.GroupBy(p => p.Role).ToDictionary(g => g.Key, g => g.Count());
         words.Insert(0, $"{name}: {byRole.GetValueOrDefault(Spyro2ScatterRole.Gem)} gems, {byRole.GetValueOrDefault(Spyro2ScatterRole.Holder)} baskets, vases and chests, {byRole.GetValueOrDefault(Spyro2ScatterRole.Enemy)} enemies and {byRole.GetValueOrDefault(Spyro2ScatterRole.Fodder)} fodder placed afresh in {groups} groups, the way Spyro 2's own levels place them. Its gems still add up to {gems}.");
         if (newGround || options.FromStartOnly) words.Add($"Everything is where Spyro walks or glides to from his start ({reachedShare:0}% of the level's floor).");

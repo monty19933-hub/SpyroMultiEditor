@@ -478,6 +478,11 @@ public partial class MainWindow
             ToolTip.SetTip(addObject, "Bring an object from any Spyro 2 level into this one: a vase, an animal, an enemy, a character… Its model, pictures, sounds and behaviour come with it.");
             StyleModernPrimaryButton(addObject, ModernBlue, 140);
             _spyro2ObjectsPanel.Children.Add(addObject);
+            var scatter = NewAsyncButton("Random Objects…", Spyro2RandomObjectsAsync);
+            scatter.Name = "Spyro2RandomObjects"; scatter.IsEnabled = _spyro2Source?.Disc != null;
+            ToolTip.SetTip(scatter, "Place this level's own gems, vases, animals and enemies afresh, the way Spyro 2's levels place them (its gems still add up to 400).");
+            StyleModernSecondaryButton(scatter);
+            _spyro2ObjectsPanel.Children.Add(scatter);
             _spyro2GemLine = new TextBlock { Name = "Spyro2GemLine", TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.SemiBold };
             _spyro2ObjectsPanel.Children.Add(_spyro2GemLine);
             RefreshSpyro2GemLine();
