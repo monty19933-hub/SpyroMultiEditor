@@ -122,9 +122,9 @@ public static class NativeSwimming
     public static string? WhyNot(SceneDocument doc, LevelDefinition? target = null)
     {
         if (!Applies(doc)) return null;
-        if (doc.TargetBinding == null)
+        if (doc.TargetBinding == null && doc.WorldLevelId is not (>= 70 and <= 74))
             return $"{doc.Name} was made for {doc.SourceGame}, where Spyro swims, but swimming works only in a level that takes a Spyro the Dragon level's place; the new level slot cannot have it.";
-        int id = target?.LevelId ?? doc.TargetBinding.LevelId;
+        int id = target?.LevelId ?? doc.TargetBinding?.LevelId ?? doc.WorldLevelId ?? 0;
         if (id is >= 10 and <= 64 && id % 10 == 5)
             return $"{doc.Name} was made for {doc.SourceGame}, where Spyro swims, but it replaces a flight level, where Spyro flies all the time. Give it a ground level's place.";
         return null;
