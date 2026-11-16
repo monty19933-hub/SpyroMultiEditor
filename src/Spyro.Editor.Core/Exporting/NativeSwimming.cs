@@ -364,6 +364,30 @@ public static class NativeSwimming
         return (code, labels["entry"], labels["data"]);
     }
 
+    /// <summary>The swim controller a level carries (its update binding is the controller's entry, laid out as
+    /// <see cref="ControllerCode"/> makes it): its mode and swim-floor words in memory; null when the level does not swim.</summary>
+    public static (uint Mode, uint Floor)? InstalledController(byte[] exe, int levelId, byte[] overlay)
+    {
+        var bindings = UniversalExeBindings.Read(exe, levelId);
+        if (!bindings.TryGetValue(UniversalExeBindings.UpdateGlobal, out var update)) return null;
+        uint entry = update.Value;
+        if (entry < UniversalOverlay.Base || (entry & 3) != 0) return null;
+        var (probeA, _, _) = ControllerCode(entry, 0x80010000);
+        var (probeB, _, _) = ControllerCode(entry, 0x80010004);
+        long at = entry - UniversalOverlay.Base;
+        if (at + probeA.Length > overlay.Length) return null;
+        int jump = -1;
+        for (int i = 0; i < probeA.Length; i += 4)
+            if (BinaryPrimitives.ReadUInt32LittleEndian(probeA.AsSpan(i)) != BinaryPrimitives.ReadUInt32LittleEndian(probeB.AsSpan(i))) { jump = i; break; }
+        if (jump < 0) return null;
+        uint word = BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan((int)at + jump));
+        if (word >> 26 != 2) return null;
+        uint levelUpdate = (entry & 0xF0000000) | ((word & 0x3FFFFFF) << 2);
+        var (code, _, data) = ControllerCode(entry, levelUpdate);
+        if (!overlay.AsSpan((int)at, code.Length).SequenceEqual(code)) return null;
+        return (data + ModeOffset, data + FloorOffset);
+    }
+
     /// <summary>Adds swimming to a level of the game Create BIN makes: the controller goes after the level's own code (at
     /// its copy buffer, which moves past it), and the level's update binding in <paramref name="exe"/> points at the
     /// controller's entry, which goes on to the level's own update. A level whose update carries the sign marker keeps it
