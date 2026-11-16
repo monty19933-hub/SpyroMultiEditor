@@ -13650,10 +13650,10 @@ public sealed partial class MainWindow : Window
         }
         IReadOnlyList<EditedLevelExportTarget> targets = ExportTargets();
         flightIntent?.RequireOrdinaryEditCompatibility(targets.Any(HasOrdinarySavedEdits));
-        if (targets.Count == 0 && flightIntent?.RequiresRebuild!=true && !NativeHover.Enabled && !NativeSpyroColours.Enabled)
+        if (targets.Count == 0 && flightIntent?.RequiresRebuild!=true && !NativeHover.Enabled && !NativeSpyroColours.Enabled && !NativeSpyroLook.Enabled)
         {
             _statusText.Text = "No saved edits were found. Change a level name, music track, skybox, object, or terrain first, " +
-                "or something on the Look or Game tab (this level's colours; Spyro's colours, Hover).";
+                "or something on the Look or Game tab (this level's colours; Spyro's colours, Hover, Spyro's look).";
             return;
         }
 

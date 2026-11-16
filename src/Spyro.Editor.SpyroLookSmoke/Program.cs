@@ -44,6 +44,15 @@ if (args.Length >= 5 && args[0] == "--build")
     NativeHover.ApplyForExport(exe);
     int startAt = Array.IndexOf(args, "--start");
     if (startAt > 0) NativeClearedRetailBinding.ApplyNewGameStart(UniversalDiscImage.Read(usa).Exe, exe, int.Parse(args[startAt + 1]));
+    // test only: New Game straight into any level (a flight level too), the two start words written as they are
+    int rawAt = Array.IndexOf(args, "--start-raw");
+    if (rawAt > 0)
+        foreach (uint address in new uint[] { 0x80012780, 0x8002D4F0 })
+        {
+            int off = (int)(address - 0x8000F800);
+            if (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(exe.AsSpan(off)) >> 16 != 0x2402) throw new InvalidDataException("New Game's start word differs.");
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(exe.AsSpan(off), 0x24020000u | uint.Parse(args[rawAt + 1]));
+        }
     Dictionary<int, byte[]> replacements = [];
     await NativeHoverFlap.ApplyForExportAsync(usa, replacements, disc.EntryBytes, exe, catalog.Levels);
     await NativeSpyroLook.ApplyForExportAsync(usa, replacements, disc.EntryBytes, exe, catalog.Levels);
@@ -52,7 +61,7 @@ if (args.Length >= 5 && args[0] == "--build")
     byte[] wad = replacements.Count == 0 ? disc.Wad.ToArray() : disc.RebuildWad(replacements);
     disc.WriteImage(output, wad, exe);
     File.WriteAllText(Path.ChangeExtension(output, ".cue"), $"FILE \"{Path.GetFileName(output)}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
-    Console.WriteLine("look costs: " + string.Join(", ", NativeSpyroLook.CurrentCosts.Select(c => $"{c.Level} {c.Bytes:N0}")));
+    Console.WriteLine("look costs: " + string.Join(", ", NativeSpyroLook.CurrentCosts.Select((c, i) => $"{c.Level} {c.Bytes:N0} ({NativeSpyroLook.CurrentPlans[i].Plan})")));
     foreach (var (name, inst) in NativeSpyroLook.CurrentInstalls)
         Console.WriteLine($"  {name}: entry 0x{inst.Addresses.Entry:X8} draw 0x{inst.Addresses.Draw:X8} data 0x{inst.Addresses.Data:X8} package 0x{inst.Addresses.Package:X8} swim mode 0x{inst.Addresses.SwimMode:X8} animations {string.Join(",", inst.Animations)} left {inst.BytesLeft:N0}");
     Console.WriteLine("without the look: " + string.Join(", ", NativeSpyroLook.CurrentLevelsWithout));
@@ -127,6 +136,54 @@ if (args.Length >= 2 && args[0] == "--package")
         File.WriteAllBytes(Path.Combine(args[2], "spyro2-package.bin"), result.Package);
         File.WriteAllBytes(Path.Combine(args[2], "spyro2-sheet.bin"), result.Vram);
     }
+    return 0;
+}
+if (args.Length >= 2 && args[0] == "--survey")
+{
+    // research: which of Spyro 2's animations each level carries as its own pieces; with an output folder, each animation
+    // as a one-animation Spyro the Dragon package (anim-ID.bin, anim-ID-sheet.bin) for pictures
+    var disc = new Spyro2Disc(args[1]);
+    var levels = Spyro.Editor.Core.Spyro2.Spyro2Levels.All;
+    var resident = Spyro2SpyroModel.Read(disc, 0);
+    HashSet<int> own = [.. Enumerable.Range(0, Spyro2SpyroModel.AnimationIds).Where(i => resident.Available.Contains(i))];
+    Dictionary<int, int> firstLevel = [];
+    foreach (int i in own) firstLevel[i] = 0;
+    for (int i = 0; i < levels.Count; i++)
+    {
+        var model = Spyro2SpyroModel.Read(disc, i);
+        var pieces = model.Available.Where(a => !own.Contains(a) || !resident.Available.Contains(a)).ToList();
+        var extra = model.Available.Except(resident.Available).ToList();
+        foreach (int a in extra) firstLevel.TryAdd(a, i);
+        Console.WriteLine($"{i,2} {levels[i].Name,-22} pieces {string.Join(",", extra.Select(a => $"{a}({model.Frames(a).Count})"))}");
+    }
+    Console.WriteLine("his own: " + string.Join(",", own.Order().Select(a => $"{a}({resident.Frames(a).Count})")));
+    if (args.Length > 2)
+    {
+        Directory.CreateDirectory(args[2]);
+        foreach (var (id, level) in firstLevel.OrderBy(p => p.Key))
+        {
+            var model = Spyro2SpyroModel.Read(disc, level);
+            var result = model.Package([new(id)]);
+            File.WriteAllBytes(Path.Combine(args[2], $"anim-{id}.bin"), result.Package);
+            File.WriteAllBytes(Path.Combine(args[2], $"anim-{id}-sheet.bin"), result.Vram);
+            Console.WriteLine($"anim {id} from {levels[level].Name}: {model.Frames(id).Count} frames, {result.Package.Length:N0} bytes");
+        }
+    }
+    return 0;
+}
+if (args.Length >= 2 && args[0] == "--s1anims")
+{
+    // research: Spyro the Dragon's state -> animation table (0x8006C470), the animation records (0x8006C4A0) and which
+    // animations his shared package and each level carry
+    var disc = UniversalDiscImage.Read(args[1]);
+    byte[] exe = disc.Exe.ToArray();
+    int At(uint a) => (int)(a - 0x80010000 + 0x800);
+    Console.WriteLine("state->anim: " + string.Join(" ", Enumerable.Range(0, 48).Select(s => $"{s}:{exe[At(0x8006C470) + s]}")));
+    Console.WriteLine("anim records: " + string.Join(" ", Enumerable.Range(0, 48).Select(a => $"{a}:{Convert.ToHexString(exe, At(0x8006C4A0) + 4 * a, 4)}")));
+    var source = await Spyro.Editor.Core.Exporting.NativePlayerAnimationSource.CaptureAsync(args[1]);
+    Console.WriteLine("shared: " + string.Join(",", source.SharedAnimationIds));
+    foreach (var level in source.Levels)
+        Console.WriteLine($"level {level.LevelId,2}: " + string.Join(",", level.Stream.Records.Select(r => $"{r.AnimationId}({r.FrameCount})")));
     return 0;
 }
 if (args.Length >= 2 && args[0] == "--source") return Checks.Source(args[1]);

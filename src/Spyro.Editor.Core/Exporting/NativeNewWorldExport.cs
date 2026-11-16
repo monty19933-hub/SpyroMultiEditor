@@ -155,7 +155,7 @@ public static class NativeNewWorldExport
         Dictionary<int, byte[]> entries = [];
         List<(WorldLevel Level, int Template, int Music, int Kill, int Gems, int Dragons, IReadOnlyDictionary<uint, uint> Bindings)> built = [];
         Dictionary<int, int> near = [];
-        bool saveMap = false;
+        bool saveMap = false, worldLook = false;
         int entry = FirstEntry;
         foreach (var level in levels.OrderBy(l => l.Document.WorldLevelId))
         {
@@ -203,6 +203,10 @@ public static class NativeNewWorldExport
                 if (flap.Merge(data, copy) is { } withFlap) data = withFlap;
                 else NativeHover.RecordWithoutFlap([doc.Name]);
             }
+            // Spyro's look (Spyro 2's Spyro, the Game tab's setting) as in the rest of the game; no room: noted, his own look.
+            if (NativeSpyroLook.ApplyToWorldLevel(exe, id == NewWorldDocument.Homeworld ? template.LevelId : NativeLevelWindow.FreshTemplate,
+                doc.Name, overlay, data) is { } look)
+            { overlay = look.Overlay; data = look.LevelData; worldLook = true; }
             // The music table holds the track number itself (LevelMusicPatchExporter's level-track word).
             int music = doc.MusicTrack;
             int originalKill = (int)Word(original, Kill + 4 * (uint)(id == NewWorldDocument.Homeworld ? 0 : NativeLevelWindow.WindowIndex));
@@ -300,6 +304,7 @@ public static class NativeNewWorldExport
         NativeDrawBufferGuard.PatchExe(final, near);
         // A level whose objects keep their saved identities in other rows carries a save map: its game-wide hooks.
         if (saveMap) NativeMobySaveMap.PatchExe(final);
+        if (worldLook) NativeSpyroLook.PatchExe(final);
         int at = FirstEntry;
         var guests = built.Select(b =>
         {

@@ -114,8 +114,61 @@ static class Checks
             Check(differ.Count > 0 && differ.All(palettes.Contains), "a body colour changes his palettes, nothing else");
         }
         Check(Spyro2SpyroModel.Neck(0x0E0003DF) == (112, 0, 66), "the neck word: x 112, y 0, z 66 (Spyro 2's idle, first frame)");
+        StageTwo();
         Console.WriteLine($"SPYRO_LOOK_FREE_OK checks={s_checks}");
         return 0;
+    }
+
+    /// <summary>Stage 2 (source-free): the moves, a level's moves and plans, the level's animations, the code's map and timing.</summary>
+    static void StageTwo()
+    {
+        var moves = NativeSpyroLook.Moves;
+        Check(moves.All(m => m.Spyro1 is >= 0 and < NativeSpyroLook.MapBytes) && moves.Select(m => m.Spyro1).Distinct().Count() == moves.Count,
+            "each of Spyro the Dragon's animations has one move at most");
+        Check(new[] { 0, 1, 2, 3, 5, 6, 12, 15, 16, 31 }.All(a => moves.Single(m => m.Spyro1 == a).Spyro2 == a), "the moves both games number alike keep their number");
+        Check(moves.Single(m => m.Spyro1 == 40).Spyro2 == 38, "waiting: Spyro 2's sit-and-look-round (38), not his swim (40)");
+        var all = Enumerable.Range(0, 62).ToHashSet();
+        HashSet<int> shared = [.. NativeSpyroLook.SharedAnimations];
+        var (ids, map) = NativeSpyroLook.LevelMoves(shared, all, swims: true, hover: true);
+        Check(ids.Take(6).SequenceEqual([.. NativeSpyroLook.SwimAnimations, Spyro2SpyroModel.Hover]), "the swims, then the hover, come first");
+        Check(ids[map[0]] == 0 && ids[map[2]] == 2 && ids[map[17]] == Spyro2SpyroModel.Hover && map[10] == map[2], "standing, running, the drop (the hover's animation), a roll runs");
+        Check(map[33] == 0xFF && map[34] == 0xFF && map[19] == 0xFF, "no flight where he does not fly; none of a level's own animations it lacks");
+        Check(ids.Distinct().Count() == ids.Count, "each Spyro 2 animation once");
+        var flying = new HashSet<int>(shared) { 33, 34, 35 };
+        var (fids, fmap) = NativeSpyroLook.LevelMoves(flying, all, false, false);
+        Check(fids[fmap[33]] == 33 && fids[fmap[34]] == 34 && fids[fmap[35]] == 35, "a flight level flies with Spyro 2's flight");
+        var flap = new HashSet<int>(shared) { 34 };
+        Check(NativeSpyroLook.LevelMoves(flap, all, false, true).Map[34] == 0xFF, "the hover's flap (34 without flight) is not flight");
+        var (mids, mmap) = NativeSpyroLook.LevelMoves(new HashSet<int>(shared) { 18, 19, 40 }, all, false, false, NativeSpyroLook.LookPlan.Main);
+        Check(NativeSpyroLook.ExtraMoves.All(a => mmap[a] == 0xFF) && mmap[0] != 0xFF && mmap[12] != 0xFF, "main moves only: the extras show the game's own Spyro");
+        var (sids, smap) = NativeSpyroLook.LevelMoves(shared, all, true, false, NativeSpyroLook.LookPlan.SwimsAndHover);
+        Check(sids.SequenceEqual(NativeSpyroLook.SwimAnimations) && smap.All(b => b == 0xFF), "swims and hover only: stage 1");
+        Check(NativeSpyroLook.LevelMoves(shared, all, false, false, NativeSpyroLook.LookPlan.SwimsAndHover).Ids.Count == 0, "nothing to show: nothing installed");
+        Check(NativeSpyroLook.PlanStep(NativeSpyroLook.LookPlan.Smooth, 22) == 2 && NativeSpyroLook.PlanStep(NativeSpyroLook.LookPlan.Smooth, 9) == 1 &&
+            NativeSpyroLook.PlanStep(NativeSpyroLook.LookPlan.Lighter, 22) == 3 && NativeSpyroLook.PlanStep(NativeSpyroLook.LookPlan.Main, 22) == 4 &&
+            NativeSpyroLook.PlanStep(NativeSpyroLook.LookPlan.Lightest, 4) == 1, "each plan's frame steps");
+        // A level's own animations: its data's player stream (header +0x50).
+        byte[] data = new byte[0x200];
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x50), 0x100);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x100), 18); BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x104), 0x28);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x130), 40); BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x134), 0x28);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x160), -1);
+        var level = NativeSpyroLook.LevelAnimations(data);
+        Check(level.Contains(18) && level.Contains(40) && shared.All(level.Contains) && !level.Contains(19), "a level's animations: the shared ones and its stream's");
+        Check(NativeSpyroLook.LevelAnimations(new byte[0x40]).SetEquals(shared), "no stream: the shared ones");
+        // The code with a map.
+        var cube = Cube(3);
+        byte[] m = Enumerable.Repeat((byte)0xFF, NativeSpyroLook.MapBytes).ToArray(); m[0] = 1; m[2] = 2; m[7] = 1;
+        const uint at = 0x80090000, update = 0x80085000;
+        var (bytes, entry, draw, codeData, package) = NativeSpyroLook.LevelCode(at, update, cube.Package, [Spyro2SpyroModel.Hover, 0, 2], 0, 0, m);
+        int words = (int)(codeData - at) / 4;
+        Check(Enumerable.Range(0, words).Any(i => W(bytes, 4 * i) == UniversalMips.EncodeJ(2, NativeSpyroLook.SpyroDraw)), "the draw goes on to Spyro's own drawing where nothing shows");
+        int mapAt = Enumerable.Range(0, words - 15).Select(i => 4 * i).First(o => bytes.AsSpan(o, NativeSpyroLook.MapBytes).SequenceEqual(m));
+        Check(mapAt > 0 && mapAt + NativeSpyroLook.MapBytes <= codeData - at, "the map is in the code, before the data");
+        Check(bytes.AsSpan(mapAt - 4, 3).SequenceEqual(cube.FrameCounts.Select(c => (byte)c).ToArray()), "the frame counts it scales by are the package's");
+        Check(Enumerable.Range(0, words).Count(i => W(bytes, 4 * i) is var w && w >> 26 == 0 && (w & 63) == 0x1B) >= 3, "frames are scaled by division (divu)");
+        Refuse(() => NativeSpyroLook.LevelCode(at, update, cube.Package, [0, 2], 0, 0, m), "a map naming an animation the package lacks");
+        Refuse(() => NativeSpyroLook.LevelCode(at, update, cube.Package, [Spyro2SpyroModel.Hover, 0, 2], 0, 0, new byte[10]), "a map of the wrong size");
     }
 
     /// <summary>With the USA game (read only): the executable hook and a level's install.</summary>
@@ -192,6 +245,8 @@ static class Checks
         var painted = model.Package([new Spyro2SpyroModel.Pick(Spyro2SpyroModel.Hover)], textured: false);
         Check(textured.VertexCount == 230 && textured.FaceCount == 413 && UniversalAssetImport.TextureDescriptorOffsets(textured.Package).Count == 413, "the swims and the hover: 413 textured triangles");
         Check(UniversalAssetImport.TextureDescriptorOffsets(painted.Package).Count == 0 && painted.Package.Length < textured.Package.Length, "painted: no pictures");
+        var moves = Spyro2SpyroModel.Read(new Spyro.Editor.Core.Spyro2.Spyro2Disc(spyro2), Spyro2SpyroModel.MoveLevels);
+        Check(NativeSpyroLook.Moves.All(mv => moves.Available.Contains(mv.Spyro2)), "every move's Spyro 2 animation is read (his own and the move levels' pieces)");
         Console.WriteLine($"SPYRO_LOOK_SPYRO2_OK checks={s_checks} package {textured.Package.Length:N0} bytes (swims and hover), painted hover {painted.Package.Length:N0}");
         return 0;
     }
