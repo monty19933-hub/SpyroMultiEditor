@@ -34,6 +34,8 @@ public enum SurfaceRole
 {
     Ground, GroundAlt, Path, Dirt, Sand, Cliff, CliffTop, Rock, CaveWall, Ceiling, Brick, Paving, Roof, Wood,
     Water, Lava, Goo, Underside, Charge,
+    /// <summary>Made trees: their crowns, pines' tiers and trunks.</summary>
+    Leaves, Needles, Bark,
 }
 
 /// <summary>Everything the generator is asked for. A null choice is left to the seed ("surprise me").</summary>

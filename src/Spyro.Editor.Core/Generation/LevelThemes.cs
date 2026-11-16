@@ -73,6 +73,11 @@ public static class LevelThemes
     private static readonly ThemeTexture Water = new("alpineridge", 36);
     private static readonly ThemeTexture Goo = new("drycanyon", 24);
     private static readonly ThemeTexture Chevrons = new("loftycastle", 22);
+    // Leaves are lit brighter than the levels they come from paint them (Artisans' hedges stand in shade): a tree's top
+    // a little over the picture's own brightness, its underside in shadow.
+    private static readonly ThemeTexture HedgeLeaves = new("artisans", 32) { Tint = new ColorRgba(150, 160, 144) },
+        MossyLeaves = new("mistybog", 38) { Tint = new ColorRgba(146, 156, 132) },
+        PineNeedles = new("artisans", 30) { Tint = new ColorRgba(144, 156, 144) }, Bark = new("mistybog", 7);
 
     /// <summary>Roles a look does not name take another role's texture, in this order.</summary>
     private static readonly (SurfaceRole Role, SurfaceRole From)[] Fallbacks =
@@ -95,6 +100,13 @@ public static class LevelThemes
         // A look's own water where the level has still water; else the game's plainest.
         map.TryAdd(SurfaceRole.Water, Water);
         map[SurfaceRole.Lava] = Lava; map[SurfaceRole.Goo] = Goo; map[SurfaceRole.Charge] = Chevrons;
+        // Made trees take the game's leafiest pictures: Artisans' hedge for crowns (Misty Bog's dark leaves in bogs and
+        // at dusk), Artisans' dark grass for pines' needles, Misty Bog's wood grain for trunks. Snowy looks keep their
+        // own frost on crowns and needles.
+        bool snowy = level is "icecavern" or "wizardpeak", dusk = level is "mistybog" or "darkhollow" or "hauntedtowers" or "darkpassage" or "treetops";
+        map[SurfaceRole.Leaves] = snowy ? map[SurfaceRole.GroundAlt] : dusk ? MossyLeaves : HedgeLeaves;
+        map[SurfaceRole.Needles] = snowy ? map[SurfaceRole.GroundAlt] : PineNeedles;
+        map[SurfaceRole.Bark] = Bark;
         // The colours a painted picture of each surface is made in: the texture's own colour under the level's paint.
         var colours = new Dictionary<SurfaceRole, ThemeColors>();
         foreach (var (role, t) in map)

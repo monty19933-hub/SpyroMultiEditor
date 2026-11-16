@@ -16,7 +16,7 @@ public static class ProceduralPictures
         float[] v = role switch
         {
             SurfaceRole.Ground => Grass(rnd),
-            SurfaceRole.GroundAlt => Grass(rnd),
+            SurfaceRole.GroundAlt or SurfaceRole.Leaves or SurfaceRole.Needles => Grass(rnd),
             SurfaceRole.Path or SurfaceRole.Paving => role == SurfaceRole.Paving ? Tiles(rnd) : Cobbles(rnd, 11),
             SurfaceRole.Dirt => Mix(Noise(rnd, 4, 0.55f), Cobbles(rnd, 28), 0.25f),
             SurfaceRole.Sand => Sand(rnd),
@@ -24,7 +24,7 @@ public static class ProceduralPictures
             SurfaceRole.CliffTop => Strata(rnd),
             SurfaceRole.Brick => Bricks(rnd),
             SurfaceRole.Roof => Shingles(rnd),
-            SurfaceRole.Wood => Planks(rnd),
+            SurfaceRole.Wood or SurfaceRole.Bark => Planks(rnd),
             SurfaceRole.Water => Water(rnd),
             SurfaceRole.Lava => Lava(rnd),
             SurfaceRole.Goo => Goo(rnd),

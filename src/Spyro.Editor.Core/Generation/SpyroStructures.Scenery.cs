@@ -2,8 +2,8 @@ using Spyro.Editor.Core.Primitives;
 
 namespace Spyro.Editor.Core.Generation;
 
-/// <summary>What grows and lies on the land: little cone trees (as Stone Hill's meadow has them: nine or ten faces
-/// each), boulders at the feet of the banks, rock spires where nothing grows. Made here in the look's own ground and
+/// <summary>What grows and lies on the land: trees after the game's own (Stone Hill's bushy trees, tiered pines, round
+/// crowns: about twenty faces each), boulders at the feet of the banks, rock spires where nothing grows. Made here in the look's own ground and
 /// rock, so every look has them (most of the game's levels have no free-standing trees to lift). They stand the way the
 /// game sets its scenery: trees in twos and threes along the inside of a room's edge and up on the hills round the
 /// level, never on a way through; boulders in the corners at the walls' feet.</summary>
@@ -13,34 +13,111 @@ internal static partial class SpyroStructures
     private static readonly HashSet<string> Barren = new(StringComparer.OrdinalIgnoreCase) { "peacekeepers", "drycanyon", "clifftown", "twilightharbor" };
 
     /// <summary>Most faces of made scenery in a level (a small level has fewer: by its ground).</summary>
-    public const int SceneryFaces = 640;
+    public const int SceneryFaces = 860;
 
-    /// <summary>A cone tree: a short trunk, a flared skirt of boughs and a pointed top, <paramref name="sides"/> round.</summary>
-    public static IEnumerable<TerrainPiece> ConeTree(double cx, double cy, double foot, double height, double radius, double turn, int sides = 5)
+    /// <summary>The kinds of tree made here, after the game's own: Stone Hill's bushy trees (a crown flaring out to the
+    /// ground and tapering up, no trunk to see), pines in drooping tiers on a short trunk (icy and high places), and round
+    /// crowns on a bent trunk (meadows, bogs, dusk).</summary>
+    public enum TreeKind { Bush, Pine, Round }
+
+    /// <summary>A ring of a lathed shape: its height, its radius (0: a point), its light, and how far it leans.</summary>
+    private readonly record struct Band(double Z, double R, double Light, double Dx = 0, double Dy = 0);
+
+    /// <summary>Faces between rings stacked upward (quads, triangles to a point), each corner a little in or out
+    /// (<paramref name="jitter"/>, by ring and side) so no two trees are alike; lit from one side.</summary>
+    private static IEnumerable<TerrainPiece> Lathe(double cx, double cy, double turn, int sides, IReadOnlyList<Band> rings, double[,]? jitter, SurfaceRole role, bool collides, double tint)
     {
         var ring = Ring(sides, turn);
-        Vector3f P(int k, double r, double z) => new((float)Math.Round(cx + ring[k % sides].X * r), (float)Math.Round(cy + ring[k % sides].Y * r), (float)Math.Round(z));
-        double boughs = foot + height * 0.24, waist = foot + height * 0.55, mid = radius * 0.5;
-        var tip = new Vector3f((float)Math.Round(cx), (float)Math.Round(cy), (float)Math.Round(foot + height));
-        // The trunk: three faces, wider at the foot, going up into the boughs.
+        Vector3f P(int b, int k)
+        {
+            var band = rings[b]; int s = k % sides;
+            double r = band.R * (jitter?[b, s] ?? 1);
+            return new((float)Math.Round(cx + band.Dx + ring[s].X * r), (float)Math.Round(cy + band.Dy + ring[s].Y * r), (float)Math.Round(band.Z));
+        }
+        for (int b = 0; b + 1 < rings.Count; b++)
+        {
+            var low = rings[b]; var high = rings[b + 1];
+            for (int k = 0; k < sides; k++)
+            {
+                double side = (0.74 + 0.26 * ring[k].X) * tint;
+                TerrainPiece? face = high.R <= 0.01
+                    ? TerrainMesher.Clean([P(b + 1, k), P(b, k), P(b, k + 1)], role, [high.Light * side, low.Light * side, low.Light * side], null, TerrainPlan.None, true)
+                    : TerrainMesher.Clean([P(b + 1, k + 1), P(b + 1, k), P(b, k), P(b, k + 1)], role, [high.Light * side, high.Light * side, low.Light * side, low.Light * side], null, TerrainPlan.None, true);
+                if (face != null) yield return collides ? face : face with { Collides = false };
+            }
+        }
+    }
+
+    private static double[,] Jitter(LevelRandom rnd, int bands, int sides, double amount)
+    {
+        var j = new double[bands, sides];
+        for (int b = 0; b < bands; b++) for (int k = 0; k < sides; k++) j[b, k] = 1 + Range(rnd, -amount, amount);
+        return j;
+    }
+
+    /// <summary>A tree of a kind, standing on <paramref name="foot"/>: its crown in leaves (pines in needles), its trunk in
+    /// bark (<see cref="LevelThemes"/> gives each look the game's leafiest pictures); leaning a little, a little lighter or darker than the
+    /// next one.</summary>
+    public static IEnumerable<TerrainPiece> MakeTree(TreeKind kind, double cx, double cy, double foot, double height, double radius, double turn, LevelRandom rnd)
+    {
+        // Each one a little lighter or darker than the next; shaded underneath, lit on top.
+        double tint = Range(rnd, 0.92, 1.06), angle = Range(rnd, 0, 6.2832), lean = Range(rnd, 0, 0.12) * radius;
+        double lx = SpyroPlanner.Cos(angle) * lean, ly = SpyroPlanner.Sin(angle) * lean;
+        switch (kind)
+        {
+            case TreeKind.Bush:
+            {
+                // Stone Hill's: a skirt flaring to the ground, a tapering crown, a blunt top; solid like a rock.
+                Band[] bands =
+                [
+                    new(foot - 6, radius * 1.15, 0.52), new(foot + height * 0.2, radius * 0.66, 0.72, lx * 0.3, ly * 0.3),
+                    new(foot + height * 0.82, radius * 0.46, 0.94, lx, ly), new(foot + height, 0, 1.0, lx * 1.1, ly * 1.1),
+                ];
+                foreach (var f in Lathe(cx, cy, turn, 6, bands, Jitter(rnd, bands.Length, 6, 0.14), SurfaceRole.Leaves, true, tint)) yield return f;
+                break;
+            }
+            case TreeKind.Pine:
+            {
+                foreach (var f in Trunk(cx, cy, foot, foot + height * 0.3, radius * 0.16, turn, 0, 0)) yield return f;
+                // Three drooping tiers, each narrower, the last to a point.
+                double droop = height * 0.08;
+                Band[] tier1 = [new(foot + height * 0.16 - droop, radius * 1.08, 0.5), new(foot + height * 0.42, radius * 0.3, 0.9, lx * 0.4, ly * 0.4)];
+                Band[] tier2 = [new(foot + height * 0.38 - droop, radius * 0.8, 0.56, lx * 0.4, ly * 0.4), new(foot + height * 0.66, radius * 0.24, 0.95, lx * 0.7, ly * 0.7)];
+                Band[] tier3 = [new(foot + height * 0.6 - droop, radius * 0.56, 0.62, lx * 0.7, ly * 0.7), new(foot + height, 0, 1.0, lx, ly)];
+                foreach (var tier in new[] { tier1, tier2, tier3 })
+                    foreach (var f in Lathe(cx, cy, turn, 6, tier, Jitter(rnd, 2, 6, 0.1), SurfaceRole.Needles, false, tint)) yield return f;
+                break;
+            }
+            default:
+            {
+                // A round crown, lumpy, on a trunk that bends towards where the crown leans.
+                double crown = foot + height * 0.28;
+                foreach (var f in Trunk(cx, cy, foot, crown + height * 0.1, radius * 0.27, turn, lx * 0.8, ly * 0.8)) yield return f;
+                Band[] bands =
+                [
+                    new(crown, radius * 0.58, 0.5, lx * 0.8, ly * 0.8), new(crown + height * 0.22, radius * 1.05, 0.76, lx, ly),
+                    new(crown + height * 0.5, radius * 0.8, 0.94, lx, ly), new(foot + height, radius * 0.22, 1.0, lx, ly),
+                ];
+                foreach (var f in Lathe(cx, cy, turn, 6, bands, Jitter(rnd, bands.Length, 6, 0.18), SurfaceRole.Leaves, false, tint)) yield return f;
+                // The crown's top, closed.
+                foreach (var f in Lathe(cx, cy, turn, 6, [bands[^1], new(foot + height * 1.03, 0, 1.0, lx, ly)], null, SurfaceRole.Leaves, false, tint)) yield return f;
+                break;
+            }
+        }
+    }
+
+    /// <summary>A trunk: three faces, wider at the foot, its top moved by (dx, dy) so it bends under its crown; the only
+    /// part of a pine or a round tree Spyro bumps into.</summary>
+    private static IEnumerable<TerrainPiece> Trunk(double cx, double cy, double foot, double top, double radius, double turn, double dx, double dy)
+    {
         var stem = Ring(3, turn);
-        Vector3f T(int k, double r, double z) => new((float)Math.Round(cx + stem[k % 3].X * r), (float)Math.Round(cy + stem[k % 3].Y * r), (float)Math.Round(z));
+        Vector3f T(int k, double r, double z, double ox, double oy) => new((float)Math.Round(cx + ox + stem[k % 3].X * r), (float)Math.Round(cy + oy + stem[k % 3].Y * r), (float)Math.Round(z));
         for (int k = 0; k < 3; k++)
         {
             double side = 0.7 + 0.3 * stem[k].X;
-            var bark = TerrainMesher.Clean([T(k + 1, radius * 0.2, boughs + 14), T(k, radius * 0.2, boughs + 14), T(k, radius * 0.3, foot - 8), T(k + 1, radius * 0.3, foot - 8)], SurfaceRole.Wood,
-                [0.5 * side, 0.5 * side, 0.62 * side, 0.62 * side], null, TerrainPlan.None, true);
+            var bark = TerrainMesher.Clean([T(k + 1, radius * 0.7, top, dx, dy), T(k, radius * 0.7, top, dx, dy), T(k, radius, foot - 8, 0, 0), T(k + 1, radius, foot - 8, 0, 0)], SurfaceRole.Bark,
+                [0.5 * side, 0.5 * side, 0.64 * side, 0.64 * side], null, TerrainPlan.None, true);
             if (bark != null) yield return bark;
-        }
-        for (int k = 0; k < sides; k++)
-        {
-            // Lit from one side, darker underneath (under its own boughs).
-            double side = 0.78 + 0.22 * ring[k].X;
-            var skirt = TerrainMesher.Clean([P(k + 1, mid, waist), P(k, mid, waist), P(k, radius, boughs), P(k + 1, radius, boughs)], SurfaceRole.GroundAlt,
-                [0.62 * side, 0.62 * side, 0.3 * side, 0.3 * side], null, TerrainPlan.None, true);
-            if (skirt != null) yield return skirt with { Collides = false };
-            var top = TerrainMesher.Clean([tip, P(k, mid * 1.25, waist - 10), P(k + 1, mid * 1.25, waist - 10)], SurfaceRole.GroundAlt, [0.95 * side, 0.55 * side, 0.55 * side], null, TerrainPlan.None, true);
-            if (top != null) yield return top with { Collides = false };
         }
     }
 
@@ -85,13 +162,14 @@ internal static partial class SpyroStructures
         bool free = plan.Kind is EnclosureKind.Sea or EnclosureKind.Sky, castle = style == LevelStyle.Castle;
         // Trees are made of the look's second ground: they grow where that is green (or snow), not where it is sand,
         // stone or metal.
-        bool trees = !castle && (look == null || !Barren.Contains(look));
+        bool trees = !castle && (look == null || !Barren.Contains(look)), snowy = look is "icecavern" or "wizardpeak";
         if (trees && look != null && LevelThemes.All.FirstOrDefault(t => t.Key == look) is { } theme
             && (theme.Textures.TryGetValue(SurfaceRole.GroundAlt, out var leaf) || theme.Textures.TryGetValue(SurfaceRole.Ground, out leaf))
             && LevelDna.Average(leaf.Level, leaf.Id) is { } hue)
         {
             bool green = hue.G > hue.R * 1.1 && hue.G > hue.B * 1.1, snow = Math.Min(hue.R, Math.Min(hue.G, hue.B)) >= 140 && hue.B >= hue.R;
             trees = green || snow;
+            snowy = snow;
             if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "scenery") Console.Error.WriteLine($"scenery: {look} second ground {hue.R},{hue.G},{hue.B}: {(trees ? "trees" : "no trees")}");
         }
         var rock = plan.Kind == EnclosureKind.Cliff && !castle ? SurfaceRole.Cliff : SurfaceRole.Rock;
@@ -128,12 +206,20 @@ internal static partial class SpyroStructures
             }
         rnd.Shuffle(edge); rnd.Shuffle(open); rnd.Shuffle(hill); rnd.Shuffle(foot);
         // A small level has less of it than a big one (as it has less of everything).
-        int most = (int)Math.Clamp((edge.Count + open.Count) * 0.22, 100, SceneryFaces);
+        int most = (int)Math.Clamp((edge.Count + open.Count) * 0.31, 140, SceneryFaces);
         var groups = new List<(double X, double Y)>();
         bool Apart(double x, double y, double d) => groups.All(g => (g.X - x) * (g.X - x) + (g.Y - y) * (g.Y - y) >= d * d);
+        // Which trees: pines where the ground is snow or the look is high and cold; round crowns in bogs and at dusk;
+        // elsewhere mostly Stone Hill's bushy trees with some round ones and a few pines. A grove is mostly one kind.
+        (TreeKind Kind, double Weight)[] kinds = snowy ? [(TreeKind.Pine, 0.85), (TreeKind.Bush, 0.15)]
+            : look is "mistybog" or "darkhollow" or "darkpassage" or "hauntedtowers" ? [(TreeKind.Round, 0.6), (TreeKind.Bush, 0.25), (TreeKind.Pine, 0.15)]
+            : [(TreeKind.Bush, 0.5), (TreeKind.Round, 0.3), (TreeKind.Pine, 0.2)];
+        TreeKind grove = TreeKind.Bush;
         bool Tree(double x, double y, bool onHill)
         {
-            double radius = Range(rnd, 56, 92), height = radius * Range(rnd, 2.1, 2.9), ground;
+            var kind = rnd.Chance(0.8) ? grove : rnd.Pick<TreeKind>(kinds);
+            double radius = Range(rnd, 56, 92) * (kind == TreeKind.Pine ? 0.82 : 1), ground;
+            double height = radius * (kind switch { TreeKind.Bush => Range(rnd, 1.5, 2.0), TreeKind.Pine => Range(rnd, 2.7, 3.5), _ => Range(rnd, 2.1, 2.7) });
             if (!Room(x, y, radius)) return false;
             if (onHill)
             {
@@ -146,7 +232,7 @@ internal static partial class SpyroStructures
                 if (OnFloor(x, y, radius) is not { } a || plan.Land(x, y) > -(radius + 36)) return false;
                 ground = plan.Height(a.Zone.Id, x, y);
             }
-            var made = ConeTree(x, y, ground, height, radius, Range(rnd, 0, 6.2832)).ToList();
+            var made = MakeTree(kind, x, y, ground, height, radius, Range(rnd, 0, 6.2832), rnd).ToList();
             pieces.AddRange(made); faces += made.Count; treeCount++;
             placed.Add((x, y, radius));
             return true;
@@ -158,6 +244,7 @@ internal static partial class SpyroStructures
             foreach (var (x, y) in from)
             {
                 if (made >= want || faces >= budget) break;
+                grove = rnd.Pick<TreeKind>(kinds);
                 if (!Apart(x, y, apart) || !Tree(x, y, onHill)) continue;
                 groups.Add((x, y)); made++;
                 int more = rnd.Pick<int>([(0, 2.5), (1, 4.0), (2, 3.0), (3, 1.0)]);

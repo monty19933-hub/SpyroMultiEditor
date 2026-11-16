@@ -121,6 +121,44 @@ if (args.Length >= 3 && args[0] == "--cuts")
     }
     return 0;
 }
+if (args.Length >= 3 && args[0] == "--tree-gallery")
+{
+    // --tree-gallery <look> <out.json>: every kind of made tree, six of each, in the look's textures, on a flat floor
+    // (the dump format the study renderers read).
+    var theme = Spyro.Editor.Core.Generation.LevelThemes.All.First(t => t.Key == args[1]);
+    var rnd = new Spyro.Editor.Core.Generation.LevelRandom(7);
+    var faces = new List<object>();
+    string Tex(Spyro.Editor.Core.Generation.SurfaceRole role) => theme.Textures.TryGetValue(role, out var t) ? t.Level + ":" + t.Id : "";
+    int[] Shade(double light) { int v = (int)Math.Clamp(light * 255, 0, 255); return [v, v, v]; }
+    foreach (var (kind, row) in new[] { Spyro.Editor.Core.Generation.SpyroStructures.TreeKind.Bush, Spyro.Editor.Core.Generation.SpyroStructures.TreeKind.Pine, Spyro.Editor.Core.Generation.SpyroStructures.TreeKind.Round }.Select((k, i) => (k, i)))
+        for (int n = 0; n < 6; n++)
+        {
+            double radius = 56 + 6 * n, height = radius * (kind == Spyro.Editor.Core.Generation.SpyroStructures.TreeKind.Bush ? 1.9 : kind == Spyro.Editor.Core.Generation.SpyroStructures.TreeKind.Pine ? 3.1 : 2.4);
+            foreach (var piece in Spyro.Editor.Core.Generation.SpyroStructures.MakeTree(kind, 300 + 260 * n, 300 + 420 * row, 512, height, radius, n * 0.7, rnd))
+                faces.Add(new { w = 0, p = piece.Corners.Select(c => new[] { c.X, c.Y, c.Z }), c = piece.Light.Select(Shade), t = Tex(piece.Role), k = (string?)null });
+        }
+    for (int x = 0; x < 8; x++) for (int y = 0; y < 5; y++)
+        faces.Add(new { w = 0, p = new[] { new[] { x * 256f, y * 256f, 512f }, new[] { x * 256f + 256, y * 256f, 512f }, new[] { x * 256f + 256, y * 256f + 256, 512f }, new[] { x * 256f, y * 256f + 256, 512f } }, c = new[] { Shade(0.5), Shade(0.5), Shade(0.5), Shade(0.5) }, t = Tex(Spyro.Editor.Core.Generation.SurfaceRole.Ground), k = (string?)null });
+    await File.WriteAllTextAsync(args[2], System.Text.Json.JsonSerializer.Serialize(new { faces, objects = Array.Empty<object>() }));
+    Console.WriteLine($"{faces.Count} faces");
+    return 0;
+}
+if (args.Length >= 3 && args[0] == "--prop-faces")
+{
+    // --prop-faces <level> <out.json>: every free-standing thing of a look's level with its faces (corners, texture,
+    // colours), for study pictures (RANDOM_LOOK_CACHE).
+    var look = RandomLevelCases.LookSource() ?? throw new InvalidOperationException("RANDOM_LOOK_CACHE");
+    var terrain = look(args[1]) ?? throw new InvalidOperationException(args[1] + " is not in the cache");
+    var props = Spyro.Editor.Core.Generation.LevelProps.Extract(terrain, id => Spyro.Editor.Core.Generation.LevelDna.Static(args[1], id));
+    var dump = props.Select(p => new
+    {
+        radius = p.Radius, height = p.Height,
+        faces = p.Faces.Select(f => new { p = f.Corners.Select(c => new[] { c.X, c.Y, c.Z }), t = args[1] + ":" + f.TextureId, c = f.Near.Select(c => new[] { (int)c.R, (int)c.G, (int)c.B }) }),
+    });
+    await File.WriteAllTextAsync(args[2], System.Text.Json.JsonSerializer.Serialize(dump));
+    Console.WriteLine($"{props.Count} things written");
+    return 0;
+}
 if (args.Length >= 1 && args[0] == "--props")
 {
     // --props [level ...]: what stands free in each look's level (RANDOM_LOOK_CACHE): how many things, how big, how many faces.
@@ -167,7 +205,7 @@ if (args.Length >= 2 && args[0] == "--variety")
     return failed == 0 ? 0 : 1;
 }
 // Gate (no disc): [repo root] [--maps <folder>] [--seeds N]
-if (args.Length == 0 || args[0] is not ("--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts"))
+if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--prop-faces" or "--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts"))
 {
     string repo = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : Directory.GetCurrentDirectory();
     string? maps = args.SkipWhile(a => a != "--maps").Skip(1).FirstOrDefault();

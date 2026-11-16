@@ -98,6 +98,8 @@ public static class RandomLevelGenerator
     /// <summary>Roles folded into others, in order, when a level must use fewer textures (liquids never fold).</summary>
     public static readonly (SurfaceRole From, SurfaceRole To)[] Folds =
     [
+        // Trees' own pictures go first when a level must use fewer textures.
+        (SurfaceRole.Needles, SurfaceRole.Leaves), (SurfaceRole.Bark, SurfaceRole.Wood), (SurfaceRole.Leaves, SurfaceRole.GroundAlt),
         (SurfaceRole.GroundAlt, SurfaceRole.Ground), (SurfaceRole.Ceiling, SurfaceRole.CaveWall), (SurfaceRole.Underside, SurfaceRole.Cliff),
         (SurfaceRole.CaveWall, SurfaceRole.Cliff), (SurfaceRole.Paving, SurfaceRole.Path), (SurfaceRole.Sand, SurfaceRole.Dirt),
         (SurfaceRole.Rock, SurfaceRole.Cliff), (SurfaceRole.Roof, SurfaceRole.Brick), (SurfaceRole.Dirt, SurfaceRole.Path),

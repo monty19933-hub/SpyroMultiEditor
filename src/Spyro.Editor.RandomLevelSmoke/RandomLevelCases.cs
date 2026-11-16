@@ -236,7 +236,7 @@ internal static class RandomLevelCases
     /// <summary>The faces a level's towers and trees may add to its land.</summary>
     private const int SpyroStructuresFaces = 900;
     /// <summary>What made trees, boulders and spires may add on top of that (SpyroStructures.SceneryFaces).</summary>
-    private const int SceneryFaces = 640;
+    private const int SceneryFaces = 860;
 
     public static async Task<int> Run(string repo, string? maps, int seedsPerStyle, string? only = null)
     {
