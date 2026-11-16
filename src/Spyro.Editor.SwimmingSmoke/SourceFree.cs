@@ -54,6 +54,9 @@ static class SourceFree
         Check(NativeSwimming.WhyNot(Scene("Spyro 2", swim)) == null, "a ground level's place can swim");
         string? fresh = NativeSwimming.WhyNot(Scene("Spyro 2", swim) with { TargetBinding = null });
         Check(fresh != null && fresh.Contains("new level slot"), "the new level slot cannot, and says so");
+        foreach (int world in new[] { 70, 71, 74 })
+            Check(NativeSwimming.WhyNot(Scene("Spyro 2", swim) with { TargetBinding = null, WorldLevelId = world }) == null,
+                $"a level of the new world (slot {world}) can swim");
         string? flight = NativeSwimming.WhyNot(Scene("Year of the Dragon", swim) with
             { TargetBinding = new SceneTargetBinding("sunnyflight", 15, 20, 19, UniversalSourceLibrary.OriginalUsaSha256, 0) });
         Check(flight != null && flight.Contains("flight level"), "a flight level's place cannot, and says so");
