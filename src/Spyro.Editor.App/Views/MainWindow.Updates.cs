@@ -24,6 +24,7 @@ public sealed partial class MainWindow
     private Control BuildAppNotificationArea()
     {
         StackPanel notifications = new();
+        notifications.Children.Add(BuildCopyProjectInOffer());
         notifications.Children.Add(BuildPreviousBetaProjectReminder());
         notifications.Children.Add(BuildUpdateNotificationBanner());
         notifications.Children.Add(BuildTerrainProblemBar());
@@ -261,7 +262,7 @@ public sealed partial class MainWindow
         ReleaseProjectContext? context = ReleaseProjectBootstrap.Current;
         Window dialog = new()
         {
-            Title = update == null ? "Spyro Editor Updates" : $"Update Available - {update.DisplayName}",
+            Title = update == null ? $"{AppReleaseIdentity.Product.DisplayName} Updates" : $"Update Available - {update.DisplayName}",
             Width = 700,
             Height = update == null ? 300 : 620,
             MinWidth = 560,

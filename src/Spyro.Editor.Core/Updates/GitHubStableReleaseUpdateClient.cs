@@ -3,11 +3,18 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Spyro.Editor.Core.Product;
 
 namespace Spyro.Editor.Core.Updates;
 
+/// <summary>The stable updater. It belongs to one product (<see cref="ProductIdentity"/>, the running app's unless a
+/// test names another) and reads only that product's repository: normal (non-prerelease) GitHub releases named
+/// "{product} X.Y", tagged vX.Y, with "{PackagePrefix}-VX.Y-{rid}.zip" packages whose README, manifest and app
+/// assembly all name the same product and version. Spyro Editor never offers a Spyro Multi-Editor release and the
+/// Multi-Editor never offers a Spyro Editor one.</summary>
 public sealed class GitHubStableReleaseUpdateClient
 {
+    /// <summary>Spyro Editor's repository (the default product's).</summary>
     public const string DefaultOwner = "monty19933-hub";
     public const string DefaultRepository = "Spyro1Editor";
     public const long MaxUpdatePackageBytes = 512L * 1024 * 1024;
@@ -17,27 +24,37 @@ public sealed class GitHubStableReleaseUpdateClient
     private readonly HttpClient _httpClient;
     private readonly string _owner;
     private readonly string _repository;
+    private readonly ProductIdentity _product;
 
+    /// <param name="owner">The GitHub owner; the product's when left out.</param>
+    /// <param name="repository">The GitHub repository; the product's when left out.</param>
+    /// <param name="product">Whose releases to read; the running app's when left out.</param>
     public GitHubStableReleaseUpdateClient(
         HttpClient httpClient,
-        string owner = DefaultOwner,
-        string repository = DefaultRepository)
+        string? owner = null,
+        string? repository = null,
+        ProductIdentity? product = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-        _owner = RequireSlug(owner, nameof(owner));
-        _repository = RequireSlug(repository, nameof(repository));
+        _product = product ?? ProductIdentity.Current;
+        _owner = RequireSlug(owner ?? _product.GitHubOwner, nameof(owner));
+        _repository = RequireSlug(repository ?? _product.GitHubRepository, nameof(repository));
     }
+
+    public ProductIdentity Product => _product;
 
     public async Task<EditorUpdateInfo?> CheckAsync(
         EditorStableReleaseVersion currentVersion,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(currentVersion);
+        if (!ReferenceEquals(currentVersion.Product, _product))
+            throw new ArgumentException($"{currentVersion.DisplayName} is not a {_product.DisplayName} version.", nameof(currentVersion));
         using HttpRequestMessage request = new(
             HttpMethod.Get,
             $"https://api.github.com/repos/{_owner}/{_repository}/releases?per_page=30");
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        request.Headers.UserAgent.ParseAdd($"SpyroEditor/V{currentVersion.CanonicalVersion}");
+        request.Headers.UserAgent.ParseAdd($"{_product.PackagePrefix}/V{currentVersion.CanonicalVersion}");
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
         using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -46,7 +63,7 @@ public sealed class GitHubStableReleaseUpdateClient
         if (document.RootElement.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("GitHub returned an invalid releases response.");
 
-        PlatformPackage platform = CurrentPlatformPackage();
+        PlatformPackage platform = CurrentPlatformPackage(_product);
         List<(EditorStableReleaseVersion Version, EditorUpdateInfo Update)> candidates = [];
         foreach (JsonElement release in document.RootElement.EnumerateArray())
         {
@@ -56,11 +73,11 @@ public sealed class GitHubStableReleaseUpdateClient
             if (prerelease)
                 continue;
             string displayName = ReadString(release, "name");
-            if (!EditorStableReleaseVersion.TryParseDisplayName(displayName, out EditorStableReleaseVersion publicVersion) ||
+            if (!EditorStableReleaseVersion.TryParseDisplayName(displayName, out EditorStableReleaseVersion publicVersion, _product) ||
                 publicVersion.CompareTo(currentVersion) <= 0)
                 continue;
             string tag = ReadString(release, "tag_name");
-            if (!EditorStableReleaseVersion.TryParseReleaseTag(tag, out EditorStableReleaseVersion tagVersion) ||
+            if (!EditorStableReleaseVersion.TryParseReleaseTag(tag, out EditorStableReleaseVersion tagVersion, _product) ||
                 tagVersion != publicVersion)
                 continue;
             string releaseNotes = ReadString(release, "body").Trim();
@@ -118,8 +135,8 @@ public sealed class GitHubStableReleaseUpdateClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(update);
-        EditorStableReleaseVersion publicVersion = RequireUpdateVersion(update);
-        if (!EditorStableReleaseVersion.TryParseReleaseTag(update.ReleaseTag, out EditorStableReleaseVersion tagVersion) ||
+        EditorStableReleaseVersion publicVersion = RequireUpdateVersion(update, _product);
+        if (!EditorStableReleaseVersion.TryParseReleaseTag(update.ReleaseTag, out EditorStableReleaseVersion tagVersion, _product) ||
             tagVersion != publicVersion)
         {
             throw new InvalidDataException($"Update tag must be exactly '{publicVersion.ReleaseTag}'.");
@@ -128,7 +145,7 @@ public sealed class GitHubStableReleaseUpdateClient
             throw new InvalidDataException($"Update display name must be exactly '{publicVersion.DisplayName}'.");
         if (string.IsNullOrWhiteSpace(update.ReleaseNotes) || update.ReleaseNotes.Length > 256 * 1024)
             throw new InvalidDataException("Update must include a bounded, non-empty changelog.");
-        PlatformPackage platform = CurrentPlatformPackage();
+        PlatformPackage platform = CurrentPlatformPackage(_product);
         string expectedAssetName = ExpectedAssetName(publicVersion, platform);
         if (!string.Equals(update.Asset.Name, expectedAssetName, StringComparison.Ordinal))
             throw new InvalidDataException($"Update asset must be named exactly '{expectedAssetName}'.");
@@ -154,7 +171,7 @@ public sealed class GitHubStableReleaseUpdateClient
         try
         {
             using HttpRequestMessage request = new(HttpMethod.Get, update.Asset.DownloadUri);
-            request.Headers.UserAgent.ParseAdd($"SpyroEditor/V{publicVersion.CanonicalVersion}");
+            request.Headers.UserAgent.ParseAdd($"{_product.PackagePrefix}/V{publicVersion.CanonicalVersion}");
             using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength is long contentLength &&
@@ -204,13 +221,14 @@ public sealed class GitHubStableReleaseUpdateClient
     public static async Task<string> WriteChangelogAsync(
         EditorUpdateInfo update,
         string destinationDirectory,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ProductIdentity? product = null)
     {
         ArgumentNullException.ThrowIfNull(update);
-        EditorStableReleaseVersion version = RequireUpdateVersion(update);
+        EditorStableReleaseVersion version = RequireUpdateVersion(update, product);
         if (!string.Equals(update.DisplayName, version.DisplayName, StringComparison.Ordinal))
             throw new InvalidDataException($"Update display name must be exactly '{version.DisplayName}'.");
-        if (!EditorStableReleaseVersion.TryParseReleaseTag(update.ReleaseTag, out EditorStableReleaseVersion tagVersion) ||
+        if (!EditorStableReleaseVersion.TryParseReleaseTag(update.ReleaseTag, out EditorStableReleaseVersion tagVersion, version.Product) ||
             tagVersion != version)
         {
             throw new InvalidDataException($"Update tag must be exactly '{version.ReleaseTag}'.");
@@ -253,20 +271,22 @@ public sealed class GitHubStableReleaseUpdateClient
         return false;
     }
 
-    public static EditorStableReleaseVersion RequireUpdateVersion(EditorUpdateInfo update)
+    public static EditorStableReleaseVersion RequireUpdateVersion(EditorUpdateInfo update, ProductIdentity? product = null)
     {
         ArgumentNullException.ThrowIfNull(update);
-        if(update.Channel!="stable"||update.Prerelease||update.BetaVersion!=0||!EditorStableReleaseVersion.TryParse(update.PublicVersion,out var version))throw new InvalidDataException("Update does not declare a canonical stable-channel identity.");
+        product ??= ProductIdentity.Current;
+        if(update.Channel!="stable"||update.Prerelease||update.BetaVersion!=0||!EditorStableReleaseVersion.TryParse(update.PublicVersion,out var version,product))throw new InvalidDataException("Update does not declare a canonical stable-channel identity.");
+        if(!string.Equals(update.DisplayName,version.DisplayName,StringComparison.Ordinal))throw new InvalidDataException($"Update display name must be exactly '{version.DisplayName}'.");
         return version;
     }
 
-    private static PlatformPackage CurrentPlatformPackage()
+    private static PlatformPackage CurrentPlatformPackage(ProductIdentity product)
     {
         if (OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
-            return new("osx-arm64", "Spyro Editor.app/Contents/MacOS/Spyro.Editor.App.dll");
+            return new("osx-arm64", product.MacAppBundleName + "/Contents/MacOS/Spyro.Editor.App.dll");
         if (OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64)
             return new("win-x64", "support/app/Spyro.Editor.App.dll");
-        throw new PlatformNotSupportedException($"No Spyro Editor update package is published for {RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture}.");
+        throw new PlatformNotSupportedException($"No {product.DisplayName} update package is published for {RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture}.");
     }
 
     private static string ExpectedAssetName(EditorStableReleaseVersion version, PlatformPackage platform) =>
@@ -415,6 +435,9 @@ public sealed class GitHubStableReleaseUpdateClient
             EditorStableAssemblyReleaseIdentity assemblyIdentity = EditorStableAssemblyReleaseIdentityReader.Read(
                 appDllImage,
                 $"update application file '{appDllPath}'");
+            if (!ReferenceEquals(assemblyIdentity.Product, version.Product))
+                throw new InvalidDataException(
+                    $"Update application assembly was built as {assemblyIdentity.Product.DisplayName}, not {version.Product.DisplayName}.");
             if (!string.Equals(assemblyIdentity.AssemblyName, EditorStableAssemblyReleaseIdentityReader.ExpectedAssemblyName, StringComparison.Ordinal) ||
                 assemblyIdentity.PublicVersion != version ||
                 assemblyIdentity.ReleaseManifestSchema != manifest.SchemaVersion ||

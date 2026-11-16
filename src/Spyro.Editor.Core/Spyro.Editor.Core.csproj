@@ -110,4 +110,6 @@
   <ItemGroup><InternalsVisibleTo Include="Spyro.Editor.GreenDruidSecondWorldSmoke" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Spyro.Editor.GreenDruidRampWorldSmoke" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Spyro.Editor.GreenDruidNoTargetWorldSmoke" /></ItemGroup>
+  <!-- Product identity tests (ProductIdentity.UseForTesting). -->
+  <ItemGroup><InternalsVisibleTo Include="Spyro.Editor.ProductIdentitySmoke" /><InternalsVisibleTo Include="Spyro.Editor.UiSmoke" /></ItemGroup>
 </Project>

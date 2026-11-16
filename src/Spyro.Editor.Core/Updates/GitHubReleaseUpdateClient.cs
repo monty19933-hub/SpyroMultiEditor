@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Spyro.Editor.Core.Product;
 
 namespace Spyro.Editor.Core.Updates;
 
@@ -34,15 +35,20 @@ public sealed class GitHubReleaseUpdateClient
     private readonly HttpClient _httpClient;
     private readonly string _owner;
     private readonly string _repository;
+    private readonly ProductIdentity _product;
 
+    /// <summary>The legacy Spyro Editor Beta channel (V2–V6 prereleases on Spyro1Editor). It is Spyro Editor's history
+    /// only: for a product without it (Spyro Multi-Editor) the check never offers anything and nothing is downloaded.</summary>
     public GitHubReleaseUpdateClient(
         HttpClient httpClient,
         string owner = DefaultOwner,
-        string repository = DefaultRepository)
+        string repository = DefaultRepository,
+        ProductIdentity? product = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _owner = RequireSlug(owner, nameof(owner));
         _repository = RequireSlug(repository, nameof(repository));
+        _product = product ?? ProductIdentity.Current;
     }
 
     public Task<EditorUpdateInfo?> CheckAsync(
@@ -55,6 +61,8 @@ public sealed class GitHubReleaseUpdateClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(currentVersion);
+        if (!_product.HasLegacyBetaChannel)
+            return null;
         using HttpRequestMessage request = new(
             HttpMethod.Get,
             $"https://api.github.com/repos/{_owner}/{_repository}/releases?per_page=30");
@@ -140,6 +148,8 @@ public sealed class GitHubReleaseUpdateClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(update);
+        if (!_product.HasLegacyBetaChannel)
+            throw new InvalidDataException($"{_product.DisplayName} has no beta channel.");
         EditorBetaReleaseVersion publicVersion = RequireUpdateVersion(update);
         if (!EditorBetaReleaseVersion.TryParseReleaseTag(update.ReleaseTag, out EditorBetaReleaseVersion tagVersion) ||
             tagVersion != publicVersion)

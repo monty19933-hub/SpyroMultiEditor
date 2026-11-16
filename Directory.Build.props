@@ -4,4 +4,23 @@
     <DebugSymbols>false</DebugSymbols>
     <EmbedUntrackedSources>false</EmbedUntrackedSources>
   </PropertyGroup>
+
+  <!--
+    Product switch. One codebase builds two apps:
+      SpyroEditor (default)  "Spyro Editor", the stable Spyro the Dragon editor (repo Spyro1Editor).
+      MultiEditor            "Spyro Multi-Editor", the multi-game beta (repo SpyroMultiEditor): build or publish with
+                             -p:SpyroProduct=MultiEditor (tools/Build-SpyroMultiEditorRelease.sh does).
+    The choice is written into Spyro.Editor.Core and Spyro.Editor.App as AssemblyMetadata("SpyroEditorProduct") and
+    read by Spyro.Editor.Core.Product.ProductIdentity, which holds every name, folder and repository of each app.
+    The App's release numbers for each product are in Spyro.Editor.App.csproj.
+  -->
+  <PropertyGroup>
+    <SpyroProduct Condition="'$(SpyroProduct)' == ''">SpyroEditor</SpyroProduct>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Spyro.Editor.Core' or '$(MSBuildProjectName)' == 'Spyro.Editor.App'">
+    <AssemblyMetadata Include="SpyroEditorProduct" Value="$(SpyroProduct)" />
+  </ItemGroup>
+  <Target Name="ValidateSpyroProduct" BeforeTargets="GenerateAssemblyInfo">
+    <Error Condition="'$(SpyroProduct)' != 'SpyroEditor' and '$(SpyroProduct)' != 'MultiEditor'" Text="SpyroProduct must be SpyroEditor (the default) or MultiEditor." />
+  </Target>
 </Project>

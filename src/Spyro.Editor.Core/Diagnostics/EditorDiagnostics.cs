@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Spyro.Editor.Core.Product;
 
 namespace Spyro.Editor.Core.Diagnostics;
 
@@ -246,7 +247,7 @@ public sealed class EditorDiagnosticLog
                 }
                 ZipArchiveEntry manifestEntry = archive.CreateEntry("bundle-manifest.txt", CompressionLevel.Optimal);
                 using StreamWriter writer = new(manifestEntry.Open(), new UTF8Encoding(false));
-                writer.WriteLine("Spyro Editor support inventory (schema 1)");
+                writer.WriteLine($"{ProductIdentity.Current.DisplayName} support inventory (schema 1)");
                 writer.WriteLine("Contains typed counts, classifications, byte lengths, and SHA-256 hashes only.");
                 writer.WriteLine("Raw report, session/crash log, edit, patch-plan, and other artifact bodies are omitted.");
                 writer.WriteLine("Paths, filenames, notes, context, operation messages, and exception text are omitted.");
@@ -323,8 +324,9 @@ public sealed class EditorDiagnosticLog
         IReadOnlyList<string>? artifactPaths)
     {
         StringBuilder report = new();
-        report.AppendLine("Spyro Editor Diagnostic Report");
-        report.AppendLine("==============================");
+        string heading = $"{ProductIdentity.Current.DisplayName} Diagnostic Report";
+        report.AppendLine(heading);
+        report.AppendLine(new string('=', heading.Length));
         report.AppendLine($"Generated: {DateTimeOffset.Now:O}");
         report.AppendLine($"Reason: {Limit(reason, 4096)}");
         if (!string.IsNullOrWhiteSpace(userNote))
@@ -473,7 +475,7 @@ public sealed class EditorDiagnosticLog
     private static string EnsureWritableDirectory(string requestedPath)
     {
         string path = string.IsNullOrWhiteSpace(requestedPath)
-            ? Path.Combine(Path.GetTempPath(), "SpyroEditor", "Logs")
+            ? ProductIdentity.Current.FallbackLogDirectory()
             : Path.GetFullPath(requestedPath);
         try
         {
@@ -485,7 +487,7 @@ public sealed class EditorDiagnosticLog
         }
         catch
         {
-            string fallback = Path.Combine(Path.GetTempPath(), "SpyroEditor", "Logs");
+            string fallback = ProductIdentity.Current.FallbackLogDirectory();
             Directory.CreateDirectory(fallback);
             return fallback;
         }
@@ -735,21 +737,13 @@ public static class EditorDiagnostics
     public static string CreateSupportBundle() => Current.CreateSupportBundle();
     public static void MarkCleanShutdown() => Current.MarkCleanShutdown();
 
-    public static string DefaultLogDirectory()
+    /// <summary>SPYRO_EDITOR_DIAGNOSTICS_DIR, else the running app's own logs folder (~/Library/Logs/Spyro Editor or
+    /// ~/Library/Logs/Spyro Multi-Editor on a Mac: <see cref="ProductIdentity.DefaultLogDirectory"/>).</summary>
+    public static string DefaultLogDirectory(ProductIdentity? product = null)
     {
         string? overridePath = Environment.GetEnvironmentVariable("SPYRO_EDITOR_DIAGNOSTICS_DIR");
         if (!string.IsNullOrWhiteSpace(overridePath))
             return Path.GetFullPath(overridePath);
-
-        if (OperatingSystem.IsMacOS())
-        {
-            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            return Path.Combine(home, "Library", "Logs", "Spyro Editor");
-        }
-
-        string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(localData))
-            localData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
-        return Path.Combine(localData, "Spyro Editor", "Logs");
+        return (product ?? ProductIdentity.Current).DefaultLogDirectory();
     }
 }

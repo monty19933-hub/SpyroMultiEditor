@@ -6,6 +6,7 @@ using System.Text.Json;
 using Spyro.Editor.Core.Updates;
 
 await StableReleaseCases.RunAsync();
+await MultiEditorReleaseCases.RunAsync();
 
 Assert(EditorBetaReleaseVersion.TryParseDisplayName("Spyro Editor Beta V2", out EditorBetaReleaseVersion beta2), "Could not parse public Beta V2 name.");
 Assert(EditorBetaReleaseVersion.TryParseReleaseTag("beta-v3", out EditorBetaReleaseVersion beta3), "Could not parse public beta-v3 tag.");

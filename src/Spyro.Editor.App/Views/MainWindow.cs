@@ -548,7 +548,7 @@ public sealed partial class MainWindow : Window
         RefreshTerrainBrushMode();
         RefreshSourceDiscStatus();
 
-        Title = _releaseMode ? AppReleaseIdentity.DisplayName : "Spyro Editor";
+        Title = _releaseMode ? AppReleaseIdentity.WindowTitle : AppReleaseIdentity.Product.DisplayName;
         Icon = LoadAppIcon();
         Width = 1320;
         Height = 860;
@@ -569,6 +569,7 @@ public sealed partial class MainWindow : Window
         base.OnOpened(e);
         BeginPreviousBetaProjectReminder();
         BeginQuietUpdateCheck();
+        BeginCopyProjectInOffer();
 
         if (_currentLevel == null || _currentGeometry != null || _currentMobys.Count > 0)
         {
@@ -2689,7 +2690,8 @@ public sealed partial class MainWindow : Window
         _workspaceTransitionOperation?.Cancellation.Cancel();
     }
 
-    private async Task OpenWorkspaceAsync()
+    /// <param name="chosenFolder">The folder to open without asking (a project just copied in); null asks.</param>
+    private async Task OpenWorkspaceAsync(string? chosenFolder = null)
     {
         if (TryBlockFreshDocumentResearchMutation("opening another workspace")) return;
         if (_workspaceTransitionBusy || _id65BlankLabBusy ||
@@ -2709,7 +2711,11 @@ public sealed partial class MainWindow : Window
         try
         {
             string? folderPath;
-            if (WorkspaceFolderPickerOverrideForTesting != null)
+            if (chosenFolder != null)
+            {
+                folderPath = chosenFolder;
+            }
+            else if (WorkspaceFolderPickerOverrideForTesting != null)
             {
                 folderPath = await WorkspaceFolderPickerOverrideForTesting();
             }

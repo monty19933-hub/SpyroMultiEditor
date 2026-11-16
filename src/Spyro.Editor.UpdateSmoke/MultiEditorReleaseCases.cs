@@ -1,0 +1,180 @@
+using System.IO.Compression;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Spyro.Editor.Core.Product;
+using Spyro.Editor.Core.Updates;
+
+/// <summary>Spyro Multi-Editor's updater and Spyro Editor's, offline: each reads only its own repository and its own
+/// release names, starts its versions where it should (the beta at 0.1), and accepts a package only when its README,
+/// manifest and app assembly name the same product. A Multi-Editor 0.1 sees 0.2; it is offered nothing from Spyro
+/// Editor's release list; Spyro Editor 2.x is offered nothing from the Multi-Editor's; neither accepts the other's
+/// package; the legacy beta channel is Spyro Editor's alone.</summary>
+internal static class MultiEditorReleaseCases
+{
+    internal static async Task RunAsync()
+    {
+        int checks = 0;
+        void Check(bool ok, string text) { checks++; if (!ok) throw new InvalidOperationException("Multi-Editor updater: " + text); }
+        ProductIdentity multi = ProductIdentity.MultiEditor, editor = ProductIdentity.SpyroEditor;
+        string platform = OperatingSystem.IsMacOS() ? "osx-arm64" : "win-x64";
+        string AppPath(ProductIdentity product) => OperatingSystem.IsMacOS() ? product.MacAppBundleName + "/Contents/MacOS/Spyro.Editor.App.dll" : "support/app/Spyro.Editor.App.dll";
+        byte[] multiDll = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Spyro.Editor.App.MultiEditorFixture.dll"));
+        byte[] editorDll = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Spyro.Editor.App.StableFixture.dll"));
+
+        using (var input = new MemoryStream(multiDll))
+        {
+            var identity = EditorStableAssemblyReleaseIdentityReader.Read(input);
+            Check(ReferenceEquals(identity.Product, multi) && identity.PublicVersion.CanonicalVersion == "0.2" && identity.PublicVersion.DisplayName == "Spyro Multi-Editor 0.2",
+                "a Multi-Editor assembly is read as Spyro Multi-Editor 0.2");
+        }
+        using (var input = new MemoryStream(editorDll))
+            Check(ReferenceEquals(EditorStableAssemblyReleaseIdentityReader.Read(input).Product, editor), "an assembly without the product attribute is Spyro Editor's");
+
+        EditorStableReleaseVersion.TryParse("0.1", out var m01, multi);
+        EditorStableReleaseVersion.TryParse("0.2", out var m02, multi);
+        EditorStableReleaseVersion.TryParse("2.5", out var e25, editor);
+        EditorStableReleaseVersion.TryParse("2.6", out var e26, editor);
+        const string multiRepo = "https://github.com/monty19933-hub/SpyroMultiEditor/releases";
+        const string editorRepo = "https://github.com/monty19933-hub/Spyro1Editor/releases";
+
+        string Notes(EditorStableReleaseVersion v) => $"# {v.DisplayName}\n\nOffline updater test.";
+        byte[] Package(EditorStableReleaseVersion v, byte[] dll, ProductIdentity appLayout, string? readmeName = null, string? manifestName = null)
+        {
+            using var buffer = new MemoryStream();
+            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+            {
+                void Add(string name, byte[] bytes) { var entry = zip.CreateEntry(v.PackageStem + "-" + platform + "/" + name); using var output = entry.Open(); output.Write(bytes); }
+                Add("README.txt", Encoding.UTF8.GetBytes((readmeName ?? v.DisplayName) + "\n"));
+                Add("CHANGELOG.md", Encoding.UTF8.GetBytes(Notes(v)));
+                Add("release-manifest.json", JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 3, channel = "stable", publicVersion = v.CanonicalVersion, displayName = manifestName ?? v.DisplayName, internalVersion = v.CanonicalVersion + ".0", platform }));
+                Add(AppPath(appLayout), dll);
+            }
+            return buffer.ToArray();
+        }
+        object Release(EditorStableReleaseVersion v, byte[] package, string repo, string? name = null, bool prerelease = false)
+        {
+            string asset = v.PackageStem + "-" + platform + ".zip";
+            return new
+            {
+                name = name ?? v.DisplayName, tag_name = v.ReleaseTag, prerelease, draft = false, body = Notes(v), html_url = $"{repo}/tag/{v.ReleaseTag}",
+                assets = new[] { new { name = asset, size = package.Length, digest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(package)), browser_download_url = $"{repo}/download/{v.ReleaseTag}/{asset}" } }
+            };
+        }
+
+        byte[] m02Package = Package(m02, multiDll, multi), e26Package = Package(e26, editorDll, editor);
+        object[] multiList = [Release(m02, m02Package, multiRepo), Release(m01, Package(m01, multiDll, multi), multiRepo)];
+        object[] editorList =
+        [
+            Release(e26, e26Package, editorRepo),
+            Release(e25, Package(e25, editorDll, editor), editorRepo),
+            new { name = "Spyro Editor Beta V7", tag_name = "beta-v7", prerelease = true, draft = false, body = "beta", html_url = editorRepo + "/tag/beta-v7", assets = Array.Empty<object>() },
+        ];
+        // Strays that must never be offered: a Multi-Editor release in Spyro1Editor, one marked prerelease, one whose
+        // name is Spyro Editor's, a Spyro Editor release in the Multi-Editor's repository.
+        object[] strays =
+        [
+            Release(m02, m02Package, editorRepo),
+            Release(m02, m02Package, multiRepo, prerelease: true),
+            Release(m02, m02Package, multiRepo, name: "Spyro Editor 0.2"),
+            Release(e26, e26Package, multiRepo),
+        ];
+
+        async Task<(EditorUpdateInfo? Update, Handler Handler)> CheckAsync(ProductIdentity product, EditorStableReleaseVersion current, object[] releases, byte[] download)
+        {
+            var handler = new Handler(JsonSerializer.Serialize(releases), download);
+            using var http = new HttpClient(handler);
+            return (await new GitHubStableReleaseUpdateClient(http, product: product).CheckAsync(current), handler);
+        }
+
+        // A Multi-Editor 0.1 client: 0.2 from its own list; nothing from Spyro Editor's; nothing once it has 0.2.
+        var (offered, listing) = await CheckAsync(multi, m01, [.. strays, .. multiList], m02Package);
+        Check(offered?.DisplayName == "Spyro Multi-Editor 0.2" && offered.ReleaseTag == "v0.2" && offered.PublicVersion == "0.2" && offered.Channel == "stable" && !offered.Prerelease &&
+              offered.Asset.Name == $"SpyroMultiEditor-V0.2-{platform}.zip" && offered.Asset.DownloadUri.ToString().StartsWith(multiRepo + "/download/", StringComparison.Ordinal),
+            "Multi-Editor 0.1 is offered 0.2 from SpyroMultiEditor, past every stray");
+        Check(listing.Requests.Single().StartsWith("https://api.github.com/repos/monty19933-hub/SpyroMultiEditor/releases?", StringComparison.Ordinal) &&
+              listing.UserAgents.Single().StartsWith("SpyroMultiEditor/V0.1", StringComparison.Ordinal), "it asks only the SpyroMultiEditor repository, as SpyroMultiEditor/V0.1");
+        Check((await CheckAsync(multi, m02, [.. strays, .. multiList], m02Package)).Update == null, "Multi-Editor 0.2 sees nothing newer");
+        Check((await CheckAsync(multi, m01, editorList, e26Package)).Update == null, "Multi-Editor 0.1 fed Spyro Editor's release list is offered nothing");
+        Check((await CheckAsync(multi, m01, strays, m02Package)).Update == null, "Multi-Editor 0.1 is offered no stray");
+
+        // Spyro Editor 2.5: 2.6 from its own list; nothing from the Multi-Editor's, whatever its numbers.
+        var (editorOffered, editorListing) = await CheckAsync(editor, e25, [.. strays, .. editorList], e26Package);
+        Check(editorOffered?.DisplayName == "Spyro Editor 2.6" && editorOffered.Asset.Name == $"SpyroEditor-V2.6-{platform}.zip" &&
+              editorListing.Requests.Single().StartsWith("https://api.github.com/repos/monty19933-hub/Spyro1Editor/releases?", StringComparison.Ordinal) &&
+              editorListing.UserAgents.Single().StartsWith("SpyroEditor/V2.5", StringComparison.Ordinal), "Spyro Editor 2.5 is still offered Spyro Editor 2.6 from Spyro1Editor, as before");
+        Check((await CheckAsync(editor, e25, multiList, m02Package)).Update == null, "Spyro Editor 2.5 fed the Multi-Editor's release list is offered nothing");
+        EditorStableReleaseVersion.TryParse("3.0", out var m30, multi);
+        Check((await CheckAsync(editor, e25, [Release(m30, Package(m30, multiDll, multi), editorRepo)], m02Package)).Update == null,
+            "Spyro Editor is offered no \"Spyro Multi-Editor 3.0\", even in its own repository");
+        Check((await CheckAsync(editor, e25, strays, e26Package)).Update == null, "Spyro Editor is offered no stray (its 2.6 in the Multi-Editor's repository included)");
+
+        // The download: the Multi-Editor's package verifies; one with another product's README, manifest or app does not.
+        string root = Path.Combine(Path.GetTempPath(), "spyro-multi-update-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var handler = new Handler("[]", m02Package))
+            using (var http = new HttpClient(handler))
+            {
+                var client = new GitHubStableReleaseUpdateClient(http, product: multi);
+                string path = await client.DownloadVerifiedAsync(offered!, Path.Combine(root, "ok"));
+                Check(Path.GetFileName(path) == $"SpyroMultiEditor-V0.2-{platform}.zip" && handler.UserAgents.Single().StartsWith("SpyroMultiEditor/V0.2", StringComparison.Ordinal), "the Multi-Editor's 0.2 package downloads and verifies");
+                string notes = await GitHubStableReleaseUpdateClient.WriteChangelogAsync(offered!, Path.Combine(root, "ok"), product: multi);
+                Check(Path.GetFileName(notes) == "SpyroMultiEditor-V0.2-CHANGELOG.txt" && File.ReadLines(notes).First() == "Spyro Multi-Editor 0.2", "its changelog is named after the product");
+            }
+            async Task Refused(ProductIdentity product, EditorUpdateInfo update, byte[] package, string what)
+            {
+                var u = update with { Asset = update.Asset with { Size = package.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(package)) } };
+                using var handler = new Handler("[]", package);
+                using var http = new HttpClient(handler);
+                string dest = Path.Combine(root, Guid.NewGuid().ToString("N"));
+                try { await new GitHubStableReleaseUpdateClient(http, product: product).DownloadVerifiedAsync(u, dest); }
+                catch (InvalidDataException) { Check(!Directory.Exists(dest) || !Directory.EnumerateFiles(dest).Any(), "a refused package leaves nothing: " + what); return; }
+                throw new InvalidOperationException("Multi-Editor updater: accepted " + what);
+            }
+            await Refused(multi, offered!, Package(m02, editorDll, multi), "a Multi-Editor 0.2 package holding Spyro Editor's app");
+            if (OperatingSystem.IsMacOS())
+                await Refused(multi, offered!, Package(m02, multiDll, editor), "a Multi-Editor package laid out as Spyro Editor.app");
+            await Refused(multi, offered!, Package(m02, multiDll, multi, readmeName: "Spyro Editor 0.2"), "a Multi-Editor package whose README names Spyro Editor");
+            await Refused(multi, offered!, Package(m02, multiDll, multi, manifestName: "Spyro Editor 0.2"), "a Multi-Editor package whose manifest names Spyro Editor");
+            await Refused(editor, editorOffered!, Package(e26, multiDll, editor), "a Spyro Editor 2.6 package holding the Multi-Editor's app");
+            try { await new GitHubStableReleaseUpdateClient(new HttpClient(new Handler("[]", m02Package)), product: editor).DownloadVerifiedAsync(offered!, Path.Combine(root, "cross")); throw new InvalidOperationException("Multi-Editor updater: Spyro Editor accepted a Multi-Editor update"); }
+            catch (InvalidDataException) { checks++; }
+            try { GitHubStableReleaseUpdateClient.RequireUpdateVersion(offered!, editor); throw new InvalidOperationException("Multi-Editor updater: a Multi-Editor update passed as Spyro Editor's"); }
+            catch (InvalidDataException) { checks++; }
+            try { GitHubStableReleaseUpdateClient.RequireUpdateVersion(editorOffered!, multi); throw new InvalidOperationException("Multi-Editor updater: a Spyro Editor update passed as the Multi-Editor's"); }
+            catch (InvalidDataException) { checks++; }
+            try { _ = await new GitHubStableReleaseUpdateClient(new HttpClient(new Handler("[]", [])), product: multi).CheckAsync(e25); throw new InvalidOperationException("Multi-Editor updater: checked with another product's version"); }
+            catch (ArgumentException) { checks++; }
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+
+        // The legacy beta channel (Beta V2-V6) is Spyro Editor's history only: the Multi-Editor never asks it.
+        using (var handler = new Handler("[]", []))
+        using (var http = new HttpClient(handler))
+        {
+            Check(await new GitHubReleaseUpdateClient(http, product: multi).CheckAsync(6) == null && handler.Requests.Count == 0, "the Multi-Editor never consults the beta channel");
+            try { await new GitHubReleaseUpdateClient(http, product: multi).DownloadVerifiedAsync(offered! with { Channel = "beta", BetaVersion = 7 }, root); throw new InvalidOperationException("Multi-Editor updater: beta download allowed"); }
+            catch (InvalidDataException) { checks++; }
+        }
+        Console.WriteLine($"MULTI_EDITOR_UPDATE_OK checks={checks} network=false");
+    }
+
+    private sealed class Handler(string releases, byte[] bytes) : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+        public List<string> UserAgents { get; } = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string url = request.RequestUri!.ToString();
+            bool listing = request.RequestUri.Host == "api.github.com";
+            if (listing) Requests.Add(url);
+            UserAgents.Add(request.Headers.UserAgent.ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = listing ? new StringContent(releases) : new ByteArrayContent(bytes) });
+        }
+    }
+}

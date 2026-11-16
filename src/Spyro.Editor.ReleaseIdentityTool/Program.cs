@@ -1,13 +1,17 @@
+using Spyro.Editor.Core.Product;
 using Spyro.Editor.Core.Updates;
 
+// "stable:<version>" is Spyro Editor's; "stable:<product>:<version>" names the product (stable:MultiEditor:0.1).
 if(args.Length==3&&args[1].StartsWith("stable:",StringComparison.Ordinal))
 {
     try
     {
-        if(!EditorStableReleaseVersion.TryParse(args[1][7..],out var expected))throw new InvalidDataException("Invalid stable version.");
+        string[] parts=args[1][7..].Split(':');
+        ProductIdentity product=parts.Length==2?ProductIdentity.FromId(parts[0]):ProductIdentity.SpyroEditor;
+        if(parts.Length>2||!EditorStableReleaseVersion.TryParse(parts[^1],out var expected,product))throw new InvalidDataException("Invalid stable version.");
         await using var file=File.OpenRead(args[0]);var identity=EditorStableAssemblyReleaseIdentityReader.Read(file,args[0]);
-        if(identity.AssemblyName!=EditorStableAssemblyReleaseIdentityReader.ExpectedAssemblyName||identity.PublicVersion!=expected||identity.ReleaseManifestSchema!=3||identity.InternalVersion!=args[2])throw new InvalidDataException("Stable release assembly identity mismatch.");
-        Console.WriteLine($"Verified stable assembly identity: {identity.PublicVersion.DisplayName}; schema3; {identity.InternalVersion}; {args[0]}");return 0;
+        if(identity.AssemblyName!=EditorStableAssemblyReleaseIdentityReader.ExpectedAssemblyName||!ReferenceEquals(identity.Product,product)||identity.PublicVersion!=expected||identity.ReleaseManifestSchema!=3||identity.InternalVersion!=args[2])throw new InvalidDataException($"Stable release assembly identity mismatch: the assembly is {identity.PublicVersion.DisplayName} ({identity.InternalVersion}); expected {expected.DisplayName} ({args[2]}).");
+        Console.WriteLine($"Verified stable assembly identity: {identity.PublicVersion.DisplayName}; product {identity.Product.Id}; schema3; {identity.InternalVersion}; {args[0]}");return 0;
     }
     catch(Exception e)when(e is IOException or InvalidDataException or UnauthorizedAccessException){Console.Error.WriteLine(e.Message);return 1;}
 }

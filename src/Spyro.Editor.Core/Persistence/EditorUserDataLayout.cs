@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
+using Spyro.Editor.Core.Product;
 
 namespace Spyro.Editor.Core.Persistence;
 
@@ -32,8 +33,12 @@ public sealed class EditorUserDataLayout
     public string UpdatesPath => Path.Combine(RootPath, "Updates");
     public string BackupsPath => Path.Combine(RootPath, "Backups");
 
-    public static EditorUserDataLayout CreateDefault(string? overrideRoot = null)
+    /// <summary>The running app's folders (<see cref="ProductIdentity"/>): Spyro Editor keeps Application Support,
+    /// Documents and %LOCALAPPDATA% "Spyro Editor"; Spyro Multi-Editor "Spyro Multi-Editor", so the two never share
+    /// settings or projects. SPYRO_EDITOR_DATA_ROOT and SPYRO_EDITOR_PROJECTS_ROOT override both.</summary>
+    public static EditorUserDataLayout CreateDefault(string? overrideRoot = null, ProductIdentity? product = null)
     {
+        product ??= ProductIdentity.Current;
         string configured = string.IsNullOrWhiteSpace(overrideRoot)
             ? Environment.GetEnvironmentVariable(DataRootEnvironmentVariable) ?? ""
             : overrideRoot;
@@ -45,37 +50,11 @@ public sealed class EditorUserDataLayout
                 string.IsNullOrWhiteSpace(configuredProjects) ? null : configuredProjects);
         }
 
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        if (string.IsNullOrWhiteSpace(documents))
-            documents = Path.Combine(home, "Documents");
         string projects = string.IsNullOrWhiteSpace(configuredProjects)
-            ? Path.Combine(documents, "Spyro Editor", "Projects")
+            ? product.DefaultProjectsRoot()
             : configuredProjects;
-        if (OperatingSystem.IsMacOS())
-        {
-            return new EditorUserDataLayout(
-                Path.Combine(home, "Library", "Application Support", "Spyro Editor"),
-                projects,
-                allowProjectsFallback: string.IsNullOrWhiteSpace(configuredProjects));
-        }
-
-        if (OperatingSystem.IsWindows())
-        {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(local))
-                local = Path.Combine(home, "AppData", "Local");
-            return new EditorUserDataLayout(
-                Path.Combine(local, "Spyro Editor"),
-                projects,
-                allowProjectsFallback: string.IsNullOrWhiteSpace(configuredProjects));
-        }
-
-        string xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME") ?? "";
-        if (string.IsNullOrWhiteSpace(xdg))
-            xdg = Path.Combine(home, ".local", "share");
         return new EditorUserDataLayout(
-            Path.Combine(xdg, "spyro-editor"),
+            product.DefaultDataRoot(),
             projects,
             allowProjectsFallback: string.IsNullOrWhiteSpace(configuredProjects));
     }

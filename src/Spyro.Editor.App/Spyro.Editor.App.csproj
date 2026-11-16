@@ -33,6 +33,12 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Spyro Editor Beta V$(PublicReleaseVersion)</Product>
     <Description>Spyro Editor Beta V$(PublicReleaseVersion)</Description>
+    <!--
+      Spyro Multi-Editor (SpyroProduct=MultiEditor, see Directory.Build.props) is a separate beta app built from this
+      code, with release numbers of its own (its first is 0.1) and no legacy beta channel.
+    -->
+    <MultiEditorReleaseVersion>0.1</MultiEditorReleaseVersion>
+    <MultiEditorVersion>0.1.0</MultiEditorVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(ReleaseChannel)' == 'beta'">
@@ -45,6 +51,15 @@
     <Product>Spyro Editor $(StableReleaseVersion)</Product>
     <Description>Spyro Editor $(StableReleaseVersion)</Description>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(SpyroProduct)' == 'MultiEditor'">
+    <StableReleaseVersion>$(MultiEditorReleaseVersion)</StableReleaseVersion>
+    <Version>$(MultiEditorVersion)</Version>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <AssemblyVersion>$(Version).0</AssemblyVersion>
+    <FileVersion>$(Version).0</FileVersion>
+    <Product>Spyro Multi-Editor $(StableReleaseVersion)</Product>
+    <Description>Spyro Multi-Editor $(StableReleaseVersion) (beta)</Description>
+  </PropertyGroup>
   <ItemGroup Condition="'$(ReleaseChannel)' == 'stable'">
     <AssemblyMetadata Include="SpyroEditorReleaseChannel" Value="stable" />
     <AssemblyMetadata Include="SpyroEditorStableReleaseVersion" Value="$(StableReleaseVersion)" />
@@ -53,12 +68,16 @@
   <Target Name="ValidateReleaseChannel" BeforeTargets="GenerateAssemblyInfo">
     <Error Condition="'$(ReleaseChannel)' != 'beta' and '$(ReleaseChannel)' != 'stable'" Text="ReleaseChannel must be beta or stable." />
     <Error Condition="'$(ReleaseChannel)' == 'stable' and '$(StableReleaseVersion)' == ''" Text="StableReleaseVersion must be explicitly supplied for a stable build." />
+    <Error Condition="'$(SpyroProduct)' == 'MultiEditor' and '$(ReleaseChannel)' != 'stable'" Text="Spyro Multi-Editor has no beta channel: build it with ReleaseChannel=stable (the default)." />
   </Target>
 
-  <ItemGroup>
+  <!-- Spyro Editor Beta V2-V6 identity (Spyro Editor history only: never in a Spyro Multi-Editor build). -->
+  <ItemGroup Condition="'$(SpyroProduct)' != 'MultiEditor'">
     <AssemblyMetadata Include="SpyroEditorBetaRelease" Value="$(BetaReleaseNumber)" />
     <AssemblyMetadata Include="SpyroEditorPublicReleaseVersion" Value="$(PublicReleaseVersion)" />
     <AssemblyMetadata Include="SpyroEditorReleaseManifestSchema" Value="$(ReleaseManifestSchemaVersion)" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Spyro.Editor.UiSmoke" />
     <InternalsVisibleTo Include="Spyro.Editor.AppendedPrivateTerrainPromotionGateSmoke" />
     <PackageReference Include="Avalonia" Version="12.0.3" />

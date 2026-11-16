@@ -163,7 +163,9 @@ public static class PortableProjectMigration
 
         if (relative.StartsWith("support/", StringComparison.OrdinalIgnoreCase) ||
             relative.StartsWith("Spyro Editor.app/", StringComparison.OrdinalIgnoreCase) ||
+            relative.StartsWith(Spyro.Editor.Core.Product.ProductIdentity.MultiEditor.MacAppBundleName + "/", StringComparison.OrdinalIgnoreCase) ||
             fileName.StartsWith("Launch Spyro Editor", StringComparison.OrdinalIgnoreCase) ||
+            fileName.StartsWith("Launch Spyro Multi-Editor", StringComparison.OrdinalIgnoreCase) ||
             fileName.Equals("README.txt", StringComparison.OrdinalIgnoreCase) ||
             fileName.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase))
         {

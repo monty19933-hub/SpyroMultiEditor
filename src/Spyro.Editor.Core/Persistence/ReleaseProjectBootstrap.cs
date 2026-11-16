@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Diagnostics;
+using Spyro.Editor.Core.Product;
 
 namespace Spyro.Editor.Core.Persistence;
 
@@ -257,6 +258,7 @@ public static class ReleaseProjectBootstrap
     {
         ReleaseProjectContext context = Current
             ?? throw new InvalidOperationException("Release project storage is not initialized.");
+        EnsureProjectBelongsToThisProduct(projectRoot);
         EnsureProjectDoesNotOverlapInstall(context.InstallRoot, projectRoot);
         EnsureProjectDoesNotOverlapUserServices(context.UserData, projectRoot);
         EditorProjectLayout project = await EnsureProjectAtPathAsync(
@@ -503,11 +505,27 @@ public static class ReleaseProjectBootstrap
             {
                 continue;
             }
+            EnsureProjectBelongsToThisProduct(fullPath);
             EnsureProjectDoesNotOverlapInstall(installRoot, fullPath);
             EnsureProjectDoesNotOverlapUserServices(userData, fullPath);
             return fullPath;
         }
         return "";
+    }
+
+    /// <summary>Spyro Multi-Editor never opens a project kept in Spyro Editor's own folders, and Spyro Editor never
+    /// one kept in the beta's (<see cref="ProductIdentity.OtherProductOwning"/>), so the beta can never change a
+    /// project into something Spyro Editor cannot read. Compared by name only: nothing on disk is touched.</summary>
+    private static void EnsureProjectBelongsToThisProduct(string projectRoot)
+    {
+        ProductIdentity product = ProductIdentity.Current;
+        string? owner = product.OtherProductOwning(projectRoot);
+        if (owner == null)
+            return;
+        throw new InvalidDataException(
+            $"{owner} keeps the project at {projectRoot}. {product.DisplayName} has projects of its own, so that it " +
+            $"never changes a project {owner} has to read." +
+            (product.OffersCopyFromSpyroEditor ? " To work on it here, copy it in: ☰ › Copy a Spyro Editor Project In…" : ""));
     }
 
     private static void EnsureProjectDoesNotOverlapInstall(string installRoot, string projectRoot)
@@ -535,6 +553,7 @@ public static class ReleaseProjectBootstrap
         CancellationToken cancellationToken)
     {
         EditorProjectLayout primaryProject = userData.GetProject("default-project");
+        EnsureProjectBelongsToThisProduct(primaryProject.RootPath);
         EnsureProjectDoesNotOverlapInstall(installRoot, primaryProject.RootPath);
         EnsureProjectDoesNotOverlapUserServices(userData, primaryProject.RootPath);
         try

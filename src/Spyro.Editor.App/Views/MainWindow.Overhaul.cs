@@ -60,6 +60,8 @@ public sealed partial class MainWindow
             new("Help", ShowHelpAsync),
         ];
         if (!_releaseMode) actions.Insert(actions.Count - 1, new ToolbarAction("Diagnostics", ShowDiagnosticsAsync));
+        // Spyro Multi-Editor only: its projects are its own, and this brings one of Spyro Editor's over (a copy).
+        if (OffersCopyProjectIn) actions.Insert(3, new ToolbarAction(CopyProjectInCommand, CopyProjectInAsync));
         return [.. actions];
     }
 

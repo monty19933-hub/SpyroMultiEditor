@@ -197,6 +197,9 @@ CORE_CASES = (
     ("GteProjectionSmoke", "PS1 GTE RTPS/RTPT smoke passed."),
     ("NativeTerrainBaseProjectionSmoke", "Native terrain base-projection smoke passed."),
     ("UpdateSmoke", "PASS: whole-number and incremental prerelease discovery"),
+    # Spyro Editor / Spyro Multi-Editor identity: names, folders, SPYRO_EDITOR_* overrides, per-product versions, the
+    # guard that keeps each app out of the other's projects, and copying a Spyro Editor project in (temp folders only).
+    ("ProductIdentitySmoke", "PRODUCT_IDENTITY_OK checks=89"),
     ("UniversalMobySmoke", "UNIVERSAL_MOBY_SOURCE_FREE_OK"),
     ("UniversalDependencySmoke", "UNIVERSAL_DEPENDENCY_CHECKS_OK"),
     ("UniversalSpawnProducerSmoke", "UNIVERSAL_SPAWN_PRODUCER_CHECKS_OK"),
@@ -413,6 +416,10 @@ ADDITIONAL_CORE_CASES = (
      ["--world-entrance-ui-only"]),
     ("UiSmoke", "CLEAR_PROJECT_UI_OK checks=23",
      ["--clear-project-ui-only"]),
+    # ☰ › Copy a Spyro Editor Project In… (Spyro Multi-Editor) on temporary folders: the bar, the dialog, refused
+    # names, a failing copy, the copy, Open It Now, the Spyro Editor project never changed.
+    ("UiSmoke", "COPY_PROJECT_IN_UI_OK checks=24",
+     ["--copy-project-in-ui-only"]),
     ("UiSmoke", "LEVEL_PICKER_AUTOMATION_OK",
      ["--level-picker-automation-only"]),
     ("UiSmoke", "AUTHORED_MESH_CHECKS_OK",
@@ -861,6 +868,7 @@ def main():
             ("--doorways-ui-only",): "-doorways-ui",
             ("--world-entrance-ui-only",): "-world-entrance-ui",
             ("--level-picker-automation-only",): "-level-picker-automation",
+            ("--copy-project-in-ui-only",): "-copy-project-in-ui",
             ("--authored-mesh-only",): "-authored-mesh",
             ("--source-free-route-surfaces",): "-route-surfaces",
             ("--variable-data-free",): "-variable-data",

@@ -1,10 +1,17 @@
 using System.Globalization;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using Spyro.Editor.Core.Product;
 
 namespace Spyro.Editor.Core.Updates;
 
-public sealed record EditorStableAssemblyReleaseIdentity(string AssemblyName,EditorStableReleaseVersion PublicVersion,int ReleaseManifestSchema,string InternalVersion);
+/// <summary>A stable app assembly's release identity. <see cref="EditorStableReleaseVersion.Product"/> of
+/// <paramref name="PublicVersion"/> is the product the assembly was built as (its SpyroEditorProduct metadata; none
+/// means Spyro Editor), so an update of one app never verifies against the other's assembly.</summary>
+public sealed record EditorStableAssemblyReleaseIdentity(string AssemblyName,EditorStableReleaseVersion PublicVersion,int ReleaseManifestSchema,string InternalVersion)
+{
+    public ProductIdentity Product => PublicVersion.Product;
+}
 
 public static class EditorStableAssemblyReleaseIdentityReader
 {
@@ -39,6 +46,7 @@ public static class EditorStableAssemblyReleaseIdentityReader
             List<string> publicVersionValues = [];
             List<string> releaseManifestSchemaValues = [];
             List<string> informationalVersions = [];
+            List<string> productValues = [];
             foreach (CustomAttributeHandle handle in assembly.GetCustomAttributes())
             {
                 CustomAttribute attribute = metadata.GetCustomAttribute(handle);
@@ -52,6 +60,8 @@ public static class EditorStableAssemblyReleaseIdentityReader
                         publicVersionValues.Add(values[1]);
                     else if (string.Equals(values[0], ReleaseManifestSchemaMetadataKey, StringComparison.Ordinal))
                         releaseManifestSchemaValues.Add(values[1]);
+                    else if (string.Equals(values[0], ProductIdentity.MetadataKey, StringComparison.Ordinal))
+                        productValues.Add(values[1]);
                 }
                 else if (string.Equals(attributeName, AssemblyInformationalVersionAttributeName, StringComparison.Ordinal))
                 {
@@ -61,7 +71,8 @@ public static class EditorStableAssemblyReleaseIdentityReader
             }
 
             if(channelValues.Count!=1||channelValues[0]!="stable")throw new InvalidDataException($"The {source} is not explicitly a stable-channel assembly.");
-            if(publicVersionValues.Count!=1||!EditorStableReleaseVersion.TryParse(publicVersionValues[0],out var version))throw new InvalidDataException($"The {source} has invalid stable release metadata.");
+            ProductIdentity product=ProductIdentity.FromMetadataValues(productValues,source);
+            if(publicVersionValues.Count!=1||!EditorStableReleaseVersion.TryParse(publicVersionValues[0],out var version,product))throw new InvalidDataException($"The {source} has invalid stable release metadata.");
             if(releaseManifestSchemaValues.Count!=1||releaseManifestSchemaValues[0]!="3")throw new InvalidDataException($"The {source} must declare stable manifest schema3.");
             if (informationalVersions.Count != 1 || string.IsNullOrWhiteSpace(informationalVersions[0]))
             {

@@ -1,3 +1,5 @@
+using Spyro.Editor.Core.Product;
+
 namespace Spyro.Editor.Core.Workspace;
 
 public sealed class EditorWorkspace
@@ -120,13 +122,15 @@ public sealed class EditorWorkspace
         try
         {
             string? home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            // The running app's own folder (Spyro Editor's or Spyro Multi-Editor's: ProductIdentity).
+            string folder = ProductIdentity.Current.FolderName;
             if (OperatingSystem.IsMacOS() && !string.IsNullOrWhiteSpace(home))
-                return Path.Combine(home, "Library", "Application Support", "Spyro Editor");
+                return Path.Combine(home, "Library", "Application Support", folder);
 
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             return string.IsNullOrWhiteSpace(appData)
                 ? null
-                : Path.Combine(appData, "Spyro Editor");
+                : Path.Combine(appData, folder);
         }
         catch (ArgumentException)
         {

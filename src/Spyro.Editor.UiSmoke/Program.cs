@@ -329,6 +329,15 @@ if (args.Contains("--clear-project-ui-only", StringComparer.Ordinal))
     return 0;
 }
 
+// ☰ › Copy a Spyro Editor Project In… (Spyro Multi-Editor) with temporary folders only; no disc.
+if (args.Contains("--copy-project-in-ui-only", StringComparer.Ordinal))
+{
+    if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --copy-project-in-ui-only");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    CopyProjectInUiCases.Run();
+    return 0;
+}
+
 if (args.Length == 3 && args[0] == "--clear-project-existing")
 {
     HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();

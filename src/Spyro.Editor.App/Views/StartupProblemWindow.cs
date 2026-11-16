@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Spyro.Editor.Core.Product;
 
 namespace Spyro.Editor.App.Views;
 
@@ -16,6 +17,8 @@ public sealed record StartupProblem(string Heading, string Explanation, string? 
     {
         Exception root = exception is AggregateException { InnerExceptions.Count: 1 } aggregate ? aggregate.InnerExceptions[0] : exception;
         string message = root.Message ?? "";
+        // The running app's own name and project folder (ProductIdentity).
+        string app = ProductIdentity.Current.DisplayName, folder = "Documents/" + ProductIdentity.Current.FolderName;
         const string ownedByProject = "Application support would overwrite a differing project-owned file: ";
         const string changedInProject = "An application-owned support file was modified in the project and was preserved: ";
         foreach (string prefix in new[] { ownedByProject, changedInProject })
@@ -24,7 +27,7 @@ public sealed record StartupProblem(string Heading, string Explanation, string? 
                 continue;
             string path = message[prefix.Length..].Trim();
             return new(
-                "Spyro Editor could not open your project",
+                app + " could not open your project",
                 "A file in your project's support folder is different from the one this version of the editor provides, " +
                 "and the editor does not overwrite files it did not put there:\n\n" + path + "\n\n" +
                 "Move that file out of the project folder, then open the editor again; the editor puts its own copy in place. " +
@@ -34,17 +37,17 @@ public sealed record StartupProblem(string Heading, string Explanation, string? 
         if (root is UnauthorizedAccessException || root.InnerException is UnauthorizedAccessException)
         {
             return new(
-                "Spyro Editor is not allowed to use its project folder",
+                app + " is not allowed to use its project folder",
                 OperatingSystem.IsMacOS()
-                    ? "macOS has not allowed Spyro Editor to use the folder where your projects are kept (Documents/Spyro Editor).\n\n" +
-                      "Open System Settings › Privacy & Security › Files and Folders, find Spyro Editor and switch on Documents Folder. " +
+                    ? $"macOS has not allowed {app} to use the folder where your projects are kept ({folder}).\n\n" +
+                      $"Open System Settings › Privacy & Security › Files and Folders, find {app} and switch on Documents Folder. " +
                       "Then open the editor again. Nothing was changed."
-                    : "The editor could not read or write the folder where your projects are kept (Documents/Spyro Editor). " +
+                    : $"The editor could not read or write the folder where your projects are kept ({folder}). " +
                       "Check that you may read and write that folder, then open the editor again. Nothing was changed.",
                 null, root.ToString());
         }
         return new(
-            "Spyro Editor could not open your project",
+            app + " could not open your project",
             "Something stopped the editor while it was preparing your project:\n\n" + message + "\n\n" +
             "Nothing was changed. If this keeps happening, the technical details below help to find the cause.",
             null, root.ToString());
@@ -55,7 +58,7 @@ public sealed class StartupProblemWindow : Window
 {
     public StartupProblemWindow(StartupProblem problem, string? logFolder)
     {
-        Title = "Spyro Editor";
+        Title = ProductIdentity.Current.DisplayName;
         Width = 620;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
