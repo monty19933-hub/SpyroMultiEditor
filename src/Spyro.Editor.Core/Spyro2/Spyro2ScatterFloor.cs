@@ -129,8 +129,22 @@ public sealed class Spyro2ScatterFloor
 
     private Floor F(Place p) => _floors[(p.X, p.Y)][p.Layer];
 
-    /// <summary>Whether a place is plain ground (not water, sinking, burning or a doorway's floor).</summary>
-    public bool IsPlain(Place p) => F(p).Ground == Ground.Plain;
+    /// <summary>Whether a place is plain ground (not water, sinking, burning or a doorway's floor) open to the sky (no
+    /// water, sinking or burning ground over it: the bottom of a pool is reached only by swimming).</summary>
+    public bool IsPlain(Place p) => F(p).Ground == Ground.Plain && !Covered(p.X, p.Y, p.Layer);
+
+    /// <summary>Water, sinking or burning ground within <see cref="CoverReach"/> over floor <paramref name="layer"/> of a cell.</summary>
+    private bool Covered(int x, int y, int layer)
+    {
+        var list = _floors[(x, y)];
+        float z = list[layer].Z;
+        for (int i = layer + 1; i < list.Count && list[i].Z <= z + CoverReach; i++)
+            if (list[i].Ground is Ground.Water or Ground.Hazard) return true;
+        return false;
+    }
+
+    /// <summary>How far over a floor water makes it a pool's bottom.</summary>
+    public const float CoverReach = 400;
     /// <summary>Whether a place is level enough to stand a thing on (20° or less).</summary>
     public bool IsLevel(Place p) => !F(p).Steep;
     public Ground GroundAt(Place p) => F(p).Ground;
@@ -197,7 +211,7 @@ public sealed class Spyro2ScatterFloor
         for (int i = list.Count - 1; i >= 0; i--)
         {
             var f = list[i];
-            if (f.Z > z + up || f.Z < z - down || f.Ground != Ground.Plain) continue;
+            if (f.Z > z + up || f.Z < z - down || f.Ground != Ground.Plain || Covered(x, y, i)) continue;
             if (Blocked(x, y, Math.Max(z, f.Z))) return null;
             return new(x, y, i);
         }
@@ -218,7 +232,7 @@ public sealed class Spyro2ScatterFloor
             var (sx, sy) = CellOf(p.X, p.Y);
             if (_floors.TryGetValue((sx, sy), out var at))
                 for (int i = at.Count - 1; i >= 0; i--)
-                    if (at[i].Z <= p.Z + 16 && at[i].Z >= p.Z - 400 && at[i].Ground == Ground.Plain) return new(sx, sy, i);
+                    if (at[i].Z <= p.Z + 16 && at[i].Z >= p.Z - 400 && at[i].Ground == Ground.Plain && !Covered(sx, sy, i)) return new(sx, sy, i);
             return null;
         }
         if (Seed(start) is { } s) { seen[s] = 0; queue.Enqueue(s); Spread(); }
@@ -280,13 +294,13 @@ public sealed class Spyro2ScatterFloor
     public int Openness(Place p, int limit = 10)
     {
         var f = F(p);
-        if (f.Ground != Ground.Plain || Blocked(p.X, p.Y, f.Z)) return 0;
+        if (!IsPlain(p) || Blocked(p.X, p.Y, f.Z)) return 0;
         for (int r = 1; r <= limit; r++)
             for (int dx = -r; dx <= r; dx++)
                 for (int dy = -r; dy <= r; dy++)
                 {
                     if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r || dx * dx + dy * dy > r * r + r) continue;
-                    if (!_floors.TryGetValue((p.X + dx, p.Y + dy), out var list) || !list.Any(e => e.Ground == Ground.Plain && Math.Abs(e.Z - f.Z) <= 12) ||
+                    if (!_floors.TryGetValue((p.X + dx, p.Y + dy), out var list) || !Enumerable.Range(0, list.Count).Any(i => list[i].Ground == Ground.Plain && Math.Abs(list[i].Z - f.Z) <= 12 && !Covered(p.X + dx, p.Y + dy, i)) ||
                         list.Any(e => e.Z > f.Z + 12 && e.Z < f.Z + 160) || Blocked(p.X + dx, p.Y + dy, f.Z))
                         return r - 1;
                 }

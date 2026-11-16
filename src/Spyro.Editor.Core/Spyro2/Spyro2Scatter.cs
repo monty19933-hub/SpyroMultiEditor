@@ -199,7 +199,7 @@ public static partial class Spyro2Scatter
                 fixedObjects.Add(o);
                 Stay(role switch
                 {
-                    Spyro2ScatterRole.Gem or Spyro2ScatterRole.Holder => "treasure off the floor (over water, in the air)",
+                    Spyro2ScatterRole.Gem or Spyro2ScatterRole.Holder => "treasure off dry floor (in or over water, in the air)",
                     _ => "creatures in water or in the air",
                 }, o);
                 continue;
