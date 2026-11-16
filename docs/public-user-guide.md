@@ -887,6 +887,22 @@ objects and enemies yourself.
   trees; tiered pines where the look is snowy; round crowns on bent trunks in
   bogs and at dusk), each leaning and tinted a little differently, in the game's
   own leaf, needle and bark pictures, lit a little brighter than the ground.
+- **With the games' own trees and rocks:** the first time you make a random
+  level the editor reads the trees, rocks and crystals standing in both games'
+  levels (Spyro 2's from your Spyro 2 disc, chosen on the Spyro 2 tab; Spyro the
+  Dragon's from the levels you have opened) and keeps them with the project.
+  Each level then takes the ones that suit its look: Summer Forest's broad trees
+  and Autumn Plains' autumn trees in grassy looks, with Artisans' and Stone
+  Hill's rocks; Mystic Marsh's mushroom trees, Misty Bog's stumps and Glimmer's
+  gems in dark and bog looks; Idol Springs' palm by the sea; ice crystals in
+  snowy looks (Spyro the Dragon and Spyro 2 have no pines of their own, so pines
+  stay made ones). Spyro the Dragon's own levels have no free-standing trees
+  (their trees are objects), so the real trees come from Spyro 2. **Trees and
+  rocks from** chooses both games where they suit the look (the usual), Spyro
+  the Dragon's only, or both games always mixed. Made trees and boulders stand
+  where the games' own run out (no room, or no texture memory for more), and
+  the level's summary says what came from where. Click a tree, rock or crystal
+  to select, move or remove it whole.
 - **With parts of the real level:** with your project's levels loaded, about
   half of all random levels have a part of the level they look like standing in
   them, whole, in a room of its own and joined to its ground (every level but
@@ -1335,7 +1351,9 @@ Dragon…** gives it one of Spyro the Dragon's levels' ground (open your Spyro t
 on its tab first; big levels such as Stone Hill don't fit most Spyro 2 levels' memory). The
 new ground brings its own pictures (a random level's leaves, bark and grass; a Spyro the
 Dragon level's own textures) into the level's texture memory; any that don't fit take the
-level's own texture nearest in colour. The level keeps its sky, sounds and
+level's own texture nearest in colour. A random ground's trees and rocks are the games' own
+where they suit its look (**Trees and rocks from**, as in Spyro the Dragon's Random Level
+window); the level's own keep its own textures. The level keeps its sky, sounds and
 objects: those still standing on the new ground stay, the others move onto the nearest open
 floor so the level's gems still add up (or choose to take them all out). In a random level
 Spyro swims where the level has Spyro 2's swimming water; in a Spyro the Dragon level he

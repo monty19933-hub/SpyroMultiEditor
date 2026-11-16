@@ -28,6 +28,8 @@ public sealed partial class MainWindow
     internal Func<RandomLevelChoice?>? RandomLevelChoiceForTesting { get; set; }
     /// <summary>The last random level made (tests read it).</summary>
     internal RandomLevelResult? LastRandomLevelForTesting { get; private set; }
+    /// <summary>Tests: the scenery library and carrier slots the last random level was made with.</summary>
+    internal (SceneryLibrary? Scenery, PictureCarriers? Carriers) LastRandomLevelInputsForTesting { get; private set; }
     private List<(int Wad, int Id)>? _pictureCarriers;
     private string? _pictureCarriersDisc;
 
@@ -216,6 +218,12 @@ public sealed partial class MainWindow
         var ownPictures = NewButton("Use My Own Pictures…"); ownPictures.Name = "RandomLevelOwnPictures";
         var ownNote = new TextBlock { Name = "RandomLevelOwnNote", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75, Text = "None chosen: every surface follows the choice above." };
         left.Children.Add(ownPictures); left.Children.Add(ownNote);
+        left.Children.Add(Label("Trees and rocks from"));
+        var sceneryChoices = SceneryChoices(SceneryGame.SpyroTheDragon);
+        var scenery = new ComboBox { Name = "RandomLevelScenery", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = sceneryChoices.Select(c => c.Label).ToArray(), SelectedIndex = 0 };
+        ToolTip.SetTip(scenery, "Where the level's trees, rocks and crystals come from: the games' own, from their levels on your discs (by the level's look: leafy trees in a meadow, stumps in a bog, crystals in snow), or only Spyro the Dragon's.");
+        left.Children.Add(scenery);
+        left.Children.Add(new TextBlock { Text = SceneryChoiceNote, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
         left.Children.Add(Label("Sky"));
         var paintedSky = new RadioButton { Name = "RandomLevelPaintedSky", GroupName = "RandomLevelSky", Content = "A sky painted to match" };
         var gameSky = new RadioButton { Name = "RandomLevelGameSky", GroupName = "RandomLevelSky", Content = "That level's sky", IsChecked = true };
@@ -339,6 +347,7 @@ public sealed partial class MainWindow
                 Pictures = new Dictionary<SurfaceRole, string>(pictures), PaintedSky = paintedSky.IsChecked == true,
                 Music = music.SelectedIndex > 0 && music.SelectedIndex - 1 < musicChoices.Count ? musicChoices[music.SelectedIndex - 1].TrackId : null,
                 Name = string.IsNullOrEmpty(name) ? null : name,
+                SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
             };
         }
         async Task Preview(bool keepName)
@@ -351,7 +360,13 @@ public sealed partial class MainWindow
             {
                 var catalog = _retailCatalog;
                 var lookSource = RandomLevelLookSource();
-                var result = await Task.Run(() => RandomLevelGenerator.Generate(options with { Textures = LevelTextureMode.GameTextures, Pictures = new Dictionary<SurfaceRole, string>() }, catalog, token: cancelSource.Token, source: lookSource), cancelSource.Token);
+                // The games' own trees and rocks (read from the discs the first time); Spyro 2's need carrier slots for
+                // their pictures, in the folder the level will have, so the preview can be the level itself.
+                var library = await RandomLevelSceneryAsync(new Progress<string>(_ => { if (!cancelSource.IsCancellationRequested) summary.Text = "Reading the games' own trees and rocks from your discs (only the first time)…"; }));
+                if (cancelSource.IsCancellationRequested) return;
+                var carriers = NeedsSpyro2Pictures(options, library) ? await RandomLevelCarriersAsync(RandomLevelPictureFolder(options.Seed)) : null;
+                if (cancelSource.IsCancellationRequested) return;
+                var result = await Task.Run(() => RandomLevelGenerator.Generate(options with { Textures = LevelTextureMode.GameTextures, Pictures = new Dictionary<SurfaceRole, string>() }, catalog, carriers, token: cancelSource.Token, source: lookSource, scenery: library), cancelSource.Token);
                 if (cancelSource.IsCancellationRequested) return;
                 preview = result; previewOptions = options;
                 map.Source = MapBitmap(result);
@@ -396,7 +411,8 @@ public sealed partial class MainWindow
             p.Seed == final.Seed && p.Style == final.Style && p.Layout == final.Layout && p.Size == final.Size && p.Theme == final.Theme && p.Caves == final.Caves &&
             p.ChargePaths == final.ChargePaths && p.Glides == final.Glides && p.Hazards == final.Hazards && p.Bridges == final.Bridges &&
             p.Secrets == final.Secrets && p.Rivers == final.Rivers && p.Houses == final.Houses && p.Walls == final.Walls && p.Cuts == final.Cuts && p.Liquid == final.Liquid &&
-            p.PaintedSky == final.PaintedSky && p.Difficulty == final.Difficulty && p.Doorways == final.Doorways && p.Music == final.Music;
+            p.PaintedSky == final.PaintedSky && p.Difficulty == final.Difficulty && p.Doorways == final.Doorways && p.Music == final.Music &&
+            p.SceneryFrom == final.SceneryFrom;
         if (same && final.Name is { } typed && NewWorldDocument.IsValidName(typed) && typed.All(c => !char.IsDigit(c)) && typed != preview!.Scene.Name)
             preview = preview with { Scene = preview.Scene with { Name = typed } };
         return (new RandomLevelChoice(final, chosen.Place, chosen.World, fill.IsChecked == true), same ? preview : null);
@@ -517,7 +533,8 @@ public sealed partial class MainWindow
         try
         {
             _statusText.Text = "Making the random level…";
-            string folder = Path.Combine(root, "custom-terrain-textures", $"random-{(ulong)options.Seed:x}");
+            string folder = RandomLevelPictureFolder(options.Seed);
+            var library = await RandomLevelSceneryAsync(new Progress<string>(_ => _statusText.Text = "Reading the games' own trees and rocks from your discs (only the first time)…"));
             bool needPictures = options.Textures == LevelTextureMode.GeneratedPictures || options.Pictures.Count > 0;
             PictureCarriers? carriers = null;
             string disc = ResolveUniversalSourceDisc();
@@ -537,18 +554,17 @@ public sealed partial class MainWindow
                 }
                 options = options with { Pictures = own };
                 _statusText.Text = "Finding the game's texture slots that can carry pictures (the first time takes a moment)…";
-                if (_pictureCarriers == null || _pictureCarriersDisc != disc)
-                {
-                    var catalog = _retailCatalog;
-                    _pictureCarriers = await Task.Run(() => Spyro.Editor.Core.Crash.CrashLevelPictures.Carriers(NewSourceLibrary(disc, catalog), catalog,
-                        catalog.Levels.Select(l => l.Key), disc).Select(c => (c.Wad, c.Id)).ToList());
-                    _pictureCarriersDisc = disc;
-                }
-                carriers = new(_pictureCarriers, folder);
+                carriers = await RandomLevelCarriersAsync(folder);
+            }
+            else if (NeedsSpyro2Pictures(options, library) && await RandomLevelCarriersAsync(folder) is { } slots)
+            {
+                // Spyro 2's trees ride in the game's carrier slots, with their pictures in the level's folder.
+                Directory.CreateDirectory(folder);
+                carriers = slots;
             }
             string? replaced = choice.Place == RandomLevelPlace.OpenLevel ? _freshSceneDocument?.TargetBinding?.LevelKey ?? slot?.Key : null;
             var lookSource = RandomLevelLookSource();
-            RandomLevelResult result = preview ?? await Task.Run(() => RandomLevelGenerator.Generate(options, _retailCatalog, carriers, source: lookSource));
+            RandomLevelResult result = preview ?? await Task.Run(() => RandomLevelGenerator.Generate(options, _retailCatalog, carriers, source: lookSource, scenery: library));
             // Fewer textures when they do not fit the built level's texture memory.
             if (!string.IsNullOrEmpty(disc) && File.Exists(disc))
             {
@@ -560,12 +576,17 @@ public sealed partial class MainWindow
                     budget = Math.Min(budget, result.Materials.Count) - 3;
                     if (budget < 5) { _statusText.Text = "The level's textures do not fit the game's texture memory: " + problem; return; }
                     int b = budget;
-                    result = await Task.Run(() => RandomLevelGenerator.Generate(options, _retailCatalog, carriers, b, source: lookSource));
+                    result = await Task.Run(() => RandomLevelGenerator.Generate(options, _retailCatalog, carriers, b, source: lookSource, scenery: library));
                 }
             }
-            foreach (var p in result.Pictures) await TerrainTexturePngWriter.WriteRgbaAsync(p.Path, 64, 64, p.Pixels);
+            foreach (var p in result.Pictures)
+            {
+                if (Path.GetDirectoryName(p.Path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+                await TerrainTexturePngWriter.WriteRgbaAsync(p.Path, 64, 64, p.Pixels);
+            }
             if (_workspace.RootPath != root) return;
             LastRandomLevelForTesting = result;
+            LastRandomLevelInputsForTesting = (library, carriers);
             var scene = result.Scene;
             string where, doors = "";
             switch (choice.Place)

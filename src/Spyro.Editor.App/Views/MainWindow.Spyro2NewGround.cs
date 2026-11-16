@@ -53,11 +53,19 @@ public partial class MainWindow
             return;
         }
         var lookSource = choice.Random != null ? RandomLevelLookSource() : null;
+        // The games' own trees and rocks (read from the discs the first time): the level's own keep its own textures.
+        SceneryLibrary? scenery = null;
+        if (choice.Random != null)
+        {
+            _spyro2Status.Text = "Reading the games' own trees and rocks…";
+            scenery = await RandomLevelSceneryAsync(new Progress<string>(_ => _spyro2Status.Text = "Reading the games' own trees and rocks from your discs (only the first time)…"));
+            if (CurrentSpyro2Level()?.Index != level.Index) return;
+        }
         // The new ground brings its own pictures (Spyro the Dragon's textures read from the original disc); what doesn't fit
         // the level's texture memory takes the level's own texture nearest in colour.
         string spyro1Image = ResolveUniversalSourceDisc();
         _spyro2Status.Text = $"Making {level.Name}'s new ground (this can take a minute)…";
-        Spyro2TerrainCompileResult result; string name; string? liquidNote = null;
+        Spyro2TerrainCompileResult result; string name; string? liquidNote = null, sceneryNote = null;
         try
         {
             (result, name) = await Task.Run(() =>
@@ -78,7 +86,9 @@ public partial class MainWindow
                     else if (!swim && !sink) options = options with { Liquid = SurfaceRole.Lava };
                     else if (options.Liquid == SurfaceRole.Lava && !hot || options.Liquid == SurfaceRole.Goo && !sink || options.Liquid == null)
                         options = options with { Liquid = SurfaceRole.Water };
-                    var made = RandomLevelGenerator.Generate(options, catalog, compile: false, source: lookSource);
+                    options = options with { ForGame = SceneryGame.Spyro2, HostLevel = level.Name };
+                    var made = RandomLevelGenerator.Generate(options, catalog, compile: false, source: lookSource, scenery: scenery);
+                    sceneryNote = made.Report.Notes.FirstOrDefault(n => n.StartsWith("The games' own scenery", StringComparison.Ordinal));
                     scene = made.Scene; what = $"a random level ({made.Scene.Name}, seed {options.Seed})"; water = Spyro2WaterRule.Swim;
                 }
                 else
@@ -120,7 +130,7 @@ public partial class MainWindow
         await OpenSpyro2LevelAsync(row);
         var r = result.Report;
         _spyro2Status.Text = $"{level.Name} has a new ground: {name}, {r.Faces:N0} faces. Objects: {r.ObjectsKept} stand where they were, {r.ObjectsMoved} moved onto the new ground, {r.ObjectsTakenOut} taken out." +
-            (liquidNote != null ? " " + liquidNote : "") + (r.Notes.Count > 0 ? " " + string.Join(" ", r.Notes) : "") + " Create BIN puts it in the game; Create › Put Back Its Own Ground undoes it.";
+            (liquidNote != null ? " " + liquidNote : "") + (sceneryNote != null ? " " + sceneryNote : "") + (r.Notes.Count > 0 ? " " + string.Join(" ", r.Notes) : "") + " Create BIN puts it in the game; Create › Put Back Its Own Ground undoes it.";
     }
 
     /// <summary>The level's own ground again, with its start and its objects where the game has them (copies, objects
@@ -169,7 +179,8 @@ public partial class MainWindow
             Text = $"{level.Name} gets a whole new ground and keeps its own textures (each new face takes the one nearest in colour), sky, sounds and objects. " +
                    (random ? "Spyro can swim in its water where Spyro 2 has swimming water in this level." : "Spyro the Dragon's rule stays with its level: Spyro can't swim there (its water sinks him)."),
         });
-        ComboBox? style = null, size = null, look = null, from = null; TextBox? seed = null;
+        ComboBox? style = null, size = null, look = null, from = null, sceneryFrom = null; TextBox? seed = null;
+        var sceneryChoices = SceneryChoices(SceneryGame.Spyro2);
         List<(string Key, string Name)> spyro1 = [];
         if (random)
         {
@@ -181,6 +192,9 @@ public partial class MainWindow
             content.Children.Add(new TextBlock { Text = "Kind of place", FontSize = 12 }); content.Children.Add(style);
             content.Children.Add(new TextBlock { Text = "Size", FontSize = 12 }); content.Children.Add(size);
             content.Children.Add(new TextBlock { Text = "Look (picks the colours its faces match)", FontSize = 12 }); content.Children.Add(look);
+            sceneryFrom = new ComboBox { Name = "Spyro2GroundScenery", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = sceneryChoices.Select(c => c.Label).ToArray(), SelectedIndex = 0 };
+            content.Children.Add(new TextBlock { Text = "Trees and rocks from", FontSize = 12 }); content.Children.Add(sceneryFrom);
+            content.Children.Add(new TextBlock { Text = SceneryChoiceNote + $" {level.Name}'s own keep its own textures.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(ModernMutedInk) });
             content.Children.Add(new TextBlock { Text = "Seed (the same seed makes the same level)", FontSize = 12 }); content.Children.Add(seed);
         }
         else
@@ -216,6 +230,7 @@ public partial class MainWindow
             Style = RandomLevelKinds[Math.Max(0, style!.SelectedIndex)].Style,
             Size = size!.SelectedIndex == 1 ? LevelSize.Medium : LevelSize.Small,
             Theme = look!.SelectedIndex > 0 ? LevelThemes.All[look.SelectedIndex - 1].Key : null,
+            SceneryFrom = sceneryChoices[Math.Clamp(sceneryFrom!.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
         };
         return new(options, null, mode);
     }

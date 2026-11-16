@@ -416,7 +416,7 @@ internal static class Spyro2TabUiCases
                     // Create › Random Level Here: a small random valley in Glimmer's place (its objects moved onto it), shown in
                     // the view, noted on the Ground tab, built and read back; then Put Back Its Own Ground.
                     int releaseFaces = window.Spyro2ShownForTesting!.Scene.Surfaces.Count;
-                    window.Spyro2GroundChoiceForTesting = () => new(new Spyro.Editor.Core.Generation.RandomLevelOptions { Seed = 1234, Style = Spyro.Editor.Core.Generation.LevelStyle.Valley, Size = Spyro.Editor.Core.Generation.LevelSize.Small },
+                    window.Spyro2GroundChoiceForTesting = () => new(new Spyro.Editor.Core.Generation.RandomLevelOptions { Seed = 1234, Style = Spyro.Editor.Core.Generation.LevelStyle.Valley, Size = Spyro.Editor.Core.Generation.LevelSize.Small, Theme = "artisans" },
                         null, Spyro.Editor.Core.Spyro2.Spyro2ObjectsOnNewGround.KeepStanding);
                     var groundTask = window.NewSpyro2GroundAsync(random: true); Wait(() => groundTask.IsCompleted, 900);
                     Wait(() => window.Spyro2ShownForTesting?.Scene.Surfaces.Count != releaseFaces, 300);
@@ -424,6 +424,8 @@ internal static class Spyro2TabUiCases
                     int shownFaces = window.Spyro2ShownForTesting!.Scene.Surfaces.Count;
                     Console.WriteLine("new ground: " + Find<TextBlock>(window, "Spyro2Status").Text);
                     Check(fresh != null && fresh.Faces > 500 && shownFaces != releaseFaces && shownFaces >= fresh.Faces * 0.9, $"Random Level Here gives Glimmer a new ground, shown in the view ({releaseFaces} → {shownFaces} faces, {fresh?.Faces} compiled).");
+                    // With the Spyro 2 disc the games' own trees stand on it (Summer Forest's in an Artisans look).
+                    Check(Find<TextBlock>(window, "Spyro2Status").Text!.Contains("trees of Summer Forest", StringComparison.Ordinal), "The new ground's trees are Spyro 2's own (Summer Forest's).");
                     tabs.SelectedIndex = 0; Pump();
                     Check(window.GetLogicalDescendants().OfType<Button>().Any(b => b.Name == "Spyro2PutBackGround"), "The Ground tab says the level has a new ground and offers its own back.");
                     if (shots != null) { Snapshot(window, Path.Combine(shots, "spyro2-new-ground.png")); File.WriteAllText(Path.Combine(shots, "spyro2-new-ground-edits.json"), window.Spyro2EditsForTesting.ToJson()); }

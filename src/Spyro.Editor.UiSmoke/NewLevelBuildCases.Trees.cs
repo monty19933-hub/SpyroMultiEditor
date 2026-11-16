@@ -31,7 +31,8 @@ internal static partial class NewLevelBuildCases
         Console.WriteLine($"{first}: {tiles.Count} tiles selected; Selected box: {Get<TextBlock>(window, "_selectedPieceText").Text}");
         var before = tiles.Select(i => geometry.Polygons[i]).SelectMany(p => p.Points).Select(q => (q.X, q.Y)).ToList();
         float cx = (float)before.Average(q => q.X), cy = (float)before.Average(q => q.Y);
-        if (!window.MoveSceneryPiece(first, cx + 160, cy)) throw new InvalidOperationException("Move Tree refused: " + Status(window));
+        // A click between whole units (as the mouse gives): the tree still lands on the grid.
+        if (!window.MoveSceneryPiece(first, cx + 160.4f, cy + 0.3f)) throw new InvalidOperationException("Move Tree refused: " + Status(window));
         var after = tiles.Select(i => geometry.Polygons[i]).SelectMany(p => p.Points).Select(q => (q.X, q.Y)).ToList();
         if (before.Zip(after).Any(p => Math.Abs(p.Second.X - p.First.X - 160) > 0.5 || Math.Abs(p.Second.Y - p.First.Y) > 0.5)) throw new InvalidOperationException("Move Tree did not move every tile by the same step.");
         Console.WriteLine("moved: " + Status(window));
@@ -45,6 +46,8 @@ internal static partial class NewLevelBuildCases
         var movedFaces = saved.Surfaces.Where(s => s.Group == first).ToList();
         if (movedFaces.Count != tiles.Count || Math.Abs(movedFaces.SelectMany(s => s.Vertices).Average(v => v.X) - (cx + 160)) > 1)
             throw new InvalidOperationException($"The saved level does not hold the moved tree ({movedFaces.Count} of {tiles.Count} tiles).");
+        if (movedFaces.SelectMany(s => s.Vertices).Any(v => v.X != MathF.Round(v.X) || v.Y != MathF.Round(v.Y) || v.Z != MathF.Round(v.Z)))
+            throw new InvalidOperationException("The moved tree has corners off the game's whole-unit grid (Create BIN would refuse them).");
         if (saved.Surfaces.Any(s => s.Group == second) || saved.Surfaces.Count != doc.Surfaces.Count - secondTiles)
             throw new InvalidOperationException("The saved level still holds the removed tree.");
         var kept = doc.Surfaces.Where(s => s.Group != first && s.Group != second).ToDictionary(s => s.Id);

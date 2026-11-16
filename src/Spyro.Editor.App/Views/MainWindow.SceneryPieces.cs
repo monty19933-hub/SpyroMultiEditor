@@ -32,7 +32,13 @@ public sealed partial class MainWindow
         })];
     }
 
-    private static string PieceWord(string piece) => piece.StartsWith("rock", StringComparison.Ordinal) ? "Rock" : "Tree";
+    /// <summary>What a piece is called, from its group's name ("tree 3" → Tree, "dead tree 1" → Dead Tree, "crystal 5" →
+    /// Crystal).</summary>
+    private static string PieceWord(string piece)
+    {
+        var words = piece.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !w.All(char.IsDigit)).ToArray();
+        return words.Length == 0 ? "Tree" : string.Join(' ', words.Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
+    }
 
     private Control BuildSelectedPiecePanel()
     {
@@ -57,7 +63,7 @@ public sealed partial class MainWindow
         _selectedPiecePanel.IsVisible = piece != null;
         if (piece == null) return;
         string word = PieceWord(piece);
-        _selectedPieceText.Text = $"This tile is part of a {word.ToLowerInvariant()} ({SceneryPieceTiles(piece).Count} tiles). Move or remove it whole; Spyro bumps into it where it stands.";
+        _selectedPieceText.Text = $"This tile is part of {("aeiou".Contains(char.ToLowerInvariant(word[0])) ? "an" : "a")} {word.ToLowerInvariant()} ({SceneryPieceTiles(piece).Count} tiles). Move or remove it whole; Spyro bumps into it where it stands.";
         _selectedPieceSelect!.Content = $"Select Whole {word}";
         _selectedPieceMove!.Content = $"Move {word}…";
         _selectedPieceRemove!.Content = $"Remove {word}";
@@ -131,7 +137,8 @@ public sealed partial class MainWindow
             _statusText.Text = $"There is no ground there for the {word}.";
             return false;
         }
-        float dx = x - cx, dy = y - cy, dz = after - before;
+        // Whole units: the game's grid takes nothing finer (Create BIN refuses a fractional corner).
+        float dx = MathF.Round(x - cx), dy = MathF.Round(y - cy), dz = MathF.Round(after - before);
         ClearTerrainBrushUndoHistory();
         foreach (var p in mine)
         {

@@ -27,6 +27,8 @@ internal static partial class NewLevelBuildCases
             Layout = Environment.GetEnvironmentVariable("RANDOM_LAYOUT") is { Length: > 0 } layout ? layout : null,
             Size = Enum.TryParse<LevelSize>(Environment.GetEnvironmentVariable("RANDOM_SIZE"), out var size) ? size : LevelSize.Medium,
             Theme = Environment.GetEnvironmentVariable("RANDOM_LOOK") is { Length: > 0 } look ? look : null,
+            // RANDOM_SCENERY_FROM: this or both (unset: the usual, both games where they suit the look).
+            SceneryFrom = Environment.GetEnvironmentVariable("RANDOM_SCENERY_FROM") switch { "this" => SceneryFrom.ThisGame, "both" => SceneryFrom.BothGames, _ => null },
         };
         var (where, world) = place switch
         {
@@ -41,6 +43,11 @@ internal static partial class NewLevelBuildCases
         Console.WriteLine("status: " + Status(window));
         var made = window.LastRandomLevelForTesting ?? throw new InvalidOperationException("No random level was made: " + Status(window));
         Console.WriteLine("summary: " + made.Report.Summary);
+        foreach (string note in made.Report.Notes) Console.WriteLine("note: " + note);
+        var (scenery, carriers) = window.LastRandomLevelInputsForTesting;
+        var pieces = made.Scene.Surfaces.Where(s => s.Group != null).GroupBy(s => s.Group!).Select(g => g.Key).ToList();
+        Console.WriteLine($"scenery library: {(scenery == null ? "none" : $"{scenery.Pieces.Count} pieces ({scenery.Pieces.Count(p => p.Game == SceneryGame.Spyro2)} from Spyro 2)")}; " +
+            $"carriers {(carriers == null ? "none" : carriers.Slots.Count.ToString())}; pieces in the level: {string.Join(", ", pieces.GroupBy(p => string.Concat(p.Where(c => !char.IsDigit(c))).Trim()).Select(g => $"{g.Count()} {g.Key}"))}");
         string root = Workspace(window).RootPath;
         string key = where switch { MainWindow.RandomLevelPlace.World => NewWorldDocument.KeyFor(world), MainWindow.RandomLevelPlace.NewLevel => "authored65", _ => window.FreshSceneForTesting?.TargetKey ?? "" };
         var saved = SceneDocument.Read(SceneDocumentStore.PathForTarget(root, key));
@@ -58,7 +65,8 @@ internal static partial class NewLevelBuildCases
         {
             // With the same look source the window used: the look's own towers and trees are part of the level.
             var source = (Func<string, LevelPropSource?>)Invoke(window, "RandomLevelLookSource")!;
-            var again = RandomLevelGenerator.Generate(options with { Name = made.Scene.Name }, Get<LevelCatalog>(window, "_retailCatalog"), source: source);
+            // With the same scenery library and carrier slots the window used.
+            var again = RandomLevelGenerator.Generate(options with { Name = made.Scene.Name }, Get<LevelCatalog>(window, "_retailCatalog"), carriers, source: source, scenery: scenery);
             if (again.Scene.Surfaces.Count != saved.Surfaces.Count || !again.Scene.Surfaces.Zip(saved.Surfaces).All(p => p.First.Vertices.SequenceEqual(p.Second.Vertices)))
                 throw new InvalidOperationException("The same seed did not make the same level.");
         }
