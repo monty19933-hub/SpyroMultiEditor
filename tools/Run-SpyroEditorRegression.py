@@ -306,6 +306,10 @@ CORE_CASES = (
     # runs Create BIN's object stage on Artisans and Dark Passage).
     ("SuperchargeSmoke", "SUPERCHARGE_FREE_OK checks=27"),
     ("HoverSmoke", "HOVER_FREE_OK checks=32"),
+    # Swimming for levels made for Spyro 2 or Year of the Dragon (NativeSwimming): the swim-water kind, which levels swim,
+    # the swim floors Create BIN compiles (off: the water that costs a life, byte for byte), the importer's marking, the
+    # controller's code; --source adds it to every ground level of the USA game (only two binding words change each).
+    ("SwimmingSmoke", "SWIM_FREE_OK checks=80"),
     # Spyro's colours (Game Settings): the saved colours, the recolour (parts, shading, transparency, the mouth) and Create
     # BIN's scope; --source recolours the USA game's WAD: 35 levels, the title screen and 3 cutscenes change only in
     # Spyro's palettes, other objects' copies stay, applying again changes nothing, the whole-WAD form matches.
@@ -573,6 +577,7 @@ SOURCE_QA_CASES = (
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_OK checks=172", ["--source"]),
     ("SuperchargeSmoke", "SUPERCHARGE_SOURCE_OK checks=160", ["--source"]),
     ("HoverSmoke", "HOVER_SOURCE_OK checks=27", ["--source"]),
+    ("SwimmingSmoke", "SWIM_SOURCE_OK checks=305", ["--source"]),
     ("SpyroColoursSmoke", "SPYRO_COLOURS_SOURCE_OK checks=112", ["--source"]),
     # The USA game: its twelve thieves found where it counts them, nothing written for it, its own completion routine
     # equal to the new one for twelve eggs, every level's egg counter, thieves added (Dark Hollow, Beast Makers) and

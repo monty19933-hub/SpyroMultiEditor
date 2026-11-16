@@ -439,6 +439,9 @@ public static class YearOfTheDragonLevelImport
         // 8. The start.
         var doc = SceneDocument.New(source.SceneName) with { TargetBinding = binding, Surfaces = surfaces, FarMeshes = farMeshes,
             GemSpots = [.. source.GemSpots], CollisionFaces = undrawn };
+        // The game's swimmable water (its collision's water bit) is swim water: Spyro swims there, as in the game the level
+        // was made for (NativeSwimming; the scene records that game).
+        doc = NativeSwimming.MarkSwimWater(doc, source.Collision.Where(t => t.Water).Select(t => (t.A, t.B, t.C)), lift, source.Game);
         // The sky's own parts are not converted; the screen clears to the level's sky background colour.
         if (source.SkyBackground is { } sky) doc = doc with { SkyColor = sky };
         else warnings.Add("The level file has no sky block; the sky keeps the scene's plain colour.");

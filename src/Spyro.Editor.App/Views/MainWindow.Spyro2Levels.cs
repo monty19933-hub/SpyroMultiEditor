@@ -9,10 +9,10 @@ namespace Spyro.Editor.App.Views;
 
 /// <summary>Create › New Level from Spyro 2: Ripto's Rage!… (Spyro the Dragon's tab): the open level's place is taken by
 /// a Spyro 2 level rebuilt from the user's Spyro 2 disc (<see cref="Spyro2LevelImport"/>), the way Year of the Dragon's
-/// levels are. Spyro the Dragon can't swim: deep water costs a life, and what only swimming reaches is named.</summary>
+/// levels are. The level keeps Spyro 2's swimming rule: Spyro swims in its water (NativeSwimming), unless the owner drains it.</summary>
 public sealed partial class MainWindow
 {
-    internal sealed record Spyro2LevelChoice(Spyro2Level Level, Spyro2LevelPart Part, bool HotGroundIsDeadly, bool FillIn = true);
+    internal sealed record Spyro2LevelChoice(Spyro2Level Level, Spyro2LevelPart Part, bool HotGroundIsDeadly, bool FillIn = true, bool Drain = false);
     /// <summary>Answers the Spyro 2 level dialog in tests (null: cancel).</summary>
     internal Func<Spyro2LevelChoice?>? Spyro2LevelChoiceForTesting { get; set; }
 
@@ -31,7 +31,8 @@ public sealed partial class MainWindow
             {
                 var r = await Task.Run(() => Spyro2LevelImport.ImportAsync(disc, level, usa, catalog, binding,
                     new Spyro2LevelImportOptions { PictureFolder = pictures, Part = choice.Part, HotGroundIsDeadly = choice.HotGroundIsDeadly }, progress, token), token);
-                return (r.ApplyTo, r.Scene.Name, PlainImportSummary(r.Report));
+                if (choice.Drain) r = r with { Scene = Spyro.Editor.Core.Exporting.NativeSwimming.Drain(r.Scene) };
+                return (r.ApplyTo, r.Scene.Name, PlainImportSummary(r.Report, r.Scene, choice.Drain));
             }));
     }
 
@@ -53,7 +54,7 @@ public sealed partial class MainWindow
             var l = levels[Math.Max(0, pick.SelectedIndex)];
             half.IsVisible = Spyro2LevelImport.TooBigWhole.Contains(l.Name);
             note.Text = (Spyro2LevelImport.Note(l) is { } n ? n + "\n" : "") +
-                "Spyro the Dragon can't swim: deep water costs a life here. When it's built, the places only swimming reaches are listed (and Fill In keeps out of them).";
+                "Spyro swims in its water as in Spyro 2 (□ dives where it is deep), unless you drain it. When it's built, the places reached by swimming are listed; Fill In keeps its dragons and gems out of them.";
         }
         pick.SelectionChanged += (_, _) => Refresh();
         content.Children.Add(pick); content.Children.Add(half); content.Children.Add(note);
@@ -65,7 +66,8 @@ public sealed partial class MainWindow
         });
         var hot = new CheckBox { Name = "Spyro2HotGroundDeadly", Content = "Lava and acid are deadly at once (otherwise they burn and throw Spyro back, as in Spyro 2)", IsChecked = false };
         var fill = new CheckBox { Name = "Spyro2FillIn", Content = $"Then put in {slotName}'s dragons and egg thieves, Return Home and gems (you can move them afterwards)", IsChecked = true };
-        content.Children.Add(hot); content.Children.Add(fill);
+        var drain = new CheckBox { Name = "Spyro2DrainWater", Content = "Drain its water: Spyro walks on the pools' floors (otherwise he swims in it, as in Spyro 2)", IsChecked = false };
+        content.Children.Add(hot); content.Children.Add(drain); content.Children.Add(fill);
         var discNote = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(168, 98, 0)) };
         var chooseDisc = NewButton("Choose Spyro 2 disc…"); chooseDisc.Name = "Spyro2ChooseDisc";
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
@@ -93,6 +95,6 @@ public sealed partial class MainWindow
         if (!await dialog.ShowDialog<bool>(this) || pick.SelectedIndex < 0) return null;
         var level = levels[pick.SelectedIndex];
         var part = !Spyro2LevelImport.TooBigWhole.Contains(level.Name) ? Spyro2LevelPart.Whole : half.SelectedIndex == 1 ? Spyro2LevelPart.OtherHalf : Spyro2LevelPart.StartHalf;
-        return new(level, part, hot.IsChecked == true, fill.IsChecked == true);
+        return new(level, part, hot.IsChecked == true, fill.IsChecked == true, drain.IsChecked == true);
     }
 }

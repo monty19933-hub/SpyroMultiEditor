@@ -16,7 +16,10 @@ namespace Spyro.Editor.App.Views;
 /// egg thieves and save rows stay; objects are added afterwards.</summary>
 public sealed partial class MainWindow
 {
-    internal sealed record OtherGameLevelChoice(YearOfTheDragonLevel Level, bool HotGroundIsDeadly, bool WaterCostsALife, bool FillIn = true);
+    /// <summary>The Year of the Dragon level window's answer. <paramref name="WaterCostsALife"/> false: Spyro walks on its water's
+    /// surface (tests only); <paramref name="Drain"/>: its swim water is drained (Spyro walks on the pools' floors) instead of
+    /// Spyro swimming in it as in Year of the Dragon.</summary>
+    internal sealed record OtherGameLevelChoice(YearOfTheDragonLevel Level, bool HotGroundIsDeadly, bool WaterCostsALife, bool FillIn = true, bool Drain = false);
     /// <summary>Answers the level dialog in tests (null: cancel).</summary>
     internal Func<OtherGameLevelChoice?>? OtherGameLevelChoiceForTesting { get; set; }
     private CancellationTokenSource? _otherGameImportCancel;
@@ -54,7 +57,8 @@ public sealed partial class MainWindow
             {
                 var r=await Task.Run(()=>YearOfTheDragonLevelImport.ImportAsync(disc,level,usa,catalog,binding,
                     new(){PictureFolder=pictures,HotGroundIsDeadly=choice.HotGroundIsDeadly,WaterCostsALife=choice.WaterCostsALife},progress,token),token);
-                return (r.ApplyTo,r.Scene.Name,PlainImportSummary(r.Report));
+                if(choice.Drain)r=r with{Scene=NativeSwimming.Drain(r.Scene)};
+                return (r.ApplyTo,r.Scene.Name,PlainImportSummary(r.Report,r.Scene,choice.Drain));
             }));
     }
 
@@ -134,7 +138,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The report in everyday words (the full one is in the import's technical lines).</summary>
-    private static string PlainImportSummary(YearOfTheDragonImportReport r)
+    private static string PlainImportSummary(YearOfTheDragonImportReport r,SceneDocument? scene=null,bool drained=false)
     {
         List<string> lines=[$"{Count(r.Faces,"terrain tile","terrain tiles")}, {Count(r.KeptTextures,"picture","pictures")}"+
             (r.Textures>r.KeptTextures?$" ({r.Textures-r.KeptTextures} similar ones merged to fit the game's texture memory)":"")+"."];
@@ -143,8 +147,14 @@ public sealed partial class MainWindow
         lines.Add(r.SpawnSource.Contains("start",StringComparison.OrdinalIgnoreCase)
             ?$"Spyro starts where {r.Game}'s level begins."
             :"Spyro starts on open ground near the middle of the level; move the start marker if you like.");
-        // Spyro the Dragon can't swim: what only swimming reaches in the other game's level.
-        lines.AddRange(r.Swimming.Select(w=>"Swimming: "+w));
+        // A level keeps its game's swimming rule (NativeSwimming): Spyro swims in its water, unless it was drained.
+        if(drained)lines.Add("Its water is drained: Spyro walks on the floors of its pools and seas (some sides may be too steep to climb).");
+        else if(scene!=null&&NativeSwimming.Applies(scene))
+        {
+            lines.Add($"Spyro swims in its water, as in {r.Game}: ✕ jumps out, □ dives where it is deep; under water ←→ turn, ✕ swims, □ swims fast.");
+            lines.AddRange(r.Swimming.Select(w=>"Reached by swimming: "+w));
+        }
+        else lines.AddRange(r.Swimming.Select(w=>"Only swimming reaches: "+w));
         lines.AddRange(r.Warnings.Select(w=>"Note: "+w));
         return string.Join("\n",lines);
     }
@@ -172,7 +182,7 @@ public sealed partial class MainWindow
             $"Building takes about a minute. The line under the level's treasure then says which of {slotName}'s dragons, egg thieves and Return Home it still needs. "+
             "Characters, gems and enemies of the other game are not brought over, and neither are its side areas."});
         var hot=new CheckBox{Name="YotdHotGroundDeadly",Content="Lava and acid are deadly, as in Year of the Dragon",IsChecked=true};
-        var water=new CheckBox{Name="YotdWaterCostsALife",Content="Deep water costs a life (Spyro can't swim in this game)",IsChecked=true};
+        var water=new CheckBox{Name="YotdDrainWater",Content="Drain its water: Spyro walks on the pools' floors (otherwise he swims in it, as in Year of the Dragon)",IsChecked=false};
         var fill=new CheckBox{Name="YotdFillIn",Content=$"Then put in {slotName}'s dragons and egg thieves, Return Home and gems (you can move them afterwards)",IsChecked=true};
         content.Children.Add(hot);content.Children.Add(water);content.Children.Add(fill);
         var discNote=new TextBlock{Name="YotdDiscNote",TextWrapping=TextWrapping.Wrap,Foreground=new SolidColorBrush(Color.FromRgb(168,98,0))};
@@ -202,7 +212,7 @@ public sealed partial class MainWindow
         StyleModernPrimaryButton(confirm,ModernBlue,132);actions.Children.Add(cancel);actions.Children.Add(confirm);content.Children.Add(actions);
         RefreshDisc();
         if(!await dialog.ShowDialog<bool>(this)||pick.SelectedIndex<0)return null;
-        return new(levels[pick.SelectedIndex],hot.IsChecked==true,water.IsChecked==true,fill.IsChecked==true);
+        return new(levels[pick.SelectedIndex],hot.IsChecked==true,true,fill.IsChecked==true,water.IsChecked==true);
     }
 
     private async Task ShowOtherGameLevelReadyAsync(string name,string slotName,string summary,bool filled)

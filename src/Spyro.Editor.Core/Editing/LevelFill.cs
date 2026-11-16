@@ -261,7 +261,8 @@ public static class LevelFill
         public FloorGrid(SceneDocument scene)
         {
             _coveredOutOfReach = scene.SourceGame != null;
-            static bool Water(AuthoredSurfaceKind? k) => k is { Type: 0, Param2: 0 };
+            // Water, and the swim water of a level made for a game where Spyro swims (NativeSwimming): neither is floor.
+            static bool Water(AuthoredSurfaceKind? k) => k is { Type: 0, Param2: 0 } || k == AuthoredSurfaceKind.SwimWater;
             foreach (var s in scene.Surfaces)
             {
                 var v = s.Vertices;

@@ -1132,8 +1132,8 @@ Open the level whose place the new level takes (a level or homeworld, not a flig
 level), then choose **Create → New Level from Spyro: Year of the Dragon…**. It
 rebuilds one of Year of the Dragon's levels from your own Year of the Dragon (USA)
 disc: its ground, walls, textures, water and lava, its distant scenery, and a start
-where its level begins. Lava and acid can be deadly as in that game; deep water costs
-a life, because Spyro can't swim here. Its sky's shapes are not converted: the level
+where its level begins. Lava and acid can be deadly as in that game; Spyro swims in its
+water (see below). Its sky's shapes are not converted: the level
 gets a plain sky colour, or borrow a Spyro sky with the skybox in the level's own
 settings on the Look tab.
 
@@ -1145,10 +1145,16 @@ where it begins** or **the rest of it**, and you can build the other half in ano
 place. Lava and acid burn and throw Spyro back as in Spyro 2 unless you tick
 **deadly at once**.
 
-A level from Spyro 2 or Year of the Dragon keeps Spyro the Dragon's rule here: Spyro
-can't swim. Deep water costs a life, the places only swimming reaches in the other
-game are listed when the level is built (Swimming: …), and Fill In never puts
-anything there.
+A level keeps its own game's swimming rule. In a level from Spyro 2 or Year of the
+Dragon Spyro swims in its water as in that game: ✕ jumps out, □ dives where it is
+deep; under water ←→ turn, ✕ swims and □ swims fast. Tick **Drain its water** in the
+window and its pools become dips Spyro walks through instead (some sides may be too
+steep to climb out of). Spyro the Dragon's own levels never swim. Swimming needs a
+ground level's place (not a flight level) and some memory: Create BIN says when a
+full level has no room for it and suggests draining. When the level is built, the
+places reached by swimming are listed, and Fill In keeps dragons, thieves and gems out
+of them. For now Spyro keeps his walking and gliding look in the water (Spyro 2's swim
+animations aren't in this game yet).
 
 Crash Bandicoot: Warped's boxes, enemies and songs are still offered in Add Object and
 the Look tab's Music; building whole Crash levels is not offered for now.

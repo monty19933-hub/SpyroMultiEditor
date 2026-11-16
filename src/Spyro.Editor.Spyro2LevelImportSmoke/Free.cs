@@ -98,8 +98,9 @@ static class Free
         var grid = new LevelFill.FloorGrid(scene);
         Check(grid.Floors(odd.Vertices[0].X + 70, odd.Vertices[0].Y + 20).Any(f => f.Plain && Math.Abs(f.Z - (Synthetic.Floor + 40)) < 1) &&
             !grid.Floors(leaf.Vertices[0].X + 40, leaf.Vertices[0].Y + 40).Any(f => f.Z > Synthetic.Floor + 100), "Fill In stands things on undrawn floors, never on a drawn-only leaf");
-        Check(scene.Surfaces.Count(s => s.Kind == AuthoredSurfaceKind.Water) == 1 && scene.Surfaces.Count(s => s.Kind == AuthoredSurfaceKind.Lava) == 1 &&
-            scene.Surfaces.Count(s => s.Kind == AuthoredSurfaceKind.DeadlyWater) == 1 && scene.Surfaces.Count(s => s.Kind != null) == 3, "swimmable water costs a life; lava hurts; deadly sinking ground kills");
+        Check(scene.Surfaces.Count(s => s.Kind == AuthoredSurfaceKind.SwimWater) == 1 && scene.Surfaces.Count(s => s.Kind == AuthoredSurfaceKind.Lava) == 1 &&
+            scene.Surfaces.Count(s => s.Kind == AuthoredSurfaceKind.DeadlyWater) == 1 && scene.Surfaces.Count(s => s.Kind != null) == 3 &&
+            Spyro.Editor.Core.Exporting.NativeSwimming.Applies(scene), "swimmable water is swim water (Spyro swims, as in Spyro 2); lava hurts; deadly sinking ground kills");
         Check(r.Warnings.Any(w => w.Contains("Spyro 2's icy (type 4)")) && !r.Warnings.Any(w => w.Contains("doorway")), "ice is reported as solid ground");
         Check(r.Warnings.Any(w => w.Contains("see-through")) && r.KeptTextures == 4 && result.Materials.All(m => File.Exists(m.Image)) &&
             result.Materials.All(m => Path.GetFileName(m.Image!).StartsWith("spyro2-glimmer-", StringComparison.Ordinal)), "pictures of the four textures, the Spyro 2 tab's file names");

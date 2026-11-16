@@ -105,6 +105,13 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
 
+    def test_swimming_smoke_registration(self):
+        name = "SwimmingSmoke"
+        self.assertIn((name, "SWIM_FREE_OK checks=80"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SWIM_SOURCE_OK checks=305", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
+        self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
+
     def test_spyro_colours_smoke_registration(self):
         name = "SpyroColoursSmoke"
         self.assertIn((name, "SPYRO_COLOURS_FREE_OK checks=43"), RUNNER.CORE_CASES)
