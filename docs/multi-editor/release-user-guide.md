@@ -697,13 +697,17 @@ with only these settings, without any level edits.
   without flapping. In levels where Fly Anywhere is on, Spyro flies instead of
   gliding, so there is no glide to hover from.
 - **Spyro's look**: choose **Spyro 2's Spyro (from your Spyro 2 disc)** and, in
-  the games you create, Spyro 2's own Spyro, with Spyro 2's own animations,
-  takes Spyro's place while he swims (in levels from Spyro 2 and Year of the
-  Dragon) and while he hovers (his own wing flap). The rest of the time the
-  game's own Spyro shows. Spyro's colours colour him too. On a PlayStation's
-  2 MB, 14 of the game's levels have no room for him and keep the game's own
-  Spyro (Create BIN names them); the 8 MB setting gives every level room. In a
-  few levels with no picture memory to spare he has his colours painted on. It
+  the games you create, Spyro 2's own Spyro takes Spyro's place, with Spyro 2's
+  own animations in step with every move: standing, running, jumping, gliding,
+  charging, flaming, rolling, hurt, losing a life, waiting, flying in the flight
+  levels, swimming (in levels from Spyro 2 and Year of the Dragon) and hovering
+  (his own wing flap). In the films (a dragon's rescue, flying into or out of a
+  level, the title) the game's own Spyro shows. Spyro's colours colour him too.
+  He needs memory in every level: with the 8 MB setting every level has him
+  (the fullest with fewer frames of his moves, or only his main ones); on a
+  PlayStation's 2 MB, 14 of the game's levels have no room and keep the game's
+  own Spyro, and some have only part of him (Create BIN names them). In a few
+  levels with no picture memory to spare he has his colours painted on. It
   needs your Spyro 2: Ripto's Rage! (USA) disc, chosen on the Spyro 2 tab, and it
   can't go with Play as Crash. **Spyro the Dragon's own Spyro** puts him back.
 - **Fly Anywhere**: tick **Let Spyro fly in every level** and the game you
