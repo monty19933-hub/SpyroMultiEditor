@@ -608,9 +608,12 @@ public static class Spyro2Spyro1Import
         return (result, newOverlay, report);
     }
 
+    /// <summary>The talkers' script command that plays a recorded speech clip of the level: 0x28, then its number.</summary>
+    internal const byte SpeechCommand = 0x28;
+
     /// <summary>A talker's settings saying other words: the name and every line its pointers name are replaced by
-    /// <paramref name="name"/> and <paramref name="words"/> (appended to the settings, the pointers re-aimed; each line
-    /// keeps the script bytes before its text: its first byte counts them).</summary>
+    /// <paramref name="name"/> and <paramref name="words"/> (appended to the settings, the pointers re-aimed; the line
+    /// keeps the first line's script bytes before its text, its first byte counting them, all but the speech command).</summary>
     internal static byte[] Words(byte[] settings, List<(int Word, int Target)> inner, string name, string words, string what, string dest)
     {
         static bool Letter(byte b) => b is >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z';
@@ -629,7 +632,12 @@ public static class Spyro2Spyro1Import
         int newName = block.Count;
         block.AddRange(System.Text.Encoding.ASCII.GetBytes(name)); block.Add(0); Align();
         int newLine = block.Count;
-        block.AddRange(settings.AsSpan(lines[0].Target, lines[0].Prefix).ToArray());
+        // The script's first command "0x28 n" plays the level's n-th recorded speech (the character's own voice saying
+        // its own line): left out, so the words come without a voice that says something else, and a level whose
+        // speech has no clip n does not wait for it (which left the box empty in Magma Cone).
+        byte[] script = settings.AsSpan(lines[0].Target, lines[0].Prefix).ToArray();
+        if (script.Length >= 3 && script[1] == SpeechCommand) script = [(byte)(script[0] - 2), .. script.AsSpan(3)];
+        block.AddRange(script);
         block.AddRange(System.Text.Encoding.ASCII.GetBytes(words)); block.Add(0); Align();
         byte[] result = [.. block];
         for (int i = 0; i < inner.Count; i++)

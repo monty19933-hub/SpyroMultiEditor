@@ -272,13 +272,13 @@ internal static class FromSpyro1Checks
         byte[] talk = new byte[64];
         W32(talk, 0, 0x01000007);
         System.Text.Encoding.ASCII.GetBytes("Pogo\0").CopyTo(talk, 16);
-        talk[24] = 3; talk[25] = 0x28; talk[26] = 0x19; System.Text.Encoding.ASCII.GetBytes("Hi Spyro\0").CopyTo(talk, 27);
+        talk[24] = 5; talk[25] = 0x28; talk[26] = 0x19; talk[27] = 0x27; talk[28] = 0x03; System.Text.Encoding.ASCII.GetBytes("Hi Spyro\0").CopyTo(talk, 29);
         talk[40] = 2; talk[41] = 0x2A; System.Text.Encoding.ASCII.GetBytes("Bye\0").CopyTo(talk, 42);
         List<(int Word, int Target)> inner = [(4, 16), (8, 24), (12, 40)];
         byte[] said = Spyro2Spyro1Import.Words(talk, inner, "Crystal Dragon", "Hello there", "test", "test");
         string At(int o) { int e = Array.IndexOf(said, (byte)0, o); return System.Text.Encoding.ASCII.GetString(said, o, e - o); }
         Check(said.AsSpan(0, 64).SequenceEqual(talk) && At(inner[0].Target) == "Crystal Dragon" && inner[1].Target == inner[2].Target, "talker: the new name and words follow the settings; both lines say the words");
-        Check(said[inner[1].Target] == 3 && said[inner[1].Target + 1] == 0x28 && said[inner[1].Target + 2] == 0x19 && At(inner[1].Target + 3) == "Hello there", "talker: the line keeps its script bytes before the words");
+        Check(said[inner[1].Target] == 3 && said[inner[1].Target + 1] == 0x27 && said[inner[1].Target + 2] == 0x03 && At(inner[1].Target + 3) == "Hello there", "talker: the line keeps its script bytes before the words, all but the speech (0x28 n)");
         Check(Spyro2Spyro1Catalog.Gems(new Spyro2Spyro1Object { Class = 0x56 }) == 10 && Spyro2Spyro1Catalog.Gems(new Spyro2Spyro1Object { Class = 0x56, GemValue = 2 }) == 2
             && Spyro2Spyro1Catalog.Gems(new Spyro2Spyro1Object { Class = 0xC2 }) == Spyro2Spyro1Catalog.DefaultHolderGems && Spyro2Spyro1Catalog.Gems(new Spyro2Spyro1Object { Class = 0x0A }) == 0,
             "catalog: the gems each object adds (for the level's gem line)");
