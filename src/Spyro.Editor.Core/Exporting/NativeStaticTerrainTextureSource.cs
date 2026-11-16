@@ -101,6 +101,32 @@ public sealed class NativeStaticTerrainTextureSource
         RequireOriginal(image);
         return result;
     }
+    /// <summary>The textures of one level that <see cref="Capture"/> would issue (still pictures in the canonical layout,
+    /// not animated, scrolled or an animation's source), found with one reading of the disc instead of one per texture.</summary>
+    public static IReadOnlySet<int> CapturableIds(string originalImagePath, int sourceWadEntry)
+    {
+        if (sourceWadEntry < 10 || sourceWadEntry > 78 || sourceWadEntry % 2 != 0)
+            throw new ArgumentOutOfRangeException(nameof(sourceWadEntry));
+        ArgumentException.ThrowIfNullOrWhiteSpace(originalImagePath);
+        using FileStream image = new(originalImagePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        RequireOriginal(image);
+        var layout = DiscImage.DetectLayout(originalImagePath);
+        if (layout.SectorSize != 2352 || layout.UserOffset != 24)
+            throw new InvalidDataException("Native terrain source requires original MODE2/2352 sector ownership.");
+        byte[] header = DiscImage.ReadFileBytes(image, layout, 37, 0, 0x800);
+        long offset = Word(header, sourceWadEntry * 8); uint length = Word(header, sourceWadEntry * 8 + 4);
+        if (offset < 0x800 || length is < 32 or > 0x800000)
+            throw new InvalidDataException("Native donor entry budget must be validated before copying payloads.");
+        byte[] data = DiscImage.ReadFileBytes(image, layout, 37, offset, checked((int)length));
+        var controls = NativeTerrainTextureRuntimeControlScanner.Inspect(originalImagePath, sourceWadEntry);
+        var ids = new HashSet<int>();
+        for (int id = 0; id < 128; id++)
+        {
+            try { _ = new NativeStaticTerrainTextureSource(sourceWadEntry, id, offset, data, controls); ids.Add(id); }
+            catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException or OverflowException) { }
+        }
+        return ids;
+    }
     private static int Part(ReadOnlySpan<byte> data, int field, int minimumLength)
     {
         uint offset = Word(data, field), length = Word(data, field + 4);
