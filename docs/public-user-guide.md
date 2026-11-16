@@ -1312,7 +1312,9 @@ On the **Ground** tab the view works on the ground:
 level generator (kind of place, size, look and seed); **Create → Ground from Spyro the
 Dragon…** gives it one of Spyro the Dragon's levels' ground (open your Spyro the Dragon game
 on its tab first; big levels such as Stone Hill don't fit most Spyro 2 levels' memory). The
-level keeps its own textures (each new face takes the one nearest in colour), sky, sounds and
+new ground brings its own pictures (a random level's leaves, bark and grass; a Spyro the
+Dragon level's own textures) into the level's texture memory; any that don't fit take the
+level's own texture nearest in colour. The level keeps its sky, sounds and
 objects: those still standing on the new ground stay, the others move onto the nearest open
 floor so the level's gems still add up (or choose to take them all out). In a random level
 Spyro swims where the level has Spyro 2's swimming water; in a Spyro the Dragon level he

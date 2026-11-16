@@ -53,6 +53,9 @@ public partial class MainWindow
             return;
         }
         var lookSource = choice.Random != null ? RandomLevelLookSource() : null;
+        // The new ground brings its own pictures (Spyro the Dragon's textures read from the original disc); what doesn't fit
+        // the level's texture memory takes the level's own texture nearest in colour.
+        string spyro1Image = ResolveUniversalSourceDisc();
         _spyro2Status.Text = $"Making {level.Name}'s new ground (this can take a minute)…";
         Spyro2TerrainCompileResult result; string name;
         try
@@ -74,6 +77,7 @@ public partial class MainWindow
                 var compiled = Spyro2TerrainCompiler.Compile(disc, level, scene, new Spyro2TerrainCompileOptions
                 {
                     MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog), Water = water, Objects = choice.Objects, Name = what,
+                    MaterialPicture = Spyro2TerrainCompiler.Pictures(File.Exists(spyro1Image) ? spyro1Image : null),
                 });
                 return (compiled, what);
             });

@@ -52,6 +52,12 @@ public sealed record Spyro2TerrainCompileOptions
     /// <summary>Faces of a ground the level is not made with (water, lava... in a level without them) become plain
     /// ground (true, the report says so) or are refused (false).</summary>
     public bool PlainGroundForMissingKinds { get; init; } = true;
+    /// <summary>Bring the scene's own pictures into the level (new textures in texture memory the level leaves free; true)
+    /// or only match them to the level's own textures by colour (false).</summary>
+    public bool OwnPictures { get; init; } = true;
+    /// <summary>A scene texture's picture in Spyro 2's layout (null or a null answer: matched by colour instead). Null:
+    /// <see cref="Spyro2TerrainCompiler.Pictures"/> without a Spyro the Dragon disc (pictures files only).</summary>
+    public Func<AuthoredMaterial, Spyro2TexturePicture?>? MaterialPicture { get; init; }
     /// <summary>What a place may draw at most (null: the release's own most).</summary>
     public Spyro2Visibility.Budget? DrawBudget { get; init; }
     /// <summary>A name for the new ground in the edits file and the report ("Random meadow 1234", "Dark Hollow").</summary>
@@ -77,6 +83,10 @@ public sealed class Spyro2NewGround
     public byte[] Collision { get; set; } = [];
     public int Faces { get; set; }
     public int Triangles { get; set; }
+    /// <summary>The level's texture block with the new ground's own textures appended (null: the level's own block).</summary>
+    public byte[]? TextureBlock { get; set; }
+    /// <summary>The new ground's pictures and palettes, written into the level's half of texture memory (null: none).</summary>
+    public List<Spyro2VramPatch>? Pictures { get; set; }
 
     [JsonIgnore] public bool IsEmpty => Sectors.Length == 0;
 }
@@ -179,9 +189,38 @@ public static class Spyro2TerrainCompiler
         var faces = Faces(scene, name, notes);
         if (faces.Count == 0) throw new InvalidDataException($"The ground for {name} has no faces.");
 
-        // 2. Textures: the scene's onto the level's.
+        // 2. Textures: the scene's own pictures where the level has room for them (Spyro2TerrainPictures), else the
+        // level's own texture nearest in colour among those it uses the same way.
         var textures = new TextureMatch(data, file);
-        var materialTexture = textures.Assign(faces, options.MaterialColour);
+        var brought = new Dictionary<string, int>();
+        Spyro2TerrainPictures? pictures = null;
+        int sceneTextures = faces.Select(f => f.Material).OfType<AuthoredMaterial>().Where(m => m.SourceWadEntry != data.Level.DataEntry).Select(TextureMatch.Key).Distinct().Count();
+        if (options.OwnPictures && sceneTextures > 0)
+        {
+            pictures = new Spyro2TerrainPictures(data, ModelBytes(entry, name));
+            foreach (int own in faces.Select(f => f.Material).OfType<AuthoredMaterial>().Where(m => m.SourceWadEntry == data.Level.DataEntry && m.TextureId >= 0 && m.TextureId < data.Textures.Count).Select(m => m.TextureId).Distinct())
+                pictures.Keep(own);
+            var provider = options.MaterialPicture ?? DefaultPictures();
+            List<string> noPicture = [], noRoom = [], noNumber = [];
+            foreach (var group in faces.Where(f => f.Material is { } m && m.SourceWadEntry != data.Level.DataEntry).GroupBy(f => TextureMatch.Key(f.Material!)).OrderByDescending(g => g.Count()))
+            {
+                var material = group.First().Material!;
+                Spyro2TexturePicture? picture;
+                try { picture = provider(material); }
+                catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException) { picture = null; }
+                if (picture is null) { noPicture.Add(Describe(material)); continue; }
+                if (pictures.Count >= Spyro2TerrainPictures.MaxTextures) noNumber.Add(Describe(material));
+                else if (pictures.Place(picture) is int index) { brought[group.Key] = index; textures.AddOwn(index, picture.Average()); }
+                else noRoom.Add(Describe(material));
+            }
+            notes.Add($"{brought.Count} of the new ground's {sceneTextures} textures came with their own pictures ({pictures.Halfwords * 2:N0} bytes of texture memory).");
+            static string List(List<string> names) => string.Join(", ", names.Take(8)) + (names.Count > 8 ? ", …" : "");
+            // Brought textures follow the level's own (things in the level may still name those by number).
+            if (noNumber.Count > 0) notes.Add($"{noNumber.Count} textures did not fit: {name} has {pictures.OldCount} textures of its own and a level can have {Spyro2TerrainPictures.MaxTextures} in all, so they look like the level's own nearest in colour instead: {List(noNumber)}.");
+            if (noRoom.Count > 0) notes.Add($"{noRoom.Count} textures did not fit {name}'s texture memory and look like the level's own nearest in colour instead: {List(noRoom)}.");
+            if (noPicture.Count > 0) notes.Add($"{noPicture.Count} textures have no picture the editor can read and look like the level's own nearest in colour instead: {List(noPicture)}.");
+        }
+        var materialTexture = textures.Assign(faces, options.MaterialColour, brought, pictures?.Clobbered);
 
         // 3. Sectors.
         var groups = Sectors(faces);
@@ -216,6 +255,8 @@ public static class Spyro2TerrainCompiler
 
         var ground = new Spyro2NewGround
         {
+            TextureBlock = pictures is { Patches.Count: > 0 } ? pictures.TextureBlock(file.TextureBlock) : null,
+            Pictures = pictures is { Patches.Count: > 0 } ? [.. pictures.Patches] : null,
             Name = options.Name ?? scene.Name, Level = level.Index, Against = Convert.ToHexStringLower(SHA256.HashData(terrain)),
             Sectors = sectorBlock, Drawing = drawing, SkyParts = skyParts, Collision = collision.Build(), Faces = total, Triangles = collision.Count,
         };
@@ -304,6 +345,15 @@ public static class Spyro2TerrainCompiler
             if (offset >= subs[2].Offset) BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(at), offset + shift);
         }
         StopSectorAnimations(result, name);
+        // The new ground's pictures into the level's half of texture memory (sub-file 0's first 512 KB).
+        foreach (var patch in ground.Pictures ?? [])
+        {
+            if (patch.X < 0 || patch.Y < 0 || patch.Width <= 0 || patch.Height <= 0 || patch.X + patch.Width > 512 || patch.Y + patch.Height > 512 ||
+                patch.Data.Length != patch.Width * patch.Height * 2 || subs[0].Size < Spyro2LevelData.VramBytes)
+                throw new InvalidDataException($"The new ground in {name}'s edits has a picture outside texture memory.");
+            for (int r = 0; r < patch.Height; r++)
+                patch.Data.AsSpan(r * patch.Width * 2, patch.Width * 2).CopyTo(result.AsSpan(subs[0].Offset + ((patch.Y + r) * 512 + patch.X) * 2));
+        }
         return new(result, growth, 0, 0, 0, 0, 0, 0, 0, 0, true);
     }
 
@@ -335,7 +385,7 @@ public static class Spyro2TerrainCompiler
     public static byte[] Build(Spyro2TerrainFile file, Spyro2NewGround ground)
     {
         byte[] kinds = file.KindBlock.Length > 0 ? file.KindBlock : KindBlock(file.Kinds);
-        return [.. file.TextureBlock, .. ground.Sectors, .. ground.Drawing, .. ground.SkyParts ?? file.Block3, .. kinds, .. EmptyBlock5(file.Block5), .. file.Words, .. ground.Collision, .. file.Rest];
+        return [.. ground.TextureBlock ?? file.TextureBlock, .. ground.Sectors, .. ground.Drawing, .. ground.SkyParts ?? file.Block3, .. kinds, .. EmptyBlock5(file.Block5), .. file.Words, .. ground.Collision, .. file.Rest];
     }
 
     /// <summary>Where objects taken out are parked: the middle of a corner cell of the object grid (8,192 world units,
@@ -805,22 +855,20 @@ public static class Spyro2TerrainCompiler
     /// (floor, wall, ceiling: counts of its own faces by their normal), see-through ones left out.</summary>
     private sealed class TextureMatch
     {
-        private readonly (float R, float G, float B)[] _average;
-        private readonly int[][] _use;
-        private readonly bool[] _usable;
+        private readonly List<(float R, float G, float B)> _average = [];
+        private readonly List<int[]> _use;
+        private readonly List<bool> _usable = [];
         private readonly int _entry;
         public TextureMatch(Spyro2LevelData data, Spyro2TerrainFile file)
         {
             _entry = data.Level.DataEntry;
             int n = data.Textures.Count;
-            _average = new (float, float, float)[n];
             _use = [.. Enumerable.Range(0, n).Select(_ => new int[3])];
-            _usable = new bool[n];
             for (int t = 0; t < n; t++)
             {
                 var pic = data.Picture(t);
-                _average[t] = pic.Length == 0 ? (128, 128, 128) : ((float)pic.Average(c => c.R), (float)pic.Average(c => c.G), (float)pic.Average(c => c.B));
-                _usable[t] = !data.Textures[t].SeeThrough;
+                _average.Add(pic.Length == 0 ? (128, 128, 128) : ((float)pic.Average(c => c.R), (float)pic.Average(c => c.G), (float)pic.Average(c => c.B)));
+                _usable.Add(!data.Textures[t].SeeThrough);
             }
             foreach (var sector in file.Sectors)
                 for (int f = 0; f < sector.NearFaces.Length; f++)
@@ -838,20 +886,38 @@ public static class Spyro2TerrainCompiler
         }
         public (float R, float G, float B) Average(int t) => _average[t];
 
+        /// <summary>A texture the new ground brought (its number follows the level's own).</summary>
+        public void AddOwn(int index, (float R, float G, float B) average)
+        {
+            if (index != _average.Count) throw new InvalidOperationException("Brought textures are numbered after the level's own.");
+            _average.Add(average); _usable.Add(true); _use.Add(new int[3]);
+        }
+
+        /// <summary>The key a scene texture is grouped by (its source, number and picture).</summary>
+        public static string Key(AuthoredMaterial m) => $"{m.SourceWadEntry}:{m.TextureId}:{m.Image}";
+
         /// <summary>A texture for every face: faces are grouped by their texture (or, untextured, their colour) and the
         /// way they face; each group takes the level's texture nearest in colour among those the level uses that way
         /// (any texture when it uses none so), a texture already taken by another group counting a little farther.</summary>
-        public Dictionary<Face, int> Assign(List<Face> faces, Func<AuthoredMaterial, ColorRgba?>? colour)
+        public Dictionary<Face, int> Assign(List<Face> faces, Func<AuthoredMaterial, ColorRgba?>? colour, IReadOnlyDictionary<string, int>? brought = null, IReadOnlySet<int>? unavailable = null)
         {
             var result = new Dictionary<Face, int>();
             var taken = new Dictionary<int, int>();
-            var groups = faces.GroupBy(f => (Key: f.Material is { } m ? $"{m.SourceWadEntry}:{m.TextureId}:{m.Image}" : $"#{f.Color.R:X2}{f.Color.G:X2}{f.Color.B:X2}", f.Role))
+            var groups = faces.GroupBy(f => (Key: f.Material is { } m ? Key(m) : $"#{f.Color.R:X2}{f.Color.G:X2}{f.Color.B:X2}", f.Role))
                 .OrderByDescending(g => g.Count()).ToList();
+            bool Open(int t) => _usable[t] && !(unavailable?.Contains(t) ?? false);
             foreach (var g in groups)
             {
                 var first = g.First();
+                // A texture the new ground brought with its own picture.
+                if (brought is not null && brought.TryGetValue(g.Key.Key, out int own0))
+                {
+                    foreach (var f in g) result[f] = own0;
+                    Name(own0, g.Key.Key);
+                    continue;
+                }
                 // The level's own textures (a scene of this very level) stay as they are.
-                if (first.Material is { } own && own.SourceWadEntry == _entry && own.TextureId >= 0 && own.TextureId < _average.Length)
+                if (first.Material is { } own && own.SourceWadEntry == _entry && own.TextureId >= 0 && own.TextureId < _use.Count)
                 {
                     foreach (var f in g) result[f] = own.TextureId;
                     Name(own.TextureId, g.Key.Key);
@@ -860,9 +926,10 @@ public static class Spyro2TerrainCompiler
                 var c = first.Material is { } m && colour?.Invoke(m) is { } known ? known
                     : new ColorRgba((byte)g.Average(f => f.Color.R), (byte)g.Average(f => f.Color.G), (byte)g.Average(f => f.Color.B));
                 int role = g.Key.Role;
-                var candidates = Enumerable.Range(0, _average.Length).Where(t => _usable[t] && _use[t][role] > 0 && _use[t][role] * 2 >= _use[t].Sum()).ToList();
-                if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _average.Length).Where(t => _usable[t] && _use[t].Sum() > 0)];
-                if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _average.Length)];
+                var candidates = Enumerable.Range(0, _use.Count).Where(t => Open(t) && _use[t][role] > 0 && _use[t][role] * 2 >= _use[t].Sum()).ToList();
+                if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _use.Count).Where(t => Open(t) && _use[t].Sum() > 0)];
+                if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _average.Count).Where(Open)];
+                if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _average.Count)];
                 int best = candidates.MinBy(t =>
                 {
                     var a = _average[t];
@@ -884,6 +951,42 @@ public static class Spyro2TerrainCompiler
         }
         private readonly Dictionary<int, List<string>> _names = [];
         public IReadOnlyList<(string, int)> Report(Dictionary<Face, int> assigned) => [.. _names.SelectMany(kv => kv.Value.Distinct().Select(n => (n, kv.Key))).OrderBy(x => x.Item2)];
+    }
+
+    /// <summary>The pictures of scene textures for <see cref="Spyro2TerrainCompileOptions.MaterialPicture"/>: a texture
+    /// carrying a picture file (<see cref="AuthoredMaterial.Image"/>: painted pictures, other Spyro 2 levels' textures as
+    /// the editor shows them) is made from that picture; a Spyro the Dragon texture (its level's WAD entry and number:
+    /// random levels in the game's textures, Ground from Spyro the Dragon) is copied from <paramref name="spyro1Image"/>
+    /// (the original USA disc image) as the game stores it. Each picture is read once.</summary>
+    public static Func<AuthoredMaterial, Spyro2TexturePicture?> Pictures(string? spyro1Image)
+    {
+        var cache = new Dictionary<string, Spyro2TexturePicture?>();
+        var disc = spyro1Image is null ? null : new Spyro1Textures(spyro1Image);
+        return m =>
+        {
+            string key = TextureMatch.Key(m);
+            if (cache.TryGetValue(key, out var p)) return p;
+            p = m.Image is { Length: > 0 } path ? Spyro2TexturePicture.FromImage(path)
+                : disc is not null ? Spyro2TexturePicture.FromSpyro1(disc, m.SourceWadEntry, m.TextureId)
+                : null;
+            return cache[key] = p;
+        };
+    }
+
+    private static Func<AuthoredMaterial, Spyro2TexturePicture?> DefaultPictures() => Pictures(null);
+
+    private static string Describe(AuthoredMaterial m) => m.Image is { Length: > 0 } path ? Path.GetFileName(path) : $"texture {m.TextureId} of WAD entry {m.SourceWadEntry}";
+
+    /// <summary>Each registered model's bytes (from its registration to the next one's), for keeping its pictures.</summary>
+    internal static IEnumerable<byte[]> ModelBytes(byte[] entry, string name)
+    {
+        var regs = Spyro2Models.Registered(entry).OrderBy(r => r.EntryOffset).ToList();
+        for (int i = 0; i < regs.Count; i++)
+        {
+            if (regs[i].Slot == 0 || regs[i].Class == 0) continue;
+            int start = regs[i].EntryOffset, end = regs.Where(r => r.EntryOffset > start).Select(r => r.EntryOffset).DefaultIfEmpty(start).Min();
+            if (end > start && end <= entry.Length) yield return entry.AsSpan(start, end - start).ToArray();
+        }
     }
 
     /// <summary>A material colour reader for scenes whose textures carry a picture (<see cref="AuthoredMaterial.Image"/>):

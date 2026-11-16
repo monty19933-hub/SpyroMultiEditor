@@ -252,7 +252,7 @@ CORE_CASES = (
     # ramp and liquids compiled into a synthetic level within the game's limits (distant meshes in the header's byte,
     # face numbers, collision with z bit 15, kinds by the swimming rule), objects kept, moved and parked, the write
     # (sector animations stopped, later sub-files moved), the edits file, refusals.
-    ("Spyro2CompilerSmoke", "SPYRO2_COMPILER_FREE_OK checks=66"),
+    ("Spyro2CompilerSmoke", "SPYRO2_COMPILER_FREE_OK checks=88"),
     # Spyro 2 objects in Spyro the Dragon levels on made-up models (no disc): the static-model reader (vertex packing,
     # corners, colours, textures, lit faces), the picture sheet (pictures and palettes beside the donor's own), the
     # converter over a made-up donor (its animations, frame counts, speeds, sounds and collision; frames shared), the gem's
