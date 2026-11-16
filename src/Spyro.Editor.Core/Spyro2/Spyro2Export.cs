@@ -11,6 +11,9 @@ public sealed record Spyro2ExportOptions
     /// <summary>Let a level's gems add up to something other than the release's total. The game counts a level as
     /// complete (and the game's 10,000) only at exactly its release total, kept in its code; off by default.</summary>
     public bool AllowGemTotalChange { get; init; }
+
+    /// <summary>The user's Spyro the Dragon (USA) disc, for levels holding objects from it (<see cref="Spyro2Spyro1Import"/>).</summary>
+    public Universal.UniversalSourceLibrary? Spyro1 { get; init; }
 }
 
 /// <summary>One level as written.</summary>
@@ -193,7 +196,7 @@ public static class Spyro2Export
     {
         byte[] entry = Spyro2LookWriter.Entry(disc, level, edits);
         int room = Spyro2Memory.Room(disc.Executable(), disc.WadEntry(0), disc.WadEntrySize(level.OverlayEntry), level, entry);
-        var result = Spyro2ObjectImport.Write(disc, Spyro2LevelWriter.Apply(level, entry, edits, room), edits);
+        var result = Spyro2Spyro1Import.Write(disc, Spyro2ObjectImport.Write(disc, Spyro2LevelWriter.Apply(level, entry, edits, room), edits), edits, options.Spyro1);
         CheckGems(result, options);
         return result;
     }
