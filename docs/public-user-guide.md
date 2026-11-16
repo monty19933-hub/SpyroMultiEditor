@@ -1276,10 +1276,30 @@ On the **Ground** tab the view works on the ground:
 - **Game → Spyro's colours**: his body, belly, horns, head spikes, wing frame and skin, tail
   tip, eyes and pupils, as #RRGGBB, for the whole game (every level, the films and the
   title screen). **Original** puts a part back.
+- **Look → This level's colours**: the open level's enemies, vases and baskets, animals,
+  characters and other things, each given a colour of its own (#RRGGBB) in this level only.
+  Each keeps its light and shade; eyes, teeth, metal and the like keep their colours.
+  **Randomize** per group, **Randomize All** and **All Their Own**. Gems, orbs, portals and
+  Sparx keep theirs (their colours say what they are, or Spyro's health).
+
+### Spyro 2: a new ground
+
+**Create → Random Level Here…** gives the open level a whole new ground made by the random
+level generator (kind of place, size, look and seed); **Create → Ground from Spyro the
+Dragon…** gives it one of Spyro the Dragon's levels' ground (open your Spyro the Dragon game
+on its tab first; big levels such as Stone Hill don't fit most Spyro 2 levels' memory). The
+level keeps its own textures (each new face takes the one nearest in colour), sky, sounds and
+objects: those still standing on the new ground stay, the others move onto the nearest open
+floor so the level's gems still add up (or choose to take them all out). In a random level
+Spyro swims where the level has Spyro 2's swimming water; in a Spyro the Dragon level he
+can't (its water sinks him), as in his own game. Homeworlds, speedways and bosses can't take
+a new ground yet (a homeworld's doorways are part of its ground). The Ground tab then says
+the level has a new ground; **Put Back Its Own Ground** returns the level's own ground,
+start and objects.
 
 Not yet: textures from other levels, songs from other games, painted or imported skies,
-creatures' colours, random levels and objects for Spyro 2, or Spyro the Dragon's objects
-and ground in Spyro 2 (and the other way round). Removing a character or a portal can leave a level impossible to
+random objects for Spyro 2, or Spyro the Dragon's objects in Spyro 2 (and the other way
+round). Removing a character or a portal can leave a level impossible to
 finish. Some objects are not named yet ("Object 0x…"), and orbs and talismans appear only
 when the game gives them, so a level shows none.
 
