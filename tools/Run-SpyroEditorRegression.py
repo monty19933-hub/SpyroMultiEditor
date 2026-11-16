@@ -401,7 +401,7 @@ ADDITIONAL_CORE_CASES = (
      ["--free-flight-ui-only"]),
     ("UiSmoke", "PLAY_AS_CRASH_UI_OK checks=",
      ["--play-as-crash-ui-only"]),
-    ("UiSmoke", "MEMORY_MODE_UI_OK checks=18",
+    ("UiSmoke", "MEMORY_MODE_UI_OK checks=25",
      ["--memory-mode-ui-only"]),
     ("UiSmoke", "SPYRO_COLOURS_UI_OK checks=26",
      ["--spyro-colours-ui-only"]),

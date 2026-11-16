@@ -140,6 +140,7 @@ public sealed partial class MainWindow
         Try(() => { if (NativeFreeFlightProjectExportIntent.Capture(root).RequiresRebuild) settings.Add("Fly Anywhere"); });
         Try(() => { if (PortalRouteStore.Capture(root).Document.HasEdits) settings.Add("doorways sent to other levels"); });
         Try(() => { if (CrashPlayerSettings.Load(root).Count > 0) settings.Add("Play as Crash"); });
+        Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) settings.Add("Spyro's look"); });
         if (settings.Count > 0) holds.Add("game settings (" + string.Join(", ", settings) + ")");
         return holds;
     }

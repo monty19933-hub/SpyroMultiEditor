@@ -121,7 +121,7 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_REPORT_CASES)
-        self.assertIn(("UiSmoke", "MEMORY_MODE_UI_OK checks=18", ["--memory-mode-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "MEMORY_MODE_UI_OK checks=25", ["--memory-mode-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
 
     def test_hover_smoke_registration(self):
         name = "HoverSmoke"
@@ -1096,7 +1096,7 @@ class RunnerOptionsTests(unittest.TestCase):
                     (name, "START_BLANK_UI_OK checks=27", ["--start-blank-ui-only"]),
                     (name, "FREE_FLIGHT_UI_OK", ["--free-flight-ui-only"]),
                     (name, "PLAY_AS_CRASH_UI_OK checks=", ["--play-as-crash-ui-only"]),
-                    (name, "MEMORY_MODE_UI_OK checks=18", ["--memory-mode-ui-only"]),
+                    (name, "MEMORY_MODE_UI_OK checks=25", ["--memory-mode-ui-only"]),
                     (name, "SPYRO_COLOURS_UI_OK checks=26", ["--spyro-colours-ui-only"]),
                     (name, "DOORWAYS_UI_OK checks=40", ["--doorways-ui-only"]),
                     (name, "WORLD_ENTRANCE_UI_OK checks=51", ["--world-entrance-ui-only"]),

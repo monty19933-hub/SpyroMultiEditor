@@ -1,0 +1,122 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Spyro.Editor.Core.Diagnostics;
+using Spyro.Editor.Core.Exporting;
+using Spyro.Editor.Core.Persistence;
+using Spyro.Editor.Core.Spyro2;
+
+namespace Spyro.Editor.App.Views;
+
+/// <summary>Game Settings › Spyro's look: Spyro 2's own Spyro in the games Create BIN makes (<see cref="NativeSpyroLook"/>),
+/// one choice for the whole game, saved with the project (<see cref="SpyroLookSettings"/>) as soon as it is made. He comes
+/// from the Spyro 2 disc chosen on the Spyro 2 tab.</summary>
+public sealed partial class MainWindow
+{
+    private readonly RadioButton _spyroLookOwn = new() { Name = "SpyroLookOwn", GroupName = "SpyroLook", Content = "Spyro the Dragon's own Spyro" };
+    private readonly RadioButton _spyroLookSpyro2 = new() { Name = "SpyroLookSpyro2", GroupName = "SpyroLook", Content = "Spyro 2's Spyro (from your Spyro 2 disc)" };
+    private readonly TextBlock _spyroLookSummary = new() { Name = "SpyroLookSummary", TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+    private bool _syncingSpyroLook;
+
+    /// <summary>What Spyro 2's Spyro covers (one place, so the card and the user guide say the same).</summary>
+    internal const string SpyroLookCovers =
+        "Spyro 2's Spyro, with Spyro 2's own animations, takes the game's Spyro's place while he swims (in levels from Spyro 2 " +
+        "and Year of the Dragon) and while he hovers (Hover, above: his own wing flap). The rest of the time the game's own " +
+        "Spyro shows. Spyro's colours (above) colour him too. With the 2 MB memory setting 14 of the game's levels have no " +
+        "room for him, so the game's own Spyro shows there; the 8 MB setting gives every level room. In a few levels with no " +
+        "picture memory to spare he has his colours painted on. It needs your Spyro 2: Ripto's Rage! (USA) disc (choose it " +
+        "on the Spyro 2 tab), and it can't go with Play as Crash.";
+
+    private Control BuildSpyroLookSection()
+    {
+        StackPanel content = new() { Name = "SpyroLookPanel", Spacing = 6, Margin = new Avalonia.Thickness(2, 4, 2, 2) };
+        content.Children.Add(_spyroLookOwn);
+        content.Children.Add(_spyroLookSpyro2);
+        content.Children.Add(new TextBlock
+        {
+            Text = SpyroLookCovers,
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 17, Foreground = new SolidColorBrush(ModernMutedInk),
+            Margin = new Avalonia.Thickness(26, 0, 0, 4)
+        });
+        content.Children.Add(_spyroLookSummary);
+        foreach (var (button, look) in new[] { (_spyroLookOwn, SpyroLook.SpyroTheDragon), (_spyroLookSpyro2, SpyroLook.Spyro2) })
+            button.PropertyChanged += (_, change) =>
+            {
+                if (_syncingSpyroLook || change.Property != ToggleButton.IsCheckedProperty || button.IsChecked != true) return;
+                try { SaveSpyroLook(look); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    EditorDiagnostics.RecordException("saving Spyro's look", error);
+                    _statusText.Text = "Could not save Spyro's look: " + error.Message;
+                }
+                RefreshSpyroLookSettings();
+            };
+        RefreshSpyroLookSettings();
+        var section = BuildModernDisclosure("Spyro's look", content, false);
+        section.Name = "SpyroLookSection";
+        return section;
+    }
+
+    private void SaveSpyroLook(SpyroLook look)
+    {
+        if (_createBinBusy || _workspaceTransitionBusy) throw new InvalidOperationException("Wait for the current task to finish.");
+        SpyroLookSettings.Save(_workspace.RootPath, look);
+        EditorDiagnostics.RecordAction("Spyro's look", look == SpyroLook.Spyro2 ? "spyro2" : "own");
+        _statusText.Text = look == SpyroLook.Spyro2
+            ? "Spyro's look is Spyro 2's Spyro: in the next game you create, he swims and hovers as Spyro 2's Spyro."
+            : "Spyro's look is the game's own Spyro again.";
+    }
+
+    /// <summary>Whether any level is played as Crash (Play as Crash goes in the game).</summary>
+    private bool ProjectPlaysAsCrash()
+    {
+        try { return !IsLeftOut(ExportParts.PlayAsCrash) && CrashPlayerSettings.Load(_workspace.RootPath).Count > 0; }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) { return false; }
+    }
+
+    /// <summary>Shows the project's saved choice and what stands in its way (on project and level changes, and after each choice).</summary>
+    private void RefreshSpyroLookSettings()
+    {
+        SpyroLook look = SpyroLook.SpyroTheDragon;
+        string error = "";
+        try { look = SpyroLookSettings.Load(_workspace.RootPath); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { error = e.Message; }
+        _syncingSpyroLook = true;
+        try
+        {
+            _spyroLookOwn.IsChecked = error.Length == 0 && look == SpyroLook.SpyroTheDragon;
+            _spyroLookSpyro2.IsChecked = error.Length == 0 && look == SpyroLook.Spyro2;
+            _spyroLookOwn.IsEnabled = _spyroLookSpyro2.IsEnabled = !_createBinBusy;
+        }
+        finally { _syncingSpyroLook = false; }
+        string? why = error.Length > 0 ? null : NativeSpyroLook.WhyNot(look, Spyro2DiscLocator.Find(_workspace), ProjectPlaysAsCrash());
+        _spyroLookSummary.Text = error.Length > 0 ? "The saved choice could not be read, so Create BIN stops until you choose Spyro's look again: " + error
+            : why ?? (look == SpyroLook.Spyro2 ? "Spyro 2's Spyro: the games you create have him." : "");
+        _spyroLookSummary.Foreground = why != null || error.Length > 0 ? new SolidColorBrush(ModernRed) : new SolidColorBrush(ModernMutedInk);
+        _spyroLookSummary.IsVisible = _spyroLookSummary.Text.Length > 0;
+    }
+
+    /// <summary>Create BIN's look scope: the export's level steps put Spyro 2's Spyro in when the project asks. A choice
+    /// that can't be built stops Create BIN in words (Fix It For Me can leave it out).</summary>
+    private NativeSpyroLook.Scope UseProjectSpyroLook()
+    {
+        SpyroLook look;
+        try { look = IsLeftOut(ExportParts.SpyroLook) ? SpyroLook.SpyroTheDragon : SpyroLookSettings.Load(_workspace.RootPath); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { throw new InvalidDataException("Spyro's look (Game tab) could not be read. Choose it again. (" + e.Message + ")", e); }
+        string disc = look == SpyroLook.Spyro2 ? Spyro2DiscLocator.Find(_workspace) : "";
+        if (NativeSpyroLook.WhyNot(look, disc, ProjectPlaysAsCrash()) is { } why) throw new InvalidDataException(why);
+        return NativeSpyroLook.Use(look, disc);
+    }
+
+    /// <summary>What Create BIN says about Spyro's look: the levels without room for him, and those where he is painted.</summary>
+    private static string SpyroLookExportNote()
+    {
+        if (!NativeSpyroLook.Enabled) return "";
+        string note = NativeSpyroLook.NoRoomNote(NativeSpyroLook.CurrentLevelsWithout);
+        var plain = NativeSpyroLook.CurrentPlainLevels;
+        if (plain.Count > 0) note += $" Spyro 2's Spyro has his colours painted on, without his pictures, in {string.Join(", ", plain)} (no picture memory to spare there).";
+        return note;
+    }
+}

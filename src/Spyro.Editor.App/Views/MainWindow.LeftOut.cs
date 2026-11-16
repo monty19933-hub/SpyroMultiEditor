@@ -169,6 +169,7 @@ public sealed partial class MainWindow
         Try(() => { if (NativeFreeFlightProjectExportIntent.Capture(root).RequiresRebuild) Add(new(ExportParts.FlyAnywhere, "Fly Anywhere (Game tab)", ["Fly Anywhere"])); });
         Try(() => { if (PortalRouteStore.Capture(root).Document.HasEdits) Add(new(ExportParts.Doorways, "the doorways you sent to other levels", ["portal", "Portal", "doorway"])); });
         Try(() => { if (CrashPlayerSettings.Load(root).Count > 0) Add(new(ExportParts.PlayAsCrash, "Play as Crash", ["Crash"])); });
+        Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) Add(new(ExportParts.SpyroLook, "Spyro's look (Game tab)", ["Spyro's look", "Spyro 2's Spyro"])); });
         return parts;
     }
 

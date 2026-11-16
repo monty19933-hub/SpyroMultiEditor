@@ -240,6 +240,7 @@ public sealed partial class MainWindow
         RefreshCrashPlayerSettings();
         RefreshMemoryModeSettings();
         RefreshHoverSettings();
+        RefreshSpyroLookSettings();
         RefreshSpyroColourSettings();
         RefreshEggThiefColour();
         RefreshCreatureColours();

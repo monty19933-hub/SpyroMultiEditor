@@ -12,7 +12,8 @@ public static class ExportParts
     /// <summary>Saved changes to the game's own levels that the game cannot take (Create BIN names them each time).</summary>
     public const string SkippedChanges = "changes-the-game-cannot-take";
     public const string Hover = "setting:hover", SpyroColours = "setting:spyro-colours", CreatureColours = "setting:creature-colours",
-        EggThieves = "setting:egg-thieves", FlyAnywhere = "setting:fly-anywhere", Doorways = "setting:doorways", PlayAsCrash = "setting:play-as-crash";
+        EggThieves = "setting:egg-thieves", FlyAnywhere = "setting:fly-anywhere", Doorways = "setting:doorways", PlayAsCrash = "setting:play-as-crash",
+        SpyroLook = "setting:spyro-look";
     /// <summary>The kinds of saved change to one of the game's own levels.</summary>
     public const string Objects = "objects", Terrain = "terrain", Sky = "sky", Music = "music", Name = "name";
     public static readonly IReadOnlyList<string> LevelKinds = [Objects, Terrain, Sky, Music, Name];

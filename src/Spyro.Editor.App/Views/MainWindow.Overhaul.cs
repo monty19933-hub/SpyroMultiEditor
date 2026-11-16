@@ -556,6 +556,7 @@ public sealed partial class MainWindow
         panel.Children.Add(BuildSpyroColourSection());
         panel.Children.Add(BuildEggThiefColourSection());
         panel.Children.Add(BuildHoverSection());
+        panel.Children.Add(BuildSpyroLookSection());
         var flight = BuildModernDisclosure("Fly Anywhere", BuildFreeFlightSettingsPanel(), false);
         flight.Name = "FlyAnywhereSection";
         panel.Children.Add(flight);
