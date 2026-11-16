@@ -162,6 +162,10 @@ public sealed class Spyro2LevelData
     /// makes it.</summary>
     public Rgba32[] Picture(int texture) => YearOfTheDragonLevelData.Picture(Vram, Textures[texture]);
 
+    /// <summary>A see-through texture's picture (water, glass, glows: <see cref="YotdTerrainTexture.SeeThrough"/>) with each
+    /// texel's alpha as Spyro 2 draws it: 0 never (0x0000), 128 blended (bit 15), 255 solid.</summary>
+    public Rgba32[] SeeThroughPicture(int texture) => YearOfTheDragonLevelData.Picture(Vram, Textures[texture], seeThrough: true);
+
     /// <summary>One of a texture's six pictures (side x side).</summary>
     public Rgba32[] Picture(YotdTextureQuad quad, int side) => YearOfTheDragonLevelData.Picture(Vram, quad, side);
 

@@ -20,7 +20,14 @@ namespace Spyro.Editor.Core.Exporting;
 public static class NativeTerrainTextureImageWriter
 {
     public const int NormalSide = 64, CloseSide = 128;
-    public sealed record Image(Rgba32[] Normal, Rgba32[] Close);
+    public sealed record Image(Rgba32[] Normal, Rgba32[] Close)
+    {
+        /// <summary>A see-through texture's picture (<see cref="AuthoredMaterial.SeeThrough"/>): each texel's alpha says how the
+        /// game draws it, as the PlayStation's texel bits do: 0 never (colour 0x0000), 1-254 blended with what lies behind
+        /// (bit 15, semi-transparency, set), 255 solid. Its palettes keep the three apart, and its distance palettes fade to
+        /// black, as Spyro the Dragon's own water textures do. Without it alpha is ignored (every texel solid), as before.</summary>
+        public bool SeeThrough { get; init; }
+    }
 
     public static (int X, int Y) CloseCell(int k) => ((k & 1) | (k >> 3 & 1) << 1, (k >> 2 & 1) | (k >> 1 & 1) << 1);
 
@@ -62,6 +69,22 @@ public static class NativeTerrainTextureImageWriter
             tiles[i] = new(y * 1024 + x, width, side, paletteY * 1024 + paletteX, rows, (d[7] & 0x7F) != 0);
         }
         return new(tiles);
+    }
+
+    /// <summary>Sets texture <paramref name="texture"/>'s blend for see-through drawing (<see cref="AuthoredMaterial.SeeThrough"/>):
+    /// bits 5-6 (the GPU's ABR) of the page byte (byte 6) of all 23 descriptors (2 in its LQ row, 21 in its HQ row), which
+    /// the game copies into every packet's page word; Spyro the Dragon's own water textures carry 1 (added), Crystal
+    /// Flight's ice 0. Nothing else of the record changes.</summary>
+    public static void SetBlend(Span<byte> textureList, int texture, int blend)
+    {
+        int count = BinaryPrimitives.ReadInt32LittleEndian(textureList[4..]);
+        if (count is <= 0 or > 512 || 8 + count * 184L > textureList.Length) throw new InvalidDataException("The level's texture list is malformed.");
+        if (texture < 0 || texture >= count || blend is < 0 or > 3) throw new ArgumentOutOfRangeException(nameof(texture), "No such texture or blend.");
+        for (int i = 0; i < 23; i++)
+        {
+            int at = (i < 2 ? 8 + texture * 16 + i * 8 : 8 + count * 16 + texture * 168 + (i - 2) * 8) + 6;
+            textureList[at] = (byte)(textureList[at] & ~0x60 | blend << 5);
+        }
     }
 
     private static byte[][] RawRecords(ReadOnlySpan<byte> textureList)
@@ -159,6 +182,7 @@ public static class NativeTerrainTextureImageWriter
     private static void WriteGroup(ReadOnlySpan<byte> original, byte[] output, IReadOnlyList<Texture?> records,
         IReadOnlyList<int> group, IReadOnlyDictionary<int, Image> images)
     {
+        if (group.Any(t => images[t].SeeThrough)) { WriteSeeThroughGroup(original, output, records, group, images); return; }
         // One 256-colour palette for the whole group (normal and close tiers).
         var colours = group.SelectMany(t => images[t].Normal.Concat(images[t].Close)).Select(To15).ToArray();
         ushort[] palette = Palette(colours, 256);
@@ -252,6 +276,145 @@ public static class NativeTerrainTextureImageWriter
                 BinaryPrimitives.WriteUInt16LittleEndian(output.AsSpan(far.PaletteByteOffset + row * 1024 + i * 2), faded);
             }
         }
+    }
+
+    /// <summary><see cref="WriteGroup"/> for a group with a see-through picture (<see cref="Image.SeeThrough"/>): the same tiles,
+    /// with palettes that keep never-drawn (0x0000), blended (bit 15) and solid texels apart.</summary>
+    private static void WriteSeeThroughGroup(ReadOnlySpan<byte> original, byte[] output, IReadOnlyList<Texture?> records,
+        IReadOnlyList<int> group, IReadOnlyDictionary<int, Image> images)
+    {
+        ushort Key(int t, Rgba32 c) => images[t].SeeThrough ? SeeThroughKey(c) : To15(c);
+        ushort[] palette = SeeThroughPalette([.. group.SelectMany(t => images[t].Normal.Concat(images[t].Close).Select(c => Key(t, c)))], 256);
+        var lookup = new Dictionary<ushort, byte>();
+        byte Index(int t, Rgba32 c)
+        {
+            ushort k = Key(t, c);
+            if (!lookup.TryGetValue(k, out byte i)) lookup[k] = i = (byte)NearestKey(palette, k);
+            return i;
+        }
+        byte[] paletteBytes = new byte[512];
+        for (int i = 0; i < palette.Length; i++) BinaryPrimitives.WriteUInt16LittleEndian(paletteBytes.AsSpan(i * 2), palette[i]);
+
+        HashSet<int> written = [];
+        List<(int Offset, int Width, int Rows)> normalRects = [];
+        foreach (int t in group)
+            foreach (var d in records[t]!.Descriptors.Skip(3).Take(4)) normalRects.Add((d.PixelByteOffset, d.PixelRowByteLength, d.TileSide));
+        bool InsideNormal(Tile d) => normalRects.Any(n =>
+            Overlaps(d.PixelByteOffset, d.PixelRowByteLength, d.TileSide, n.Offset, n.Width, n.Rows));
+
+        foreach (int t in group)
+        {
+            var image = images[t];
+            var d = records[t]!.Descriptors;
+            for (int q = 0; q < 4; q++)
+            {
+                var quarter = d[3 + q];
+                int qx = (q >> 1) * 32, qy = (q & 1) * 32;
+                if (written.Add(quarter.PixelByteOffset))
+                    for (int y = 0; y < 32; y++)
+                        for (int x = 0; x < 32; x++)
+                            output[quarter.PixelByteOffset + y * 1024 + x] = Index(t, image.Normal[(qy + y) * NormalSide + qx + x]);
+                paletteBytes.CopyTo(output, quarter.PaletteByteOffset);
+            }
+            for (int k = 0; k < 16; k++)
+            {
+                var tile = d[7 + k];
+                paletteBytes.CopyTo(output, tile.PaletteByteOffset);
+                if (InsideNormal(tile) || !written.Add(tile.PixelByteOffset)) continue;   // a window onto the normal pixels
+                var (cx, cy) = CloseCell(k);
+                int side = tile.TileSide, step = 32 / side;
+                for (int y = 0; y < side; y++)
+                    for (int x = 0; x < side; x++)
+                        output[tile.PixelByteOffset + y * 1024 + x] = Index(t, image.Close[(cy * 32 + y * step) * CloseSide + cx * 32 + x * step]);
+            }
+            if (image.SeeThrough) WriteSeeThroughFar(output, d[0], image.Normal, written);
+            else WriteFar(original, output, d[0], image.Normal, written);
+        }
+    }
+
+    /// <summary>The far tile of a see-through picture: each 2x2 block of the normal picture is never drawn when three or four
+    /// of its texels are, else blended when at least as many blend as are solid (its colour the average of the drawn
+    /// ones); sixteen colours; its distance rows fade to black (row r keeps (16 - r)/16 of each colour, bit 15 kept), as
+    /// Spyro the Dragon's own water textures fade (Twilight Harbor, Icy Flight), so it thins out with distance.</summary>
+    private static void WriteSeeThroughFar(byte[] output, Tile far, Rgba32[] normal, HashSet<int> written)
+    {
+        if (!written.Add(far.PixelByteOffset)) return;
+        var keys = new ushort[32 * 32];
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++)
+            {
+                int r = 0, g = 0, b = 0, drawn = 0, blended = 0;
+                for (int j = 0; j < 2; j++)
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var c = normal[(y * 2 + j) * NormalSide + x * 2 + i];
+                        if (c.A == 0) continue;
+                        r += c.R; g += c.G; b += c.B; drawn++;
+                        if (c.A < 255) blended++;
+                    }
+                keys[y * 32 + x] = drawn <= 1 ? (ushort)0
+                    : (ushort)(To15((r / drawn, g / drawn, b / drawn)) | (blended * 2 >= drawn ? 0x8000 : 0));
+            }
+        ushort[] palette = SeeThroughPalette(keys, 16);
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x += 2)
+                output[far.PixelByteOffset + y * 1024 + x / 2] = (byte)(NearestKey(palette, keys[y * 32 + x]) | NearestKey(palette, keys[y * 32 + x + 1]) << 4);
+        for (int row = 0; row < far.PaletteRowCount; row++)
+            for (int i = 0; i < 16; i++)
+                BinaryPrimitives.WriteUInt16LittleEndian(output.AsSpan(far.PaletteByteOffset + row * 1024 + i * 2), FadeToBlack(palette[i], row));
+    }
+
+    /// <summary>A see-through palette colour in distance row <paramref name="row"/> of 16: (16 - row)/16 of it, bit 15 kept;
+    /// 0x0000 (never drawn) stays.</summary>
+    internal static ushort FadeToBlack(ushort colour, int row)
+    {
+        if (colour == 0) return 0;
+        int F(int v) => (v * (16 - row) + 8) / 16;
+        int rgb = F(colour & 31) | F(colour >> 5 & 31) << 5 | F(colour >> 10 & 31) << 10;
+        return (colour & 0x8000) != 0 ? (ushort)(rgb | 0x8000) : (ushort)(rgb == 0 ? 0x0421 : rgb);
+    }
+
+    /// <summary>A texel of a see-through picture as the game stores it: alpha 0 → 0x0000 (never drawn), 1-254 → its colour
+    /// with bit 15 (blended), 255 → its colour (solid).</summary>
+    internal static ushort SeeThroughKey(Rgba32 c) => c.A == 0 ? (ushort)0 : (ushort)(To15(c) | (c.A < 255 ? 0x8000 : 0));
+
+    /// <summary>Up to <paramref name="size"/> colours for see-through texels (<see cref="SeeThroughKey"/>): 0x0000 when some are
+    /// never drawn, then the blended and the solid colours, each kind with its own share of the rest (by how many different
+    /// colours it has; median cut within a kind when they do not all fit). Unused entries repeat the last colour.</summary>
+    internal static ushort[] SeeThroughPalette(ushort[] keys, int size)
+    {
+        bool clear = keys.Contains((ushort)0);
+        ushort[] blended = [.. keys.Where(k => (k & 0x8000) != 0).Select(k => (ushort)(k & 0x7FFF))];
+        ushort[] solid = [.. keys.Where(k => k != 0 && (k & 0x8000) == 0)];
+        int room = size - (clear ? 1 : 0), db = blended.Distinct().Count(), ds = solid.Distinct().Count();
+        int forBlended = db + ds <= room ? db : ds == 0 ? room : db == 0 ? 0 : Math.Clamp((int)Math.Round(room * (double)db / (db + ds)), 1, room - 1);
+        int forSolid = db + ds <= room ? ds : room - forBlended;
+        List<ushort> result = [];
+        if (clear) result.Add(0);
+        if (forBlended > 0) result.AddRange(Palette(blended, forBlended).Select(c => (ushort)(c | 0x8000)));
+        if (forSolid > 0) result.AddRange(Palette(solid, forSolid));
+        if (result.Count == 0) result.Add(0);
+        while (result.Count < size) result.Add(result[^1]);
+        return [.. result];
+    }
+
+    /// <summary>The palette entry for a see-through texel: 0x0000 for one never drawn, else the nearest colour of the same kind
+    /// (blended or solid).</summary>
+    internal static int NearestKey(ushort[] palette, ushort key)
+    {
+        if (key == 0 && Array.IndexOf(palette, (ushort)0) is int clear and >= 0) return clear;
+        bool blended = (key & 0x8000) != 0;
+        int best = -1, bestDistance = int.MaxValue;
+        for (int pass = 0; pass < 2 && best < 0; pass++)
+            for (int i = 0; i < palette.Length; i++)
+            {
+                ushort p = palette[i];
+                if (p == 0 || pass == 0 && ((p & 0x8000) != 0) != blended) continue;
+                int dr = (p & 31) - (key & 31), dg = (p >> 5 & 31) - (key >> 5 & 31), db = (p >> 10 & 31) - (key >> 10 & 31);
+                int distance = dr * dr + dg * dg + db * db;
+                if (distance < bestDistance) { bestDistance = distance; best = i; if (distance == 0) break; }
+            }
+        return Math.Max(best, 0);
     }
 
     private static double Channel((double R, double G, double B) c, int ch) => ch == 0 ? c.R : ch == 1 ? c.G : c.B;

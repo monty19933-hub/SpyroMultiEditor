@@ -195,7 +195,8 @@ public static class Spyro2LevelImport
         var source = new YearOfTheDragonLevelImport.TerrainFamilyLevel
         {
             Game = Game, LevelName = level.Name, SceneName = SpyroName(level, options.Part), IdPrefix = $"spyro2:{level.Index}",
-            Sectors = sectors, Textures = data.Textures, Picture = data.Picture, Collision = collision, GroundKinds = data.GroundKinds,
+            Sectors = sectors, Textures = data.Textures, Picture = data.Picture, SeeThroughPicture = data.SeeThroughPicture,
+            Collision = collision, GroundKinds = data.GroundKinds,
             Map = Map, Unmapped = GroundLabel, SkyBackground = data.SkyBackground, GemSpots = gems,
             PicturePath = (folder, t) => Spyro2Scene.PicturePath(folder, level, t),
             Anchor = anchor, AnchorWords = words, AnchorHeading = heading, CollisionFromSource = options.CollisionAsInSpyro2, RepairFlatHalves = true, Part = part,
