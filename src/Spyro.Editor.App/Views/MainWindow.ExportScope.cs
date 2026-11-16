@@ -74,7 +74,7 @@ public sealed partial class MainWindow
         List<string> lines = [];
         try
         {
-            var library = _universalCatalog?.Library ?? new UniversalSourceLibrary(ResolveUniversalSourceDisc(), _retailCatalog);
+            var library = _universalCatalog?.Library ?? NewSourceLibrary(ResolveUniversalSourceDisc(), _retailCatalog);
             HashSet<string> built = new(StringComparer.OrdinalIgnoreCase);
             foreach (var scene in scenes)
             {

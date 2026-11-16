@@ -140,7 +140,7 @@ public sealed partial class MainWindow
         _creatureLoad = Task.Run(() =>
         {
             UniversalSourceLibrary.RequireOriginal(disc);
-            var library = _worldEntranceOriginals is { } cached && cached.ImagePath == disc ? cached : _worldEntranceOriginals = new UniversalSourceLibrary(disc, catalog);
+            var library = _worldEntranceOriginals is { } cached && cached.ImagePath == disc ? cached : _worldEntranceOriginals = NewSourceLibrary(disc, catalog);
             List<CreatureKind> kinds = [];
             foreach (var group in wanted.GroupBy(w => w.Source))
             {
@@ -543,7 +543,7 @@ public sealed partial class MainWindow
         if (saved.Count == 0) return NativeCreatureColours.Use(null, levelOfEntry);
         string disc = ResolveUniversalSourceDisc();
         if (string.IsNullOrWhiteSpace(disc) || !File.Exists(disc)) throw new InvalidDataException("Creatures' colours need your original Spyro the Dragon (USA) disc: choose it with Open Game….");
-        var library = _universalCatalog is { } ready && PathsEqual(ready.Path, disc) ? ready.Library : new UniversalSourceLibrary(disc, _retailCatalog);
+        var library = _universalCatalog is { } ready && PathsEqual(ready.Path, disc) ? ready.Library : NewSourceLibrary(disc, _retailCatalog);
         Dictionary<string, IReadOnlyList<NativeCreatureColours.Recipe>> levels = new(StringComparer.OrdinalIgnoreCase);
         // A kind's colours are worked out from the game's own level it comes from, once for each kind and colour.
         Dictionary<(string, int, (byte, byte, byte)), NativeCreatureColours.Recipe?> made = [];

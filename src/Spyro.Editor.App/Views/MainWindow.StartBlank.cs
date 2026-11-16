@@ -54,7 +54,7 @@ public sealed partial class MainWindow
         int nativeRows=await Task.Run(()=>
         {
             UniversalSourceLibrary.RequireOriginal(image);
-            var source=new UniversalSourceLibrary(image,_retailCatalog);
+            var source=NewSourceLibrary(image,_retailCatalog);
             try{_=NativeClearedRetailBinding.Prepare(source.Disc.Exe,source.Disc.Exe,level);}
             catch(InvalidDataException e){throw new InvalidDataException("Start Blank is not available for this level yet. Your saved level is unchanged. Try Artisans or another supported level listed in the user guide.",e);}
             return source.Get(level.Key).Data.Scene().RowCount;

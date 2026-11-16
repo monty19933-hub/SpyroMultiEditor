@@ -484,7 +484,7 @@ public sealed partial class MainWindow
         var placed = await Task.Run(() =>
         {
             UniversalSourceLibrary.RequireOriginal(disc);
-            var originals = _worldEntranceOriginals is { } cached && cached.ImagePath == disc ? cached : _worldEntranceOriginals = new UniversalSourceLibrary(disc, _retailCatalog);
+            var originals = _worldEntranceOriginals is { } cached && cached.ImagePath == disc ? cached : _worldEntranceOriginals = NewSourceLibrary(disc, _retailCatalog);
             string scenePath = SceneDocumentStore.PathForTarget(root, NewWorldDocument.KeyFor(NewWorldDocument.Homeworld));
             byte[] sky = File.Exists(scenePath) ? NativeWorldEntrance.SceneSky(disc, SceneDocument.Read(scenePath)) : NativeWorldEntrance.PlainSky(new Spyro.Editor.Core.Primitives.ColorRgba(120, 170, 230));
             var image = originals.Disc;

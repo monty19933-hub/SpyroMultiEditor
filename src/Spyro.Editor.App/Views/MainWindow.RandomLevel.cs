@@ -540,7 +540,7 @@ public sealed partial class MainWindow
                 if (_pictureCarriers == null || _pictureCarriersDisc != disc)
                 {
                     var catalog = _retailCatalog;
-                    _pictureCarriers = await Task.Run(() => Spyro.Editor.Core.Crash.CrashLevelPictures.Carriers(new UniversalSourceLibrary(disc, catalog), catalog,
+                    _pictureCarriers = await Task.Run(() => Spyro.Editor.Core.Crash.CrashLevelPictures.Carriers(NewSourceLibrary(disc, catalog), catalog,
                         catalog.Levels.Select(l => l.Key), disc).Select(c => (c.Wad, c.Id)).ToList());
                     _pictureCarriersDisc = disc;
                 }

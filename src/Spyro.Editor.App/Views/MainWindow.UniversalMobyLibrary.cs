@@ -49,6 +49,7 @@ public sealed partial class MainWindow
     private string UniversalSourceObjectName(UniversalMobyCatalogEntry entry, UniversalMobyVariant variant)
     {
         if (UniversalSpecialCatalog.IsSpecial(variant)) return entry.Name;
+        if (IsSpyro2Variant(variant)) return Spyro2KindName(variant);
         // A teal or rainbow spring chest's versions are the game's spring chests: named without the gem they gave there.
         if (variant.RewardByte != null)
             return System.Text.RegularExpressions.Regex.Replace(UniversalSourceObjectName(entry, variant with { RewardByte = null }), @"\s*\([A-Za-z]+ reward\)$", "");
@@ -78,7 +79,7 @@ public sealed partial class MainWindow
             using (var fs = File.OpenRead(path))
                 if (Convert.ToHexStringLower(SHA256.HashData(fs)) != UniversalOriginalSha256)
                     throw new InvalidDataException("The universal Moby library reads objects from the unchanged original USA disc. The selected image is not that disc.");
-            var lib = new UniversalSourceLibrary(path, catalog);
+            var lib = NewSourceLibrary(path, catalog);
             var names = LoadUniversalNameIndex(workspace, catalog);
             _universalSourceNames = names;
             var entries = UniversalMobyCatalogBuilder.Build(lib, catalog,
@@ -266,6 +267,19 @@ public sealed partial class MainWindow
 
     private static bool IsCrashVariant(UniversalMobyVariant v) => v.SourceLevelKey == UniversalCrashBoxes.SourceKey;
     private static bool IsYotdVariant(UniversalMobyVariant v) => v.SourceLevelKey == UniversalCrashEnemies.YotdSourceKey;
+    /// <summary>A Spyro 2 kind (its Spyro 2 model and pictures on a Spyro the Dragon object's behaviour).</summary>
+    private static bool IsSpyro2Variant(UniversalMobyVariant v) => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.IsKey(v.SourceLevelKey);
+    private static string Spyro2KindName(UniversalMobyVariant v) => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.Find(v.SourceLevelKey, v.SourceRow)?.Name ?? "Spyro 2 object";
+
+    /// <summary>A source library of the Spyro the Dragon disc with the workspace's Spyro 2 disc attached (when there is one),
+    /// so Spyro 2 kinds (source keys "spyro2:…") resolve in Add Object, its checks and previews, and Create BIN.</summary>
+    private UniversalSourceLibrary NewSourceLibrary(string image, LevelCatalog catalog)
+    {
+        var library = new UniversalSourceLibrary(image, catalog);
+        try { Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.AttachFrom(library, _workspace); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { Spyro.Editor.Core.Diagnostics.EditorDiagnostics.RecordException("Spyro 2 objects", e); }
+        return library;
+    }
 
     private int PlannedUniversalBytes(UniversalSourceLibrary lib)
     {
@@ -701,7 +715,7 @@ public sealed partial class MainWindow
                 Children =
                 {
                     new TextBlock { Text = entry.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
-                    new TextBlock { Text = $"{FriendlyCategory(entry.Category)}{(entry.SubCategory.Length > 0 ? " › " + entry.SubCategory : "")} · {(entry.Default.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant" : IsCrashVariant(entry.Default) ? "Crash Bandicoot: Warped" : IsYotdVariant(entry.Default) ? "Spyro: Year of the Dragon (Lost Fleet)" : UniversalSpecialCatalog.IsSpecial(entry.Default) ? "Japanese version of the game" : "found in " + string.Join(", ", entry.SourceLevels.Take(3).Select(LevelName)) + (entry.SourceLevels.Count > 3 ? $" and {entry.SourceLevels.Count - 3} more" : ""))}",
+                    new TextBlock { Text = $"{FriendlyCategory(entry.Category)}{(entry.SubCategory.Length > 0 ? " › " + entry.SubCategory : "")} · {(entry.Default.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant" : IsCrashVariant(entry.Default) ? "Crash Bandicoot: Warped" : IsYotdVariant(entry.Default) ? "Spyro: Year of the Dragon (Lost Fleet)" : IsSpyro2Variant(entry.Default) ? "Spyro 2: Ripto's Rage!" : UniversalSpecialCatalog.IsSpecial(entry.Default) ? "Japanese version of the game" : "found in " + string.Join(", ", entry.SourceLevels.Take(3).Select(LevelName)) + (entry.SourceLevels.Count > 3 ? $" and {entry.SourceLevels.Count - 3} more" : ""))}",
                         FontSize = 11, Foreground = new SolidColorBrush(ModernMutedInk), TextTrimming = TextTrimming.CharacterEllipsis },
                     new TextBlock { Text = status, FontSize = 11, Foreground = new SolidColorBrush(statusColor) }
                 }
@@ -722,7 +736,7 @@ public sealed partial class MainWindow
         variants.ItemTemplate = new FuncDataTemplate<UniversalMobyVariant>((v, _) =>
             v != null && UniversalDragonflyEggs.IsEggClass(v.ClassId)
                 ? BuildEggColourChoice(UniversalSpecialCatalog.SpecialIdForClass(v.ClassId)!, UniversalSpecialCatalog.DisplayName(v.ClassId))
-                : new TextBlock { Text = v == null ? "" : v.SourceLevelKey == UniversalHighValueGems.SourceKey || IsCrashVariant(v) || IsYotdVariant(v) ? UniversalSpecialCatalog.DisplayName(v.ClassId) : UniversalSpecialCatalog.IsSpecial(v) ? "Japanese sign" : VersionName(v), TextWrapping = TextWrapping.Wrap });
+                : new TextBlock { Text = v == null ? "" : IsSpyro2Variant(v) ? Spyro2KindName(v) : v.SourceLevelKey == UniversalHighValueGems.SourceKey || IsCrashVariant(v) || IsYotdVariant(v) ? UniversalSpecialCatalog.DisplayName(v.ClassId) : UniversalSpecialCatalog.IsSpecial(v) ? "Japanese sign" : VersionName(v), TextWrapping = TextWrapping.Wrap });
 
         string VersionName(UniversalMobyVariant v)
         {
@@ -736,7 +750,7 @@ public sealed partial class MainWindow
             .Replace("; roster identity", "", StringComparison.Ordinal)
             .Replace("(identity unverified)", "(name unknown)", StringComparison.Ordinal);
 
-        string LevelName(string key) => key == UniversalHighValueGems.SourceKey ? "USA gem variants" : key == UniversalCrashBoxes.SourceKey ? "Crash Bandicoot: Warped" : key == UniversalCrashEnemies.YotdSourceKey ? "Spyro: Year of the Dragon" : key == UniversalSpecialCatalog.SourceKey ? "Spyro the Dragon (Japan)" : _retailCatalog.FindByKey(key)?.DisplayName ?? key;
+        string LevelName(string key) => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.IsKey(key) ? "Spyro 2: Ripto's Rage! (on a Spyro the Dragon object's behaviour)" : key == UniversalHighValueGems.SourceKey ? "USA gem variants" : key == UniversalCrashBoxes.SourceKey ? "Crash Bandicoot: Warped" : key == UniversalCrashEnemies.YotdSourceKey ? "Spyro: Year of the Dragon" : key == UniversalSpecialCatalog.SourceKey ? "Spyro the Dragon (Japan)" : _retailCatalog.FindByKey(key)?.DisplayName ?? key;
 
         bool MatchesCategory(UniversalMobyCatalogEntry e)
         {
@@ -1254,10 +1268,14 @@ public sealed partial class MainWindow
             try
             {
                 var (_, l, usa) = await EnsureUniversalCatalogAsync();
+                // A Spyro 2 disc chosen since the library was read (on the Spyro 2 tab) is attached now.
+                try { await Task.Run(() => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.AttachFrom(l, _workspace)); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { Spyro.Editor.Core.Diagnostics.EditorDiagnostics.RecordException("Spyro 2 objects", ex); }
                 japanese = await Task.Run(ResolveUniversalJapaneseSource);
                 special = UniversalSpecials(japanese, l);
                 crash = await Task.Run(ResolveUniversalCrashDisc);
-                var es = entries = [.. usa, .. UniversalHighValueRewards.CatalogEntries(usa), .. UniversalSpecialCatalog.Entries(japanese != null, crash != null, ResolveYearOfTheDragonDisc() != null)];
+                var es = entries = [.. usa, .. UniversalHighValueRewards.CatalogEntries(usa), .. UniversalSpecialCatalog.Entries(japanese != null, crash != null, ResolveYearOfTheDragonDisc() != null),
+                    .. Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Catalog.Entries(Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.DiscOf(l) != null, l)];
                 lib = l;
                 if (_freshSceneDocument != null) freshCompilation = await CaptureFreshNativeAsync();
                 else
@@ -1360,7 +1378,7 @@ public sealed partial class MainWindow
             { _statusText.Text = "Only a spring chest can give a Teal or Rainbow gem."; return; }
             row = row.ToArray(); row[UniversalRewardChoice.RowOffset] = checked((byte)reward);
         }
-        string sourceName = v.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant" : IsCrashVariant(v) ? "Crash Bandicoot: Warped" : IsYotdVariant(v) ? "Spyro: Year of the Dragon" : asset != null ? "Spyro the Dragon (Japan)" : _retailCatalog.FindByKey(v.SourceLevelKey)?.DisplayName ?? v.SourceLevelKey;
+        string sourceName = IsSpyro2Variant(v) ? "Spyro 2: Ripto's Rage!" : v.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant" : IsCrashVariant(v) ? "Crash Bandicoot: Warped" : IsYotdVariant(v) ? "Spyro: Year of the Dragon" : asset != null ? "Spyro the Dragon (Japan)" : _retailCatalog.FindByKey(v.SourceLevelKey)?.DisplayName ?? v.SourceLevelKey;
         string name = asset?.Name ?? (v.RewardByte is int given && UniversalHighValueRewards.ChestNameFor(given) is { } chestName ? chestName : UniversalSourceObjectName(entry,v));
         var template = new AddMobyTemplate(
             Name: name,

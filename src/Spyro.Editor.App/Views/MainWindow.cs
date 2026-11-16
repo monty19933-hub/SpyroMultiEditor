@@ -14652,7 +14652,7 @@ public sealed partial class MainWindow : Window
         {
             await Task.Run(() =>
             {
-                var splashSources = new UniversalSourceLibrary(sourceImage, _retailCatalog);
+                var splashSources = NewSourceLibrary(sourceImage, _retailCatalog);
                 foreach (var (key, liquids) in liquidLevels)
                 {
                     var own = splashSources.Get(key).Data.Registrations().Select(r => r.ClassId).ToHashSet();
@@ -14689,7 +14689,7 @@ public sealed partial class MainWindow : Window
             UniversalExportResult universal = await Task.Run(() =>
             {
                 UniversalSourceLibrary.RequireOriginal(donorImage);
-                var library = new UniversalSourceLibrary(donorImage, _retailCatalog);
+                var library = NewSourceLibrary(donorImage, _retailCatalog);
                 UniversalJapaneseSource? japanese = null;
                 if (needsJapanese)
                 {
@@ -14788,7 +14788,7 @@ public sealed partial class MainWindow : Window
             await Task.Run(() =>
             {
                 UniversalSourceLibrary.RequireOriginal(sourceImage);
-                var donors = new UniversalSourceLibrary(sourceImage, _retailCatalog);
+                var donors = NewSourceLibrary(sourceImage, _retailCatalog);
                 NativePortalRouteComposer.ApplyImage(donors, _retailCatalog, currentImage, portalImage, portalSnapshot.Document,
                     returnClasses: returnClasses);
             });

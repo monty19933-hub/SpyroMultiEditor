@@ -1163,6 +1163,17 @@ level shows its simpler distant scenery, they look solid, as they do in those ga
 A few faces the other game draws with a blank picture (nothing at all) are left out,
 with their ground kept.
 
+**Spyro 2's objects in Spyro the Dragon's levels.** With your Spyro 2 disc chosen (on
+the Spyro 2 tab), **Add object** offers 20 Spyro 2 kinds under "Spyro 2: Ripto's
+Rage!": its gems, pots, vases, gem jars, chests and gem boulders, frogs, sheep,
+ladybirds and rats, the Skelos Badlands caveman, torches and lamp posts, and Hunter,
+Elora and Moneybags as figures. Each keeps its Spyro 2 look and does what the nearest
+Spyro the Dragon object does (a pot breaks like a basket and gives its gem; a sheep
+runs from Spyro and turns into a butterfly; the caveman charges like Stone Hill's
+ram). They take a level's memory like any other object (the caveman about 21 KB, a
+gem about 1 KB). Orbs, talismans, people who talk or trade, portals and swimming
+creatures are not offered.
+
 Crash Bandicoot: Warped's boxes, enemies and songs are still offered in Add Object and
 the Look tab's Music; building whole Crash levels is not offered for now.
 
