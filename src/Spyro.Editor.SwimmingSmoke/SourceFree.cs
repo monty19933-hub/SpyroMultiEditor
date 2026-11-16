@@ -76,6 +76,20 @@ static class SourceFree
         Check(on.Surfaces.Count == 4 && on.Surfaces[0] == ground, "every face stays, in its place");
         Check(on.Surfaces[1].Kind == null && on.Surfaces[1].NoCollision && on.Surfaces[1].Vertices.SequenceEqual(flat.Vertices), "the water is drawn where it was, Spyro passes through it");
         Check(on.Surfaces[1].CloseDetail, "the water is cut up close, so the water in front of Spyro is drawn over him");
+        // See-through water (the importers' AuthoredMaterial.SeeThrough) stays see-through when it is drawn only, so a diving
+        // Spyro shows through it; its swim floor is collision only (nothing drawn).
+        var glass = flat with { Material = flat.Material! with { SeeThrough = 1, Image = "/water.png" } };
+        var seen = NativeSwimming.Prepare(Scene("Spyro 2", ground, glass));
+        Check(seen.Surfaces[1].Material?.SeeThrough == 1 && seen.Surfaces[1].NoCollision && seen.CollisionFaces!.Single().Kind == AuthoredSurfaceKind.SwimWater,
+            "see-through swim water stays see-through, drawn only, over its swim floor");
+        // Drain its water (the owner's choice): the swim water goes, drawn and undrawn; other ground and deadly water stay.
+        var deadly = Face("15", 100, AuthoredSurfaceKind.Water);
+        var swimUndrawn = new AuthoredCollisionFace([new(0, 0, 50), new(10, 0, 50), new(10, 10, 50)], AuthoredSurfaceKind.SwimWater);
+        var full = Scene("Spyro 2", ground, flat, deadly) with { CollisionFaces = [swimUndrawn] };
+        var drained = NativeSwimming.Drain(full);
+        Check(drained.Surfaces.SequenceEqual([ground, deadly]) && (drained.CollisionFaces?.Count ?? 0) == 0 && !NativeSwimming.Applies(drained),
+            "drained: no swim water left (pools are dips to walk in), the rest as it was, no swimming");
+        Check(ReferenceEquals(NativeSwimming.Drain(plain), plain), "draining a level without swim water changes nothing");
         Check(on.Surfaces[2].Kind == null && on.Surfaces[2].NoCollision, "steep water (a fall) is drawn only");
         Check(on.Surfaces[3] == bare, "untextured water keeps its collision (its drawing comes from it) and is the swim floor itself");
         Check(on.CollisionFaces is { Count: 1 } floors && floors[0].Kind == AuthoredSurfaceKind.SwimWater &&
