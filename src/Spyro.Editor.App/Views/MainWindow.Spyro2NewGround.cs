@@ -57,7 +57,7 @@ public partial class MainWindow
         // the level's texture memory takes the level's own texture nearest in colour.
         string spyro1Image = ResolveUniversalSourceDisc();
         _spyro2Status.Text = $"Making {level.Name}'s new ground (this can take a minute)…";
-        Spyro2TerrainCompileResult result; string name;
+        Spyro2TerrainCompileResult result; string name; string? liquidNote = null;
         try
         {
             (result, name) = await Task.Run(() =>
@@ -65,6 +65,19 @@ public partial class MainWindow
                 SceneDocument scene; string what; Spyro2WaterRule water;
                 if (choice.Random is { } options)
                 {
+                    // Liquids only of the kinds the level has (Spyro 2 sinks, burns or swims Spyro only in levels made
+                    // with them): otherwise the new ground's water would be plain ground Spyro walks on.
+                    var grounds = Spyro2TerrainMap.Read(disc, level).Grounds;
+                    bool swim = grounds.Contains(Spyro2Ground.Water), sink = grounds.Contains(Spyro2Ground.Sink) || grounds.Contains(Spyro2Ground.DeadlySink),
+                        hot = grounds.Contains(Spyro2Ground.Hot);
+                    if (!swim && !sink && !hot)
+                    {
+                        options = options with { Hazards = false, Rivers = false };
+                        liquidNote = $"{level.Name} has no water, mud or lava of its own, so the random level is made without rivers and pools.";
+                    }
+                    else if (!swim && !sink) options = options with { Liquid = SurfaceRole.Lava };
+                    else if (options.Liquid == SurfaceRole.Lava && !hot || options.Liquid == SurfaceRole.Goo && !sink || options.Liquid == null)
+                        options = options with { Liquid = SurfaceRole.Water };
                     var made = RandomLevelGenerator.Generate(options, catalog, compile: false, source: lookSource);
                     scene = made.Scene; what = $"a random level ({made.Scene.Name}, seed {options.Seed})"; water = Spyro2WaterRule.Swim;
                 }
@@ -107,7 +120,7 @@ public partial class MainWindow
         await OpenSpyro2LevelAsync(row);
         var r = result.Report;
         _spyro2Status.Text = $"{level.Name} has a new ground: {name}, {r.Faces:N0} faces. Objects: {r.ObjectsKept} stand where they were, {r.ObjectsMoved} moved onto the new ground, {r.ObjectsTakenOut} taken out." +
-            (r.Notes.Count > 0 ? " " + string.Join(" ", r.Notes) : "") + " Create BIN puts it in the game; Create › Put Back Its Own Ground undoes it.";
+            (liquidNote != null ? " " + liquidNote : "") + (r.Notes.Count > 0 ? " " + string.Join(" ", r.Notes) : "") + " Create BIN puts it in the game; Create › Put Back Its Own Ground undoes it.";
     }
 
     /// <summary>The level's own ground again, with its start and its objects where the game has them (copies, objects
