@@ -248,6 +248,11 @@ CORE_CASES = (
     # winding, a flat half of a quad; water, lava, deadly sinking ground; start where Spyro 2 starts), a trench start with
     # a landing pad, halves, refusals.
     ("Spyro2LevelImportSmoke", "SPYRO2_IMPORT_FREE_OK checks=51"),
+    # Spyro 2 objects in Spyro the Dragon levels on made-up models (no disc): the static-model reader (vertex packing,
+    # corners, colours, textures, lit faces), the picture sheet (pictures and palettes beside the donor's own), the
+    # converter over a made-up donor (its animations, frame counts, speeds, sounds and collision; frames shared), the gem's
+    # shine model in the game's own simple-model grammar, the kinds table, the catalogue and its refusals.
+    ("Spyro2IntoSpyro1Smoke", "SPYRO2_INTO1_FREE_OK checks=85"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),
@@ -333,6 +338,7 @@ CASE_ARGUMENTS = {
     "Spyro2TerrainSmoke": ["--source-free"],
     "Spyro2ObjectSmoke": ["--source-free"],
     "Spyro2LevelImportSmoke": ["--source-free"],
+    "Spyro2IntoSpyro1Smoke": ["--source-free"],
     "SurfaceLayoutSmoke": ["--source-free"],
 }
 # Additional modes retain their own arguments/markers without replacing the

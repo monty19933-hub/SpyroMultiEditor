@@ -126,7 +126,7 @@ public static class CrashSpyroModel
     /// one array of frames per animation) and triangles, with the texture image their fields point into.
     /// <paramref name="storedLimit"/> bounds every stored coordinate (see the scale choice below).</summary>
     public static Result Package(string modelName, IReadOnlyList<Animation> animations, (double X, double Y, double Z)[][][] world,
-        IReadOnlyList<Triangle> triangles, bool collision, IReadOnlyList<byte>? sounds, byte[] vram, int storedLimit = 1000)
+        IReadOnlyList<Triangle> triangles, bool collision, IReadOnlyList<byte>? sounds, byte[] vram, int storedLimit = 1000, bool shareFrames = false)
     {
         int vertexCount = world[0][0].Length;
         if (vertexCount > 255) throw new InvalidDataException($"{modelName} has {vertexCount} vertices; Spyro objects allow 255.");
@@ -193,14 +193,17 @@ public static class CrashSpyroModel
         for (int i = 0; i < colourCount; i++) { var c = i < far.Count ? far[i] : far[^1]; body.Write([c.R, c.G, c.B, 0]); }
         int shift = Enumerable.Range(1, 3).MinBy(s => spyroFrames.SelectMany(a => a).Sum(f => Encode(f, s).Bytes.Length));
         var frameEntries = new List<List<(int Offset, int Absolute, int Radius)>>();
+        // shareFrames: a frame stored once even when several animations (or a frame repeated to stretch an animation)
+        // show it (Spyro2ToSpyro1).
+        Dictionary<string, int> stored = [];
         foreach (var anim in spyroFrames)
         {
             List<(int, int, int)> list = [];
             foreach (var f in anim)
             {
                 var (bytes, absolute) = Encode(f, shift);
-                int offset = (int)body.Length;
-                body.Write(bytes);
+                string key = Convert.ToHexString(bytes);
+                if (!shareFrames || !stored.TryGetValue(key, out int offset)) { offset = (int)body.Length; body.Write(bytes); stored[key] = offset; }
                 int radius = (int)Math.Ceiling(f.Max(p => Math.Sqrt((double)p.X * p.X + (double)p.Y * p.Y + (double)p.Z * p.Z)) / 8);
                 list.Add((offset, absolute, Math.Clamp(radius, 1, 255)));
             }

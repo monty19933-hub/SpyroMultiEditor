@@ -459,6 +459,9 @@ public static class UniversalMobyComposer
                 (!source(other.Key.Source).Data.Bytes.AsSpan().SequenceEqual(source(sk).Data.Bytes) ||
                  !source(other.Key.Source).Overlay.Bytes.SequenceEqual(source(sk).Overlay.Bytes));
             collision |= (DestHandles(c) || destRegistered.Contains(c)) && !EquivalentDestination(c, sk, out _);
+            // A source rebuilt over a donor level (another game's models on its objects, Spyro2ToSpyro1) never shares a
+            // class with the level's own, shared-model classes (the gems) included.
+            collision |= LevelCatalog.NormalizeKey(source(sk).Level.Key) != LevelCatalog.NormalizeKey(sk) && (DestHandles(c) || destRegistered.Contains(c) || shared.Contains(c));
             if (fixedDependencies.Contains(identity))
             {
                 if (classes.Any(k => k.Value.DestinationClass == c && k.Key != identity))
@@ -888,7 +891,8 @@ public static class UniversalMobyComposer
             .Select(key =>
             {
                 var donor = source(key);
-                return UniversalCollectionStarParticles.Capture(key, donor.Data, donor.Overlay,
+                // The donor level's own key: a source rebuilt over a donor level (Spyro2ToSpyro1) keeps its owner.
+                return UniversalCollectionStarParticles.Capture(donor.Level.Key, donor.Data, donor.Overlay,
                     dest, destOverlay, exe, destination.LevelId);
             }).ToArray();
         UniversalCollectionStarContinuation? collectionStarContinuation = null;
