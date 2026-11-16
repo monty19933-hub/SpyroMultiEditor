@@ -20,6 +20,18 @@ public enum Spyro2ObjectsOnNewGround
     ClearAll,
 }
 
+/// <summary>How a scene's water is written into a Spyro 2 level (<see cref="Spyro2TerrainCompileOptions.Water"/>).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Spyro2WaterRule>))]
+public enum Spyro2WaterRule
+{
+    /// <summary>Spyro the Dragon's rule (a level keeps the rule of the game it was made for): Spyro cannot swim; water and
+    /// ooze are the level's sinking ground (deadly where the scene's are and the level has deadly sinking ground), lava its
+    /// burning ground.</summary>
+    Sink,
+    /// <summary>Spyro 2's rule: water (not deadly water) is swimmable water where the level has it; elsewhere as <see cref="Sink"/>.</summary>
+    Swim,
+}
+
 /// <summary>Choices for <see cref="Spyro2TerrainCompiler.Compile(Spyro2Disc, Spyro2Level, SceneDocument, Spyro2TerrainCompileOptions?)"/>.</summary>
 public sealed record Spyro2TerrainCompileOptions
 {
@@ -31,6 +43,9 @@ public sealed record Spyro2TerrainCompileOptions
     /// null answer: the faces' own colours are used. <see cref="Spyro2TerrainCompiler.PictureColours"/> reads a
     /// texture's picture when it has one.</summary>
     public Func<AuthoredMaterial, ColorRgba?>? MaterialColour { get; init; }
+    /// <summary>How the scene's water is written: Spyro the Dragon's rule (default: water, lava and ooze are sinking or
+    /// deadly ground; Spyro cannot swim) or Spyro 2's (water is swimmable water where the level has it).</summary>
+    public Spyro2WaterRule Water { get; init; } = Spyro2WaterRule.Sink;
     /// <summary>Faces of a ground the level is not made with (water, lava... in a level without them) become plain
     /// ground (true, the report says so) or are refused (false).</summary>
     public bool PlainGroundForMissingKinds { get; init; } = true;
@@ -125,6 +140,9 @@ public static class Spyro2TerrainCompiler
 {
     public const int MaxCorners = 128, MaxFaces = 255, MaxSpan = 2047, MaxRise = 2046, MaxRadius = 4095, MaxLevelFaces = 8160,
         MaxTriangles = 0x7FFF, WorldMax = 16383, MaxFarWords = 255;
+    /// <summary>Collision pieces narrower than this (editor units) are left out (the release's narrowest outside moving
+    /// pieces: 3.6 units, Scorch).</summary>
+    public const float MinAltitude = 2;
     /// <summary>Spyro's position word stands this far above the ground under him (measured in Glimmer).</summary>
     public const float SpyroHeight = 25.6f;
     /// <summary>Classes the compiler never takes out: Spyro's marker, the level controllers (no model, no ground).</summary>
@@ -187,8 +205,8 @@ public static class Spyro2TerrainCompiler
         int nodes = Spyro2Visibility.Decode(drawing.AsSpan(4)).Count;
 
         // 5. Collision.
-        var kinds = new KindMatch(file, options.PlainGroundForMissingKinds, name, notes);
-        var (collision, floors) = Collision(faces, scene.CollisionFaces, groups, kinds, name);
+        var kinds = new KindMatch(file, options.PlainGroundForMissingKinds, options.Water, name, notes);
+        var (collision, floors) = Collision(faces, scene.CollisionFaces, groups, kinds, name, notes);
 
         // 6. Sky parts: every part drawn from everywhere (only where the level has the table).
         byte[]? skyParts = file.Block3.Length > 4 ? AllSkyParts() : null;
@@ -282,7 +300,29 @@ public static class Spyro2TerrainCompiler
             if (offset == 0) break;
             if (offset >= subs[2].Offset) BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(at), offset + shift);
         }
+        StopSectorAnimations(result, name);
         return new(result, growth, 0, 0, 0, 0, 0, 0, 0, 0, true);
+    }
+
+    /// <summary>Sub-file 3's blocks 0-6 animate the old ground by its sector and triangle numbers (texture, vertex and
+    /// colour animations: the records name a sector at +4 and the game files each record's number in that sector's header,
+    /// +0x18-0x1B, then copies frames into its near data, 0x80023314 and 0x80024168; block 6 moves collision triangles,
+    /// 0x80023434). On a new ground those numbers name other pieces: Glimmer's animations of its sectors 11, 26 and 76
+    /// wrote into the new ground's sectors and the game stopped (seen in the emulator). Each block's count is set to 0, so
+    /// the loader turns none of its offsets into pointers and the game animates nothing; the blocks keep their size, so
+    /// nothing in the file moves.</summary>
+    internal static void StopSectorAnimations(byte[] entry, string name)
+    {
+        var subs = Spyro2LevelData.Subfile(entry, name);
+        int at = subs[3].Offset + Spyro2LevelData.Subfile3HeaderBytes, end = subs[3].Offset + subs[3].Size;
+        for (int k = 0; k < 7; k++)
+        {
+            if (at + 8 > end) throw new InvalidDataException($"{name}'s object file is not laid out as the game's.");
+            int length = BinaryPrimitives.ReadInt32LittleEndian(entry.AsSpan(at));
+            if (length < 8 || length % 4 != 0 || at + length > end) throw new InvalidDataException($"{name}'s object file is not laid out as the game's.");
+            BinaryPrimitives.WriteInt32LittleEndian(entry.AsSpan(at + 4), 0);
+            at += length;
+        }
     }
 
     /// <summary>The terrain file with the compiled parts: the level's textures, the new sectors and drawing tree, block 3
@@ -628,18 +668,22 @@ public static class Spyro2TerrainCompiler
         }
     }
 
-    private static (Spyro2Collision Collision, Floors Floors) Collision(List<Face> faces, IReadOnlyList<AuthoredCollisionFace>? extra, List<List<Face>> groups, KindMatch kinds, string name)
+    private static (Spyro2Collision Collision, Floors Floors) Collision(List<Face> faces, IReadOnlyList<AuthoredCollisionFace>? extra, List<List<Face>> groups, KindMatch kinds, string name, List<string> notes)
     {
         var sectorOf = new Dictionary<Face, int>();
         for (int s = 0; s < groups.Count; s++) foreach (var f in groups[s]) sectorOf[f] = s;
         List<(Vector3f A, Vector3f B, Vector3f C, int Kind, bool Water, int Sector)> tris = [];
         var floors = new Floors();
+        int slivers = 0;
         void Add(Vector3f a, Vector3f b, Vector3f c, AuthoredSurfaceKind? kind, bool reversed, int sector)
         {
             var (k, water) = kinds.For(kind);
             var (p, q, r) = reversed ? NativeWinding(a, c, b) : NativeWinding(a, b, c);
             foreach (var piece in Spyro2TerrainWriter.Pieces(p, q, r, 0))
             {
+                // A sliver (less than MinAltitude units across at its narrowest) has a normal the game's collision code
+                // cannot work out: its arithmetic overflows and the game stops (seen in the emulator). Left out.
+                if (Altitude(piece.A, piece.B, piece.C) < MinAltitude) { slivers++; continue; }
                 tris.Add((piece.A, piece.B, piece.C, k, water, sector));
                 floors.Add(piece.A, piece.B, piece.C);
             }
@@ -658,6 +702,7 @@ public static class Spyro2TerrainCompiler
             Add(v[0], v[1], v[2], c.Kind, false, Spyro2Collision.NoSector);
             if (v.Length == 4) Add(v[0], v[2], v[3], c.Kind, false, Spyro2Collision.NoSector);
         }
+        if (slivers > 0) notes.Add($"{slivers} collision pieces thinner than {MinAltitude} units were left out (the game cannot work out how they face).");
         if (tris.Count > MaxTriangles) throw new InvalidDataException($"The ground for {name} needs {tris.Count:N0} collision triangles; the game holds {MaxTriangles:N0}. Use a smaller or simpler level.");
         if (tris.Count == 0) throw new InvalidDataException($"The ground for {name} has nothing for Spyro to stand on.");
         // Triangles with a ground kind first (the kind bytes cover only them).
@@ -672,27 +717,45 @@ public static class Spyro2TerrainCompiler
         }
         byte[] kindBytes = [.. ordered.Take(withKind).Select(t => (byte)t.Kind)];
         byte[] sectorBytes = [.. ordered.Select(t => (byte)t.Sector)];
-        // The lookup: every 256-unit cell a triangle's box (a unit wider each way) touches, triangles descending.
-        var cells = new Dictionary<NativeCollisionCell, List<int>>();
-        for (int i = ordered.Count - 1; i >= 0; i--)
+        // The lookup: every 256-unit cell a triangle's box (a unit wider each way, as the release files them) touches,
+        // triangles descending; when that is more than the lookup's 16-bit offsets reach, the boxes as they are.
+        (byte[] Tree, byte[] Blocks)? Index(int margin)
         {
-            var t = ordered[i];
-            var lo = new Vector3f(MathF.Min(t.A.X, MathF.Min(t.B.X, t.C.X)), MathF.Min(t.A.Y, MathF.Min(t.B.Y, t.C.Y)), MathF.Min(t.A.Z, MathF.Min(t.B.Z, t.C.Z)));
-            var hi = new Vector3f(MathF.Max(t.A.X, MathF.Max(t.B.X, t.C.X)), MathF.Max(t.A.Y, MathF.Max(t.B.Y, t.C.Y)), MathF.Max(t.A.Z, MathF.Max(t.B.Z, t.C.Z)));
-            static int C(float v) => Math.Max(0, (int)MathF.Floor(v) / Spyro2Collision.CellUnits);
-            for (int z = C(lo.Z - 1); z <= C(hi.Z + 1); z++)
-                for (int y = C(lo.Y - 1); y <= C(hi.Y + 1); y++)
-                    for (int x = C(lo.X - 1); x <= C(hi.X + 1); x++)
-                    {
-                        var cell = new NativeCollisionCell(x, y, z);
-                        if (!cells.TryGetValue(cell, out var list)) cells[cell] = list = [];
-                        list.Add(i);
-                    }
+            var cells = new Dictionary<NativeCollisionCell, List<int>>();
+            for (int i = ordered.Count - 1; i >= 0; i--)
+            {
+                var t = ordered[i];
+                var lo = new Vector3f(MathF.Min(t.A.X, MathF.Min(t.B.X, t.C.X)), MathF.Min(t.A.Y, MathF.Min(t.B.Y, t.C.Y)), MathF.Min(t.A.Z, MathF.Min(t.B.Z, t.C.Z)));
+                var hi = new Vector3f(MathF.Max(t.A.X, MathF.Max(t.B.X, t.C.X)), MathF.Max(t.A.Y, MathF.Max(t.B.Y, t.C.Y)), MathF.Max(t.A.Z, MathF.Max(t.B.Z, t.C.Z)));
+                static int C(float v) => Math.Max(0, (int)MathF.Floor(v) / Spyro2Collision.CellUnits);
+                for (int z = C(lo.Z - margin); z <= C(hi.Z + margin); z++)
+                    for (int y = C(lo.Y - margin); y <= C(hi.Y + margin); y++)
+                        for (int x = C(lo.X - margin); x <= C(hi.X + margin); x++)
+                        {
+                            var cell = new NativeCollisionCell(x, y, z);
+                            if (!cells.TryGetValue(cell, out var list)) cells[cell] = list = [];
+                            list.Add(i);
+                        }
+            }
+            try
+            {
+                var index = NativeCollisionIndexCodec.Create(cells.Select(p => new KeyValuePair<NativeCollisionCell, IReadOnlyList<int>>(p.Key, p.Value)), ordered.Count);
+                byte[] t = index.CopyTree(), b = index.CopyBlocks();
+                return t.Length > 0xFFFF || b.Length / 2 >= 0xFFFF ? null : (t, b);
+            }
+            catch (InvalidDataException) { return null; }
         }
-        var index = NativeCollisionIndexCodec.Create(cells.Select(p => new KeyValuePair<NativeCollisionCell, IReadOnlyList<int>>(p.Key, p.Value)), ordered.Count);
-        byte[] tree = index.CopyTree(), blocks = index.CopyBlocks();
-        if (tree.Length > 0xFFFF || blocks.Length / 2 >= 0xFFFF) throw new InvalidDataException($"The ground for {name} needs a larger collision lookup than the game can address. Use a smaller or simpler level.");
+        var (tree, blocks) = Index(1) ?? Index(0) ??
+            throw new InvalidDataException($"The ground for {name} has more collision than the game's lookup can hold (its lists are found by 16-bit numbers). Use a smaller or simpler level.");
         return (new Spyro2Collision(words, kindBytes, sectorBytes, tree, blocks, null), floors);
+    }
+
+    /// <summary>A collision triangle's narrowest width: twice its area over its longest side.</summary>
+    internal static float Altitude(Vector3f a, Vector3f b, Vector3f c)
+    {
+        var n = Spyro2TerrainWriter.Cross(Spyro2TerrainWriter.Sub(b, a), Spyro2TerrainWriter.Sub(c, a));
+        float longest = MathF.Sqrt(MathF.Max(Spyro2TerrainWriter.Distance2(a, b), MathF.Max(Spyro2TerrainWriter.Distance2(b, c), Spyro2TerrainWriter.Distance2(c, a))));
+        return longest == 0 ? 0 : MathF.Sqrt(Spyro2TerrainWriter.Dot(n, n)) / longest;
     }
 
     /// <summary>A collision triangle's stored corner order (as Spyro the Dragon's, whose collision Spyro 2 shares): floors
@@ -703,28 +766,32 @@ public static class Spyro2TerrainCompiler
         return (a, b, c);
     }
 
-    /// <summary>Scene grounds onto the level's own: water (any of Spyro the Dragon's liquids drawn as water) onto the water
-    /// bit where the level has swimmable water; lava onto the level's burning ground; ooze onto its sinking ground; the
-    /// rest plain (or refused).</summary>
-    private sealed class KindMatch(Spyro2TerrainFile file, bool plain, string name, List<string> notes)
+    /// <summary>Scene grounds onto the level's own. Spyro the Dragon's liquids (water, lava, ooze: type 0, first parameter 1
+    /// deadly, second the liquid) keep Spyro the Dragon's rule under <see cref="Spyro2WaterRule.Sink"/>: Spyro cannot swim
+    /// in them; they become the level's deadly sinking ground when deadly (else its sinking ground), lava the level's
+    /// burning ground (else its sinking ground), water and ooze its sinking ground. Under <see cref="Spyro2WaterRule.Swim"/>
+    /// water becomes swimmable water where the level has it (else as under Sink). A ground the level is not made with
+    /// becomes plain ground (or is refused): Spyro 2 gives Spyro a ground's moves only in levels made with it (its
+    /// handlers are the executable's, 0x8002AB04, but Spyro's animations for them come with the level).</summary>
+    private sealed class KindMatch(Spyro2TerrainFile file, bool plain, Spyro2WaterRule rule, string name, List<string> notes)
     {
         private readonly bool _water = Spyro2TerrainWriter.SwimmableWater(file.Collision) >= Spyro2TerrainWriter.MinWaterArea;
         private readonly int _hot = file.Kinds.FindIndex(k => k.Type == 1), _sink = file.Kinds.FindIndex(k => k.Type == 0 && (k.Parameters.Count == 0 || k.Parameters[0] == 0));
         private readonly int _deadly = file.Kinds.FindIndex(k => k.Type == 0 && k.Parameters.Count > 0 && k.Parameters[0] != 0);
         public (int Kind, bool Water) For(AuthoredSurfaceKind? kind)
         {
-            if (kind is null) return (Spyro2Collision.NoKind, false);
-            (int, bool)? r = kind.Type switch
-            {
-                0 when kind.Param2 == 0 => _water ? (Spyro2Collision.NoKind, true) : null,
-                0 when kind.Param2 == 1 => _hot >= 0 ? (0xC0 | _hot, false) : null,
-                0 when kind.Param2 == 2 => kind.Param1 != 0 && _deadly >= 0 ? (0xC0 | _deadly, false) : _sink >= 0 ? (0xC0 | _sink, false) : null,
-                _ => (Spyro2Collision.NoKind, false),
-            };
-            if (r is { } found) return found;
+            if (kind is null || kind.Type != 0) return (Spyro2Collision.NoKind, false);
             string what = kind.Param2 switch { 0 => "water", 1 => "lava", _ => "ooze" };
-            if (!plain) throw new InvalidDataException($"{name} is not made with {what} (Spyro 2 gives Spyro that ground only in levels made with it), and the new ground has {what}. Choose another level or let it become plain ground.");
-            notes.Add($"{name} is not made with {what}, so the new ground's {what} is plain ground there.");
+            if (rule == Spyro2WaterRule.Swim && kind.Param2 == 0 && kind.Param1 == 0 && _water) return (Spyro2Collision.NoKind, true);
+            int k = kind.Param1 != 0 && _deadly >= 0 ? _deadly : kind.Param2 == 1 && _hot >= 0 ? _hot : _sink;
+            if (k >= 0)
+            {
+                if (kind.Param1 != 0 && k != _deadly) notes.Add($"{name} has no deadly sinking ground (only Mystic Marsh has it), so the new ground's deadly {what} is {(k == _hot ? "burning" : "sinking")} ground there.");
+                return (0xC0 | k, false);
+            }
+            if (!plain)
+                throw new InvalidDataException($"{name} has no sinking or burning ground for the new ground's {what} (Spyro 2 sinks or burns Spyro only in levels made with it: sinking ground in Crystal Glacier, Scorch, Shady Oasis and Mystic Marsh; burning ground in Crush's Dungeon, Skelos Badlands, Breeze Harbor, Magma Cone, Fracture Hills, Gulp's Overlook, Canyon Speedway and Ripto's Arena). Choose one of those levels or let it become plain ground.");
+            notes.Add($"{name} has no sinking{(kind.Param2 == 1 ? " or burning" : "")} ground, so the new ground's {what} is plain ground there (Spyro walks on it).");
             return (Spyro2Collision.NoKind, false);
         }
     }

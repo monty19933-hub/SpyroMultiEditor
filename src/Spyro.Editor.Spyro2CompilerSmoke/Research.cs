@@ -208,6 +208,13 @@ internal static class CompileCommands
         }
     }
 
+    private static byte[] Terrain(Spyro2Disc disc, Spyro2Level level)
+    {
+        byte[] entry = Spyro2Levels.ReadEntry(disc, level);
+        var sub = Spyro2LevelData.Subfile(entry, level.Name)[1];
+        return entry.AsSpan(sub.Offset, sub.Size).ToArray();
+    }
+
     public static int Compile(string discPath, string target, string source, string repo, string outEdits, string[] flags)
     {
         var disc = new Spyro2Disc(discPath);
@@ -225,6 +232,21 @@ internal static class CompileCommands
         Console.WriteLine($"  objects: {r.ObjectsKept} kept, {r.ObjectsMoved} moved, {r.ObjectsTakenOut} taken out; start {result.Start.X:0},{result.Start.Y:0},{result.Start.Z:0.#} heading {result.Heading}");
         Console.WriteLine("  textures: " + string.Join("; ", r.Textures.Select(t => $"{t.Material}->{t.Texture}")));
         foreach (var n in r.Notes) Console.WriteLine("  note: " + n);
+        // Probe points for the emulator: one per 96-unit cell of the compiled floors (the highest floor there).
+        var col = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Terrain(disc, level), level.Name), result.Ground), level.Name).Collision;
+        var probes = new Dictionary<(int, int), Vector3f>();
+        for (int i = 0; i < col.Count; i++)
+        {
+            var (a, b, c, _) = col.Triangle(i);
+            var n = Spyro2TerrainWriter.Cross(Spyro2TerrainWriter.Sub(b, a), Spyro2TerrainWriter.Sub(c, a));
+            float l = MathF.Sqrt(Spyro2TerrainWriter.Dot(n, n));
+            if (l == 0 || MathF.Abs(n.Z) / l < 0.9f) continue;
+            var m = new Vector3f((a.X + b.X + c.X) / 3, (a.Y + b.Y + c.Y) / 3, (a.Z + b.Z + c.Z) / 3);
+            var key = ((int)(m.X / 96), (int)(m.Y / 96));
+            if (!probes.TryGetValue(key, out var have) || m.Z > have.Z) probes[key] = m;
+        }
+        File.WriteAllLines(Path.ChangeExtension(outEdits, ".probes.txt"), probes.Values.Select(p => $"{p.X:0} {p.Y:0} {p.Z:0}"));
+        Console.WriteLine($"  {probes.Count} probe points written");
         var edits = File.Exists(outEdits) && flags.Contains("--add") ? Spyro2Edits.Read(outEdits) : new Spyro2Edits();
         result.ApplyTo(edits.For(level));
         edits.Write(outEdits);

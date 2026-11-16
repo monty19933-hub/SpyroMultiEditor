@@ -6,6 +6,7 @@ using Spyro.Editor.Spyro2CompilerSmoke;
 static int Usage() { Console.WriteLine("usage: --objects SPYRO2.bin level [x y r]"); return 2; }
 
 if (args.Length == 1 && args[0] == "--source-free") return Free.Run();
+if (args.Length is 2 or 3 && args[0] == "--disc") return Disc.Run(args[1], args.Length == 3 ? args[2] : null);
 if (args.Length >= 3 && args[0] == "--objects") return Research.Objects(args[1], args[2], args.Length >= 6 ? [float.Parse(args[3]), float.Parse(args[4]), float.Parse(args[5])] : null);
 if (args.Length == 4 && args[0] == "--combine")
 {

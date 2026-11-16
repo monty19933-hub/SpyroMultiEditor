@@ -120,13 +120,16 @@ internal static class Free
         s.Add(F([new(1640, 1000, 500), new(1960, 1000, 660), new(1960, 1128, 660), new(1640, 1128, 500)], new(150, 120, 60), texture: 1));
         // A pond (water) south of the floor.
         s.Add(F([new(1000, 800, 480), new(1256, 800, 480), new(1256, 1000, 480), new(1000, 1000, 480)], new(40, 80, 200), AuthoredSurfaceKind.Water, 3));
+        // A lava patch and a deadly water patch west of the floor.
+        s.Add(F([new(800, 1000, 500), new(960, 1000, 500), new(960, 1160, 500), new(800, 1160, 500)], new(220, 80, 20), AuthoredSurfaceKind.Lava, 3));
+        s.Add(F([new(800, 1200, 500), new(960, 1200, 500), new(960, 1360, 500), new(800, 1360, 500)], new(20, 40, 160), AuthoredSurfaceKind.DeadlyWater, 3));
         // A slab far away (its own sector).
         s.Add(F([new(5000, 5000, 900), new(5128, 5000, 900), new(5128, 5128, 900), new(5000, 5128, 900)], new(150, 120, 60), texture: 1));
         return SceneDocument.New("Synthetic ground") with { Surfaces = s, Spawn = new(1320, 1320, 520), Heading = 64 };
     }
 
-    private static Spyro2TerrainCompileResult CompileScene(SceneDocument scene, Spyro2TerrainCompileOptions? options = null, int? room = 400_000, bool water = false) =>
-        Spyro2TerrainCompiler.Compile(Level, Synthetic.Entry(water), scene, options ?? new(), room, new HashSet<int> { 77 });
+    private static Spyro2TerrainCompileResult CompileScene(SceneDocument scene, Spyro2TerrainCompileOptions? options = null, int? room = 400_000, bool water = false, bool grounds = false) =>
+        Spyro2TerrainCompiler.Compile(Level, Synthetic.Entry(water, grounds), scene, options ?? new(), room, new HashSet<int> { 77 });
 
     private static void Compile()
     {
@@ -167,14 +170,22 @@ internal static class Free
         var filed = Spyro2TerrainWriter.CellLists(col).SelectMany(c => c.Triangles).ToHashSet();
         Check(filed.Count == col.Count, "compile: every triangle filed in the lookup");
         Check(col.SectorBytes.Length == col.Count && col.SectorBytes.All(b => b < file.Sectors.Count), "compile: every triangle names its sector");
-        // Water in a level without water: plain ground, said so.
-        Check(col.Kinds.Length == 0 && Enumerable.Range(0, col.Count).All(i => !col.Triangle(i).Water) && r.Report.Notes.Any(n => n.Contains("not made with water")), "compile: water becomes plain ground where the level has none, said so");
-        // A level with swimmable water: the pond keeps its water bit.
-        var wet = CompileScene(scene, water: true);
-        var wetCol = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry(true)), "Synthetic"), wet.Ground), "Synthetic").Collision;
-        var wetTris = Enumerable.Range(0, wetCol.Count).Where(i => wetCol.Triangle(i).Water).Select(i => wetCol.Triangle(i)).ToList();
-        Check(wetTris.Count >= 2 && wetTris.All(t => t.A.Z == 480 && t.B.Z == 480 && t.C.Z == 480 && t.A.Y <= 1000 && t.B.Y <= 1000 && t.C.Y <= 1000), "compile: in a level with water the pond (and only it) is swimmable water");
-        Refused(() => CompileScene(scene, new Spyro2TerrainCompileOptions { PlainGroundForMissingKinds = false }), "not made with water", "compile: water refused when asked");
+        // Spyro the Dragon's rule (the default): no swimming; without sinking ground the liquids are plain ground, said so.
+        Check(col.Kinds.Length == 0 && Enumerable.Range(0, col.Count).All(i => !col.Triangle(i).Water) && r.Report.Notes.Any(n => n.Contains("no sinking")), "compile: liquids become plain ground where the level has no sinking ground, said so");
+        Spyro2Collision Built(Spyro2TerrainCompileResult x, bool water, bool grounds) => Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry(water, grounds)), "Synthetic"), x.Ground), "Synthetic").Collision;
+        bool InPond((Vector3f A, Vector3f B, Vector3f C, bool Water) t) => t.A.Z == 480 && t.B.Z == 480 && t.C.Z == 480 && t.A.Y <= 1000 && t.B.Y <= 1000 && t.C.Y <= 1000;
+        // Spyro 2's rule in a level with swimmable water: the pond (only it) is water.
+        var swim = Built(CompileScene(scene, new Spyro2TerrainCompileOptions { Water = Spyro2WaterRule.Swim }, water: true), true, false);
+        var wetTris = Enumerable.Range(0, swim.Count).Where(i => swim.Triangle(i).Water).Select(i => swim.Triangle(i)).ToList();
+        Check(wetTris.Count >= 2 && wetTris.All(InPond), "compile: Spyro 2's rule: in a level with water the pond (and only it) is swimmable water");
+        var sinkRule = Built(CompileScene(scene, water: true), true, false);
+        Check(Enumerable.Range(0, sinkRule.Count).All(i => !sinkRule.Triangle(i).Water), "compile: Spyro the Dragon's rule: no swimmable water even where the level has it");
+        // A level with sinking, deadly sinking and burning ground: water sinks, deadly water sinks deadly, lava burns.
+        var kinded = Built(CompileScene(scene, grounds: true), false, true);
+        int KindAt(float x, float y) { for (int i = 0; i < kinded.Count; i++) { var (a, b, c, _) = kinded.Triangle(i); float d = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y); if (d == 0) continue; float u = ((b.Y - c.Y) * (x - c.X) + (c.X - b.X) * (y - c.Y)) / d, v = ((c.Y - a.Y) * (x - c.X) + (a.X - c.X) * (y - c.Y)) / d; if (u >= 0 && v >= 0 && u + v <= 1) return kinded.KindByte(i) & 0x3F; } return -1; }
+        Check(KindAt(1128, 900) == 1 && KindAt(880, 1080) == 3 && KindAt(880, 1280) == 2 && KindAt(1320, 1320) == 0x3F, "compile: water -> sinking (1), lava -> burning (3), deadly water -> deadly sinking (2), floor plain");
+        Check(kinded.Kinds.Length > 0 && Enumerable.Range(kinded.Kinds.Length, kinded.Count - kinded.Kinds.Length).All(i => kinded.KindByte(i) == Spyro2Collision.NoKind), "compile: triangles with a kind come first");
+        Refused(() => CompileScene(scene, new Spyro2TerrainCompileOptions { PlainGroundForMissingKinds = false }), "has no sinking or burning ground", "compile: liquids refused where the level cannot have them, when asked");
         // Block 2: the tree decodes; from the start the floor's sectors are drawn.
         var drawn = Spyro2Visibility.DrawnFrom(Spyro2Visibility.Decode(ground.Drawing.AsSpan(4)), new(1320, 1320, 520));
         Check(drawn.Count >= 1 && Enumerable.Range(0, file.Sectors.Count).Where(s => file.Sectors[s].CentreX < 2000).All(drawn.Contains), "compile: from the start the floor's sectors are drawn");
@@ -233,7 +244,10 @@ internal static class Free
         int shift = newSubs[2].Offset - subs[2].Offset;
         Check(shift >= 0 && shift % 0x800 == 0 && newSubs[3].Offset - subs[3].Offset == shift, "write: later sub-files move by whole sectors");
         Check(w.Entry.AsSpan(newSubs[2].Offset, subs[2].Size).SequenceEqual(entry.AsSpan(subs[2].Offset, subs[2].Size)) &&
-              w.Entry.AsSpan(newSubs[3].Offset, subs[3].Size).SequenceEqual(entry.AsSpan(subs[3].Offset, subs[3].Size)), "write: models and objects kept byte for byte");
+              w.Entry.AsSpan(newSubs[3].Offset + 0x2C + 40, subs[3].Size - 0x2C - 40).SequenceEqual(entry.AsSpan(subs[3].Offset + 0x2C + 40, subs[3].Size - 0x2C - 40)), "write: models and objects kept byte for byte");
+        int block2 = newSubs[3].Offset + 0x2C + 8 * 2;
+        Check(BinaryPrimitives.ReadInt32LittleEndian(entry.AsSpan(subs[3].Offset + 0x2C + 16 + 4)) == 1 && BinaryPrimitives.ReadInt32LittleEndian(w.Entry.AsSpan(block2 + 4)) == 0 &&
+              BinaryPrimitives.ReadInt32LittleEndian(w.Entry.AsSpan(block2)) == 20, "write: the old ground's sector animations stopped (block 2's count 1 -> 0, its size kept)");
         Check(BinaryPrimitives.ReadInt32LittleEndian(w.Entry.AsSpan(Spyro2Models.RegistrationOffsets)) == BinaryPrimitives.ReadInt32LittleEndian(entry.AsSpan(Spyro2Models.RegistrationOffsets)) + shift,
             "write: the model registrations move with sub-file 2");
         var data = Spyro2LevelData.Parse(Level, w.Entry);
@@ -298,7 +312,7 @@ internal static class Synthetic
 
     public static byte[] Terrain(byte[] entry) { var s = Spyro2LevelData.Subfile(entry, "x")[1]; return entry.AsSpan(s.Offset, s.Size).ToArray(); }
 
-    public static byte[] Entry(bool water = false)
+    public static byte[] Entry(bool water = false, bool grounds = false)
     {
         // Two textures; texture memory painted so texture 0 is green and texture 1 grey (their pictures' averages).
         var textures = new W().I(2);
@@ -315,7 +329,8 @@ internal static class Synthetic
         s.B(0, 1, 2, 3).B(0, 0, 0, 0).U(0).B(0, 0).H(0);
         s.B(1, 0, 4, 5).B(0, 0, 0, 0).U(0).B(1, 0).H(0);
         var sectors = new W().I(4).I(1).I(12).B(s.Bytes);
-        var kinds = new W().I(1).I(8).I(8);
+        // Kinds: type 8; with grounds also sinking (0; 0, 0), deadly sinking (0; 1, 0) and burning (1; 0).
+        var kinds = grounds ? new W().I(4).I(20, 24, 36, 48).I(8).I(0, 0, 0).I(0, 1, 0).I(1, 0) : new W().I(1).I(8).I(8);
         // Collision: the floor (two triangles), with water a pond of two flat water triangles (100,000+ square units).
         List<(Vector3f A, Vector3f B, Vector3f C, bool Water)> floor = [(new(1000, 1000, 500), new(1200, 1200, 500), new(1200, 1000, 500), false), (new(1000, 1000, 500), new(1000, 1200, 500), new(1200, 1200, 500), false)];
         if (water)
@@ -370,7 +385,8 @@ internal static class Synthetic
             .B(Block(new W().I(0x10, 0x14, 0, 0x0080C0C0, 0, 0).Bytes)).I(0x100, 0x100, 0x500).B(Block(col.Bytes)).B(Block(sky.Bytes)).I(0x0A0B0C0D);
         // Sub-file 3: the start, blocks 0-7 empty, block 8 five objects, blocks 9 and 10 empty, no fix-ups.
         var logic = new W().I(1100 * 16, 1100 * 16, 530 * 16).B(0, 0, 64, 0).Pad(0x2C - 16);
-        for (int b = 0; b < 8; b++) logic.I(8, 0);
+        // Blocks 0-7: block 2 animates sector 0 (one record: length 12, count 1, offset, record with the sector at +4).
+        for (int b = 0; b < 8; b++) { if (b == 2) logic.I(20, 1, 8, 0, 0); else logic.I(8, 0); }
         var objects = new W().I(5);
         foreach (var (cls, x, y, z, gems) in new[] { (1, 1320, 1320, 510, 5), (1, 1300, 3000, 300, 2), (300, 7100, 7000, 300, 255), (77, 1100, 1100, 600, 255), (3, 1100, 1100, 530, 255) })
         {
