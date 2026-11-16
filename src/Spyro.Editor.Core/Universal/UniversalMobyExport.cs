@@ -40,9 +40,25 @@ public sealed class UniversalSourceLibrary
     public NativePlayerAnimationSource PlayerAnimations() => _playerAnimations ??=
         NativePlayerAnimationSource.CaptureAsync(ImagePath).GetAwaiter().GetResult();
 
+    private readonly List<Func<string, (LevelDefinition, UniversalLevelData, UniversalOverlay)?>> _extraSources = [];
+
+    /// <summary>Adds sources that are not the disc's own levels (another game's objects rebuilt over a USA donor level,
+    /// Spyro2ToSpyro1.Spyro2IntoSpyro1): asked, in order, for keys the level catalog does not hold.</summary>
+    public void AddSources(Func<string, (LevelDefinition Level, UniversalLevelData Data, UniversalOverlay Overlay)?> resolve)
+    {
+        lock (_extraSources) _extraSources.Add(resolve);
+    }
+
     public (LevelDefinition Level, UniversalLevelData Data, UniversalOverlay Overlay) Get(string key)
     {
         if (_cache.TryGetValue(key, out var hit)) return hit;
+        if (_catalog.FindByKey(key) == null)
+        {
+            Func<string, (LevelDefinition, UniversalLevelData, UniversalOverlay)?>[] extra;
+            lock (_extraSources) extra = [.. _extraSources];
+            foreach (var resolve in extra)
+                if (resolve(key) is { } made) return _cache[key] = made;
+        }
         var level = _catalog.FindByKey(key) ?? throw new InvalidDataException($"Unknown source level '{key}'.");
         var data = new UniversalLevelData(_disc.EntryBytes(level.SourceWadEntry));
         var overlay = new UniversalOverlay(_disc.EntryBytes(level.SourceWadEntry - 1), UniversalExeBindings.Read(_disc.Exe, level.LevelId));
