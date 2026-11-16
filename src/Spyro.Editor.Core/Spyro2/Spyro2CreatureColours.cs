@@ -19,15 +19,21 @@ public sealed record Spyro2CreatureKind(int Class, string Name, Spyro2ClassCateg
 /// a thing with no colour to speak of has every colour that is neither black nor white. Each takes the chosen hue, its
 /// shade kept: the part's average lightness becomes the chosen colour's, every colour scaled towards black or white with
 /// it, and its saturation difference from the average kept.</item>
+/// <item>Each palette is a stack of <see cref="FadeRows"/> rows: the palette, then the same colours faded step by step
+/// towards the level's fog colour, which the game draws with as the thing gets further away (it adds whole rows to the
+/// CLUT word, up to seven: a palette whose stack runs past the bottom of texture memory overflows that addition and stops
+/// the game). Every row is recoloured, each keeping its own light and fade.</item>
 /// <item>Its palettes are not changed where they are: other things may read them too (another kind, the ground, the
-/// game's own effects). Recoloured copies go into texture memory the level leaves empty and unread (as pictures of
-/// objects brought from other levels do, <see cref="Spyro2TextureSpace"/>) and the kind's faces are aimed at them. Its
-/// colour tables are its own and are recoloured in place.</item>
+/// game's own effects). Recoloured copies of the whole stack go into texture memory the level leaves empty and unread (as
+/// pictures of objects brought from other levels do, <see cref="Spyro2TextureSpace"/>) and the kind's faces are aimed at
+/// them. Its colour tables are its own and are recoloured in place.</item>
 /// </list>
 /// Gems keep their colours (a gem's colour is its value). Refusals are <see cref="InvalidDataException"/>s in words.</summary>
 public static class Spyro2CreatureColours
 {
     private const double Band = 0.14;           // of the hue circle, either side of the kind's hue
+    /// <summary>Rows in a palette's stack: the palette and its faded copies under it (seen in every level's models).</summary>
+    public const int FadeRows = Spyro2TextureSpace.PaletteRows;
     public const int MinimumWeight = 6;
     /// <summary>Spyro's own palettes (rows 257-262 at x 960-1023, the level's half as x 448-511).</summary>
     private static bool IsSpyros(int x, int y) => y is >= Spyro2SpyroColours.FirstRow and < Spyro2SpyroColours.FirstRow + Spyro2SpyroColours.Rows && x >= Spyro2SpyroColours.PaletteX - 512;
@@ -266,23 +272,27 @@ public static class Spyro2CreatureColours
                 var (r, g, b) = New(s);
                 result[s.At] = (byte)Math.Round(r * 255); result[s.At + 1] = (byte)Math.Round(g * 255); result[s.At + 2] = (byte)Math.Round(b * 255);
             }
-            // Palettes: a recoloured copy each, the kind's faces aimed at it.
+            // Palettes: a recoloured copy of each stack, the kind's faces aimed at it.
             foreach (var group in own.Where(s => s.Palette).GroupBy(s => s.Clut))
             {
-                int clut = group.Key, from = PaletteOffset(clut);
-                byte[] palette = memory.AsSpan(from, 32).ToArray();
-                foreach (var s in group)
-                {
-                    var (r, g, b) = New(s);
-                    int word = (int)Math.Round(r * 31) | (int)Math.Round(g * 31) << 5 | (int)Math.Round(b * 31) << 10;
-                    int i = (s.At - vram - from) / 2;
-                    ushort old = BinaryPrimitives.ReadUInt16LittleEndian(palette.AsSpan(2 * i));
-                    BinaryPrimitives.WriteUInt16LittleEndian(palette.AsSpan(2 * i), (ushort)((word == 0 ? 1 << 10 : word) | old & 0x8000));
-                }
-                var spot = space.Find(16, 1, 512, 16)
+                int clut = group.Key, from = PaletteOffset(clut), top = clut >> 6 & 0x1FF;
+                int rows = Math.Min(FadeRows, Spyro2TextureSpace.Side - top);
+                byte[] stack = new byte[32 * FadeRows];
+                for (int k = 0; k < rows; k++) memory.AsSpan(from + k * Spyro2TextureSpace.Side * 2, 32).CopyTo(stack.AsSpan(32 * k));
+                var mineIndexes = group.Select(s => (s.At - vram - from) / 2).ToHashSet();
+                for (int k = 0; k < rows; k++)
+                    foreach (int i in mineIndexes)
+                    {
+                        ushort old = BinaryPrimitives.ReadUInt16LittleEndian(stack.AsSpan(32 * k + 2 * i));
+                        if ((old & 0x7FFF) == 0) continue;   // see-through stays see-through
+                        var (r, g, b) = New(new Sample(0, true, clut, (old & 31) / 31.0, (old >> 5 & 31) / 31.0, (old >> 10 & 31) / 31.0, 0));
+                        int word = (int)Math.Round(r * 31) | (int)Math.Round(g * 31) << 5 | (int)Math.Round(b * 31) << 10;
+                        BinaryPrimitives.WriteUInt16LittleEndian(stack.AsSpan(32 * k + 2 * i), (ushort)((word == 0 ? 1 << 10 : word) | old & 0x8000));
+                    }
+                var spot = space.Find(16, FadeRows, 512, 16)
                     ?? throw new InvalidDataException($"{name} has no empty texture memory left for {Possessive(kind.Name)} new colours. Give fewer of its kinds a colour.");
-                palette.CopyTo(memory.AsSpan((spot.Y * Spyro2TextureSpace.Side + spot.X) * 2));
-                space.Mark(spot.X, spot.Y, spot.X + 15, spot.Y);
+                for (int k = 0; k < FadeRows; k++) stack.AsSpan(32 * k, 32).CopyTo(memory.AsSpan(((spot.Y + k) * Spyro2TextureSpace.Side + spot.X) * 2));
+                space.Mark(spot.X, spot.Y, spot.X + 15, spot.Y + FadeRows - 1);
                 ushort copy = (ushort)(((spot.X + 512) / 16 & 0x3F) | spot.Y << 6);
                 foreach (var m in mine)
                     foreach (int field in Faces(entry, m).Fields)

@@ -305,15 +305,17 @@ public static class Spyro2ObjectImport
             {
                 var f0 = group.First();
                 if (f0.ClutX < 0) throw new InvalidDataException($"{what} can't be brought into {dest}: its colours lie in the half of texture memory the game shares, which the editor does not copy.");
+                // The palette with its stack of faded rows (Spyro2TextureSpace.PaletteRows), all of it.
                 (int X, int Y) spot;
-                if (Same(space, avram, f0.ClutX, f0.ClutY, f0.ClutWidth, 1)) spot = (f0.ClutX, f0.ClutY);
+                int rows = Math.Min(Spyro2TextureSpace.PaletteRows, Spyro2TextureSpace.Side - f0.ClutY);
+                if (Same(space, avram, f0.ClutX, f0.ClutY, f0.ClutWidth, rows)) spot = (f0.ClutX, f0.ClutY);
                 else if (space.FindPalette(avram, f0.ClutX, f0.ClutY, f0.ClutWidth) is { } shared) spot = shared;
                 else
                 {
-                    var found = space.Find(f0.ClutWidth, 1, 512, 16);
+                    var found = space.Find(f0.ClutWidth, Spyro2TextureSpace.PaletteRows, 512, 16);
                     if (found is null) throw new InvalidDataException($"{what} can't be brought into {dest}: {dest}'s texture memory has no room left for its colours.");
                     spot = found.Value;
-                    space.Copy(avram, f0.ClutX, f0.ClutY, spot.X, spot.Y, f0.ClutWidth, 1);
+                    space.Copy(avram, f0.ClutX, f0.ClutY, spot.X, spot.Y, f0.ClutWidth, rows);
                     palettes++;
                 }
                 int clut = ((spot.X + 512) / 16 & 0x3F) | (spot.Y << 6);

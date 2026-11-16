@@ -423,7 +423,7 @@ internal static class Spyro2TabUiCases
                     Check(fresh != null && fresh.Faces > 500 && shownFaces != releaseFaces && shownFaces >= fresh.Faces * 0.9, $"Random Level Here gives Glimmer a new ground, shown in the view ({releaseFaces} → {shownFaces} faces, {fresh?.Faces} compiled).");
                     tabs.SelectedIndex = 0; Pump();
                     Check(window.GetLogicalDescendants().OfType<Button>().Any(b => b.Name == "Spyro2PutBackGround"), "The Ground tab says the level has a new ground and offers its own back.");
-                    if (shots != null) Snapshot(window, Path.Combine(shots, "spyro2-new-ground.png"));
+                    if (shots != null) { Snapshot(window, Path.Combine(shots, "spyro2-new-ground.png")); File.WriteAllText(Path.Combine(shots, "spyro2-new-ground-edits.json"), window.Spyro2EditsForTesting.ToJson()); }
                     var freshBuild = window.CreateSpyro2BinAsync(); Wait(() => freshBuild.IsCompleted, 900);
                     Console.WriteLine("built with a new ground: " + Find<TextBlock>(window, "Spyro2Status").Text);
                     string freshBin = Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin");

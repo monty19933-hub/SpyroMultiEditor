@@ -159,6 +159,11 @@ public sealed class Spyro2SoundTable
 public sealed class Spyro2TextureSpace
 {
     public const int Side = 512;
+    /// <summary>A model's palette is a stack of this many rows: the palette, then the same colours faded step by step
+    /// towards the level's fog colour, which the game draws with as the object gets further away (it adds whole rows to
+    /// the CLUT word, up to seven). A palette copied elsewhere takes its stack along, and one whose stack would run past
+    /// the bottom of texture memory overflows the game's addition and stops it.</summary>
+    public const int PaletteRows = 8;
     private readonly bool[] _used = new bool[Side * Side];
     private readonly byte[] _vram;
 
@@ -196,7 +201,7 @@ public sealed class Spyro2TextureSpace
     {
         int div = f.TexelsPerHalfword;
         if (f.PageX >= 0) Mark(f.PageX + f.U.Min() / div, f.PageY + f.V.Min(), f.PageX + f.U.Max() / div, f.PageY + f.V.Max());
-        if (f.Depth != 16 && f.ClutX >= 0) Mark(f.ClutX, f.ClutY, f.ClutX + f.ClutWidth - 1, f.ClutY);
+        if (f.Depth != 16 && f.ClutX >= 0) Mark(f.ClutX, f.ClutY, f.ClutX + f.ClutWidth - 1, f.ClutY + PaletteRows - 1);
     }
 
     /// <summary>Marks a terrain texture's six pictures.</summary>
@@ -237,14 +242,21 @@ public sealed class Spyro2TextureSpace
         Mark(dx, dy, dx + w - 1, dy + h - 1);
     }
 
-    /// <summary>A palette of <paramref name="width"/> colours equal to the source's, already in this texture memory
-    /// (x a multiple of 16), or null.</summary>
+    /// <summary>A palette of <paramref name="width"/> colours equal to the source's, with its whole stack of faded rows
+    /// (<see cref="PaletteRows"/>), already in this texture memory (x a multiple of 16), or null.</summary>
     public (int X, int Y)? FindPalette(byte[] source, int sx, int sy, int width)
     {
-        var want = source.AsSpan((sy * Side + sx) * 2, width * 2);
+        int rows = Math.Min(PaletteRows, Side - sy);
+        bool Equal(int x, int y)
+        {
+            if (y + rows > Side) return false;
+            for (int k = 0; k < rows; k++)
+                if (!_vram.AsSpan(((y + k) * Side + x) * 2, width * 2).SequenceEqual(source.AsSpan(((sy + k) * Side + sx) * 2, width * 2))) return false;
+            return true;
+        }
         for (int y = 0; y < Side; y++)
             for (int x = 0; x + width <= Side; x += 16)
-                if (_vram.AsSpan((y * Side + x) * 2, width * 2).SequenceEqual(want)) return (x, y);
+                if (Equal(x, y)) return (x, y);
         return null;
     }
 }

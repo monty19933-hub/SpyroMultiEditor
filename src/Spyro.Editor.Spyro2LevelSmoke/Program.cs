@@ -7,6 +7,8 @@ using Spyro.Editor.Core.Spyro2;
 static int Fail(string message) { Console.WriteLine("FAILED: " + message); return 1; }
 
 if (args.Length == 1 && args[0] == "--source-free") return SourceFree.Run();
+if (args.Length == 4 && args[0] == "--sizes") return SizeProbe.Run(args[1], args[2], int.Parse(args[3]));
+if (args.Length == 4 && args[0] == "--palette-stack") return PaletteStackProbe.Run(args[1], int.Parse(args[2]), Convert.ToInt32(args[3], 16));
 if (args.Length == 3 && args[0] == "--colour-probe") return ColourProbe.Run(args[1], int.Parse(args[2]));
 if (args.Length == 4 && args[0] == "--record") return RecordProbe.Run(args[1], int.Parse(args[2]), int.Parse(args[3]));
 if (args.Length is 2 or 3 && args[0] == "--disc") return DiscBacked.Run(args[1], args.Length == 3 ? args[2] : null);
