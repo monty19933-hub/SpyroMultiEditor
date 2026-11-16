@@ -15,7 +15,7 @@ internal static partial class NewLevelBuildCases
 {
     /// <summary>The editor's own command (Create › New Level from Spyro 2: Ripto's Rage!…) with SPYRO2_LEVEL, SPYRO2_PART,
     /// IMPORT_TARGET and SPYRO2_DISC as for spyro2-import: the disc is chosen as the window would, the command builds,
-    /// saves and fills in; its summary names Spyro 2 and the swimming places.</summary>
+    /// saves and fills in; its summary names Spyro 2 and the swimming places. SPYRO2_DRAIN=1 ticks "Drain its water".</summary>
     private static void Spyro2Menu(MainWindow window)
     {
         string name = Environment.GetEnvironmentVariable("SPYRO2_LEVEL") ?? throw new InvalidOperationException("Set SPYRO2_LEVEL (a Spyro 2 level name).");
@@ -28,7 +28,8 @@ internal static partial class NewLevelBuildCases
         var level = Spyro2Levels.Find(name);
         Spyro2DiscLocator.Configure(Workspace(window), disc);
         Load(window, key);
-        window.Spyro2LevelChoiceForTesting = () => new(level, part, false, Environment.GetEnvironmentVariable("SPYRO2_FILL") != "0");
+        window.Spyro2LevelChoiceForTesting = () => new(level, part, false, Environment.GetEnvironmentVariable("SPYRO2_FILL") != "0",
+            Drain: Environment.GetEnvironmentVariable("SPYRO2_DRAIN") == "1");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var task = (Task)Invoke(window, "NewLevelFromSpyro2Async")!;
         string last = "";
@@ -43,7 +44,9 @@ internal static partial class NewLevelBuildCases
         var saved = SceneDocument.Read(SceneDocument.PathForTarget(Workspace(window).RootPath, key));
         if (saved.Surfaces.Count != scene.Surfaces.Count || saved.Surfaces.Count < 500 || saved.SourceGame != "Spyro 2")
             throw new InvalidOperationException($"The command did not save the imported level ({saved.Name}, {saved.Surfaces.Count} faces, from {saved.SourceGame}).");
-        Console.WriteLine($"saved {key} as {saved.Name}: {saved.Surfaces.Count} faces, {saved.Objects.Count} objects, from {saved.SourceGame}");
+        int swim = saved.Surfaces.Count(s => s.Kind == AuthoredSurfaceKind.SwimWater) + (saved.CollisionFaces?.Count(f => f.Kind == AuthoredSurfaceKind.SwimWater) ?? 0);
+        Console.WriteLine($"saved {key} as {saved.Name}: {saved.Surfaces.Count} faces, {saved.Objects.Count} objects, from {saved.SourceGame}, {swim} swim-water faces, swims: {Spyro.Editor.Core.Exporting.NativeSwimming.Applies(saved)}");
+        if (Environment.GetEnvironmentVariable("SPYRO2_DRAIN") == "1" && swim != 0) throw new InvalidOperationException("Drain its water left swim water in the level.");
         Console.WriteLine("status: " + Status(window));
         Console.WriteLine("NEW_LEVEL_SPYRO2_MENU_OK");
     }

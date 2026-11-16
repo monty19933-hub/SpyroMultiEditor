@@ -319,7 +319,7 @@ CORE_CASES = (
     # Swimming for levels made for Spyro 2 or Year of the Dragon (NativeSwimming): the swim-water kind, which levels swim,
     # the swim floors Create BIN compiles (off: the water that costs a life, byte for byte), the importer's marking, the
     # controller's code; --source adds it to every ground level of the USA game (only two binding words change each).
-    ("SwimmingSmoke", "SWIM_FREE_OK checks=80"),
+    ("SwimmingSmoke", "SWIM_FREE_OK checks=83"),
     # Spyro's colours (Game Settings): the saved colours, the recolour (parts, shading, transparency, the mouth) and Create
     # BIN's scope; --source recolours the USA game's WAD: 35 levels, the title screen and 3 cutscenes change only in
     # Spyro's palettes, other objects' copies stay, applying again changes nothing, the whole-WAD form matches.
