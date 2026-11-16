@@ -33,6 +33,10 @@ internal static partial class NewLevelBuildCases
         try
         {
             WaitIdle(window);
+            // A folder without the level catalog isn't a project: the editor then opens another workspace (the source
+            // folder when run from it), and a step would change that one.
+            if (!string.Equals(Path.GetFullPath(Workspace(window).RootPath).TrimEnd('/'), project.TrimEnd('/'), StringComparison.Ordinal))
+                throw new InvalidOperationException($"{project} is not a project (no support/spyro-level-catalog.json): the editor opened {Workspace(window).RootPath}.");
             switch (step)
             {
                 case "survey": Survey(window, outDir); break;

@@ -69,6 +69,7 @@ internal static partial class NewLevelBuildCases
             case "yotd-import": YearOfTheDragonImport(window); return true;
             case "yotd-menu": YearOfTheDragonMenu(window); return true;
             case "spyro2-import": Spyro2Import(window, outDir); return true;
+            case "spyro2-menu": Spyro2Menu(window); return true;
             case "crash-import": CrashImport(window, outDir); return true;
             case "starter-ground": StarterGround(window, outDir); return true;
             case "retail-ground": RetailGround(window, outDir); return true;

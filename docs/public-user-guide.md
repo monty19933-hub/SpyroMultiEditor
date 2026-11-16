@@ -37,7 +37,8 @@ is still there and works the same; only where it lives has changed.
   want (a doorway, the music, a random level, Stone Hill) and press Enter. It
   finds every menu command, every card of every tab and every level.
 - **Create ▾** makes something new: **New Level…**, **Random Level…**, **Random
-  Homeworld…**, **New World…** and **New Level from Spyro: Year of the Dragon…**.
+  Homeworld…**, **New World…**, **New Level from Spyro: Year of the Dragon…** and
+  **New Level from Spyro 2: Ripto's Rage!…**.
 - **Save** and **Create BIN** come next, then a badge that gives the export check
   in a few words; click it for the full check.
 - **☰** holds the project and the editor: **Open Game…**, **Save Level**, **Open
@@ -872,7 +873,10 @@ objects and enemies yourself.
   the foot of the edges. Where the look's ground is sand, stone or metal (Dry
   Canyon, Peace Keepers, Cliff Town, Twilight Harbor, Tree Tops' decks), rock
   spires and boulders stand instead. Spyro can walk into a tree's boughs but not
-  through its trunk.
+  through its trunk. The trees take the game's own shapes (Stone Hill's bushy
+  trees; tiered pines where the look is snowy; round crowns on bent trunks in
+  bogs and at dusk), each leaning and tinted a little differently, in the game's
+  own leaf, needle and bark pictures, lit a little brighter than the ground.
 - **With parts of the real level:** with your project's levels loaded, about
   half of all random levels have a part of the level they look like standing in
   them, whole, in a room of its own and joined to its ground (every level but
@@ -1132,6 +1136,19 @@ where its level begins. Lava and acid can be deadly as in that game; deep water 
 a life, because Spyro can't swim here. Its sky's shapes are not converted: the level
 gets a plain sky colour, or borrow a Spyro sky with the skybox in the level's own
 settings on the Look tab.
+
+**Create → New Level from Spyro 2: Ripto's Rage!…** does the same with a level of
+your Spyro 2 (USA) disc (choose the disc in the window if the editor doesn't know it
+yet). Spyro starts on the landing pad where that level begins. The biggest Spyro 2
+levels don't fit one level of this game whole: the window then asks for **the half
+where it begins** or **the rest of it**, and you can build the other half in another
+place. Lava and acid burn and throw Spyro back as in Spyro 2 unless you tick
+**deadly at once**.
+
+A level from Spyro 2 or Year of the Dragon keeps Spyro the Dragon's rule here: Spyro
+can't swim. Deep water costs a life, the places only swimming reaches in the other
+game are listed when the level is built (Swimming: …), and Fill In never puts
+anything there.
 
 Crash Bandicoot: Warped's boxes, enemies and songs are still offered in Add Object and
 the Look tab's Music; building whole Crash levels is not offered for now.

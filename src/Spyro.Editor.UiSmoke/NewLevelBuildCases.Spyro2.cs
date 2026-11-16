@@ -13,6 +13,41 @@ using Spyro.Editor.Core.Spyro2;
 /// added objects) into the output folder for the emulator scripts.</summary>
 internal static partial class NewLevelBuildCases
 {
+    /// <summary>The editor's own command (Create › New Level from Spyro 2: Ripto's Rage!…) with SPYRO2_LEVEL, SPYRO2_PART,
+    /// IMPORT_TARGET and SPYRO2_DISC as for spyro2-import: the disc is chosen as the window would, the command builds,
+    /// saves and fills in; its summary names Spyro 2 and the swimming places.</summary>
+    private static void Spyro2Menu(MainWindow window)
+    {
+        string name = Environment.GetEnvironmentVariable("SPYRO2_LEVEL") ?? throw new InvalidOperationException("Set SPYRO2_LEVEL (a Spyro 2 level name).");
+        string key = Environment.GetEnvironmentVariable("IMPORT_TARGET") ?? throw new InvalidOperationException("Set IMPORT_TARGET (the Spyro the Dragon level to replace).");
+        string disc = Environment.GetEnvironmentVariable("SPYRO2_DISC") ?? throw new InvalidOperationException("Set SPYRO2_DISC (the Spyro 2 disc image).");
+        var part = (Environment.GetEnvironmentVariable("SPYRO2_PART") ?? "whole").ToLowerInvariant() switch
+        {
+            "start" => Spyro2LevelPart.StartHalf, "other" => Spyro2LevelPart.OtherHalf, _ => Spyro2LevelPart.Whole,
+        };
+        var level = Spyro2Levels.Find(name);
+        Spyro2DiscLocator.Configure(Workspace(window), disc);
+        Load(window, key);
+        window.Spyro2LevelChoiceForTesting = () => new(level, part, false, Environment.GetEnvironmentVariable("SPYRO2_FILL") != "0");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var task = (Task)Invoke(window, "NewLevelFromSpyro2Async")!;
+        string last = "";
+        Wait(() =>
+        {
+            string now = Status(window);
+            if (now != last) { Console.WriteLine($"  [{clock.Elapsed.TotalSeconds,4:0}s] {now}"); last = now; }
+            return task.IsCompleted;
+        }, "New Level from Spyro 2", 1800);
+        if (task.IsFaulted) throw task.Exception!.InnerException!;
+        var scene = window.FreshSceneForTesting ?? throw new InvalidOperationException("No built level after the command: " + Status(window));
+        var saved = SceneDocument.Read(SceneDocument.PathForTarget(Workspace(window).RootPath, key));
+        if (saved.Surfaces.Count != scene.Surfaces.Count || saved.Surfaces.Count < 500 || saved.SourceGame != "Spyro 2")
+            throw new InvalidOperationException($"The command did not save the imported level ({saved.Name}, {saved.Surfaces.Count} faces, from {saved.SourceGame}).");
+        Console.WriteLine($"saved {key} as {saved.Name}: {saved.Surfaces.Count} faces, {saved.Objects.Count} objects, from {saved.SourceGame}");
+        Console.WriteLine("status: " + Status(window));
+        Console.WriteLine("NEW_LEVEL_SPYRO2_MENU_OK");
+    }
+
     private static void Spyro2Import(MainWindow window, string outDir)
     {
         string name = Environment.GetEnvironmentVariable("SPYRO2_LEVEL") ?? throw new InvalidOperationException("Set SPYRO2_LEVEL (a Spyro 2 level name).");

@@ -141,8 +141,10 @@ public sealed partial class MainWindow
         var liquids=r.GroundKinds.Where(k=>k.Key is not ("solid" or "other")).Select(k=>$"{k.Value} {k.Key}").ToList();
         if(liquids.Count>0)lines.Add("Special ground: "+string.Join(", ",liquids)+".");
         lines.Add(r.SpawnSource.Contains("start",StringComparison.OrdinalIgnoreCase)
-            ?"Spyro starts where Year of the Dragon's level begins."
+            ?$"Spyro starts where {r.Game}'s level begins."
             :"Spyro starts on open ground near the middle of the level; move the start marker if you like.");
+        // Spyro the Dragon can't swim: what only swimming reaches in the other game's level.
+        lines.AddRange(r.Swimming.Select(w=>"Swimming: "+w));
         lines.AddRange(r.Warnings.Select(w=>"Note: "+w));
         return string.Join("\n",lines);
     }
@@ -205,7 +207,7 @@ public sealed partial class MainWindow
 
     private async Task ShowOtherGameLevelReadyAsync(string name,string slotName,string summary,bool filled)
     {
-        if(OtherGameLevelChoiceForTesting!=null)return;
+        if(OtherGameLevelChoiceForTesting!=null||Spyro2LevelChoiceForTesting!=null)return;
         var content=new StackPanel{Margin=new Thickness(22),Spacing=12};
         content.Children.Add(new TextBlock{Text=$"{name} is ready to build on",FontSize=20,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap});
         content.Children.Add(new TextBlock{Name="OtherGameLevelSummary",TextWrapping=TextWrapping.Wrap,Text=summary});

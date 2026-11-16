@@ -33,6 +33,7 @@ public sealed partial class MainWindow
         new("Random Homeworld…", RandomHomeworldAsync),
         new("New World…", NewWorldAsync),
         new("New Level from Spyro: Year of the Dragon…", NewLevelFromYearOfTheDragonAsync),
+        new("New Level from Spyro 2: Ripto's Rage!…", NewLevelFromSpyro2Async),
     ];
 
     /// <summary>☰: the project and the editor: open, save, start over or restore, checks, updates, help.</summary>
