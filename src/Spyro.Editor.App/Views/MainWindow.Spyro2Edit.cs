@@ -175,7 +175,12 @@ public partial class MainWindow
         else if (row.ImportId is int brought) edits.Imported!.Move(brought, to);
         else if (row.Spyro1Id is int fromSpyro1) edits.FromSpyro1!.Move(fromSpyro1, to);
         else if (row.AddedId is int id) edits.MoveAdded(id, to);
-        else edits.Move(row.Index, to);
+        else
+        {
+            edits.Move(row.Index, to);
+            // A creature keeps its home and path in its own data: they move with it, or it runs back to the old ones.
+            if (row.Kind is "enemy" or "fodder" or "character") edits.Change(row.Index).PlacesFollow = true;
+        }
         int at = _spyro2Rows.IndexOf(row);
         _spyro2Rows[at] = row with { Position = to };
         _spyro2Viewport.InvalidateVisual();

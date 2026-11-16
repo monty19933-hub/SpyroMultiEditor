@@ -104,6 +104,47 @@ internal static class MemoryModeUiCases
                 "a damaged Hover choice is shown unticked, left as it was, and stops Create BIN");
             Check(!NativeHover.Enabled, "no export is running, so no hover scope is left open");
             File.Delete(hoverFile);
+
+            // Spyro's look (Spyro 2's Spyro), the card after Hover: the game's own Spyro by default with nothing saved,
+            // saved as soon as it is chosen, removed when the game's own is chosen again; without a Spyro 2 disc it says so
+            // and Create BIN stops in the same words; a damaged choice stops Create BIN.
+            var lw = Measure();
+            string lookFile = SpyroLookSettings.PathFor(root);
+            RadioButton own = Find<RadioButton>(lw, "SpyroLookOwn"), s2 = Find<RadioButton>(lw, "SpyroLookSpyro2");
+            Check(Find<Control>(lw, "SpyroLookSection").Parent == Find<Control>(lw, "HoverSection").Parent && own.IsChecked == true && s2.IsChecked == false && !File.Exists(lookFile),
+                "Spyro's look is a card beside Hover, the game's own Spyro by default with nothing saved");
+            s2.IsChecked = true; Pump();
+            Check(SpyroLookSettings.Load(root) == SpyroLook.Spyro2 && own.IsChecked == false && Status(lw).StartsWith("Spyro's look is Spyro 2's Spyro", StringComparison.Ordinal),
+                "choosing Spyro 2's Spyro saves it at once: " + Status(lw));
+            Check(Find<RadioButton>(Measure(), "SpyroLookSpyro2").IsChecked == true, "a reopened editor shows Spyro 2's Spyro chosen");
+            var useLook = typeof(MainWindow).GetMethod("UseProjectSpyroLook", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            string lookSummary = Find<TextBlock>(lw, "SpyroLookSummary").Text ?? "";
+            if (string.IsNullOrEmpty(Spyro.Editor.Core.Spyro2.Spyro2DiscLocator.Find(new Spyro.Editor.Core.Workspace.EditorWorkspace(root))))
+            {
+                bool noDisc = false;
+                try { ((IDisposable)useLook.Invoke(lw, null)!).Dispose(); }
+                catch (TargetInvocationException e) when (e.InnerException is InvalidDataException d && d.Message.Contains("Spyro 2: Ripto's Rage! (USA) disc")) { noDisc = true; }
+                Check(noDisc && lookSummary.Contains("needs your Spyro 2"), "without a Spyro 2 disc the card says so and Create BIN stops in those words: " + lookSummary);
+            }
+            else
+            {
+                // A Spyro 2 disc near the project (found as the Spyro 2 tab finds it): Create BIN's scope takes it.
+                bool on;
+                using (useLook.Invoke(lw, null) as IDisposable) on = NativeSpyroLook.Enabled;
+                Check(on && lookSummary.StartsWith("Spyro 2's Spyro", StringComparison.Ordinal), "with a Spyro 2 disc Create BIN puts Spyro 2's Spyro in: " + lookSummary);
+            }
+            own.IsChecked = true; Pump();
+            Check(!File.Exists(lookFile) && Status(lw).StartsWith("Spyro's look is the game's own Spyro", StringComparison.Ordinal), "choosing the game's own Spyro removes the file");
+            ((IDisposable)useLook.Invoke(lw, null)!).Dispose();
+            File.WriteAllText(lookFile, "{ not json");
+            var ld = Measure();
+            bool lookStops = false;
+            try { ((IDisposable)useLook.Invoke(ld, null)!).Dispose(); }
+            catch (TargetInvocationException e) when (e.InnerException is InvalidDataException d && d.Message.Contains("Spyro's look (Game tab) could not be read")) { lookStops = true; }
+            Check(lookStops && Find<RadioButton>(ld, "SpyroLookOwn").IsChecked == false && Find<RadioButton>(ld, "SpyroLookSpyro2").IsChecked == false && File.ReadAllText(lookFile) == "{ not json",
+                "a damaged look choice shows neither, is left as it was, and stops Create BIN");
+            Check(!NativeSpyroLook.Enabled, "no export is running, so no look scope is left open");
+            File.Delete(lookFile);
             Check(File.ReadAllText(Path.Combine(root, "unrelated-project-notes.txt")) == "protected" &&
                 !Directory.EnumerateFiles(parent, "*.bin", SearchOption.AllDirectories).Any(), "no other file is touched and no game is written");
             Console.WriteLine($"MEMORY_MODE_UI_OK checks={_checks}");

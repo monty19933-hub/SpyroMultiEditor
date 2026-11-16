@@ -659,6 +659,16 @@ with only these settings, without any level edits.
   Tops, Haunted Towers and Twilight Harbor have none, so there Spyro hovers
   without flapping. In levels where Fly Anywhere is on, Spyro flies instead of
   gliding, so there is no glide to hover from.
+- **Spyro's look**: choose **Spyro 2's Spyro (from your Spyro 2 disc)** and, in
+  the games you create, Spyro 2's own Spyro, with Spyro 2's own animations,
+  takes Spyro's place while he swims (in levels from Spyro 2 and Year of the
+  Dragon) and while he hovers (his own wing flap). The rest of the time the
+  game's own Spyro shows. Spyro's colours colour him too. On a PlayStation's
+  2 MB, 14 of the game's levels have no room for him and keep the game's own
+  Spyro (Create BIN names them); the 8 MB setting gives every level room. In a
+  few levels with no picture memory to spare he has his colours painted on. It
+  needs your Spyro 2: Ripto's Rage! (USA) disc, chosen on the Spyro 2 tab, and it
+  can't go with Play as Crash. **Spyro the Dragon's own Spyro** puts him back.
 - **Fly Anywhere**: tick **Let Spyro fly in every level** and the game you
   export lets Spyro fly in every normal level the way he does in Gnasty's Loot:
   jump, then press ✕ again in the air. Steer with the direction buttons; land by

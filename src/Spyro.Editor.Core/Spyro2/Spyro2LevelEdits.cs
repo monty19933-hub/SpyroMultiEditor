@@ -18,6 +18,9 @@ public sealed class Spyro2ObjectChange
     public int? GemValue { get; set; }
     /// <summary>Taken out of the level (the record stays in place, dead, so no other object's number changes).</summary>
     public bool Removed { get; set; }
+    /// <summary>With <see cref="Position"/>: the places the object keeps in its own data (a creature's home and path,
+    /// <see cref="Spyro2ScatterPlaces"/>) move with it, so it lives at its new place (Random objects sets it).</summary>
+    public bool? PlacesFollow { get; set; }
 
     [JsonIgnore] public bool IsEmpty => Position is null && Heading is null && GemValue is null && !Removed;
 }

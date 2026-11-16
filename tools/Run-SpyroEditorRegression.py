@@ -268,6 +268,10 @@ CORE_CASES = (
     # edits file, a gem, a chest and a prop converted into a synthetic level, the host code run on a test CPU under the
     # new classes (own-class tests renamed, chained after objects from other Spyro 2 levels), refusals.
     ("Spyro2FromSpyro1Smoke", "SPYRO2_FROM_SPYRO1_FREE_OK checks=74"),
+    # Spyro 2 Random objects on a made-up level (no disc): the floor model (walk, jumps onto ledges, glides, walls, water,
+    # openness, kinds of place, doorways), creatures' homes and paths in their own data, a whole arrangement (what moves,
+    # what stays, where, the gem total, options, seed), the edits it writes and the writer moving a creature's path with it.
+    ("Spyro2ScatterSmoke", "SPYRO2_SCATTER_FREE_OK checks=143"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),
@@ -365,6 +369,7 @@ CASE_ARGUMENTS = {
     "Spyro2CompilerSmoke": ["--source-free"],
     "Spyro2IntoSpyro1Smoke": ["--source-free"],
     "Spyro2FromSpyro1Smoke": ["--source-free"],
+    "Spyro2ScatterSmoke": ["--source-free"],
     "SurfaceLayoutSmoke": ["--source-free"],
 }
 # Additional modes retain their own arguments/markers without replacing the
@@ -396,7 +401,7 @@ ADDITIONAL_CORE_CASES = (
      ["--free-flight-ui-only"]),
     ("UiSmoke", "PLAY_AS_CRASH_UI_OK checks=",
      ["--play-as-crash-ui-only"]),
-    ("UiSmoke", "MEMORY_MODE_UI_OK checks=18",
+    ("UiSmoke", "MEMORY_MODE_UI_OK checks=25",
      ["--memory-mode-ui-only"]),
     ("UiSmoke", "SPYRO_COLOURS_UI_OK checks=26",
      ["--spyro-colours-ui-only"]),

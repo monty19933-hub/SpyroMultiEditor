@@ -1,0 +1,251 @@
+using System.Buffers.Binary;
+using Spyro.Editor.Core.Primitives;
+using Spyro.Editor.Core.Spyro2;
+using static Spyro.Editor.Spyro2ScatterSmoke.Synthetic;
+
+namespace Spyro.Editor.Spyro2ScatterSmoke;
+
+/// <summary>Random objects for Spyro 2 without a disc: the floor model (walk, jumps, glides, walls, water, openness,
+/// kinds of place, doorways), a creature's places in its own data, a whole arrangement of a made-up level (what moves,
+/// what stays, where things go, the gem total, the options, the seed), the edits it writes and the level writer moving a
+/// creature's home and path with it.</summary>
+internal static class Free
+{
+    private static int _checks, _failed;
+    private static void Check(bool ok, string what)
+    {
+        _checks++;
+        if (!ok) { _failed++; Console.WriteLine("FAILED: " + what); }
+    }
+
+    private static void Refused(Action action, string contains, string what)
+    {
+        try { action(); Check(false, what + " (not refused)"); }
+        catch (Exception e) when (e is InvalidDataException or ArgumentException) { Check(e.Message.Contains(contains, StringComparison.Ordinal), $"{what}: {e.Message}"); }
+    }
+
+    public static int Run()
+    {
+        FloorModel();
+        Places();
+        Arrangements();
+        Level();
+        Console.WriteLine(_failed == 0 ? $"SPYRO2_SCATTER_FREE_OK checks={_checks}" : $"SPYRO2_SCATTER_FREE_FAILED {_failed} of {_checks}");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    // The made-up level (editor units): a floor at 300 with a pool, a ledge (+50), a plateau (+170, out of reach), a
+    // wall, an island a glide away and one too far.
+    private static readonly Vector3f Start = new(400, 400, 325.6f);
+    private static List<Tri> Ground()
+    {
+        List<Tri> t = [];
+        t.AddRange(Floor(200, 200, 1800, 2200, 300));
+        t.AddRange(Floor(1800, 600, 2200, 2200, 300));
+        t.AddRange(Floor(1800, 200, 2200, 600, 290, water: true));
+        t.AddRange(Floor(1400, 1400, 1700, 1700, 350));
+        foreach (var (x0, y0, x1, y1) in new[] { (1400f, 1400f, 1700f, 1400f), (1700f, 1400f, 1700f, 1700f), (1700f, 1700f, 1400f, 1700f), (1400f, 1700f, 1400f, 1400f) })
+            t.AddRange(Wall(x0, y0, x1, y1, 300, 350));
+        t.AddRange(Floor(250, 1850, 550, 2150, 470));
+        foreach (var (x0, y0, x1, y1) in new[] { (250f, 1850f, 550f, 1850f), (550f, 1850f, 550f, 2150f), (550f, 2150f, 250f, 2150f), (250f, 2150f, 250f, 1850f) })
+            t.AddRange(Wall(x0, y0, x1, y1, 300, 470));
+        t.AddRange(Wall(900, 200, 900, 1200, 300, 450));
+        t.AddRange(Floor(2300, 1000, 2500, 1200, 290));
+        t.AddRange(Floor(3100, 1000, 3300, 1200, 300));
+        return t;
+    }
+
+    private static Spyro2ScatterFloor.Ground G(Tri t) => t.Water ? Spyro2ScatterFloor.Ground.Water : Spyro2ScatterFloor.Ground.Plain;
+
+    private static void FloorModel()
+    {
+        var floor = new Spyro2ScatterFloor(Ground().Select(t => (t.A, t.B, t.C, G(t))));
+        var walk = floor.Walk(Start);
+        bool Reached(float x, float y, float z) => floor.Under(new(x, y, z + 2), 4, 4) is { } p && walk.ContainsKey(p);
+        Check(Reached(400, 400, 300) && Reached(1700 - 50, 300, 300) && Reached(2100, 2100, 300), "the walk covers the floor");
+        Check(Reached(1550, 1550, 350), "a ledge half a jump up is reached");
+        Check(!Reached(400, 2000, 470), "a plateau 170 up is out of reach");
+        Check(floor.Under(new(2000, 400, 292), 4, 4) is { } pool && floor.GroundAt(pool) == Spyro2ScatterFloor.Ground.Water && !walk.ContainsKey(pool), "water is not walked on");
+        Check(Reached(2400, 1100, 290), "an island a glide away is reached");
+        Check(!Reached(3200, 1100, 300), "an island too far for a glide is not");
+        // Through the wall at x 900 (y 200-1200) there is no way: from one side to the other the walk goes round its end.
+        var west = floor.Under(new(850, 600, 302), 4, 4)!.Value; var east = floor.Under(new(950, 600, 302), 4, 4)!.Value;
+        Check(walk.ContainsKey(east) && walk[east] - walk[west] > 10, $"the walk goes round a wall ({walk.GetValueOrDefault(west)} -> {walk.GetValueOrDefault(east)})");
+        Check(floor.Blocked(Spyro2ScatterFloor.CellOf(900, 600).X, Spyro2ScatterFloor.CellOf(900, 600).Y, 300), "a wall's cell is blocked");
+        Check(floor.NearestWall(new(840, 600, 300), 200) is { D: < 80 }, "the nearest wall is found");
+        Check(floor.NearestWall(new(600, 1600, 300), 200) is null, "no wall in the open");
+        Check(floor.Openness(floor.Under(new(600, 1600, 302), 4, 4)!.Value) >= 6, "the open floor is open");
+        Check(floor.Openness(floor.Under(new(880, 600, 302), 4, 4)!.Value) == 0, "beside a wall is not open");
+        var survey = floor.Survey(Start);
+        Check(survey.Spot(floor.Under(new(600, 1600, 302), 4, 4)!.Value).At == Spyro2ScatterWhere.Open, "open floor is Open");
+        Check(survey.Spot(floor.Under(new(1550, 1550, 352), 4, 4)!.Value).At == Spyro2ScatterWhere.Raised, "the ledge is Raised");
+        var byWall = survey.Spot(floor.Under(new(840, 600, 302), 4, 4)!.Value);
+        Check(byWall.At is Spyro2ScatterWhere.Wall or Spyro2ScatterWhere.Corner && byWall.Wall && byWall.OutX < -0.9f, $"beside the wall: {byWall}");
+        Check(survey.Order.All(p => floor.IsPlain(p) && floor.IsLevel(p) && survey.Reached(p)), "the places in order are plain, level and reached");
+        // Seeds: the plateau is reached from a seed on it, and counts as farther than anything from the start.
+        var seeded = floor.Survey(Start, [new Vector3f(400, 2000, 470)]);
+        var top = floor.Under(new(400, 2000, 472), 4, 4)!.Value;
+        Check(seeded.Reached(top) && seeded.Depth(top) > 0.8 && !survey.Reached(top), $"a seed's floor is reached and far along ({seeded.Reached(top)}, {seeded.Depth(top):0.00})");
+        // Doorways: a doorway's floor keeps things away.
+        var door = new Spyro2ScatterFloor(Floor(0, 0, 1000, 1000, 100).Select(t => (t.A, t.B, t.C, Spyro2ScatterFloor.Ground.Plain))
+            .Concat(Floor(400, 400, 500, 500, 101).Select(t => (t.A, t.B, t.C, Spyro2ScatterFloor.Ground.Doorway))));
+        Check(door.NearDoorway(new(300, 450, 100), 200) && !door.NearDoorway(new(900, 900, 100), 200), "near a doorway");
+    }
+
+    // A lizard's own data: a pointer, words, 65536 (not a place), its count and eight (x, y, z, 0) points.
+    private static int[] LizardData(Vector3f at)
+    {
+        List<int> w = [0, 67115008, 0, 0, -1, 0, -1, 8, 0, 65536];
+        for (int k = 0; k < 8; k++) w.AddRange([(int)((at.X + 40 * k - 140) * 16), (int)((at.Y + 30) * 16), (int)(at.Z * 16), 0]);
+        return [.. w];
+    }
+
+    private static void Places()
+    {
+        var at = new Vector3f(1100, 1000, 300);
+        int[] words = LizardData(at);
+        byte[] bytes = new byte[words.Length * 4];
+        for (int k = 0; k < words.Length; k++) BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4 * k), words[k]);
+        var home = ((int)(at.X * 16), (int)(at.Y * 16), (int)(at.Z * 16));
+        var found = Spyro2ScatterPlaces.Find(bytes, 0, bytes.Length, k => k == 0, home);
+        Check(found.Count == 8 && found[0] == 40 && found.All(k => (k - 40) % 16 == 0), $"a lizard's eight points are its places ({string.Join(",", found)})");
+        var ladybird = new int[] { home.Item1, home.Item2, home.Item3, -1, 0, 0, 0, 0, 0, -1 };
+        byte[] lb = new byte[ladybird.Length * 4];
+        for (int k = 0; k < ladybird.Length; k++) BinaryPrimitives.WriteInt32LittleEndian(lb.AsSpan(4 * k), ladybird[k]);
+        Check(Spyro2ScatterPlaces.Find(lb, 0, lb.Length, _ => false, home) is [0], "a ladybird's home");
+        Check(Spyro2ScatterPlaces.Find(lb, 0, lb.Length, k => k == 4, home).Count == 0, "a pointer is never a place");
+        Check(Spyro2ScatterPlaces.Find(lb, 0, lb.Length, _ => false, (home.Item1, home.Item2, home.Item3 + 9000)).Count == 0, "a place far above is not one");
+    }
+
+    private static void Arrangements()
+    {
+        Check(Spyro2Arrangements.All.Count >= 1000, $"the game's groups are kept ({Spyro2Arrangements.All.Count})");
+        Check(Enum.GetValues<Spyro2ScatterWhere>().All(w => Spyro2Arrangements.By[w].Any()), "groups at every kind of place");
+        Check(Spyro2Arrangements.All.All(a => a.Members.Length > 0 && a.Members.All(m => "gBVCEA".Contains(m.Kind))), "members are gems, holders, enemies, fodder");
+        Check(Spyro2Arrangements.All.Where(a => a.Members.All(m => m.Kind == 'g')).Sum(a => a.Members.Length) > 1000, "most of the groups' members are gems");
+        var parsed = Spyro2Arrangements.Parse("c88:B,37,125;g2,-37,51\nr999:E,0,0");
+        Check(parsed.Count == 2 && parsed[0].At == Spyro2ScatterWhere.Corner && parsed[0].FromWall && parsed[0].Members[1] == new Spyro2Arrangements.Member('g', 2, -37, 51) && !parsed[1].FromWall, "a group line reads");
+        Check(Spyro2Scatter.Role(1) == Spyro2ScatterRole.Gem && Spyro2Scatter.Role(201) == Spyro2ScatterRole.Holder && Spyro2Scatter.Role(208) == Spyro2ScatterRole.Fixed &&
+              Spyro2Scatter.Role(496) == Spyro2ScatterRole.Enemy && Spyro2Scatter.Role(189) == Spyro2ScatterRole.Fodder && Spyro2Scatter.Role(272) == Spyro2ScatterRole.Fixed &&
+              Spyro2Scatter.Role(143) == Spyro2ScatterRole.Fixed && Spyro2Scatter.Role(559) == Spyro2ScatterRole.Fixed && Spyro2Scatter.Role(95) == Spyro2ScatterRole.Fixed &&
+              Spyro2Scatter.Role(300) == Spyro2ScatterRole.Fodder, "roles (fish stay in their water)");
+        Check(Spyro2Scatter.Refusal(Spyro2Levels.Find("Glimmer")) is null && Spyro2Scatter.Refusal(Spyro2Levels.Find("Summer Forest")) is null, "levels and homeworlds are arranged");
+        Check(Spyro2Scatter.Refusal(Spyro2Levels.Find("Ocean Speedway"))!.Contains("speedway") && Spyro2Scatter.Refusal(Spyro2Levels.Find("Crush's Dungeon"))!.Contains("boss")
+              && Spyro2Scatter.Refusal(Spyro2Levels.Find("Dragon Shores"))!.Contains("bonus"), "speedways, bosses and the bonus level are refused");
+    }
+
+    private static List<Obj> Objects()
+    {
+        List<Obj> o = [new(3, Start)];
+        int[] values = [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 5, 5, 5, 5, 10, 25];
+        for (int k = 0; k < values.Length; k++) o.Add(new(1, new(300 + 70 * k, 1300 + 30 * (k % 3), 300), values[k]));
+        int[] baskets = [2, 5, 5, 10];
+        for (int k = 0; k < baskets.Length; k++) o.Add(new(200, new(1200 + 60 * k, 300, 300), baskets[k]));
+        o.Add(new(201, new(600, 300, 300), 2)); o.Add(new(201, new(660, 300, 300), 25));
+        o.Add(new(555, new(1200, 1500, 300)));
+        o.Add(new(496, new(1100, 1000, 300), Own: LizardData(new(1100, 1000, 300)), Pointers: [(0, 7)]));
+        o.Add(new(189, new(700, 1700, 300), Own: [700 * 16, 1700 * 16, 300 * 16, -1, 0, 0, 0, 0, 0, -1]));
+        o.Add(new(272, new(700, 700, 300)));
+        o.Add(new(540, new(1000, 1800, 300)));
+        o.Add(new(1, new(2000, 400, 292), 1));
+        o.Add(new(95, new(1900, 450, 290)));
+        o.Add(new(1, new(400, 2000, 470), 2));
+        return o;
+    }
+
+    private const int Lizard = 28, Ladybird = 29, Zoe = 30, Lamp = 31, WetGem = 32, Fish = 33, TopGem = 34;
+
+    private static void Level()
+    {
+        var level = Spyro2Levels.Find("Glimmer");
+        var objects = Objects();
+        byte[] entry = Entry(Ground().ToList(), objects, Start);
+        var data = Spyro2LevelData.Parse(level, entry);
+        Check(data.Objects.Count == objects.Count && data.PlacedGems == 127, $"the made-up level reads ({data.Objects.Count} objects, {data.PlacedGems} gems)");
+        var places = Spyro2ScatterPlaces.Of(level, entry);
+        Check(places.TryGetValue(Lizard, out var lp) && lp.Count == 8 && places.TryGetValue(Ladybird, out var hp) && hp.Count == 1 && places.Count == 2, "the creatures' places are read from the level");
+
+        Spyro2ScatterResult Arrange(Spyro2ScatterOptions o, Spyro2LevelEdits? e = null) => Spyro2Scatter.Arrange(level, data, data, e, o, null, places);
+        var r = Arrange(new() { Seed = 5 });
+        var placed = r.Placed.ToDictionary(p => p.Index);
+        Check(Enumerable.Range(1, 29).All(placed.ContainsKey), $"every gem, holder, enemy and fodder on the floor is placed (not: {string.Join(",", Enumerable.Range(1, 29).Where(i => !placed.ContainsKey(i)))}; {string.Join(" ", r.Words.Skip(3))})");
+        Check(!placed.ContainsKey(0) && !placed.ContainsKey(Zoe) && !placed.ContainsKey(Lamp) && !placed.ContainsKey(WetGem) && !placed.ContainsKey(Fish), "Spyro's marker, Zoe, the lamp, the gem over water and the fish stay");
+        Check(placed.ContainsKey(TopGem), "the gem on the plateau (reached in the game) is placed too");
+        var floor = new Spyro2ScatterFloor(Ground().Select(t => (t.A, t.B, t.C, G(t))));
+        var survey = floor.Survey(data.Start, data.Objects.Where(o => o.Gems > 0).Select(o => o.Position));
+        foreach (var p in r.Placed)
+        {
+            var under = floor.Under(p.Position, 2, 70);
+            Check(under is { } u && floor.IsPlain(u) && floor.IsLevel(u) && survey.Reached(u) && floor.Openness(u) >= 1, $"object {p.Index} stands on open, plain floor Spyro reaches ({p.Position})");
+            if (p.Role == Spyro2ScatterRole.Gem) Check(!floor.WallNear(p.Position, 20, 6, 60), $"gem {p.Index} is clear of walls");
+            Check(Dist(p.Position, Start) >= Spyro2Scatter.StartRoom - 1 && Dist(p.Position, new(700, 700, 300)) >= Spyro2Scatter.PeopleRoom - 1, $"object {p.Index} keeps away from the start and from Zoe");
+        }
+        Check(r.Placed.All(p => r.Placed.All(q => q.Index == p.Index || Dist(p.Position, q.Position) >= 39)), "nothing stands on anything else");
+        // The gems: the same values dealt out again, so the same total.
+        var loose = r.Placed.Where(p => p.Role == Spyro2ScatterRole.Gem && p.Index != TopGem).Select(p => p.GemValue!.Value).Order().ToList();
+        Check(r.Gems == 127 && loose.Concat([placed[TopGem].GemValue!.Value]).Order().SequenceEqual(new[] { 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 5, 5, 5, 5, 10, 25, 2 }.Order()), $"the loose gems' values are the level's own ({r.Gems})");
+        Check(r.Placed.Where(p => p.Role == Spyro2ScatterRole.Holder).Select(p => p.GemValue!.Value).Order().SequenceEqual(new[] { 2, 5, 5, 10, 2, 25 }.Order()), "the holders' values are the level's own");
+        Check(r.Placed.Where(p => p.Role is Spyro2ScatterRole.Enemy or Spyro2ScatterRole.Fodder).All(p => p.GemValue is null), "creatures have no gem value");
+        Check(r.Words[0].Contains("add up to 127") && r.Words.Any(w => w.StartsWith("Left where they are", StringComparison.Ordinal) && w.Contains("Zoe")), "the words say the total and what stays");
+        Check(r.Words.Any(w => w.Contains("over water")), "the words say the gem over water stays");
+        Check(r.Words.Any(w => w.Contains("live in the water") && w.Contains("Fish")), "the words say the fish stays in its water");
+        // The seed.
+        var again = Arrange(new() { Seed = 5 });
+        Check(again.Placed.SequenceEqual(r.Placed), "the same seed gives the same arrangement");
+        var other = Arrange(new() { Seed = 6 });
+        Check(!other.Placed.Select(p => p.Position).SequenceEqual(r.Placed.Select(p => p.Position)), "another seed another");
+        // Options.
+        var keepAll = Arrange(new() { Seed = 5, KeepTreasure = 1 });
+        Check(keepAll.Placed.All(p => p.Role is Spyro2ScatterRole.Enemy or Spyro2ScatterRole.Fodder) && keepAll.Kept.Count >= 26, $"all the treasure can stay where it is ({keepAll.Kept.Count} kept)");
+        var half = Arrange(new() { Seed = 5, KeepTreasure = 0.5 });
+        int halfTreasure = half.Placed.Count(p => p.Role is Spyro2ScatterRole.Gem or Spyro2ScatterRole.Holder);
+        Check(halfTreasure is >= 11 and <= 16 && half.Gems == 127, $"half of it can ({halfTreasure} placed)");
+        var keepEnemies = Arrange(new() { Seed = 5, Enemies = Spyro2ScatterCreatures.Keep, Fodder = Spyro2ScatterCreatures.Keep });
+        Check(keepEnemies.Placed.All(p => p.Role is Spyro2ScatterRole.Gem or Spyro2ScatterRole.Holder) && keepEnemies.Kept.Contains(Lizard) && keepEnemies.Kept.Contains(Ladybird), "enemies and fodder can stay");
+        var noEnemies = Arrange(new() { Seed = 5, Enemies = Spyro2ScatterCreatures.TakeOut });
+        Check(noEnemies.TakenOut.Order().SequenceEqual([27, Lizard]) && !noEnemies.Placed.Any(p => p.Role == Spyro2ScatterRole.Enemy), "enemies can be taken out");
+        var fromStart = Arrange(new() { Seed = 5, FromStartOnly = true });
+        Check(fromStart.Placed.All(p => floor.Survey(data.Start).Reached(floor.Under(p.Position, 2, 70)!.Value)), "only where Spyro walks from his start, when asked");
+        Refused(() => Arrange(new() { KeepTreasure = 1.5 }), "0 to 1", "a share over 1");
+
+        // The edits and the writer: moves, turns, values; a creature's home and path move with it.
+        var edits = new Spyro2Edits().For(level);
+        r.ApplyTo(edits);
+        Check(edits.Find(Lizard) is { PlacesFollow: true } && edits.Find(Ladybird) is { PlacesFollow: true } && edits.Find(1) is { PlacesFollow: null, GemValue: not null }, "creatures move with their places, gems with their values");
+        var json = Spyro2Edits.FromJson(new Spyro2Edits { Levels = [edits] }.ToJson()).Levels[0];
+        Check(json.Find(Lizard)?.PlacesFollow == true && json.Find(1)?.PlacesFollow is null, "the edits file keeps it");
+        var written = Spyro2LevelWriter.Apply(level, entry, edits, null);
+        var back = Spyro2LevelData.Parse(level, written.Entry);
+        Check(written.Gems == 127 && written.AddedObjects == 0 && back.Objects.Count == objects.Count, $"written: {written.Gems} gems, no objects added");
+        Check(r.Placed.All(p => Dist(back.Objects[p.Index].Position, p.Position) < 0.1f && back.Objects[p.Index].Heading == p.Heading && (p.GemValue is null || back.Objects[p.Index].Byte50 == p.GemValue)), "every placed object is written where it was placed");
+        var newPlaces = Spyro2ScatterPlaces.Of(level, written.Entry);
+        var (lx, ly, lz) = back.Objects[Lizard].WorldPosition;
+        var (ox, oy, oz) = data.Objects[Lizard].WorldPosition;
+        Check(newPlaces.TryGetValue(Lizard, out var moved) && moved.Count == 8 && moved.Zip(places[Lizard]).All(m => m.First.X - m.Second.X == lx - ox && m.First.Y - m.Second.Y == ly - oy && m.First.Z - m.Second.Z == lz - oz),
+            "the lizard's path moved with it, point by point");
+        Check(newPlaces.TryGetValue(Ladybird, out var lbHome) && lbHome[0] == back.Objects[Ladybird].WorldPosition, "the ladybird's home is its new place");
+        byte[] OwnWords(byte[] e, int index, int n)
+        {
+            var d = Spyro2LevelData.Parse(level, e); var s = Spyro2LevelData.Subfile(e, level.Name)[3];
+            return e.AsSpan(s.Offset + (int)d.Objects[index].PropertiesOffset, 4 * n).ToArray();
+        }
+        byte[] before = OwnWords(entry, Lizard, 10), after = OwnWords(written.Entry, Lizard, 10);
+        Check(before.SequenceEqual(after), "the lizard's pointer, count and 65536 are untouched");
+        // Without PlacesFollow (a drag in the Objects tab) the own data is untouched, as before.
+        var plain = new Spyro2Edits().For(level);
+        plain.Move(Lizard, placed[Lizard].Position);
+        var plainWritten = Spyro2LevelWriter.Apply(level, entry, plain, null);
+        Check(OwnWords(plainWritten.Entry, Lizard, 42).SequenceEqual(OwnWords(entry, Lizard, 42)), "a plain move leaves the own data alone");
+        // Taken out: the creatures are sent away (the writer's removal), the rest as placed.
+        var outEdits = new Spyro2Edits().For(level);
+        noEnemies.ApplyTo(outEdits);
+        Check(outEdits.Find(27) is { Removed: true } && outEdits.Find(Lizard) is { Removed: true }, "enemies taken out are removed in the edits");
+        Check(Spyro2LevelWriter.Apply(level, entry, outEdits, null).Gems == 127, "and the gems still add up");
+        Refused(() => r.ApplyTo(new Spyro2Edits().For(Spyro2Levels.Find("Colossus"))), "made for Glimmer", "an arrangement for another level");
+        // Arranging again over an arrangement (the edits as they are) works and keeps the total.
+        var twice = Spyro2Scatter.Arrange(level, data, back, edits, new() { Seed = 9 }, null, places);
+        Check(twice.Gems == 127 && twice.Placed.Count == r.Placed.Count, "an arranged level arranges again");
+    }
+
+    private static float Dist(Vector3f a, Vector3f b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z));
+}

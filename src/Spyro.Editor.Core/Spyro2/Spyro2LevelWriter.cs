@@ -92,6 +92,7 @@ public static class Spyro2LevelWriter
         // corner cell of the object grid away from every object of the level, far under the ground, where it lives out of
         // reach and that cell is never walked.
         List<(int Index, (int X, int Y, int Z) Home)> exiled = [];
+        List<(int Index, (int X, int Y, int Z) From, (int X, int Y, int Z) To)> followed = [];
         Vector3f? park = null;
         Vector3f Park()
         {
@@ -110,6 +111,8 @@ public static class Spyro2LevelWriter
             byte[] r = records[change.Index];
             string what = $"Object {change.Index} in {name} ({Spyro2Classes.Find(Class(r)).Name})";
             if (change.Position is { } p) SetPosition(r, p, what);
+            if (change.Position is not null && change.PlacesFollow == true && !change.Removed)
+                followed.Add((change.Index, (I32(logic, RecordAt(change.Index) + 0x0C), I32(logic, RecordAt(change.Index) + 0x10), I32(logic, RecordAt(change.Index) + 0x14)), (I32(r, 0x0C), I32(r, 0x10), I32(r, 0x14))));
             if (change.Heading is { } h) r[0x46] = (byte)Spyro2Edits.CheckHeading(h);
             if (change.GemValue is { } v) SetGems(r, v, what);
             if (change.Removed)
@@ -204,6 +207,8 @@ public static class Spyro2LevelWriter
                     k += 8;
                 }
         }
+        // An object moved with its places (Spyro2ObjectChange.PlacesFollow): its home and path move with it.
+        foreach (var (i, from, to) in followed) Spyro2ScatterPlaces.Shift(block9, ownAt, starts, file.Fixups, I32(records[i], 0), from, to);
         var blocks = file.Blocks.Select(x => (byte[])x.Clone()).ToList();
         blocks[Spyro2LogicFile.ObjectBlock] = block8;
         blocks[Spyro2LogicFile.OwnDataBlock] = block9;

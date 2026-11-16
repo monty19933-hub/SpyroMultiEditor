@@ -13582,6 +13582,7 @@ public sealed partial class MainWindow : Window
         using var memory = UseProjectMemoryMode();
         using var hover = UseProjectHover();
         using var spyroColours = UseProjectSpyroColours();
+        using var spyroLook = UseProjectSpyroLook();
         if (_releaseMode && TryGetCreateBinDiskSpaceBlockReason(out string diskSpaceReason))
         {
             _statusText.Text = diskSpaceReason;

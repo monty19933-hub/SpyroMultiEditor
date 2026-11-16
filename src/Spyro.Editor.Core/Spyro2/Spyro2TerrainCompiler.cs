@@ -124,7 +124,9 @@ public sealed record Spyro2TerrainCompileResult(Spyro2NewGround Ground, Vector3f
         edits.Terrain = null;
         edits.SetStart(Start, Heading);
         foreach (int i in TakenOut) edits.Remove(i);
-        foreach (var (i, to) in Moved) edits.Move(i, to);
+        // Moved objects take their homes and paths along (a creature keeps them in its own data and would run back to the
+        // old ground's otherwise).
+        foreach (var (i, to) in Moved) { edits.Move(i, to); edits.Change(i).PlacesFollow = true; }
     }
 }
 
