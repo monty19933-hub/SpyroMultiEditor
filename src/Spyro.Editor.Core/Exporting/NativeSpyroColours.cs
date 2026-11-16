@@ -337,6 +337,8 @@ public static class NativeSpyroColours
     /// <summary>Whether the game Create BIN is making gets new colours from Game Settings: Spyro's, or the egg
     /// thieves' (<see cref="NativeEggThiefColours"/>, applied by the same export steps).</summary>
     public static bool Enabled => SpyroEnabled || NativeEggThiefColours.Enabled || NativeCreatureColours.Enabled;
+    /// <summary>The export scope in force (null: none), for other looks of Spyro that follow his colours.</summary>
+    public static Scope? Current => Volatile.Read(ref s_scope);
     /// <summary>Whether Spyro himself gets new colours, in the whole game or in a level.</summary>
     public static bool SpyroEnabled => Volatile.Read(ref s_scope) is { } scope && (scope.Colours.Count > 0 || scope.Levels.Values.Any(c => c.Count > 0));
 

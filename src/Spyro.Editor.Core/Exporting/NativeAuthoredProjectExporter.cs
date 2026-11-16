@@ -227,6 +227,7 @@ public static class NativeAuthoredProjectExporter
         NativeHover.ApplyForExport(exe);
         // Hover's wing flap in every level that lacks it (before the memory checks below measure the levels).
         await NativeHoverFlap.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,catalog.Levels,token);
+        await NativeSpyroLook.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,catalog.Levels,token);   // Spyro's look
         NativeExtendedRam.ApplyForExport(exe,entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry),catalog.Levels,donors.Disc);
         // Spyro's colours (Game Settings): every level, the title screen and the cutscenes.
         NativeSpyroColours.ApplyForExport(replacements,baseline.EntryBytes);

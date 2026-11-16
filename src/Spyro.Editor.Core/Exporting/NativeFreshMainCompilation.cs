@@ -252,6 +252,8 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
         // Hover's wing flap in every level that lacks it, this one too (before the memory checks below).
         await NativeHoverFlap.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),token);
+        await NativeSpyroLook.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,
+            nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),token);   // Spyro's look
         NativeExtendedRam.ApplyForExport(exe,entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry),
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),donors.Disc);
         // Spyro's colours (Game Settings): every level (this one too), the title screen and the cutscenes.

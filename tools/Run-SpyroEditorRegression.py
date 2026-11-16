@@ -327,6 +327,9 @@ CORE_CASES = (
     ("SwimmingSmoke", "SWIM_FREE_OK checks=83"),
     # New Game starting outside Artisans marks Artisans visited as a level is entered, so Load Game lists its saves.
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_FREE_OK checks=45"),
+    # Spyro's look (Spyro 2's Spyro while he swims and hovers): the setting, the refusals, the executable's routine, a
+    # level's code; --source hooks the USA game's renderer and adds the look to Dark Hollow (Twilight Harbor refused).
+    ("SpyroLookSmoke", "SPYRO_LOOK_FREE_OK checks=41"),
     # Spyro's colours (Game Settings): the saved colours, the recolour (parts, shading, transparency, the mouth) and Create
     # BIN's scope; --source recolours the USA game's WAD: 35 levels, the title screen and 3 cutscenes change only in
     # Spyro's palettes, other objects' copies stay, applying again changes nothing, the whole-WAD form matches.
@@ -599,6 +602,7 @@ SOURCE_QA_CASES = (
     ("SwimmingSmoke", "SWIM_SOURCE_OK checks=305", ["--source"]),
     # New Game starting outside Artisans marks Artisans visited (Load Game lists its saves); Artisans: the game's own.
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_SOURCE_OK checks=69", ["--source"]),
+    ("SpyroLookSmoke", "SPYRO_LOOK_SOURCE_OK checks=14", ["--source"]),
     ("SpyroColoursSmoke", "SPYRO_COLOURS_SOURCE_OK checks=112", ["--source"]),
     # The USA game: its twelve thieves found where it counts them, nothing written for it, its own completion routine
     # equal to the new one for twelve eggs, every level's egg counter, thieves added (Dark Hollow, Beast Makers) and
