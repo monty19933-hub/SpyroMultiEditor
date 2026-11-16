@@ -48,6 +48,8 @@ public static class Spyro2TerrainWriter
     /// one unit above its drawn ground).</summary>
     public const float OnFace = 2.5f;
     public const int MaxTriangles = 0x7FFF, MaxRadius = 0xFFF, WorldMax = 16383, MaxKinds = 63;
+    /// <summary>A collision triangle whose normal (twice its area, per axis, editor units) reaches this gets z bit 15.</summary>
+    public const long HalveNormal = 16384;
     /// <summary>Bytes kept free below the drawing buffers after growth (as the object writer keeps).</summary>
     public const int MemoryMargin = Spyro2LevelWriter.MemoryMargin;
 
@@ -608,6 +610,11 @@ public static class Spyro2TerrainWriter
         int bx = (int)b.X - x0, by = (int)b.Y - y0, bz = (int)b.Z - z0, cx = (int)c.X - x0, cy = (int)c.Y - y0, cz = (int)c.Z - z0;
         if (x0 is < 0 or > WorldMax || y0 is < 0 or > WorldMax || z0 is < 0 or > WorldMax) return null;
         if (bx is < -256 or > 255 || by is < -256 or > 255 || cx is < -256 or > 255 || cy is < -256 or > 255 || bz is < 0 or > 255 || cz is < 0 or > 255) return null;
+        // z bit 15: the collision code halves the triangle's sides before working out its normal (0x8003E614); the
+        // release sets it on its large triangles. Without it a large steep one overflows the code's arithmetic and the
+        // game stops (seen in the emulator), so it is set wherever a normal component reaches 16,384.
+        long nx = (long)by * cz - (long)bz * cy, ny = (long)bz * cx - (long)bx * cz, nz = (long)bx * cy - (long)by * cx;
+        if (Math.Max(Math.Abs(nx), Math.Max(Math.Abs(ny), Math.Abs(nz))) >= HalveNormal) flags |= 0x8000;
         return ((uint)x0 | ((uint)bx & 511) << 14 | ((uint)cx & 511) << 23, (uint)y0 | ((uint)by & 511) << 14 | ((uint)cy & 511) << 23,
             (uint)z0 | (flags & 0xC000) | (uint)bz << 16 | (uint)cz << 24);
     }
