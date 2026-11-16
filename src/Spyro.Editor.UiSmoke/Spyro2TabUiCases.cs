@@ -381,6 +381,34 @@ internal static class Spyro2TabUiCases
                     Check(animalsAfter == animalsBefore + 1, $"The made game's Glimmer holds the brought animal ({animal.Name}: {animalsBefore} → {animalsAfter}).");
                     File.Delete(importBin);
                     MainWindow.Spyro2AddObjectChoiceForTesting = null;
+
+                    // This level's colours: the brute given green, the enemies randomized, all back to their own, the brute
+                    // green again; built (with Spyro's colours changed too) and the made Glimmer's brute read back green.
+                    tabs.SelectedIndex = 2; Pump();
+                    Wait(() => window.Spyro2ColourKindsReadyForTesting, 120); Pump();
+                    void Enter(TextBox box, string text) { box.Text = text; box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter }); Pump(); }
+                    Enter(Find<TextBox>(window, "Spyro2KindColour_22B"), "#28C83C");
+                    Check(window.Spyro2EditsForTesting.Find(1)?.Look?.Colours?.GetValueOrDefault(0x22B) == "#28C83C", "Glimmer's club-wielding brute is given green (for Glimmer only).");
+                    MainWindow.Spyro2ColourRandomForTesting = new Random(7);
+                    Find<Button>(window, "Spyro2RandomizeColours_enemies").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+                    var enemyKinds = Spyro.Editor.Core.Spyro2.Spyro2CreatureColours.Kinds(glimmer, Spyro.Editor.Core.Spyro2.Spyro2Levels.ReadEntry(new Spyro.Editor.Core.Spyro2.Spyro2Disc(spyro2Disc), glimmer))
+                        .Where(k => k.Category == Spyro.Editor.Core.Spyro2.Spyro2ClassCategory.Enemy).ToList();
+                    Check(enemyKinds.Count > 0 && enemyKinds.All(k => window.Spyro2EditsForTesting.Find(1)?.Look?.Colours?.ContainsKey(k.Class) == true), $"Randomize gives each of Glimmer's {enemyKinds.Count} kinds of enemy a colour.");
+                    Find<Button>(window, "Spyro2AllOwnColours").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+                    Check(window.Spyro2EditsForTesting.Find(1)?.Look?.Colours == null && window.Spyro2EditsForTesting.Find(1)?.Look?.Name == "Shimmer Hollow", "All Their Own puts every colour back and keeps the rest of the look.");
+                    Enter(Find<TextBox>(window, "Spyro2KindColour_22B"), "#28C83C");
+                    if (shots != null) Snapshot(window, Path.Combine(shots, "spyro2-look-colours.png"));
+                    MainWindow.Spyro2ColourRandomForTesting = null;
+                    var colourBuild = window.CreateSpyro2BinAsync(); Wait(() => colourBuild.IsCompleted, 900);
+                    Console.WriteLine("built with this level's colours: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    string colourBin = Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin");
+                    var colourDisc = (Spyro.Editor.Core.Spyro2.Spyro2Disc)typeof(Spyro.Editor.Core.Spyro2.Spyro2Disc)
+                        .GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(string), typeof(bool)])!.Invoke([colourBin, false]);
+                    var madeBrute = Spyro.Editor.Core.Spyro2.Spyro2CreatureColours.Kinds(glimmer, colourDisc.WadEntry(glimmer.DataEntry)).Single(k => k.Class == 0x22B);
+                    double hue = Spyro.Editor.Core.Exporting.NativeSpyroColours.ToHsl(madeBrute.Colour.R / 255.0, madeBrute.Colour.G / 255.0, madeBrute.Colour.B / 255.0).H;
+                    Check(hue is > 0.28 and < 0.42 && Spyro.Editor.Core.Spyro2.Spyro2Names.Read(colourDisc.Executable())[1] == "Shimmer Hollow",
+                        $"The made game's Glimmer has a green brute ({Spyro.Editor.Core.Spyro2.Spyro2SpyroColours.Format(madeBrute.Colour)}) and keeps the rest of the look.");
+                    File.Delete(colourBin);
                 }
             }
 

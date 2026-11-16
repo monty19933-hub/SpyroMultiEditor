@@ -96,6 +96,8 @@ public partial class MainWindow
         };
         panel.Children.Add(sky);
         panel.Children.Add(Spyro2Line("Another Spyro 2 level's sky. The smallest are Shady Oasis's, Mystic Marsh's and Aquaria Towers'; a big sky may not fit a full level.", true));
+
+        AddSpyro2ColourControls(panel, disc, level);
     }
 
     /// <summary>Draws the level's sky (its own or the one chosen) behind it in the view.</summary>

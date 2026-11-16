@@ -32,6 +32,9 @@ internal static class CreatureColoursDisc
         Want(0x22A, new(160, 60, 210));   // gemcutter: purple
         var basket = shown.FirstOrDefault(k => k.Category == Spyro2ClassCategory.Container);
         if (basket != null) colours[basket.Class] = new(230, 230, 40); else Check(false, "Glimmer offers a container");
+        var placed = Spyro2LevelData.Parse(glimmer, entry).Objects;
+        foreach (var cls in colours.Keys)
+            foreach (var o in placed.Where(o => o.Class == cls).Take(3)) Console.WriteLine($"  object {o.Index} 0x{cls:X3} at {o.Position.X:0},{o.Position.Y:0},{o.Position.Z:0}");
         byte[] after = Spyro2CreatureColours.Apply(entry, glimmer.Name, colours);
         Check(after.Length == entry.Length, "the entry keeps its size");
         var models = Spyro2CreatureColours.Models(entry);

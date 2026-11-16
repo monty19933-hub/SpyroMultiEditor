@@ -589,6 +589,7 @@ public partial class MainWindow
     {
         _spyro2Loading?.Cancel();
         _spyro2Source = null; _spyro2Level = null; _spyro2Shown = null; _spyro2Markers = [];
+        _spyro2ColourKinds.Clear();
         _spyro2Viewport.Geometry = null;
         _spyro2Viewport.Mobys = [];
         _spyro2Viewport.SetAuthoredTerrainTextureFiles(null);
