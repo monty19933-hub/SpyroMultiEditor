@@ -29,6 +29,7 @@ public partial class MainWindow
     {
         _spyro2Map = null; _spyro2SurfaceCorners = []; _spyro2Tile = null;
         if (_spyro2Source?.Disc is not { } disc || CurrentSpyro2Level() is not { } level || _spyro2Shown is not { } shown) return;
+        if (CurrentSpyro2Edits()?.NewGround != null) return;   // the release's map doesn't fit a new ground
         var scene = shown.Scene;
         _ = Task.Run(() => Spyro2TerrainMap.Read(disc, level)).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
@@ -178,6 +179,14 @@ public partial class MainWindow
     private void AddSpyro2GroundControls(StackPanel panel)
     {
         if (_spyro2Source?.Disc == null || _spyro2Level == null) return;
+        if (CurrentSpyro2Edits()?.NewGround is { } fresh)
+        {
+            panel.Children.Add(Spyro2Line($"This level has a new ground: {fresh.Name} ({fresh.Faces:N0} faces). Its tiles can't be reshaped or painted here yet; make another one with Create, or go back to the level's own.", true));
+            var back = NewButton("Put Back Its Own Ground", PutBackSpyro2Ground); back.Name = "Spyro2PutBackGround";
+            StyleModernSecondaryButton(back);
+            panel.Children.Add(back);
+            return;
+        }
         if (_spyro2Map == null) { panel.Children.Add(Spyro2Line("Reading the level's ground…", true)); return; }
         panel.Children.Add(Spyro2Line("Click a tile to select it; drag it to move it, Shift-drag to raise or lower it; drag a corner point to move one corner. Its ground and Put Back are in Selected.", true));
 

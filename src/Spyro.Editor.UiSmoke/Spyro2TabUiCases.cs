@@ -409,6 +409,32 @@ internal static class Spyro2TabUiCases
                     Check(hue is > 0.28 and < 0.42 && Spyro.Editor.Core.Spyro2.Spyro2Names.Read(colourDisc.Executable())[1] == "Shimmer Hollow",
                         $"The made game's Glimmer has a green brute ({Spyro.Editor.Core.Spyro2.Spyro2SpyroColours.Format(madeBrute.Colour)}) and keeps the rest of the look.");
                     File.Delete(colourBin);
+
+                    // Create › Random Level Here: a small random valley in Glimmer's place (its objects moved onto it), shown in
+                    // the view, noted on the Ground tab, built and read back; then Put Back Its Own Ground.
+                    int releaseFaces = window.Spyro2ShownForTesting!.Scene.Surfaces.Count;
+                    window.Spyro2GroundChoiceForTesting = () => new(new Spyro.Editor.Core.Generation.RandomLevelOptions { Seed = 1234, Style = Spyro.Editor.Core.Generation.LevelStyle.Valley, Size = Spyro.Editor.Core.Generation.LevelSize.Small },
+                        null, Spyro.Editor.Core.Spyro2.Spyro2ObjectsOnNewGround.KeepStanding);
+                    var groundTask = window.NewSpyro2GroundAsync(random: true); Wait(() => groundTask.IsCompleted, 900);
+                    Wait(() => window.Spyro2ShownForTesting?.Scene.Surfaces.Count != releaseFaces, 300);
+                    var fresh = window.Spyro2EditsForTesting.Find(1)?.NewGround;
+                    int shownFaces = window.Spyro2ShownForTesting!.Scene.Surfaces.Count;
+                    Console.WriteLine("new ground: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    Check(fresh != null && fresh.Faces > 500 && shownFaces != releaseFaces && shownFaces >= fresh.Faces * 0.9, $"Random Level Here gives Glimmer a new ground, shown in the view ({releaseFaces} → {shownFaces} faces, {fresh?.Faces} compiled).");
+                    tabs.SelectedIndex = 0; Pump();
+                    Check(window.GetLogicalDescendants().OfType<Button>().Any(b => b.Name == "Spyro2PutBackGround"), "The Ground tab says the level has a new ground and offers its own back.");
+                    if (shots != null) Snapshot(window, Path.Combine(shots, "spyro2-new-ground.png"));
+                    var freshBuild = window.CreateSpyro2BinAsync(); Wait(() => freshBuild.IsCompleted, 900);
+                    Console.WriteLine("built with a new ground: " + Find<TextBlock>(window, "Spyro2Status").Text);
+                    string freshBin = Path.ChangeExtension(window.Spyro2LastCueForTesting!, ".bin");
+                    var freshDisc = (Spyro.Editor.Core.Spyro2.Spyro2Disc)typeof(Spyro.Editor.Core.Spyro2.Spyro2Disc)
+                        .GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(string), typeof(bool)])!.Invoke([freshBin, false]);
+                    var freshLevel = Spyro.Editor.Core.Spyro2.Spyro2LevelData.Parse(glimmer, freshDisc.WadEntry(glimmer.DataEntry));
+                    Check(freshLevel.Collision.Count == fresh!.Triangles && freshLevel.Objects.Sum(o => o.Gems) == 400, $"The made game's Glimmer has the new ground ({freshLevel.Collision.Count} collision triangles) and still 400 gems' worth.");
+                    File.Delete(freshBin);
+                    window.PutBackSpyro2Ground(); Wait(() => window.Spyro2ShownForTesting?.Scene.Surfaces.Count == releaseFaces, 300);
+                    Check(window.Spyro2EditsForTesting.Find(1)?.NewGround == null && window.Spyro2EditsForTesting.Find(1)?.Look?.Name == "Shimmer Hollow", "Put Back Its Own Ground gives Glimmer its own ground again and keeps its look.");
+                    window.Spyro2GroundChoiceForTesting = null;
                 }
             }
 

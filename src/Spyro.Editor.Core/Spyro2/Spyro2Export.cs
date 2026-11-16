@@ -97,8 +97,11 @@ public static class Spyro2Export
         var sizes = old.Select((e, i) => replaced.TryGetValue(i, out var r) ? r.Length : e.Size).ToArray();
         var table = Layout(old, sizes);
         int newSize = table.Where(e => e.Size > 0).Select(e => e.Offset + Align(e.Size)).DefaultIfEmpty(old.Where(e => e.Size > 0).Min(e => e.Offset)).Max();
+        // Levels that shrink (a new ground smaller than the level's own) leave the WAD's end where it was: the entries
+        // after them move up, and the sectors after the last one keep the release's bytes, which the game never reads (it
+        // finds every entry through the table); the file keeps its size and its end-of-file mark.
+        if (newSize < wadSize) newSize = wadSize;
         int sectors = (newSize + User - 1) / User, oldSectors = (wadSize + User - 1) / User;
-        if (newSize < wadSize) throw new InvalidDataException("The edited WAD would be smaller than the release's; the editor only grows level files.");
         if (wadLba + sectors > nextLba)
             throw new InvalidDataException($"The edited levels need {(newSize - wadSize) / 1024:N0} KB more disc space than the {((long)(nextLba - wadLba) * User - wadSize) / 1024:N0} KB free before the game's speech and music.");
 

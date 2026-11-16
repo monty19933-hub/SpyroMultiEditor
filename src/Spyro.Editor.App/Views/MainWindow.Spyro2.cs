@@ -268,8 +268,7 @@ public partial class MainWindow
         top.Children.Add(_spyro2SearchBox);
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        var create = NewButton("Create ▾"); create.Name = "Spyro2CreateMenu"; create.IsEnabled = false;
-        ToolTip.SetTip(create, "Making new Spyro 2 levels comes after editing.");
+        var create = BuildSpyro2CreateMenu();
         var save = NewButton("Save", () => { if (SaveSpyro2Edits()) _spyro2Status.Text = "Your Spyro 2 changes are saved."; }); save.Name = "Spyro2SaveButton";
         StyleModernToolbarButton(save, 64);
         _spyro2SaveButton = save;
@@ -618,7 +617,7 @@ public partial class MainWindow
         _spyro2Status.Text = $"Opening {level.Name}…";
         string pictures = Path.Combine(_workspace.RootPath, "_local", "spyro2", "pictures", level.Index.ToString("00"));
         Spyro2LevelShown shown;
-        try { shown = await _spyro2Source.LoadAsync(level, pictures, loading.Token); }
+        try { shown = await WithSpyro2NewGroundAsync(await _spyro2Source.LoadAsync(level, pictures, loading.Token), level, pictures, loading.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
