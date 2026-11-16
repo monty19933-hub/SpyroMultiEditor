@@ -45,7 +45,7 @@ internal static class Disc
                 var scene = Spyro2Scene.Build(disc, level, Path.Combine(pictures, level.Index.ToString())).Scene with { ViewOnlyGame = null };
                 try
                 {
-                    var r = Spyro2TerrainCompiler.Compile(disc, level, scene, new Spyro2TerrainCompileOptions { MaterialColour = Spyro2TerrainCompiler.PictureColours() });
+                    var r = Spyro2TerrainCompiler.Compile(disc, level, scene, new Spyro2TerrainCompileOptions { MaterialColour = Spyro2TerrainCompiler.PictureColours(), Water = Spyro2WaterRule.Swim });
                     var built = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(file, r.Ground), level.Name);
                     Check(built.Sectors.Sum(s => s.NearFaces.Length) == scene.Surfaces.Count, $"{level.Name}: its own {scene.Surfaces.Count} faces compiled back");
                     Check(built.Sectors.All(s => s.FarWords <= 255 && s.NearVertices.Length <= 128 && s.NearFaces.Length <= 255 && s.FarVertices.Length <= 128), $"{level.Name}: every sector within the game's limits");

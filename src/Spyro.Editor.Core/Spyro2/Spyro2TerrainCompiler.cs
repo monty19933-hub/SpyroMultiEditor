@@ -11,12 +11,15 @@ namespace Spyro.Editor.Core.Spyro2;
 [JsonConverter(typeof(JsonStringEnumConverter<Spyro2ObjectsOnNewGround>))]
 public enum Spyro2ObjectsOnNewGround
 {
-    /// <summary>Objects that still stand on the new ground stay; gems and what holds them that do not are moved onto the
-    /// nearest open ground (so the level keeps its gems); every other object that no longer stands on ground is taken
-    /// out. Objects that move pieces of the old ground (lifts, bridges) are always taken out.</summary>
+    /// <summary>Objects that still stand on the new ground stay; every other one (gems, what holds them, creatures, people)
+    /// is moved onto the nearest open floor of the new ground, so the level keeps its gems and can be finished. Objects
+    /// that move pieces of the old ground (lifts, bridges: Aquaria Towers, Breeze Harbor, Ripto's Arena) are taken out.
+    /// Objects are moved rather than taken out because some kinds come back to life after being taken out (Glimmer's
+    /// ladybirds), and the game then files them twice in its object grid and loops forever.</summary>
     KeepStanding,
-    /// <summary>Every object is taken out but the level's invisible helpers (Spyro's marker, the level's controllers).
-    /// The level then has no gems: Create BIN asks for the level's gem total unless gem totals may change.</summary>
+    /// <summary>Every object is taken out but the level's invisible helpers (Spyro's marker, the level's controllers),
+    /// parked in a far corner cell of the object grid (where a revived one is never walked). The level then has no gems:
+    /// Create BIN asks for the level's gem total unless gem totals may change.</summary>
     ClearAll,
 }
 

@@ -224,6 +224,8 @@ internal static class CompileCommands
         {
             MaterialColour = colours, Name = name,
             Objects = flags.Contains("--clear-all") ? Spyro2ObjectsOnNewGround.ClearAll : Spyro2ObjectsOnNewGround.KeepStanding,
+            // A Spyro 2 level keeps Spyro 2's rule; Spyro the Dragon's levels and random levels Spyro the Dragon's (--swim: Spyro 2's).
+            Water = source.StartsWith("spyro2:", StringComparison.Ordinal) || flags.Contains("--swim") ? Spyro2WaterRule.Swim : Spyro2WaterRule.Sink,
         };
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = Spyro2TerrainCompiler.Compile(disc, level, scene, options);
@@ -247,6 +249,8 @@ internal static class CompileCommands
         }
         File.WriteAllLines(Path.ChangeExtension(outEdits, ".probes.txt"), probes.Values.Select(p => $"{p.X:0} {p.Y:0} {p.Z:0}"));
         Console.WriteLine($"  {probes.Count} probe points written");
+        if (scene.Ways is { Count: > 0 } ways)
+            File.WriteAllLines(Path.ChangeExtension(outEdits, ".ways.txt"), ways.Select(w => string.Join(" ", w.Select(p => $"{p.X:0},{p.Y:0},{p.Z:0}"))));
         var edits = File.Exists(outEdits) && flags.Contains("--add") ? Spyro2Edits.Read(outEdits) : new Spyro2Edits();
         result.ApplyTo(edits.For(level));
         edits.Write(outEdits);
