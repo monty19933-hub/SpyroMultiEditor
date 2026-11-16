@@ -65,17 +65,20 @@ internal static class Disc
             if (repo is not null)
             {
                 var catalog = LevelCatalog.Load(repo);
+                // With Spyro the Dragon's disc (SPYRO1_IMAGE) the new grounds bring their own pictures.
+                var own = Spyro2TerrainCompiler.Pictures(Environment.GetEnvironmentVariable("SPYRO1_IMAGE"));
+                static string Pictures(Spyro2TerrainCompileReport report) => string.Join(" ", report.Notes.Where(n => n.Contains("own pictures") || n.Contains("did not fit")));
                 foreach (var level in Spyro2Levels.Read(disc).Where(l => l.Kind is Spyro2LevelKind.Level or Spyro2LevelKind.Homeworld))
                 {
                     var made = RandomLevelGenerator.Generate(new RandomLevelOptions { Seed = 1000 + level.Index, Style = LevelStyle.Valley, Size = LevelSize.Small, Hazards = false, Rivers = false }, catalog, compile: false);
                     try
                     {
-                        var r = Spyro2TerrainCompiler.Compile(disc, level, made.Scene, new Spyro2TerrainCompileOptions { MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog) });
+                        var r = Spyro2TerrainCompiler.Compile(disc, level, made.Scene, new Spyro2TerrainCompileOptions { MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog), MaterialPicture = own });
                         var edits = new Spyro2Edits();
                         r.ApplyTo(edits.For(level));
                         var problems = Spyro2Export.Check(disc, edits);
                         Check(problems.Count == 0, $"{level.Name}: a random valley builds ({string.Join("; ", problems)})");
-                        Console.WriteLine($"{level.Index,2} {level.Name,-16} random valley: {r.Report.Faces} faces, {r.Report.Sectors} sectors, objects {r.Report.ObjectsKept} kept / {r.Report.ObjectsMoved} moved / {r.Report.ObjectsTakenOut} out, memory {r.Report.MemoryGrowth:+#,0;-#,0;0}");
+                        Console.WriteLine($"{level.Index,2} {level.Name,-16} random valley: {r.Report.Faces} faces, {r.Report.Sectors} sectors, objects {r.Report.ObjectsKept} kept / {r.Report.ObjectsMoved} moved / {r.Report.ObjectsTakenOut} out, memory {r.Report.MemoryGrowth:+#,0;-#,0;0} {Pictures(r.Report)}");
                     }
                     catch (InvalidDataException e)
                     {
@@ -93,9 +96,9 @@ internal static class Disc
                         var glimmer = Spyro2Levels.All[1];
                         try
                         {
-                            var r = Spyro2TerrainCompiler.Compile(disc, glimmer, scene, new Spyro2TerrainCompileOptions { MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog) });
+                            var r = Spyro2TerrainCompiler.Compile(disc, glimmer, scene, new Spyro2TerrainCompileOptions { MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog), MaterialPicture = own });
                             Check(r.Report.Faces > 0, $"Spyro the Dragon's {def.DisplayName} into Glimmer");
-                            Console.WriteLine($"Spyro the Dragon's {def.DisplayName} -> Glimmer: {r.Report.Faces} faces, {r.Report.Sectors} sectors, memory {r.Report.MemoryGrowth:+#,0;-#,0;0} of {r.Report.MemoryRoom:N0}");
+                            Console.WriteLine($"Spyro the Dragon's {def.DisplayName} -> Glimmer: {r.Report.Faces} faces, {r.Report.Sectors} sectors, memory {r.Report.MemoryGrowth:+#,0;-#,0;0} of {r.Report.MemoryRoom:N0} {Pictures(r.Report)}");
                         }
                         catch (InvalidDataException e)
                         {

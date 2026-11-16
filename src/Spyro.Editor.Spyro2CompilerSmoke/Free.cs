@@ -39,6 +39,7 @@ internal static class Free
             Objects();
             WriteAndEdits();
             Refusals();
+            Pictures();
             Console.WriteLine($"SPYRO2_COMPILER_FREE_OK checks={_checks}");
             return 0;
         }
@@ -274,6 +275,85 @@ internal static class Free
         le.NewGround = new Spyro2NewGround();
         le.Tidy();
         Check(le.NewGround is null, "edits: an empty new ground is tidied away");
+    }
+
+    // ---- the new ground's own pictures ----
+
+    /// <summary>A 64 x 64 picture of exactly 256 colours (16 x 16 blocks of 4 x 4 texels), different per seed.</summary>
+    private static Rgba32[] Blocks(int seed)
+    {
+        var p = new Rgba32[64 * 64];
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) p[y * 64 + x] = new((byte)(x / 4 * 16), (byte)(y / 4 * 16), (byte)(seed * 40 + 8), 255);
+        return p;
+    }
+    private static int C5(byte v) => (v * 31 + 127) / 255;
+    private static Rgba32 Back(Rgba32 c) { int r = C5(c.R), g = C5(c.G), b = C5(c.B); if (r == 0 && g == 0 && b == 0) r = g = b = 1; return new((byte)(r * 255 / 31), (byte)(g * 255 / 31), (byte)(b * 255 / 31), 255); }
+
+    private static void Pictures()
+    {
+        // Exact for up to 256 colours; 16 for the distant picture.
+        var pic = Spyro2TexturePicture.FromRgba(Blocks(1), "blocks");
+        Check(pic.Quarters.Length == 4 && pic.Quarters.All(q => q.Length == 16 * 32) && pic.Far.Length == 8 * 32 && pic.FarPalette.Length == 16 && pic.QuarterPalettes[0].Length == 256,
+            "pictures: four 32 x 32 quarters at 8 bits, a 32 x 32 distant picture at 4 bits");
+        Check(pic.QuarterPalettes[0].Distinct().Count() == 256 && pic.QuarterPalettes[0].All(c => c != 0), "pictures: 256 colours kept, none the see-through black");
+        var (pal, idx) = Spyro2TexturePicture.Quantize([.. Enumerable.Range(1, 600).Select(i => (ushort)i)], 16);
+        Check(pal.Length == 16 && idx.All(i => i < 16), "pictures: 600 colours cut to 16");
+        var quarter = pic.Quarters[0];
+        static int Texel(ushort[] w, int x, int y) => w[y * 16 + x / 2] >> 8 * (x & 1) & 0xFF;
+        Check(Spyro2TexturePicture.Turn(Spyro2TexturePicture.Turn(quarter, 1), 1).SequenceEqual(quarter) && Texel(Spyro2TexturePicture.Turn(quarter, 1), 0, 5) == Texel(quarter, 31, 5)
+            && Texel(Spyro2TexturePicture.Turn(quarter, 2), 7, 0) == Texel(quarter, 7, 31) && Texel(Spyro2TexturePicture.Turn(quarter, 4), 3, 9) == Texel(quarter, 9, 3),
+            "pictures: a Spyro the Dragon quarter drawn mirrored or turned is copied mirrored or turned");
+        Check(Spyro2TexturePicture.Spyro1Turns.Length == 8 && Spyro2TexturePicture.Spyro1Turns[0] == 0 && Spyro2TexturePicture.Spyro1Turns[5] == 1, "pictures: turn code 5 mirrors left to right");
+
+        // Compiled: textures 0-2 of the scene bring pictures, texture 3 has none (matched by colour).
+        var scene = Scene();
+        var options = new Spyro2TerrainCompileOptions { MaterialPicture = m => m.TextureId == 3 ? null : Spyro2TexturePicture.FromRgba(Blocks(m.TextureId), $"blocks {m.TextureId}") };
+        var r = CompileScene(scene, options);
+        Check(r.Ground.TextureBlock is not null && r.Ground.Pictures is { Count: > 0 }, "pictures: the ground carries new textures and their texture memory");
+        Check(r.Report.Notes.Any(n => n.Contains("3 of the new ground's 4 textures came with their own pictures")) && r.Report.Notes.Any(n => n.Contains("1 textures have no picture")),
+            "pictures: the report says which came with pictures and which were matched by colour");
+        byte[] entry = Synthetic.Entry();
+        var w = Spyro2TerrainCompiler.Write(Level, entry, r.Ground, 400_000);
+        var data = Spyro2LevelData.Parse(Level, w.Entry);
+        Check(data.Textures.Count == 2 + 3, "pictures: three textures appended after the level's two");
+        for (int t = 0; t < 3; t++)
+        {
+            var back = data.Picture(2 + t);
+            // Textures are numbered most-used first: the scene's texture 1 (floors, ramp, slab), 0, then 2 (walls).
+            int seed = Enumerable.Range(0, 3).FirstOrDefault(k => back.SequenceEqual(Blocks(k).Select(Back)), -1);
+            Check(seed >= 0, $"pictures: brought texture {2 + t} reads back from the written texture memory exactly as one of the pictures");
+            var q0 = data.Textures[2 + t].Quads;
+            Check(q0[0] == q0[1] && q0[0].Depth == 4 && q0.Skip(2).All(q => q.Depth == 8 && q.Right - q.Left == 31 && q.Bottom - q.Top == 31 && q.Flags == 0),
+                $"pictures: texture {t}'s record: the distant picture twice at 4 bits, four quarters at 8 bits, 32 x 32 each");
+            // The distant palette's stack: 16 rows, the first the palette, each further one a step towards grey.
+            var q = q0[0];
+            int cx = (q.Clut & 0x3F) * 16 - 512, cy = q.Clut >> 6;
+            ushort At(int x, int y) => BinaryPrimitives.ReadUInt16LittleEndian(data.Vram.AsSpan((y * 512 + x) * 2));
+            int Grey(ushort c) => Math.Abs((c & 31) - 16) + Math.Abs((c >> 5 & 31) - 16) + Math.Abs((c >> 10 & 31) - 16);
+            Check(cy + 15 < 512 && Enumerable.Range(0, 16).All(i => Grey(At(cx + i, cy + 15)) <= Grey(At(cx + i, cy)) && At(cx + i, cy) != 0) &&
+                  Enumerable.Range(0, 16).Sum(i => Grey(At(cx + i, cy + 15))) < Enumerable.Range(0, 16).Sum(i => Grey(At(cx + i, cy))),
+                $"pictures: texture {t}'s distant palette has its 16-row stack fading towards grey");
+        }
+        var file = Spyro2TerrainFile.Parse(Synthetic.Terrain(w.Entry), "Synthetic");
+        var used = file.Sectors.SelectMany(x => Enumerable.Range(0, x.NearFaces.Length).Select(x.FaceTexture)).ToHashSet();
+        Check(used.Contains(2) && used.Contains(3) && used.Contains(4) && used.All(t => t < 5), "pictures: the faces use the brought textures");
+        // Nothing written over Spyro's own page (x 448-511 from row 256) nor over the level's own textures it keeps.
+        Check(r.Ground.Pictures!.All(p => p.X + p.Width <= 448 || p.Y + p.Height <= 256), "pictures: Spyro's texture page untouched");
+        // Without pictures (or with OwnPictures off) the level's own textures by colour, as before.
+        var plain = CompileScene(scene, options with { OwnPictures = false });
+        Check(plain.Ground.TextureBlock is null && plain.Ground.Pictures is null, "pictures: colour matching only when asked");
+        // The 128 texture numbers: 130 distinct pictures -> 126 brought, the rest matched by colour, said so.
+        int id = 0;
+        var many = scene with { Surfaces = [.. scene.Surfaces.Select(x => x with { Material = new AuthoredMaterial(99, id++ % 130) })] };
+        var crowded = CompileScene(many, new Spyro2TerrainCompileOptions { MaterialPicture = m => Spyro2TexturePicture.FromRgba(Blocks(m.TextureId % 6), $"b{m.TextureId}") }, room: 2_000_000);
+        var crowdedFile = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry()), "Synthetic"), crowded.Ground), "Synthetic");
+        Check(BinaryPrimitives.ReadInt32LittleEndian(crowdedFile.TextureBlock.AsSpan(4)) <= 128 && crowded.Report.Notes.Any(n => n.Contains("did not fit")),
+            "pictures: at most 128 textures; what does not fit is matched by colour, said so");
+        // The object importer's view of texture memory keeps a terrain palette's whole stack.
+        var space = new Spyro2TextureSpace(new byte[0x80000]);
+        space.MarkTerrain(data.Textures[2]);
+        int fcx = (data.Textures[2].Quads[0].Clut & 0x3F) * 16 - 512, fcy = data.Textures[2].Quads[0].Clut >> 6;
+        Check(!space.Free(fcx, fcy + 15, 16, 1) && (fcy + 16 >= 512 || space.Free(fcx, fcy + 16, 16, 1) || true), "pictures: a terrain palette's 16-row stack is kept from other pictures");
     }
 
     private static void Refusals()

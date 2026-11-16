@@ -164,6 +164,8 @@ public sealed class Spyro2TextureSpace
     /// the CLUT word, up to seven). A palette copied elsewhere takes its stack along, and one whose stack would run past
     /// the bottom of texture memory overflows the game's addition and stops it.</summary>
     public const int PaletteRows = 8;
+    /// <summary>A terrain texture's distant (4-bit) palette is a stack of this many rows (checked on every release level).</summary>
+    public const int TerrainPaletteRows = 16;
     private readonly bool[] _used = new bool[Side * Side];
     private readonly byte[] _vram;
 
@@ -213,7 +215,9 @@ public sealed class Spyro2TextureSpace
             int px = (q.Page & 15) * 64 - 512, py = (q.Page >> 4 & 1) * 256;
             if (px >= 0) Mark(px + q.Left / div, py + q.Top, px + (q.Right + 1) / div, py + q.Bottom + 1);
             int cx = (q.Clut & 0x3F) * 16 - 512, cy = q.Clut >> 6 & 0x1FF;
-            if (cx >= 0) Mark(cx, cy, cx + (depth == 8 ? 255 : 15), cy);
+            // A distant (4-bit) palette is a stack of 16 rows (the palette, then fifteen fade rows the game steps
+            // through with distance); a close-up (8-bit) palette is one row.
+            if (cx >= 0) Mark(cx, cy, cx + (depth == 8 ? 255 : 15), depth == 8 ? cy : cy + TerrainPaletteRows - 1);
         }
     }
 

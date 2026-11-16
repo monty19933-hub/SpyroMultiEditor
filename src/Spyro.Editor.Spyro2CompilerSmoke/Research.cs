@@ -223,6 +223,9 @@ internal static class CompileCommands
         var options = new Spyro2TerrainCompileOptions
         {
             MaterialColour = colours, Name = name,
+            // The scene's own pictures: picture files, and Spyro the Dragon's textures from its disc (SPYRO1_IMAGE).
+            OwnPictures = !flags.Contains("--colour-only"),
+            MaterialPicture = Spyro2TerrainCompiler.Pictures(Environment.GetEnvironmentVariable("SPYRO1_IMAGE")),
             Objects = flags.Contains("--clear-all") ? Spyro2ObjectsOnNewGround.ClearAll : Spyro2ObjectsOnNewGround.KeepStanding,
             // A Spyro 2 level keeps Spyro 2's rule; Spyro the Dragon's levels and random levels Spyro the Dragon's (--swim: Spyro 2's).
             Water = source.StartsWith("spyro2:", StringComparison.Ordinal) || flags.Contains("--swim") ? Spyro2WaterRule.Swim : Spyro2WaterRule.Sink,
@@ -249,6 +252,9 @@ internal static class CompileCommands
         }
         File.WriteAllLines(Path.ChangeExtension(outEdits, ".probes.txt"), probes.Values.Select(p => $"{p.X:0} {p.Y:0} {p.Z:0}"));
         Console.WriteLine($"  {probes.Count} probe points written");
+        // Where each scene texture is used (count, middle, height range): to look at it in the emulator.
+        File.WriteAllLines(Path.ChangeExtension(outEdits, ".materials.txt"), scene.Surfaces.Where(x => x.Material is not null).GroupBy(x => $"{x.Material!.SourceWadEntry}:{x.Material.TextureId}")
+            .OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()} {g.Average(x => x.Vertices.Average(v => v.X)):0} {g.Average(x => x.Vertices.Average(v => v.Y)):0} {g.Min(x => x.Vertices.Min(v => v.Z)):0}-{g.Max(x => x.Vertices.Max(v => v.Z)):0}"));
         if (scene.Ways is { Count: > 0 } ways)
             File.WriteAllLines(Path.ChangeExtension(outEdits, ".ways.txt"), ways.Select(w => string.Join(" ", w.Select(p => $"{p.X:0},{p.Y:0},{p.Z:0}"))));
         var edits = File.Exists(outEdits) && flags.Contains("--add") ? Spyro2Edits.Read(outEdits) : new Spyro2Edits();
