@@ -27,7 +27,14 @@ internal static partial class NewLevelBuildCases
         };
         var level = Spyro2Levels.Find(name);
         Spyro2DiscLocator.Configure(Workspace(window), disc);
-        Load(window, key);
+        if (NewWorldDocument.IsWorldKey(key, out int worldLevel))
+        {
+            // A level of the new world (IMPORT_TARGET world71..world74): opened from the level picker, as the user does.
+            var picker = Get<Avalonia.Controls.ComboBox>(window, "_levelJumpBox");
+            picker.SelectedItem = picker.ItemsSource!.Cast<LevelDefinition>().First(l => l.Key == key); Pump(20);
+            Wait(() => window.FreshSceneForTesting?.WorldLevelId == worldLevel, key + " opened from the picker", 120);
+        }
+        else Load(window, key);
         window.Spyro2LevelChoiceForTesting = () => new(level, part, false, Environment.GetEnvironmentVariable("SPYRO2_FILL") != "0",
             Drain: Environment.GetEnvironmentVariable("SPYRO2_DRAIN") == "1");
         var clock = System.Diagnostics.Stopwatch.StartNew();

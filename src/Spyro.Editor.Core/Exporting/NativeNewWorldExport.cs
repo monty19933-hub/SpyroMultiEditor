@@ -160,7 +160,11 @@ public static class NativeNewWorldExport
         foreach (var level in levels.OrderBy(l => l.Document.WorldLevelId))
         {
             token.ThrowIfCancellationRequested();
-            var doc = level.Document; int id = doc.WorldLevelId!.Value;
+            var source = level.Document; int id = source.WorldLevelId!.Value;
+            // Swim water as the game it was made for has it: swimming where Spyro 2 or Year of the Dragon swims (its swim
+            // floor and the controller below), water that costs a life elsewhere (NativeSwimming); never walk-on water.
+            if (NativeSwimming.WhyNot(source) is { } noSwim) throw new InvalidDataException(noSwim);
+            var doc = NativeSwimming.Prepare(source);
             byte[] overlay, data, exe; int slot, templateId;
             if (id == NewWorldDocument.Homeworld)
             {
@@ -188,6 +192,10 @@ public static class NativeNewWorldExport
                 slot = NativeLevelWindow.WindowIndex; templateId = NativeLevelWindow.FreshTemplate;
                 near[id] = compilation.NearDistance;
             }
+            // Swimming: the controller after the level's own code, its update binding (the window keeps it per level).
+            if (NativeSwimming.Applies(source))
+                overlay = NativeSwimming.Install(exe, id == NewWorldDocument.Homeworld ? template.LevelId : NativeLevelWindow.FreshTemplate,
+                    overlay, data, source.Name).Overlay;
             // Hover's wing flap in the world's levels (the rest of the game has it already).
             if (flap != null)
             {

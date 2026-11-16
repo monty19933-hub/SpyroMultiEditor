@@ -132,7 +132,7 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_swimming_smoke_registration(self):
         name = "SwimmingSmoke"
-        self.assertIn((name, "SWIM_FREE_OK checks=83"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SWIM_FREE_OK checks=86"), RUNNER.CORE_CASES)
         self.assertIn((name, "SWIM_SOURCE_OK checks=305", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)

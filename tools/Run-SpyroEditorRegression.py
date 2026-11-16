@@ -328,7 +328,7 @@ CORE_CASES = (
     # Swimming for levels made for Spyro 2 or Year of the Dragon (NativeSwimming): the swim-water kind, which levels swim,
     # the swim floors Create BIN compiles (off: the water that costs a life, byte for byte), the importer's marking, the
     # controller's code; --source adds it to every ground level of the USA game (only two binding words change each).
-    ("SwimmingSmoke", "SWIM_FREE_OK checks=83"),
+    ("SwimmingSmoke", "SWIM_FREE_OK checks=86"),
     # New Game starting outside Artisans marks Artisans visited as a level is entered, so Load Game lists its saves.
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_FREE_OK checks=45"),
     # Spyro's colours (Game Settings): the saved colours, the recolour (parts, shading, transparency, the mouth) and Create
