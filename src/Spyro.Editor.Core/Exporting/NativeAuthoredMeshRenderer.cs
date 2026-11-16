@@ -14,6 +14,9 @@ internal static class NativeAuthoredMeshRenderer
     /// the 16-tile close one); otherwise it is drawn whole, textured. The face pass reads it at 0x80026D30/0x80026D74.</summary>
     private sealed record Face(Vector3f[] Points,ColorRgba[] Near,ColorRgba[] Far,int Material,int Group=-1,int Flags=0,ColorRgba[]? Distant=null)
     {
+        /// <summary>Drawn see-through (<see cref="AuthoredMaterial.SeeThrough"/>): its material byte carries
+        /// <see cref="SeeThroughMaterialBit"/>.</summary>
+        internal bool SeeThrough{get;init;}
         /// <summary>The colours of the face's untextured far-tier copy (<see cref="AuthoredSurface.DistantColors"/>).</summary>
         internal ColorRgba[] Lp=>Distant??Far;
         /// <summary>Per corner: its near colour (the second near-tier table), far colour (the first) and distant colour (the
@@ -34,6 +37,13 @@ internal static class NativeAuthoredMeshRenderer
     /// so the face is drawn from both sides; bits 0-4 push it back in the depth order. The far pass has no front flip:
     /// a reversed face is written with its corners reversed (LP faces are untextured).</summary>
     internal const uint FarTwoSidedFlag=0x80;
+    /// <summary>HP face word 2, low byte (the material byte), bit 7: the face is drawn semi-transparent. The whole-face pass
+    /// turns the packet's POLY_GT4/GT3 code into 0x3E/0x36 (USA 0x80027078..84, 0x80027548..4C) and every subdivision pass
+    /// adds 0x02000000 to it (0x80027918, 0x80028068, 0x80028A34, 0x80029820); the low 7 bits stay the texture. The blend
+    /// is the texture descriptors' page ABR, and only texels with bit 15 set blend (Spyro the Dragon's own water: Twilight
+    /// Harbor, Icy Flight, Dream Weavers, Lofty Castle, Gnasty's Loot, Crystal Flight). 0xFF (texture 127 with the bit)
+    /// is the untextured sentinel, so a see-through texture is never material 127.</summary>
+    internal const int SeeThroughMaterialBit=0x80;
     /// <summary>A sector's far (LP) mesh when it differs from the near one: LP indices are 6 bits, so a sector with
     /// more than 64 near vertices (as retail and imported sectors have) draws a simplified copy far away, or the
     /// sector's own distant mesh when the scene gives one (<see cref="SceneDocument.FarMeshes"/>).
@@ -73,6 +83,8 @@ internal static class NativeAuthoredMeshRenderer
         {
             int material=Enumerable.Range(0,materials.Count).Single(i=>materials[i]==s.Material);
             if(material>127)throw new InvalidDataException("Authored materials exceed the native 7-bit textured descriptor index.");
+            if(material==127&&s.Material!.SeeThrough!=null)
+                throw new InvalidDataException("A see-through texture cannot be the level's 128th texture (the game reads that number as untextured). Use fewer textures.");
             var near=s.NearColors??Enumerable.Repeat(s.Color,s.Vertices.Length).ToArray();
             var far=s.FarColors??Enumerable.Repeat(s.Color,s.Vertices.Length).ToArray();
             foreach(var p in s.Vertices){_=Unit(p.X);_=Unit(p.Y);_=Unit(p.Z);}
@@ -248,11 +260,12 @@ internal static class NativeAuthoredMeshRenderer
         if(s.TwoSided)flags|=TwoSidedFaceFlag;
         if(s.FrontReversed)flags|=FrontReversedFaceFlag;
         var distant=s.DistantColors??far;
-        if(s.Vertices.Length==4&&(group>=0?ConvexQuad(s.Vertices):CompatibleQuad(s.Vertices)))faces.Add(new(s.Vertices,near,far,material,group,flags,distant));
+        bool see=s.Material?.SeeThrough!=null;
+        if(s.Vertices.Length==4&&(group>=0?ConvexQuad(s.Vertices):CompatibleQuad(s.Vertices)))faces.Add(new(s.Vertices,near,far,material,group,flags,distant){SeeThrough=see});
         else
         {
-            faces.Add(new(s.Vertices[..3],near[..3],far[..3],material,group,flags,distant[..3]));
-            if(s.Vertices.Length==4)faces.Add(new([s.Vertices[0],s.Vertices[2],s.Vertices[3]],[near[0],near[2],near[3]],[far[0],far[2],far[3]],material,group,flags,[distant[0],distant[2],distant[3]]));
+            faces.Add(new(s.Vertices[..3],near[..3],far[..3],material,group,flags,distant[..3]){SeeThrough=see});
+            if(s.Vertices.Length==4)faces.Add(new([s.Vertices[0],s.Vertices[2],s.Vertices[3]],[near[0],near[2],near[3]],[far[0],far[2],far[3]],material,group,flags,[distant[0],distant[2],distant[3]]){SeeThrough=see});
         }
     }
     /// <summary>How many native sectors the textured faces of one imported sector need: the drawn faces <see cref="Compile"/>
@@ -713,9 +726,12 @@ internal static class NativeAuthoredMeshRenderer
                 W(s,lpf+i*8,Word(corners)|(far.FaceFlags?[i]??0));W(s,lpf+i*8+4,Word(colors));
             }
         }
+        // See-through faces come after the sector's solid ones: within one depth bucket of the game's ordering table faces
+        // are drawn in list order, so a pool's floor at the water's depth is drawn first and the water blends over it.
+        List<Face> faceOrder=batch.Faces.Any(x=>x.SeeThrough)?[..batch.Faces.Where(x=>!x.SeeThrough),..batch.Faces.Where(x=>x.SeeThrough)]:batch.Faces;
         for(int i=0;i<f;i++)
         {
-            var face=batch.Faces[i];int[] vertex=face.Points.Select(p=>batch.Vertices.IndexOf(p)).ToArray(),color=face.Colours.Select(p=>batch.Colors.IndexOf(p)).ToArray();
+            var face=faceOrder[i];int[] vertex=face.Points.Select(p=>batch.Vertices.IndexOf(p)).ToArray(),color=face.Colours.Select(p=>batch.Colors.IndexOf(p)).ToArray();
             // HP quads test (0,1,3), then (2,1,3); LP stores the
             // corresponding GPU strip (0,1,3,2). Reverse the authored
             // perimeter, as the established HP triangle path does, so both
@@ -728,7 +744,7 @@ internal static class NativeAuthoredMeshRenderer
                 int[] ring=FarOrder(face);
                 W(s,lpf+i*8,Low([..ring.Select(k=>vertex[k])])|((face.Flags&TwoSidedFaceFlag)!=0?FarTwoSidedFlag:0));W(s,lpf+i*8+4,Low([..ring.Select(k=>color[k])]));
             }
-            W(s,hpf+i*16,High(vertex));W(s,hpf+i*16+4,High(color));W(s,hpf+i*16+8,(uint)face.Material);
+            W(s,hpf+i*16,High(vertex));W(s,hpf+i*16+4,High(color));W(s,hpf+i*16+8,(uint)(face.Material|(face.SeeThrough?SeeThroughMaterialBit:0)));
             W(s,hpf+i*16+12,face.Material==255?(uint)(128|face.Flags&(TwoSidedFaceFlag|FrontReversedFaceFlag)):(uint)face.Flags);
         }
         Id65EnvironmentSectorHeaderContract.Stamp(s.AsSpan(0,end));_=Id65EnvironmentSectorHeaderContract.ReadPointerSpan(s,s.Length,false,"authored batch");return s;

@@ -79,8 +79,12 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
                     // stored upside down so its bottom row lands on corners 2-3, the bottom edge the scene documents.
                     static Rgba32[] Upright(Rgba32[] p,int side){var r=new Rgba32[p.Length];for(int y=0;y<side;y++)p.AsSpan((side-1-y)*side,side).CopyTo(r.AsSpan(y*side,side));return r;}
                     images[i]=new(Upright(PngRgbaImage.ReadResizedRgba(path,NativeTerrainTextureImageWriter.NormalSide,NativeTerrainTextureImageWriter.NormalSide),NativeTerrainTextureImageWriter.NormalSide),
-                        Upright(PngRgbaImage.ReadResizedRgba(path,NativeTerrainTextureImageWriter.CloseSide,NativeTerrainTextureImageWriter.CloseSide),NativeTerrainTextureImageWriter.CloseSide));
+                        Upright(PngRgbaImage.ReadResizedRgba(path,NativeTerrainTextureImageWriter.CloseSide,NativeTerrainTextureImageWriter.CloseSide),NativeTerrainTextureImageWriter.CloseSide))
+                        {SeeThrough=materials[i].SeeThrough!=null};
                 }
+            // See-through materials (water from Spyro 2 and Year of the Dragon): their texture slot draws with their blend.
+            for(int i=0;i<materials.Length;i++)
+                if(materials[i].SeeThrough is int blend)NativeTerrainTextureImageWriter.SetBlend(metadata,i,blend);
             // The upload is the 512 KB VRAM image followed by the sound bank; pictures go into the VRAM image.
             if(images.Count>0)NativeTerrainTextureImageWriter.Write(upload.AsSpan(0,0x80000),metadata,images).CopyTo(upload,0);
         }

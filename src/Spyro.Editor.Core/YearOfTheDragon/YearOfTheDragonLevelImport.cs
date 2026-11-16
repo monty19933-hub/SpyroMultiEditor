@@ -255,7 +255,8 @@ public static class YearOfTheDragonLevelImport
         var source = new TerrainFamilyLevel
         {
             Game = "Year of the Dragon", LevelName = level.Name, SceneName = level.SpyroName, IdPrefix = $"yotd:{level.Index}",
-            Sectors = data.Sectors, Textures = data.Textures, Picture = data.Picture, Collision = data.Collision, GroundKinds = data.GroundKinds,
+            Sectors = data.Sectors, Textures = data.Textures, Picture = data.Picture, SeeThroughPicture = data.SeeThroughPicture,
+            Collision = data.Collision, GroundKinds = data.GroundKinds,
             Map = Map, Unmapped = k => k.Type is 6 ? null : k.Label, SkyBackground = data.SkyBackground,
             GemSpots = [.. data.Objects.Where(o => o.Class is GemClass or 200 or 201).Select(o => o.Position)],
             PicturePath = (folder, t) => PicturePath(folder, level, t),
@@ -281,6 +282,10 @@ public static class YearOfTheDragonLevelImport
         public required IReadOnlyList<YotdSector> Sectors { get; init; }
         public required IReadOnlyList<YotdTerrainTexture> Textures { get; init; }
         public required Func<int, Rgba32[]> Picture { get; init; }
+        /// <summary>A see-through texture's picture with each texel's alpha as its game draws it (0 never, 1-254 blended, 255
+        /// solid): such textures become see-through materials (<see cref="AuthoredMaterial.SeeThrough"/>, with the texture's
+        /// <see cref="YotdTerrainTexture.Blend"/>). Null: see-through textures are drawn solid (as every import before).</summary>
+        public Func<int, Rgba32[]>? SeeThroughPicture { get; init; }
         public required IReadOnlyList<YotdCollisionTriangle> Collision { get; init; }
         public required IReadOnlyList<YotdGroundKind> GroundKinds { get; init; }
         public required Func<YotdGroundKind, (double R, double G, double B)?, bool, AuthoredSurfaceKind?> Map { get; init; }
@@ -334,19 +339,50 @@ public static class YearOfTheDragonLevelImport
         if (farOnly > 0) warnings.Add($"{farOnly} distant-only sectors (scenery drawn only far away, {source.Sectors.Where(s => s.FarOnly && s.Far != null).Sum(s => s.Far!.Faces.Count)} faces) are not imported: a Spyro the Dragon sector needs near faces.");
         token.ThrowIfCancellationRequested();
 
-        // 2. Pictures (64x64) of the textures in use, and their average colours.
+        // 2. Pictures (64x64) of the textures in use, and their average colours. A see-through texture's picture carries its
+        // texels' alpha; it is merged only with see-through textures of the same blend (Kind 1 + blend; solid ones are 0).
         var use = pieces.GroupBy(p => p.Texture).ToDictionary(g => g.Key, g => g.Count());
-        var pictures = use.Keys.Order().ToDictionary(t => t, source.Picture);
+        bool SeeThrough(int t) => source.SeeThroughPicture != null && source.Textures[t].SeeThrough;
+        int Kind(int t) => SeeThrough(t) ? 1 + source.Textures[t].Blend : 0;
+        var pictures = use.Keys.Order().ToDictionary(t => t, t => SeeThrough(t) ? source.SeeThroughPicture!(t) : source.Picture(t));
         var average = pictures.ToDictionary(p => p.Key, p => (R: p.Value.Average(c => c.R), G: p.Value.Average(c => c.G), B: p.Value.Average(c => c.B)));
 
         // 3. Ground kinds from the collision.
         var (kindCounts, unsupported, unmatched) = AssignKinds(source.Collision, source.GroundKinds, pieces, average, options, source.Map, source.Unmapped);
         foreach (var (label, count) in unsupported.OrderByDescending(u => u.Value))
             warnings.Add($"{count} collision triangles of {label} ground have no Spyro the Dragon equivalent and are solid ground.");
+        // Blank textures (every texel 0x0000 in the level's texture memory, which the PlayStation never draws: Idol Springs'
+        // texture 43 on 21 faces among its pool's water, Sunny Beach's texture 1): their faces draw nothing in their game,
+        // so they are not drawn here either (before, they showed as black faces); their collision stays, as an undrawn
+        // collision face with the same ground (from the level's own collision when it decides what is solid).
+        List<AuthoredCollisionFace> blankCollision = [];
+        if (source.SeeThroughPicture is { } alphaPicture)
+        {
+            var blank = use.Keys.Where(t => (SeeThrough(t) ? pictures[t] : alphaPicture(t)).All(c => c.A == 0)).ToHashSet();
+            if (blank.Count > 0 && blank.Count < use.Count)
+            {
+                var gone = pieces.Where(p => blank.Contains(p.Texture)).ToList();
+                if (!source.CollisionFromSource)
+                    foreach (var p in gone)
+                    {
+                        var v = p.Points;
+                        foreach (var (a, b, c) in v.Length == 4 ? new[] { (v[0], v[1], v[2]), (v[0], v[2], v[3]) } : [(v[0], v[1], v[2])])
+                            if (HasArea(a, b, c)) blankCollision.Add(new(p.FrontReversed ? [a, c, b] : [a, b, c], p.Kind));
+                    }
+                pieces.RemoveAll(p => blank.Contains(p.Texture));
+                foreach (int t in blank) { use.Remove(t); pictures.Remove(t); average.Remove(t); }
+                warnings.Add($"{gone.Count} faces drawn with {blank.Count} blank textures (nothing in {source.Game}'s texture memory, so {source.Game} draws nothing there) are not drawn; their collision is kept.");
+            }
+        }
+        static bool HasArea(Vector3f a, Vector3f b, Vector3f c)
+        {
+            float ux = b.X - a.X, uy = b.Y - a.Y, uz = b.Z - a.Z, wx = c.X - a.X, wy = c.Y - a.Y, wz = c.Z - a.Z;
+            return uy * wz - uz * wy != 0 || uz * wx - ux * wz != 0 || ux * wy - uy * wx != 0;
+        }
         // The level's own collision: faces it does not cover are drawn only; where it has collision and draws nothing, an
         // undrawn collision face with the same ground.
         HashSet<int>? covered = null;
-        List<AuthoredCollisionFace>? undrawn = null;
+        List<AuthoredCollisionFace>? undrawn = blankCollision.Count > 0 ? blankCollision : null;
         if (source.CollisionFromSource)
         {
             (covered, var rest) = Cover(source.Collision, pieces);
@@ -356,7 +392,9 @@ public static class YearOfTheDragonLevelImport
         }
         else if (unmatched > 0) warnings.Add($"{unmatched} collision triangles with a special ground kind match no drawn face (invisible ground; left out).");
         int seeThrough = pieces.Where(p => source.Textures[p.Texture].SeeThrough).Select(p => p.Texture).Distinct().Count();
-        if (seeThrough > 0) warnings.Add($"{seeThrough} see-through textures (water, glass, acid) are drawn opaque.");
+        if (seeThrough > 0) warnings.Add(source.SeeThroughPicture == null ? $"{seeThrough} see-through textures (water, glass, acid) are drawn opaque."
+            : $"{seeThrough} see-through textures (water, glass, glows) are drawn see-through, blended with what lies behind them as in {source.Game}; " +
+              $"far away, where the level draws its distant meshes, they are solid, as {source.Game}'s own distant meshes are.");
         int turned = source.Sectors.SelectMany(s => s.NearFaces).Count(f => f.Triangle && f.Rotation != 0 && f.DrawnCorners().Length == 3);
         if (turned > 0) warnings.Add($"{turned} triangles use a turned texture corner in {source.Game}; they show their picture's usual three corners.");
 
@@ -365,13 +403,14 @@ public static class YearOfTheDragonLevelImport
         int limit = Math.Min(Math.Min(options.MaxTextures, 127), carriers.Count);
         if (hazard.Count > limit)
             throw refuse($"{name} needs {hazard.Count} textures for its special ground alone; only {limit} carriers are available.");
-        var merger = new TextureMerger(pictures, use, hazard, refuse);
+        var merger = new TextureMerger(pictures, use, hazard, refuse, Kind);
         merger.MergeTo(limit);
         int free = -1;
         List<AuthoredMaterial> materials;
         while (true)
         {
-            materials = [.. merger.Kept.Select((t, i) => new AuthoredMaterial(carriers[i].Wad, carriers[i].Id) { Image = source.PicturePath(options.PictureFolder, t) })];
+            materials = [.. merger.Kept.Select((t, i) => new AuthoredMaterial(carriers[i].Wad, carriers[i].Id)
+                { Image = source.PicturePath(options.PictureFolder, t), SeeThrough = SeeThrough(t) ? source.Textures[t].Blend : null })];
             if (vram == null) break;
             progress?.Report($"Fitting {materials.Count} textures into texture memory…");
             var (fits, bytes, reason) = vram(materials);
@@ -668,8 +707,9 @@ public static class YearOfTheDragonLevelImport
         k == AuthoredSurfaceKind.Supercharge ? "supercharge" : k == AuthoredSurfaceKind.InvisibleWall ? "invisible wall" : $"kind {k.Type}";
 
     /// <summary>Greedy texture merge (texture_merge.py): the texture whose merge costs least (its faces x the mean
-    /// squared difference of 8x8 colour blocks to the nearest other kept texture) folds into that texture. Special
-    /// ground textures neither fold nor take others.</summary>
+    /// squared difference of 8x8 colour blocks to the nearest other kept texture of its kind) folds into that texture.
+    /// Special ground textures neither fold nor take others; a texture folds only into one of the same kind (solid, or
+    /// see-through with the same blend).</summary>
     private sealed class TextureMerger
     {
         private readonly Dictionary<int, double[]> _blocks = [];
@@ -677,9 +717,10 @@ public static class YearOfTheDragonLevelImport
         private readonly HashSet<int> _fixed;
         private readonly SortedSet<int> _keep;
         private readonly Func<string, Exception> _refuse;
-        public TextureMerger(Dictionary<int, Rgba32[]> pictures, Dictionary<int, int> use, HashSet<int> fixedTextures, Func<string, Exception> refuse)
+        private readonly Func<int, int> _kind;
+        public TextureMerger(Dictionary<int, Rgba32[]> pictures, Dictionary<int, int> use, HashSet<int> fixedTextures, Func<string, Exception> refuse, Func<int, int>? kind = null)
         {
-            _weight = new(use); _fixed = fixedTextures; _keep = [.. use.Keys]; _refuse = refuse;
+            _weight = new(use); _fixed = fixedTextures; _keep = [.. use.Keys]; _refuse = refuse; _kind = kind ?? (_ => 0);
             foreach (var (t, p) in pictures)
             {
                 var b = new double[64 * 3];
@@ -696,7 +737,7 @@ public static class YearOfTheDragonLevelImport
             foreach (int t in use.Keys) _target[t] = t;
         }
         public IReadOnlyList<int> Kept => [.. _keep];
-        public bool CanMerge => _keep.Count(t => !_fixed.Contains(t)) >= 2;
+        public bool CanMerge => _keep.Where(t => !_fixed.Contains(t)).GroupBy(_kind).Any(g => g.Count() >= 2);
         public int Target(int texture) => _target[texture];
         public Dictionary<int, int> Merges() => _target.Where(x => x.Key != x.Value).ToDictionary(x => x.Key, x => x.Value);
         private double Distance(int a, int b)
@@ -713,7 +754,7 @@ public static class YearOfTheDragonLevelImport
                 foreach (int t in _keep.Where(t => !_fixed.Contains(t)))
                 {
                     int u = -1; double d = double.MaxValue;
-                    foreach (int k in _keep) if (k != t && !_fixed.Contains(k)) { double e = Distance(t, k); if (e < d) { d = e; u = k; } }
+                    foreach (int k in _keep) if (k != t && !_fixed.Contains(k) && _kind(k) == _kind(t)) { double e = Distance(t, k); if (e < d) { d = e; u = k; } }
                     if (u < 0) continue;
                     double cost = _weight[t] * d;
                     if (best == null || cost < best.Value.Cost) best = (cost, t, u);

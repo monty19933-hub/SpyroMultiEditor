@@ -30,6 +30,10 @@ public sealed record YotdTextureQuad(byte Left, byte Top, ushort Clut, byte Righ
 public sealed record YotdTerrainTexture(IReadOnlyList<YotdTextureQuad> Quads)
 {
     public bool SeeThrough => Quads[1].SeeThrough;
+    /// <summary>The blend a see-through texture is drawn with: its page byte's bits 5-6 (the GPU's ABR: 0 half and half, 1
+    /// added, 2 taken away, 3 a quarter added). Every see-through texture of Spyro 2 (all 29 levels) and Year of the
+    /// Dragon (all 37) adds, in all six of its pictures.</summary>
+    public int Blend => Quads[1].Page >> 5 & 3;
 }
 
 /// <summary>A near (detailed) face of a sector: corners in editor units (16 world units; a triangle repeats its first
@@ -376,13 +380,20 @@ public sealed class YearOfTheDragonLevelData
     }
     private static Rgba32 Rgb(ushort c) => new((byte)((c & 31) * 255 / 31), (byte)(((c >> 5) & 31) * 255 / 31), (byte)(((c >> 10) & 31) * 255 / 31), 255);
 
+    /// <summary>Alpha of a see-through picture's texel (<see cref="AuthoredMaterial.SeeThrough"/>): 0x0000, which the
+    /// PlayStation never draws, 0; a colour with bit 15 (semi-transparency), which a see-through face blends, 128; any other
+    /// colour, drawn solid even on a see-through face, 255.</summary>
+    internal const byte BlendedAlpha = 128;
+    private static Rgba32 SeeThroughRgb(ushort c) => c == 0 ? new(0, 0, 0, 0) : Rgb(c) with { A = (c & 0x8000) != 0 ? BlendedAlpha : (byte)255 };
+
     /// <summary>One texture picture (side x side, top row first, as in texture memory), sampled between its corners as
     /// the game maps it (s3level.Vram.image).</summary>
     public Rgba32[] Picture(YotdTextureQuad quad, int side) => Picture(Vram, quad, side);
 
     /// <summary><see cref="Picture(YotdTextureQuad, int)"/> from a level's half of texture memory (x 512-1023, 512 rows),
-    /// which Spyro 2 stores the same way.</summary>
-    internal static Rgba32[] Picture(byte[] vram, YotdTextureQuad quad, int side)
+    /// which Spyro 2 stores the same way. <paramref name="seeThrough"/>: each texel's alpha says how a see-through face
+    /// draws it (<see cref="SeeThroughRgb"/>); otherwise every texel is solid.</summary>
+    internal static Rgba32[] Picture(byte[] vram, YotdTextureQuad quad, int side, bool seeThrough = false)
     {
         var uv = quad.Corners();
         var (tl, tr, bl, br) = (uv[3], uv[2], uv[0], uv[1]);
@@ -393,7 +404,8 @@ public sealed class YearOfTheDragonLevelData
                 double fu = (i + 0.5) / side, fv = (j + 0.5) / side;
                 double x = (tl.U * (1 - fu) + tr.U * fu) * (1 - fv) + (bl.U * (1 - fu) + br.U * fu) * fv;
                 double y = (tl.V * (1 - fu) + tr.V * fu) * (1 - fv) + (bl.V * (1 - fu) + br.V * fu) * fv;
-                result[j * side + i] = Rgb(Texel(vram, quad, (int)x, (int)y));
+                ushort texel = Texel(vram, quad, (int)x, (int)y);
+                result[j * side + i] = seeThrough ? SeeThroughRgb(texel) : Rgb(texel);
             }
         return result;
     }
@@ -403,8 +415,13 @@ public sealed class YearOfTheDragonLevelData
     /// (export_scene.picture). Opaque: Spyro the Dragon's terrain has no see-through texels.</summary>
     public Rgba32[] Picture(int texture) => Picture(Vram, Textures[texture]);
 
-    /// <summary><see cref="Picture(int)"/> of any texture over a level's half of texture memory.</summary>
-    internal static Rgba32[] Picture(byte[] vram, YotdTerrainTexture texture)
+    /// <summary><see cref="Picture(int)"/> of a see-through texture (<see cref="YotdTerrainTexture.SeeThrough"/>) with each
+    /// texel's alpha as a see-through face draws it: 0 never (0x0000), <see cref="BlendedAlpha"/> blended (bit 15), 255 solid.</summary>
+    public Rgba32[] SeeThroughPicture(int texture) => Picture(Vram, Textures[texture], seeThrough: true);
+
+    /// <summary><see cref="Picture(int)"/> of any texture over a level's half of texture memory (<paramref name="seeThrough"/>:
+    /// as <see cref="SeeThroughPicture"/>).</summary>
+    internal static Rgba32[] Picture(byte[] vram, YotdTerrainTexture texture, bool seeThrough = false)
     {
         const int Side = 64, Half = 32;
         var quads = texture.Quads;
@@ -412,7 +429,7 @@ public sealed class YearOfTheDragonLevelData
         (int X, int Y)[] spots = [(0, 0), (Half, 0), (0, Half), (Half, Half)];
         for (int k = 0; k < 4; k++)
         {
-            var part = Picture(vram, quads[2 + k], Half);
+            var part = Picture(vram, quads[2 + k], Half, seeThrough);
             for (int j = 0; j < Half; j++)
                 part.AsSpan(j * Half, Half).CopyTo(result.AsSpan((spots[k].Y + j) * Side + spots[k].X, Half));
         }

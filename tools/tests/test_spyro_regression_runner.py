@@ -95,6 +95,13 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 
+    def test_see_through_smoke_registration(self):
+        name = "SeeThroughSmoke"
+        self.assertIn((name, "SEE_THROUGH_FREE_OK checks=55"), RUNNER.CORE_CASES)
+        self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
+        self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
+        self.assertFalse(any(c[0] == name for c in RUNNER.ADDITIONAL_CORE_CASES))
+
     def test_extended_ram_smoke_registration(self):
         name = "ExtendedRamSmoke"
         self.assertIn((name, "EXTENDED_RAM_FREE_OK checks=74"), RUNNER.CORE_CASES)

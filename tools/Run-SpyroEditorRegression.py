@@ -258,6 +258,11 @@ CORE_CASES = (
     # converter over a made-up donor (its animations, frame counts, speeds, sounds and collision; frames shared), the gem's
     # shine model in the game's own simple-model grammar, the kinds table, the catalogue and its refusals.
     ("Spyro2IntoSpyro1Smoke", "SPYRO2_INTO1_FREE_OK checks=85"),
+    # See-through faces (water, glass, glows of levels from Spyro 2 and Year of the Dragon), no disc: the scene's SeeThrough
+    # (JSON, refusals, saves), the compiled see-through bit and order, the texture slot's blend, the pictures' palettes
+    # (never drawn, blended, solid; distance rows), the importers' see-through textures and merging, and levels without
+    # see-through faces pinned byte for byte to the code before them.
+    ("SeeThroughSmoke", "SEE_THROUGH_FREE_OK checks=55"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),

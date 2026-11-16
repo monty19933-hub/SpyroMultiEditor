@@ -15,6 +15,18 @@ public sealed record AuthoredMaterial(int SourceWadEntry, int TextureId)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Image { get; init; }
+    /// <summary>The picture is drawn see-through, as water, glass and glows are in the game it came from: the PlayStation's
+    /// blend of the picture with what lies behind it (<see cref="SeeThroughBlends"/>: 0 half of each, 1 added, 2 taken
+    /// away, 3 a quarter added; Spyro 2's and Year of the Dragon's water adds). Which texels blend is in the
+    /// <see cref="Image"/>'s alpha: 0 never drawn, 1-254 blended, 255 solid. Null: solid (every level made before this).
+    /// The built level's faces with it carry the see-through bit (high-detail material byte bit 7), its texture slot the
+    /// blend and its palettes the PlayStation's semi-transparency bit, as Spyro the Dragon's own water (Twilight Harbor).
+    /// Needs an <see cref="Image"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? SeeThrough { get; init; }
+    /// <summary>The blends <see cref="SeeThrough"/> takes (the GPU's ABR field): half background + half picture, background +
+    /// picture, background − picture, background + a quarter of the picture.</summary>
+    public static IReadOnlyList<string> SeeThroughBlends { get; } = ["half and half", "added", "taken away", "a quarter added"];
 }
 public sealed record AuthoredSurface(string Id, Vector3f[] Vertices, ColorRgba Color, AuthoredMaterial? Material,
     ColorRgba[]? NearColors = null, ColorRgba[]? FarColors = null)
@@ -410,6 +422,8 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
             foreach (var v in s.Vertices) RequireCoordinate(v);
             if (s.Kind is { IsSupported: false })
                 throw new InvalidDataException("An authored face has a ground kind the editor does not support.");
+            if (s.Material is { SeeThrough: int blend } seeThrough && (blend is < 0 or > 3 || string.IsNullOrEmpty(seeThrough.Image)))
+                throw new InvalidDataException("A see-through face needs a picture of its own and a blend from 0 to 3.");
         }
         if (CustomSky is { } custom && (!Spyro.Editor.Core.Exporting.Spyro1SkyBlockAnalyzer.IsValidStandaloneSkyBlock(custom) ||
             System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(custom.AsSpan(8)) > 254))

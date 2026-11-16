@@ -1156,6 +1156,13 @@ places reached by swimming are listed, and Fill In keeps dragons, thieves and ge
 of them. For now Spyro keeps his walking and gliding look in the water (Spyro 2's swim
 animations aren't in this game yet).
 
+Water, glass and glows that are see-through in Spyro 2 and Year of the Dragon are
+see-through here too: their pictures are added onto what lies behind them, as in
+those games, so you see the floor of a pool through its water. Far away, where the
+level shows its simpler distant scenery, they look solid, as they do in those games.
+A few faces the other game draws with a blank picture (nothing at all) are left out,
+with their ground kept.
+
 Crash Bandicoot: Warped's boxes, enemies and songs are still offered in Add Object and
 the Look tab's Music; building whole Crash levels is not offered for now.
 
