@@ -317,7 +317,7 @@ CORE_CASES = (
     # sentence every window says, the world named after its homeworld, Create BIN's way-in refusals and their repairs,
     # and where a balloonist is stood (open floor near the start, clear of water, doorways, objects and roofs).
     ("BalloonTravelSmoke", "BALLOON_TRAVEL_FREE_OK checks=2962"),
-    ("RandomLevelSmoke", "RANDOM_LEVEL_SMOKE_OK checks=942"),
+    ("RandomLevelSmoke", "RANDOM_LEVEL_SMOKE_OK checks=958"),
     # Supercharge ground in built levels and in the game's own levels (Tile Type…): which scenes and saved terrain edits
     # need Spyro's supercharge animations 25 and 45, the texture rectangles a face table draws from (every command shape,
     # merged rows and palettes, refusals), the plain refusals (--source compiles a New Level and a rebuilt Tree Tops with

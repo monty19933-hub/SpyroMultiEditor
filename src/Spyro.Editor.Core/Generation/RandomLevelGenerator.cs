@@ -108,8 +108,12 @@ public static class RandomLevelGenerator
 
     /// <param name="source">The terrain of a look's level by level key, when it can be read (the editor's level cache):
     /// the level's own towers, trees and rocks are then stood in the new level. Null: none.</param>
+    /// <param name="scenery">The games' own scenery (<see cref="SceneryLibrary"/>, made from the user's discs): the level's
+    /// trees, rocks and crystals are then the games' own where they suit its look (<see cref="RandomLevelOptions.SceneryFrom"/>),
+    /// made ones where those run out. Spyro 2's pieces in a Spyro the Dragon level need <paramref name="carriers"/> for their
+    /// pictures. Null: made trees and rocks.</param>
     public static RandomLevelResult Generate(RandomLevelOptions options, LevelCatalog catalog, PictureCarriers? carriers = null,
-        int textureBudget = 24, bool compile = true, CancellationToken token = default, Func<string, LevelPropSource?>? source = null)
+        int textureBudget = 24, bool compile = true, CancellationToken token = default, Func<string, LevelPropSource?>? source = null, SceneryLibrary? scenery = null)
     {
         var rnd = new LevelRandom(options.Seed);
         var style = options.Style ?? rnd.Pick<LevelStyle>([(LevelStyle.Valley, 3), (LevelStyle.Islands, 2), (LevelStyle.SkyIslands, 2),
@@ -128,7 +132,7 @@ public static class RandomLevelGenerator
         {
             var notes = new List<string>();
             if (shrink > 0) notes.Add("Built smaller than usual so the game can hold and draw it.");
-            try { return Build(options, catalog, carriers, textureBudget, compile, token, rnd.Fork("size" + shrink), style, theme, features, shrink, notes, source); }
+            try { return Build(options, catalog, carriers, textureBudget, compile, token, rnd.Fork("size" + shrink), style, theme, features, shrink, notes, source, scenery); }
             catch (InvalidDataException e) when (compile && shrink < 3)
             {
                 if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "1") Console.Error.WriteLine($"shrink {shrink}: {e.Message}");
@@ -138,7 +142,7 @@ public static class RandomLevelGenerator
 
     private static RandomLevelResult Build(RandomLevelOptions options, LevelCatalog catalog, PictureCarriers? carriers, int textureBudget, bool compile,
         CancellationToken token, LevelRandom rnd, LevelStyle style, LevelTheme theme, FeatureSet features, int shrink, List<string> notes,
-        Func<string, LevelPropSource?>? source)
+        Func<string, LevelPropSource?>? source, SceneryLibrary? scenery = null)
     {
         // The look's own things, when its level can be read and the level keeps the game's textures.
         List<LevelProp>? props = null;
@@ -201,7 +205,17 @@ public static class RandomLevelGenerator
         var plan = planned.Plan;
         var pieces = mesher.Pieces;
         planned.Look = theme.Name;
-        pieces.AddRange(SpyroStructures.Build(planned, style, rnd.Fork("structures"), props, features, theme.Key));
+        // The games' own trees and rocks for the level's look (chosen from a random of their own, so a level made without a
+        // library is the same as before).
+        bool gamePictures = options.Textures == LevelTextureMode.GameTextures || options.ForGame == SceneryGame.Spyro2;
+        var palette = gamePictures ? SceneryPalette.Choose(scenery, theme.Key, options, carriers is { Slots.Count: >= 40 }, textureBudget,
+            new LevelRandom(options.Seed ^ 0x5CE7E2 ^ shrink)) : null;
+        pieces.AddRange(SpyroStructures.Build(planned, style, rnd.Fork("structures"), props, features, theme.Key, palette));
+        if (palette != null)
+        {
+            if (palette.Describe() is { } stood) notes.Add(stood);
+            notes.AddRange(palette.Notes);
+        }
         // The parts of the look's level, as that level has them, where the ground was sewn to them.
         foreach (var zone in plan.Zones.Where(z => z.Cut != null))
         {
@@ -248,8 +262,42 @@ public static class RandomLevelGenerator
         var faceRandom = rnd.Fork("faces");
         var lookLevel = catalog.FindByKey(theme.Key);
         var propMaterials = new Dictionary<int, AuthoredMaterial>();
+        var sceneryMaterials = new Dictionary<int, AuthoredMaterial?>();
+        // A picture of the games' own pieces as a texture of the level (null: none could be given).
+        AuthoredMaterial? SceneryMaterial(int at)
+        {
+            if (sceneryMaterials.TryGetValue(at, out var known)) return known;
+            var picture = palette!.Library.Pictures[at];
+            AuthoredMaterial? m = null;
+            if (picture.Game == SceneryGame.SpyroTheDragon) m = new AuthoredMaterial(picture.Entry, picture.Texture);
+            else if (options.ForGame == SceneryGame.Spyro2)
+                m = string.Equals(picture.Level, options.HostLevel, StringComparison.OrdinalIgnoreCase)
+                    ? new AuthoredMaterial(picture.Entry, picture.Texture) : new AuthoredMaterial(picture.Entry, picture.Texture) { Image = palette.Library.PicturePath(picture) };
+            else if (carriers != null && slot < carriers.Slots.Count && palette.Library.PicturePath(picture) is { } file && File.Exists(file))
+            {
+                // A Spyro 2 picture in a Spyro the Dragon level: carried by a texture slot of the original disc, written
+                // into the level's own pictures folder with the level's other pictures.
+                var pixels = PngRgbaImage.ReadResizedRgba(file, 64, 64).ToArray();
+                string path = Path.GetFullPath(Path.Combine(carriers.Folder, $"{slug}-spyro2-{picture.Entry:00}-{picture.Texture:000}.png"));
+                pictures.Add(new(SurfaceRole.Leaves, path, pixels));
+                var (wad, id) = carriers.Slots[slot++];
+                m = new AuthoredMaterial(wad, id) { Image = path };
+            }
+            if (m != null && m.Image == null) averages[m] = picture.Average;
+            return sceneryMaterials[at] = m;
+        }
         foreach (var p in pieces)
         {
+            if (p.Scenery is int pic && p.Paint is { } painted)
+            {
+                // A face of one of the games' pieces, as its level has it.
+                // (Never without a picture: the palette takes only pieces whose pictures it can give. Should one go
+                // missing, the face keeps its place with the level's first texture.)
+                var picture = SceneryMaterial(pic) ?? materialOf.Values.OfType<AuthoredMaterial>().First();
+                surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(painted), picture, painted)
+                { TwoSided = p.TwoSided, FrontReversed = p.FrontReversed, NoCollision = !p.Collides, DistantColors = Distant(painted, picture, averages), Group = p.Group });
+                continue;
+            }
             if (p.Texture is int texture && p.Paint is { } paint && lookLevel != null)
             {
                 // A face of the look's level, as that level has it.

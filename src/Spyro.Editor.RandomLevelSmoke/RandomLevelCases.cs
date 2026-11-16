@@ -103,11 +103,21 @@ internal static class RandomLevelCases
             : null
         : null;
 
+    /// <summary>RANDOM_SCENERY: a scenery library's folder (<see cref="SceneryLibrary"/>, made by <c>--scenery-library</c> from
+    /// the user's discs); else the library in RANDOM_LOOK_CACHE's scenery-library folder, when there is one. Without it the
+    /// levels' trees and rocks are made ones (and the checks need no disc).</summary>
+    public static SceneryLibrary? Scenery() =>
+        Environment.GetEnvironmentVariable("RANDOM_SCENERY") is { Length: > 0 } folder ? SceneryLibrary.Load(folder)
+        : Environment.GetEnvironmentVariable("RANDOM_LOOK_CACHE") is { Length: > 0 } cache ? SceneryLibrary.Load(SceneryLibrary.FolderIn(cache)) : null;
+
+    /// <summary>RANDOM_SCENERY_FROM: ThisGame or BothGames (unset: the default).</summary>
+    public static SceneryFrom? SceneryFromEnvironment() => Enum.TryParse<SceneryFrom>(Environment.GetEnvironmentVariable("RANDOM_SCENERY_FROM"), out var from) ? from : null;
+
     /// <summary>Variety: the seed decides how a level is laid out, how many rooms it has, how big they are and how high
     /// the level climbs. Two dozen seeds of every kind (not compiled; the checks above compile theirs) must differ in
     /// all of these, every floor of every one must be reachable, every layout must turn up, and every layout can be
     /// asked for by name. Homeworlds vary the same way and still have a place for each of their five doorways.</summary>
-    public static void Variety(LevelCatalog catalog, Func<string, LevelPropSource?>? source, Action<bool, string> check, int seeds = 24, bool print = true)
+    public static void Variety(LevelCatalog catalog, Func<string, LevelPropSource?>? source, Action<bool, string> check, int seeds = 24, bool print = true, SceneryLibrary? scenery = null)
     {
         static T At<T>(List<T> sorted, double q) => sorted[Math.Min(sorted.Count - 1, (int)(q * sorted.Count))];
         var seen = new Dictionary<string, int>();
@@ -117,7 +127,7 @@ internal static class RandomLevelCases
             // The generator's working state is per thread: levels are made side by side.
             Parallel.For(0, count, k =>
             {
-                try { made[k] = RandomLevelGenerator.Generate(options(k), catalog, compile: false, source: source); }
+                try { made[k] = RandomLevelGenerator.Generate(options(k), catalog, compile: false, source: source, scenery: scenery); }
                 catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException) { }
             });
             return [.. made.OfType<RandomLevelResult>()];
@@ -147,9 +157,10 @@ internal static class RandomLevelCases
             check(unreachable.Count == 0, $"variety {style}: floors out of reach in seeds {string.Join(", ", unreachable)}");
             check(made.Select(r => r.Scene.Fingerprint()).Distinct().Count() == made.Count, $"variety {style}: two seeds made the same level");
             check(made.All(r => r.Report.Faces <= RandomLevelGenerator.FaceTarget(LevelSize.Medium) + SpyroStructuresFaces + SceneryFaces), $"variety {style}: a level of {faces[^1]} faces");
-            // Each made tree and boulder is one group of faces (the editor selects, moves and removes it whole).
-            var ungrouped = made.Where(r => r.Report.Counts.GetValueOrDefault("tree") + r.Report.Counts.GetValueOrDefault("rock")
-                != r.Scene.Surfaces.Where(f => f.Group != null).Select(f => f.Group).Distinct().Count()).Select(r => r.Report.Seed).ToList();
+            // Each tree, boulder and piece of the games' own is one group of faces, named by what it is (the editor selects,
+            // moves and removes it whole).
+            var ungrouped = made.Where(r => r.Scene.Surfaces.Where(f => f.Group != null).Select(f => f.Group!).Distinct().GroupBy(g => g[..g.LastIndexOf(' ')])
+                .Any(g => r.Report.Counts.GetValueOrDefault(g.Key) != g.Count()) || !r.Report.Counts.ContainsKey("tree") && !r.Report.Counts.ContainsKey("rock") && r.Scene.Surfaces.Any(f => f.Group != null)).Select(r => r.Report.Seed).ToList();
             check(ungrouped.Count == 0, $"variety {style}: each tree and rock is one group of faces (not in seeds {string.Join(", ", ungrouped)})");
             // Saved by the editor (shown in the view, then captured), a level keeps every face setting the generator gave.
             var shownScene = made[0].Scene with { LevelSourceEntry = _ => 0 };
@@ -252,6 +263,8 @@ internal static class RandomLevelCases
     {
         var catalog = LevelCatalog.Load(repo);
         var source = LookSource();
+        var library = Scenery();
+        if (library != null) Console.WriteLine($"scenery library: {library.Pieces.Count} pieces, {library.Pieces.Count(p => p.Reviewed)} looked at");
         int checks = 0, failures = 0;
         void Check(bool ok, string what) { checks++; if (!ok) { failures++; Console.WriteLine("FAIL " + what); } }
         var fingerprints = new HashSet<string>();
@@ -321,7 +334,7 @@ internal static class RandomLevelCases
                     ChargePaths = Environment.GetEnvironmentVariable("RANDOM_CHARGE") == "1" ? true : null };
                 var watch = Stopwatch.StartNew();
                 RandomLevelResult r;
-                try { r = RandomLevelGenerator.Generate(options, catalog, source: source); }
+                try { r = RandomLevelGenerator.Generate(options, catalog, source: source, scenery: library); }
                 catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException)
                 { Check(false, $"{style} seed {seed}: {e.Message}"); continue; }
                 long ms = watch.ElapsedMilliseconds;
@@ -345,7 +358,7 @@ internal static class RandomLevelCases
                 {
                     // The same level again in this process, and in a process of its own (cells kept in hash sets
                     // enumerate in a different order in every process; the level must not depend on it).
-                    var again = RandomLevelGenerator.Generate(options, catalog, source: source);
+                    var again = RandomLevelGenerator.Generate(options, catalog, source: source, scenery: library);
                     string other = OtherProcessFingerprint(seed, style, options.Size, repo);
                     Check(again.Scene.Fingerprint() == r.Scene.Fingerprint() && other == r.Scene.Fingerprint(), $"{style} {seed} not the same level every time ({other})");
                 }
@@ -450,7 +463,7 @@ internal static class RandomLevelCases
                     // the doorways' way.
                     try
                     {
-                        var home = RandomLevelGenerator.Generate(options with { Doorways = 5 }, catalog, source: source);
+                        var home = RandomLevelGenerator.Generate(options with { Doorways = 5 }, catalog, source: source, scenery: library);
                         var h = home.Report;
                         Console.WriteLine($"    homeworld {h.Faces,5} faces areas {h.Areas,2} doorways {home.Doorways.Count} req {h.RequiredFloors,5} unreached {h.Unreached} noback {h.NoWayBack} | {string.Join(", ", h.Counts.Select(c => $"{c.Key} {c.Value}"))}");
                         Check(home.Doorways.Count == 5, $"{style} {seed} homeworld has {home.Doorways.Count} doorway places: {string.Join(" ", h.Notes)}");
@@ -534,7 +547,9 @@ internal static class RandomLevelCases
             foreach (var (treasure, teal, rainbow, teals, rainbows) in allotments)
                 Check(LevelScatter.HighGemsFor(treasure, teal, rainbow) == (teals, rainbows), $"a treasure of {treasure} (teal {teal}, rainbow {rainbow}) gets {LevelScatter.HighGemsFor(treasure, teal, rainbow)}, not ({teals}, {rainbows})");
         }
-        if (only == null) Variety(catalog, source, Check);
+        if (only == null) Variety(catalog, source, Check, scenery: library);
+        // The games' own scenery (a library made here from made shapes: the same checks with or without the level cache).
+        if (only == null) SceneryCases.Run(catalog, Check);
         Console.WriteLine(failures == 0 ? $"RANDOM_LEVEL_SMOKE_OK checks={checks}" : $"RANDOM_LEVEL_SMOKE_FAILED failures={failures} checks={checks}");
         return failures == 0 ? 0 : 1;
     }

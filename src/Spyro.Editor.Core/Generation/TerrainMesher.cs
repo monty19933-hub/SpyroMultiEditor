@@ -15,6 +15,8 @@ internal sealed record TerrainPiece(Vector3f[] Corners, SurfaceRole Role, double
     /// <summary>A face lifted from the look's level keeps that level's texture and its own colours, not a role's.</summary>
     public int? Texture { get; init; }
     public ColorRgba[]? Paint { get; init; }
+    /// <summary>A face of one of the games' pieces (<see cref="SceneryLibrary"/>): its picture in the library.</summary>
+    public int? Scenery { get; init; }
 }
 
 /// <summary>Turns a <see cref="TerrainPlan"/> into faces the way the game's own levels are built: one welded sheet of

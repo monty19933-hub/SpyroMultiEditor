@@ -9,7 +9,7 @@ if (args.Length == 5 && args[0] == "--fingerprint")
     // A level's fingerprint in a process of its own (the gate compares it with the one made in the gate's process).
     var catalog = LevelCatalog.Load(args[4]);
     var r = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(new Spyro.Editor.Core.Generation.RandomLevelOptions
-    { Seed = long.Parse(args[1]), Style = Enum.Parse<Spyro.Editor.Core.Generation.LevelStyle>(args[2]), Size = Enum.Parse<Spyro.Editor.Core.Generation.LevelSize>(args[3]) }, catalog, source: RandomLevelCases.LookSource());
+    { Seed = long.Parse(args[1]), Style = Enum.Parse<Spyro.Editor.Core.Generation.LevelStyle>(args[2]), Size = Enum.Parse<Spyro.Editor.Core.Generation.LevelSize>(args[3]) }, catalog, source: RandomLevelCases.LookSource(), scenery: RandomLevelCases.Scenery());
     Console.WriteLine("FINGERPRINT " + r.Scene.Fingerprint());
     return 0;
 }
@@ -37,7 +37,12 @@ if (args.Length >= 6 && args[0] == "--dump")
                 Spyro.Editor.Core.Generation.LevelCuts.Table[k] = Spyro.Editor.Core.Generation.LevelCuts.Table[k] with { Level = "-" };
     var watch = System.Diagnostics.Stopwatch.StartNew();
     var source = RandomLevelCases.LookSource();
-    var r = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, compile: Environment.GetEnvironmentVariable("RANDOM_NO_COMPILE") != "1", source: source);
+    options = options with { SceneryFrom = RandomLevelCases.SceneryFromEnvironment() };
+    // RANDOM_DISC=<original disc>: texture slots for Spyro 2's pictures (the dump writes no pictures).
+    Spyro.Editor.Core.Generation.PictureCarriers? dumpCarriers = Environment.GetEnvironmentVariable("RANDOM_DISC") is { Length: > 0 } dumpDisc
+        ? new([.. Spyro.Editor.Core.Crash.CrashLevelPictures.Carriers(new UniversalSourceLibrary(dumpDisc, catalog), catalog, catalog.Levels.Select(l => l.Key), dumpDisc).Select(c => (c.Wad, c.Id))], Path.Combine(Path.GetTempPath(), "random-dump-pictures"))
+        : null;
+    var r = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, dumpCarriers, compile: Environment.GetEnvironmentVariable("RANDOM_NO_COMPILE") != "1", source: source, scenery: RandomLevelCases.Scenery());
     Console.WriteLine($"{watch.ElapsedMilliseconds} ms: {r.Report.Summary}");
     Console.WriteLine("draw: " + r.Report.DrawPlan);
     foreach (var note in r.Report.Notes) Console.WriteLine("note: " + note);
@@ -218,7 +223,7 @@ if (args.Length >= 2 && args[0] == "--variety")
     return failed == 0 ? 0 : 1;
 }
 // Gate (no disc): [repo root] [--maps <folder>] [--seeds N]
-if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--capture-probe" or "--prop-faces" or "--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts"))
+if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--capture-probe" or "--prop-faces" or "--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts" or "--scenery-library" or "--scenery-sheet" or "--scenery-why" or "--scenery-why2" or "--scenery-cases" or "--spyro2-random" or "--scenery-still"))
 {
     string repo = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : Directory.GetCurrentDirectory();
     string? maps = args.SkipWhile(a => a != "--maps").Skip(1).FirstOrDefault();
@@ -226,6 +231,26 @@ if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--capture-probe" or
     string? only = args.SkipWhile(a => a != "--style").Skip(1).FirstOrDefault();
     return await RandomLevelCases.Run(repo, maps, seeds, only);
 }
+if (args.Length >= 6 && args[0] == "--scenery-library")
+    return SceneryLab.Library(args[1], args[2] == "-" ? null : args[2], args[3] == "-" ? null : args[3], args[4], args[5]);
+if (args.Length >= 9 && args[0] == "--spyro2-random")
+    return SceneryOnSpyro2.Run(args[1], args[2], args[3], args[4], long.Parse(args[5]), args[6], args[7], args[8], args.Length > 9 ? args[9] : null);
+if (args.Length >= 4 && args[0] == "--scenery-still")
+    return SceneryStill.Run(args[1], args[2], args[3..]);
+if (args.Length >= 2 && args[0] == "--scenery-cases")
+{
+    // --scenery-cases <repo>: only the scenery checks the gate runs (SceneryCases).
+    int failed = 0, count = 0;
+    SceneryCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } });
+    Console.WriteLine($"SCENERY_CASES {count - failed}/{count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length >= 3 && args[0] == "--scenery-why2")
+    return SceneryWhy2.Run(args[1], args[2], [.. args.Skip(3).Select(int.Parse)]);
+if (args.Length >= 3 && args[0] == "--scenery-why")
+    return SceneryWhy.Run(args[1], args[2], [.. args.Skip(3).Select(int.Parse)]);
+if (args.Length >= 4 && args[0] == "--scenery-sheet")
+    return await SceneryLab.Sheet(args[1], args[2], args[3], args.Length > 4 ? args[4] : null);
 // Lab modes (need the original USA disc; never part of the gate):
 //   --calibration <disc.bin> <repo root (catalog)> <out.bin>   movement-measuring level, New Game starts in it
 //   --export <scene.json> <disc.bin> <repo root> <out.bin>     any saved scene as the new level (New Game starts in it)
@@ -294,7 +319,11 @@ if (args.Length >= 7 && args[0] == "--export-random")
     };
     string output = Path.GetFullPath(args[6]);
     Spyro.Editor.Core.Generation.PictureCarriers? carriers = null;
-    if (options.Textures == Spyro.Editor.Core.Generation.LevelTextureMode.GeneratedPictures)
+    // RANDOM_SCENERY / RANDOM_LOOK_CACHE: the games' own trees and rocks (Spyro 2's need texture slots for their pictures).
+    var scenery = RandomLevelCases.Scenery();
+    options = options with { SceneryFrom = RandomLevelCases.SceneryFromEnvironment() };
+    bool spyro2Scenery = scenery != null && options.SceneryFrom != Spyro.Editor.Core.Generation.SceneryFrom.ThisGame && scenery.Of(Spyro.Editor.Core.Generation.SceneryGame.Spyro2).Any();
+    if (options.Textures == Spyro.Editor.Core.Generation.LevelTextureMode.GeneratedPictures || spyro2Scenery)
     {
         var lib = new UniversalSourceLibrary(args[4], catalog);
         var slots = Spyro.Editor.Core.Crash.CrashLevelPictures.Carriers(lib, catalog, catalog.Levels.Select(l => l.Key), args[4]);
@@ -302,8 +331,19 @@ if (args.Length >= 7 && args[0] == "--export-random")
         Directory.CreateDirectory(carriers.Folder);
     }
     var source = RandomLevelCases.LookSource();
-    var result = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, carriers, source: source);
-    foreach (var p in result.Pictures) await TerrainTexturePngWriter.WriteRgbaAsync(p.Path, 64, 64, p.Pixels);
+    var result = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, carriers, source: source, scenery: scenery);
+    // Fewer textures while they do not fit the built level's texture memory (as the editor's Random Level does).
+    for (int budget = result.Materials.Count; ; )
+    {
+        foreach (var p in result.Pictures) await TerrainTexturePngWriter.WriteRgbaAsync(p.Path, 64, 64, p.Pixels);
+        string? problem = await Spyro.Editor.Core.Generation.RandomLevelTextureCheck.CheckAsync(args[4], catalog, result.Materials, null);
+        Console.WriteLine($"textures: {result.Materials.Count} ({result.Materials.Count(m => m.Image != null)} pictures): {problem ?? "fit"}");
+        if (problem == null) break;
+        budget = Math.Min(budget, result.Materials.Count) - 3;
+        if (budget < 5) throw new InvalidDataException(problem);
+        result = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, carriers, budget, source: source, scenery: scenery);
+    }
+    foreach (var note in result.Report.Notes) Console.WriteLine("note: " + note);
     Console.WriteLine(result.Report.Summary);
     await result.Scene.SaveAsync(Path.ChangeExtension(output, ".scene.json"));
     await File.WriteAllTextAsync(Path.ChangeExtension(output, ".report.json"), System.Text.Json.JsonSerializer.Serialize(result.Report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));

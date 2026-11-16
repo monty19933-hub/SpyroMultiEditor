@@ -83,6 +83,17 @@ public sealed record RandomLevelOptions
     /// bowl; <see cref="LevelCuts"/>); needs the look's level to be readable and the game's textures. Null: every level but a homeworld or islands in
     /// the water tries for one (it stands where a room is big enough for one of the look's parts).</summary>
     public bool? Cuts { get; init; }
+    /// <summary>Where the level's trees, rocks and crystals come from when a scenery library is given
+    /// (<see cref="SceneryLibrary"/>): the game the level is made for, or both games mixed by the level's look. Null (the
+    /// default): the game it is made for, with the other game's pieces whose look fits the level added in. Made trees and
+    /// boulders stand where the games' own run out (and in every level without a library).</summary>
+    public SceneryFrom? SceneryFrom { get; init; }
+    /// <summary>The game the level is made for: Spyro the Dragon (File › Random Level…) or Spyro 2 (the Spyro 2 tab's
+    /// Random Level Here, compiled by <see cref="Spyro2.Spyro2TerrainCompiler"/>).</summary>
+    public SceneryGame ForGame { get; init; } = SceneryGame.SpyroTheDragon;
+    /// <summary>On the Spyro 2 tab, the name of the level the random level is made in: its own pieces keep its own
+    /// textures (no new pictures).</summary>
+    public string? HostLevel { get; init; }
     /// <summary>The level's name (capital letters, spaces and apostrophes); null makes one up.</summary>
     public string? Name { get; init; }
     /// <summary>A homeworld: this many doorways (0: an ordinary level). The level is then a plaza where Spyro arrives
