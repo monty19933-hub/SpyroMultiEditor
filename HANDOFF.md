@@ -164,6 +164,13 @@
 - Any launch of the app or a UI test must set `SPYRO_EDITOR_WORKSPACE`, `SPYRO_EDITOR_DATA_ROOT`,
   `SPYRO_EDITOR_PROJECTS_ROOT` and `SPYRO_EDITOR_DIAGNOSTICS_DIR` so the owner's project and settings are not
   touched. A copied settings profile must have `Settings/current-project.json` `projectRoot` rewritten first.
+- The regression gate does this for every child it starts: each gets `<run logs>/isolated/<case number>/` (`logs`,
+  `data`, `projects`; a data/projects root you set yourself is kept unless it points into a real editor folder).
+  Before 2026-11-15 ten cases (CombinedExportPublicationSmoke, TextureHistoryWorkspaceSmoke and eight UiSmoke modes)
+  wrote session logs into `~/Library/Logs/Spyro Editor`, and the editor's keep-20 pruning there deleted the owner's
+  older logs. The gate only lists that folder before and after; a file it left there that names this checkout, this
+  run or this commit fails the run as `real-editor-logs-untouched`. Files from another gate or the owner's own
+  editor are printed as a NOTE and left alone.
 
 ## Known stale tests (not in the gate)
 - Default no-argument `UiSmoke` (looks for a removed "More…" button).

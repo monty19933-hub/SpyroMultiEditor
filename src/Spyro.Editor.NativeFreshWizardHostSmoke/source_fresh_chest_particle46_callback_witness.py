@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ENTRY_WITNESS = "src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_callback_entry_witness.py"
 PARTICLE_SOURCE = "_local/research/dark-wizard-native-closure-20260906/town-repeat-reward-callback-r01.ban08o/source_reward_callbacks.py"
 PINS = {
-    ENTRY_WITNESS: "ed7cd81048b4357e5d443aa41eae4edf5c20bf2987f0feeede5506f48901143a",
+    ENTRY_WITNESS: "a7bfcf4a6de299ae5e96523c0dd1e4746c4acae91c9869d93105b8a2dd825eeb",
     PARTICLE_SOURCE: "41ce841c57cd90247407adbf5317af3686dc441b46104a50e7cab048aef18e07",
 }
 WINDOW_NAMES = ("Town-particle-spawn-entry", "Town-particle46-spawn", "Town-particle46-spawn-tail",

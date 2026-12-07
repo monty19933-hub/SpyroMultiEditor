@@ -16,7 +16,7 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EDITED = "src/Spyro.Editor.NativeId65FreshEditedDocumentResearchSmoke/source_edited_document_oracle.py"
-EDITED_SHA = "afce585b1144e39ee72e79dcec64b469fbb8eefe7e7af5005e4761217a084693"
+EDITED_SHA = "c44e2cb1f14f8a59a757039f527e31b9dd4bbed425e94a0c15b62e14171d1a09"
 SOURCE = "fc866b2a02e010a6658f8af2de28bb3001eb33513e5924af014e35643c6dee37"
 SIZE = 661547040
 SECTORS = SIZE // 2352

@@ -11,26 +11,26 @@ public static class NativeDragonStatueColors
 {
     public const uint ColourTag = 0x7E000000;
     public sealed record Patch(uint Address, byte[] Before, byte[] After);
-    private sealed record Segment(uint Address, string Original, string Installed);
+    private sealed record Segment(uint Address, RetailBytes Original, string Installed);
     // Four whole, unused native math functions, certified against all 35 level overlays,
     // title/credits code and WAD address owners. The adjacent live functions are untouched.
     // Generated R3000 payload: tools/Build-DragonStatueTint.py. T0-T2 and LO are preserved;
     // V0-V1/A0-A3 are dead on every native continuation. No shared model is modified.
     private static readonly Segment[] Segments =
     [
-        new(0x80017188, "0000a18c0400a28c0800a38c0200210400002520222805000200410400004620223006000200610400006720223807002528a6002528a70000f08548000000000000000000f80548110006202228c5000400a018000000000708a1000710a2000718a300000081ac040082ac0800e003080083ac", "3000818f00000000020e01007e002138b5012014000000000180013c847828ac887829ac8c782aac3000818f0200e497ff00253002320100ff00c630023c0100ff00e730211020030780033cf40d63240000489001004990000000002b500901d70040110000000021402001525d000800000000"),
-        new(0x80017548, "0000818c0400828c0800838c0000a88c0400a98c0800aa8c0000c48c0400c58c0800c68c222081002228a2002230c3002208010122102201221843010048844800508548005886480000c1480010c2480020c34800000000000000000c00704b0000f9e80400fae80800e0030800fbe8", "02004990000000002b5009010200401100000000214020011900050112480000024a090004004224190006011250000000ff4a3125482a01190007011250000002520a0000540a0025482a01ffff4a90ffff842400560a0025482a01000069ac0bff801404006324c75d000800000000"),
-        new(0x8001771C, "0000818c0000a28c0400838c090022140400a18c0800828c060061140800a18c0000000003002214000000000800e003010002200800e00300000220", "824005000043080082480600804909002540090182480700254009018000013c254001010780193cf40d39270180013c907828ac155e000800000000"),
-        new(0x80017854, "0000a18c0400a28c0800a38c0000c1480010c2480020c3480000c9c80400cac80800cbc800000000000000000c00704b000099e804009ae80800e00308009be8", "8478288c8878298c8c782a8c9078218c13008003d5850008000000003000818fd585000800000000000000000000000000000000000000000000000000000000"),
+        new(0x80017188, new RetailBytes(116, 0x7EE6D0EDE08ACA33UL), "3000818f00000000020e01007e002138b5012014000000000180013c847828ac887829ac8c782aac3000818f0200e497ff00253002320100ff00c630023c0100ff00e730211020030780033cf40d63240000489001004990000000002b500901d70040110000000021402001525d000800000000"),
+        new(0x80017548, new RetailBytes(112, 0xF005B561ED10BA4DUL), "02004990000000002b5009010200401100000000214020011900050112480000024a090004004224190006011250000000ff4a3125482a01190007011250000002520a0000540a0025482a01ffff4a90ffff842400560a0025482a01000069ac0bff801404006324c75d000800000000"),
+        new(0x8001771C, new RetailBytes(60, 0xD1CA750EACE4B553UL), "824005000043080082480600804909002540090182480700254009018000013c254001010780193cf40d39270180013c907828ac155e000800000000"),
+        new(0x80017854, new RetailBytes(64, 0x1BC745BAEA1AC2DDUL), "8478288c8878298c8c782a8c9078218c13008003d5850008000000003000818fd585000800000000000000000000000000000000000000000000000000000000"),
         // The crystal shards a rescue throws off (class 0xFB) are lit faces drawn with material 14 at 0x8006E410
         // (green 0x0A206020, read at 0x80023538..0x800235F4); no tint reaches them. At every rescue start
         // (0x8002C924, where it stores the statue at 0x8002CABC) this sets material 14 from the statue being freed:
         // a tagged statue's colour scaled like the crystal's (x 96/256), otherwise the original green. Host: an
         // unreferenced library function (no call, jump, branch or address to it in the executable or any WAD entry).
-        new(0x8005F428, "0780023c664a4290e0ffbd271400b1af1000b0af0780103c674a10261c00bfaf1800b2af000012920200422c08004014218880000180043cdc1784240780023c604a428c0000000009f84000212820020780023c5c4a428c000011a22800428c0000000009f8400008000424000003920000000004006010",
+        new(0x8005F428, new RetailBytes(120, 0xDEDA9D00FF149EE5UL),
             "680007ae4c00e88c200a0a3c024e08007e0029391500201520604a35000a0a3cff0009314058090021482b01c248090025504901024a0800ff0029314058090021482b01c2480900004a090025504901024c0800ff0029314058090021482b01c2480900004c0900255049010780013c0800e00310e42aac"),
-        new(0x8002CABC, "680007ae", "0a7d010c"),
-        new(0x8002174C, "3000818f", "625c0008"),
+        new(0x8002CABC, new RetailBytes(4, 0x4C46C7CD162BF468UL), "0a7d010c"),
+        new(0x8002174C, new RetailBytes(4, 0x4F29D6FA3BE02EA1UL), "625c0008"),
     ];
     private static readonly (uint Address, int Size, string Hash)[] Contexts =
     [
@@ -53,6 +53,9 @@ public static class NativeDragonStatueColors
         byte[] bytes=Convert.FromHexString(hex);
         return exe.AsSpan(Offset(s.Address,bytes.Length,exe),bytes.Length).SequenceEqual(bytes);
     }
+    // The original routines are the game's own: known here by length and hash only.
+    private static bool Matches(byte[] exe, Segment s, RetailBytes original) =>
+        original.MatchesAt(exe, Offset(s.Address,original.Length,exe));
     private static void RequireContext(byte[] originalView)
     {
         foreach(var c in Contexts)
@@ -68,7 +71,8 @@ public static class NativeDragonStatueColors
         if(!Segments.All(s=>Matches(exe,s,s.Installed)))
             throw new InvalidDataException("The dragon colour renderer is incomplete or has been changed.");
         byte[] view=exe.ToArray();
-        foreach(var s in Segments)Convert.FromHexString(s.Original).CopyTo(view,Offset(s.Address,s.Original.Length/2,view));
+        // The routines under the hooks are read from the user's Spyro the Dragon disc (RetailCode).
+        foreach(var s in Segments)s.Original.Spyro1At(s.Address).CopyTo(view,Offset(s.Address,s.Original.Length,view));
         RequireContext(view);
         return view;
     }
@@ -78,7 +82,7 @@ public static class NativeDragonStatueColors
         if(!ReferenceEquals(original,exe))return [];
         if(!Segments.All(s=>Matches(exe,s,s.Original)))
             throw new InvalidDataException("The verified dragon colour code space is already in use.");
-        return Segments.Select(s=>new Patch(s.Address,Convert.FromHexString(s.Original),Convert.FromHexString(s.Installed))).ToArray();
+        return Segments.Select(s=>new Patch(s.Address,exe.AsSpan(Offset(s.Address,s.Original.Length,exe),s.Original.Length).ToArray(),Convert.FromHexString(s.Installed))).ToArray();
     }
     public static void Install(byte[] exe)
     {

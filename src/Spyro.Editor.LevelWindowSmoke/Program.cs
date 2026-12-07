@@ -69,6 +69,8 @@ byte[] Synthetic()
     return exe;
 }
 NativeLevelWindow.TestSkipCaveHashes = true;
+// The game's own words under the late-music bridge come from the disc; without one the synthetic checks use stand-ins.
+if (!RetailCode.LoadFromEnvironment()) RetailCode.TestStandIns = true;
 byte[] synthetic = Synthetic(), before = synthetic.ToArray();
 var planned = NativeLevelWindow.Plan(synthetic, wadTable, guests, "NEW WORLD");
 Check(!NativeLevelWindow.IsInstalled(synthetic), "a game without the window is not reported as having it");

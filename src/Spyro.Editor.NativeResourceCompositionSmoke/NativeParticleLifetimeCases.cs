@@ -5,14 +5,18 @@ internal static class NativeParticleLifetimeCases
 {
     internal static void Run(Action<bool, string> check, Action<Action, string> reject)
     {
-        byte[] window = Words(0x97EBFFF0, 0x8FE3FFEC, 0x000B6202, 0x00AC2822, 0x04A0FDC4,
-            0x316C00FF, 0x000C60C0, 0x002C0820, 0x8C2B0004, 0x8C2C0008);
+        // The game's own renderer window, read from the Spyro the Dragon disc (the editor carries none of the game's code).
+        if (!RetailCode.LoadFromEnvironment()) Console.WriteLine("Renderer window checks skipped: they need the game's own code (SPYRO_EDITOR_RETAIL_IMAGE).");
+        else
+        {
+        byte[] window = RetailCode.Spyro1(0x80057D9C, new RetailBytes(40, 0x6009827B46D22A20UL));
         var decoded = NativeParticleFrameWindowCodec.Decode(window);
         check(decoded == new NativeParticleFrameWindow(0x10, 8, 4, 12), "actual low frame byte and two descriptor words own exactly eight payload bytes");
         foreach (int offset in new[] { 0, 20, 24, 28, 32, 36 })
         { byte[] bad = window.ToArray(); bad[offset] ^= 1; reject(() => NativeParticleFrameWindowCodec.Decode(bad), "frame/stride/base/read offset mutation refused"); }
         reject(() => NativeParticleFrameWindowCodec.Decode(window[..^1]), "partial renderer window refused");
         reject(() => NativeParticleFrameWindowCodec.Decode([.. window, 0]), "unowned renderer suffix refused");
+        }
         byte[] record = Convert.FromHexString("07000800E039660EFF582800");
         NativeParticleFrameWindowCodec.RequireFrameOwner(record, 0);
         check(true, "single frame reads through byte11, not next sound component");

@@ -85,10 +85,10 @@ internal static class Synthetic
                 (uint)z0 | (t0.Water ? 0x4000u : 0) | (uint)((int)b.Z - z0) << 16 | (uint)((int)c.Z - z0) << 24);
         }
         // A lookup with one empty segment (the reader does not walk it; the game is never given this level).
-        var tw = new W().H(1, 0xFFFF, 0);
+        var tw = new W().H(1, 0xFFFF, 0).Pad(2);
         byte[] tree = tw.Bytes, blocks = new W().H(0x8000, 0).Bytes;
         int treeAt = 0x24, cellsAt = treeAt + tree.Length, trisAt = cellsAt + blocks.Length, kindsAt = trisAt + 12 * triangles.Count;
-        var col = new W().I(triangles.Count, 0, triangles.Count, treeAt, cellsAt, trisAt, kindsAt, kindsAt, 0).B(tree).B(blocks).B(tris.Bytes);
+        var col = new W().I(triangles.Count, 0, 0, treeAt, cellsAt, trisAt, kindsAt, kindsAt, 0).B(tree).B(blocks).B(tris.Bytes);
         var sky = new W().U(0x00302010).I(1).I(12).Pad(12).B(1, 1).Pad(2).B(0, 0, 0, 0).U(0).U(0);
         var terrain = new W().B(Block(textures.Bytes)).B(Block(sectors.Bytes)).I(8).U(0xFFFFFFFF).I(4).B(Block(kinds.Bytes))
             .B(Block(new W().I(0x10, 0x14, 0, 0x0080C0C0, 0, 0).Bytes)).I(0x100, 0x100, 0x500).B(Block(col.Bytes)).B(Block(sky.Bytes)).I(0x0A0B0C0D);

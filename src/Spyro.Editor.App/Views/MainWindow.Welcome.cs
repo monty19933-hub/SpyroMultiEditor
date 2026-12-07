@@ -18,8 +18,25 @@ public sealed partial class MainWindow
     private Border? _welcomeOverlay;
     private Control? _modernSidebarHost;
 
+    /// <summary>The welcome card's words for <paramref name="product"/>: its own name (the Multi-Editor said "Welcome to Spyro
+    /// Editor" until 1.0), what it edits, and the steps.</summary>
+    internal static (string Title, string Subtitle, IReadOnlyList<string> Steps) WelcomeWords(Spyro.Editor.Core.Product.ProductIdentity product)
+    {
+        bool multi = !ReferenceEquals(product, Spyro.Editor.Core.Product.ProductIdentity.SpyroEditor);
+        return ($"Welcome to {product.DisplayName}",
+            multi ? "Edit the levels of Spyro the Dragon, Spyro 2: Ripto's Rage! and Spyro: Year of the Dragon, and play your changes."
+                  : "Edit the levels of Spyro the Dragon and play your changes.",
+            [
+                multi ? "1.  Open your own Spyro the Dragon (USA) disc image — a .bin or .cue file. Spyro 2 and Year of the Dragon open on their own tabs above."
+                      : "1.  Open your own Spyro the Dragon (USA) disc image — a .bin or .cue file.",
+                "2.  Pick a level, then move, add or remove objects and terrain.",
+                "3.  Save, then choose Create BIN to make a playable copy for your emulator."
+            ]);
+    }
+
     private Control BuildWelcomeOverlay()
     {
+        var words = WelcomeWords(AppReleaseIdentity.Product);
         Button open = NewAsyncButton("Open Game…", ChooseSourceDiscImageAsync);
         open.Name = "WelcomeOpenGame";
         StyleModernPrimaryButton(open, ModernBlue, 170);
@@ -27,24 +44,20 @@ public sealed partial class MainWindow
         StackPanel steps = new() { Spacing = 10 };
         steps.Children.Add(new TextBlock
         {
-            Text = "Welcome to Spyro Editor",
+            Name = "WelcomeTitle",
+            Text = words.Title,
             FontSize = 24,
             FontWeight = FontWeight.SemiBold,
             Foreground = new SolidColorBrush(ModernInk)
         });
         steps.Children.Add(new TextBlock
         {
-            Text = "Edit the levels of Spyro the Dragon and play your changes.",
+            Text = words.Subtitle,
             FontSize = 14,
             Foreground = new SolidColorBrush(ModernMutedInk),
             TextWrapping = TextWrapping.Wrap
         });
-        foreach (string step in new[]
-                 {
-                     "1.  Open your own Spyro the Dragon (USA) disc image — a .bin or .cue file.",
-                     "2.  Pick a level, then move, add or remove objects and terrain.",
-                     "3.  Save, then choose Create BIN to make a playable copy for your emulator."
-                 })
+        foreach (string step in words.Steps)
         {
             steps.Children.Add(new TextBlock
             {

@@ -228,8 +228,9 @@ Check(Refuses(() => UniversalCrashPlayer.PatchExe(new byte[0x66000])), "the hide
 }
 // Crash 3 music in Spyro's unused XA slots: the catalog keeps Spyro's own 48/46 tracks and adds the songs apart.
 Check(MusicTrackCatalog.Tracks.Count == 48 && MusicTrackCatalog.SelectableTracks.Count == 46, "Spyro's own track lists unchanged");
-Check(MusicTrackCatalog.CustomTracks.Count == CrashMusic.Songs.Count + YearOfTheDragonDisc.LevelSongs.Count && MusicTrackCatalog.CustomTracks.All(t => t.IsSelectable && t.TrackId >= 100),
-    "each Crash and Year of the Dragon song is a selectable custom track outside the XA ids");
+Check(MusicTrackCatalog.CustomTracks.Count == CrashMusic.Songs.Count + YearOfTheDragonDisc.LevelSongs.Count + Spyro.Editor.Core.Spyro2.Spyro2Music.Songs &&
+    MusicTrackCatalog.CustomTracks.All(t => t.IsSelectable && t.TrackId >= 100),
+    "each Crash, Year of the Dragon and Spyro 2 song is a selectable custom track outside the XA ids");
 Check(MusicTrackCatalog.FindAny(YearOfTheDragonDisc.LostFleet.TrackId)?.CustomSlot == MusicTrackCatalog.UnusedSlotB && MusicTrackCatalog.IsYearOfTheDragon(YearOfTheDragonDisc.LostFleet.TrackId) &&
     !MusicTrackCatalog.IsYearOfTheDragon(CrashMusic.ToadVillage.TrackId), "Lost Fleet plays from unused slot B, apart from Toad Village");
 Check(Refuses(() => CustomMusicSlots.Encode(MusicTrackCatalog.FindAny(YearOfTheDragonDisc.LostFleet.TrackId)!, null, "/nonexistent.bin")),
@@ -237,7 +238,69 @@ Check(Refuses(() => CustomMusicSlots.Encode(MusicTrackCatalog.FindAny(YearOfTheD
 Check(MusicTrackCatalog.FindAny(CrashMusic.ToadVillage.TrackId)?.CustomSlot == MusicTrackCatalog.UnusedSlotA && MusicTrackCatalog.Find(CrashMusic.ToadVillage.TrackId) == null,
     "Toad Village plays from unused slot A and is not a built-in track");
 Check(MusicTrackCatalog.PickerTracks.Count == 46 + MusicTrackCatalog.CustomTracks.Count, "the picker offers Spyro's tracks and the Crash songs");
-Check(MusicTrackCatalog.CustomTracks.Select(t => t.CustomSlot).Distinct().Count() == MusicTrackCatalog.CustomTracks.Count, "one slot per song");
+Check(MusicTrackCatalog.CustomTracks.Where(t => !t.AnySlot).Select(t => t.CustomSlot).Distinct().Count() == MusicTrackCatalog.CustomTracks.Count(t => !t.AnySlot), "one slot per fixed song");
+{
+    // Spyro 2: Ripto's Rage!'s 38 songs: copied from its disc into whichever of the free song places is free.
+    var s2 = MusicTrackCatalog.Spyro2Tracks;
+    Check(s2.Count == 38 && s2.Select((t, i) => t.TrackId == MusicTrackCatalog.Spyro2TrackBase + i && t.AnySlot && t.Game == MusicTrackCatalog.Spyro2Game &&
+        MusicTrackCatalog.IsSpyro2(t.TrackId) && MusicTrackCatalog.Spyro2SongOf(t.TrackId)!.Number == i && t.DisplayName.EndsWith(" (Spyro 2: Ripto's Rage!)", StringComparison.Ordinal)).All(x => x),
+        "Spyro 2's 38 songs are tracks 200-237, each taking either free song place");
+    Check(s2.All(t => t.SlotSectors == Spyro.Editor.Core.Spyro2.Spyro2Music.All[t.TrackId - 200].Sectors / 8 && t.SlotSectors <= CustomMusicSlots.ReleaseCapacityA),
+        "every Spyro 2 song (4:00 at most) fits either free song place (4:10 and 4:37)");
+    var grouped = MusicTrackCatalog.GroupedPickerTracks;
+    int yotdCount = YearOfTheDragonDisc.LevelSongs.Count;
+    Check(grouped.Count(t => t.IsHeading) == 4 && grouped[0].IsHeading && grouped[0].DisplayName == "Spyro the Dragon" && grouped[47].IsHeading && grouped[47].DisplayName == "Spyro 2: Ripto's Rage!" &&
+        grouped.Skip(1).Take(46).SequenceEqual(MusicTrackCatalog.SelectableTracks) && grouped.Skip(48).Take(38).SequenceEqual(s2) && grouped[86].IsHeading && grouped[86].DisplayName == MusicTrackCatalog.YearOfTheDragonGame &&
+        grouped.Skip(87).Take(yotdCount).All(t => t.Game is MusicTrackCatalog.YearOfTheDragonGame) && grouped[87 + yotdCount].IsHeading &&
+        grouped.Skip(88 + yotdCount).All(t => t.Game is MusicTrackCatalog.CrashGame) && grouped.Where(t => t.IsHeading).All(t => !t.IsSelectable && MusicTrackCatalog.FindAny(t.TrackId) == null),
+        "the picker lists Spyro the Dragon's tracks, Spyro 2's songs, Year of the Dragon's and the other games' under their headings (never chosen)");
+    // Year of the Dragon: every song a level plays (34), Lost Fleet's in slot B as before, the rest in any free place.
+    var yotdSongs = YearOfTheDragonDisc.LevelSongs;
+    Check(yotdSongs.Count == 34 && yotdSongs.Select(t => t.Number).Distinct().Count() == 34 && yotdSongs[0] == YearOfTheDragonDisc.LostFleet && YearOfTheDragonDisc.LostFleet.TrackId == 101
+        && yotdSongs.Skip(1).All(t => t.TrackId == YearOfTheDragonDisc.TrackBase + t.Number && t.Sectors > 2000 && YearOfTheDragonDisc.SongOf(t.TrackId) == t)
+        && !yotdSongs.Any(t => t.Number is 0 or 3 or 12),
+        "Year of the Dragon's 34 level songs are listed (Lost Fleet's track 101 kept; the rest tracks 300 + their number), the three short jingles left out");
+    var sunny = MusicTrackCatalog.FindAny(YearOfTheDragonDisc.TrackBase + 17)!;
+    Check(sunny.DisplayName == "Sunny Villa (Spyro: Year of the Dragon)" && sunny.AnySlot && sunny.SlotSectors == 3793 && MusicTrackCatalog.IsYearOfTheDragon(sunny.TrackId)
+        && CustomMusicSlots.Assign([sunny, MusicTrackCatalog.FindAny(YearOfTheDragonDisc.LostFleet.TrackId)!]) is var py && py[YearOfTheDragonDisc.LostFleet.TrackId] == MusicTrackCatalog.UnusedSlotB && py[sunny.TrackId] == MusicTrackCatalog.UnusedSlotA,
+        "a Year of the Dragon song takes the place Lost Fleet leaves");
+    var bonus = MusicTrackCatalog.FindAny(YearOfTheDragonDisc.TrackBase + 27)!;
+    Check(CustomMusicSlots.WhyNot(bonus, []) is { } longWhy && longWhy.Contains("longer", StringComparison.Ordinal),
+        $"a Year of the Dragon song longer than every free place is refused in words ({CustomMusicSlots.WhyNot(bonus, [])})");
+    Check(Refuses(() => CustomMusicSlots.Encode(sunny, null, "/nonexistent.bin")), "a Year of the Dragon song without its disc is refused at Create BIN");
+    var toadSong = MusicTrackCatalog.FindAny(CrashMusic.ToadVillage.TrackId)!; var fleet = MusicTrackCatalog.FindAny(YearOfTheDragonDisc.LostFleet.TrackId)!;
+    var glimmer = MusicTrackCatalog.FindAny(201)!; var hurricos = s2.MaxBy(t => t.SlotSectors)!; var shortest = s2.MinBy(t => t.SlotSectors)!;
+    const int A = MusicTrackCatalog.UnusedSlotA, B = MusicTrackCatalog.UnusedSlotB;
+    Check(CustomMusicSlots.Assign([toadSong])[toadSong.TrackId] == A && CustomMusicSlots.Assign([fleet])[fleet.TrackId] == B && CustomMusicSlots.Assign([glimmer])[glimmer.TrackId] == B,
+        "alone, Toad Village takes slot A, Lost Fleet slot B and a Spyro 2 song the larger place (B)");
+    Check(CustomMusicSlots.Assign([toadSong, glimmer]) is var p1 && p1[toadSong.TrackId] == A && p1[glimmer.TrackId] == B &&
+        CustomMusicSlots.Assign([fleet, glimmer]) is var p2 && p2[fleet.TrackId] == B && p2[glimmer.TrackId] == A,
+        "a Spyro 2 song takes the place Toad Village or Lost Fleet leaves");
+    Check(CustomMusicSlots.Assign([shortest, hurricos]) is var p3 && p3[hurricos.TrackId] == B && p3[shortest.TrackId] == A &&
+        CustomMusicSlots.Assign([hurricos, shortest]).OrderBy(p => p.Key).SequenceEqual(p3.OrderBy(p => p.Key)), "two Spyro 2 songs: the longer gets the larger place, whatever the order");
+    // Six more places: tracks 42-45, 47 and 40 are copies of 36-39, 41 and 46 (the late music), freed after 30 and 35.
+    Check(MusicTrackCatalog.FreeSlots.SequenceEqual([30, 35, 42, 43, 44, 45, 47, 40]) && MusicTrackCatalog.TwinSlots.Select(MusicTrackCatalog.TwinOf).SequenceEqual([36, 37, 38, 39, 41, 46]) &&
+        !MusicTrackCatalog.IsTwinSlot(46) && !MusicTrackCatalog.IsTwinSlot(36), "eight free song places: 30, 35 and the six copies' places, each copy's twin known (High Caves' own 46 stays)");
+    Check(MusicTrackCatalog.TwinSlots.All(t => CustomMusicSlots.ReleaseCapacity(t) is 4640 or 4641) && s2.All(t => MusicTrackCatalog.FreeSlots.All(p => t.SlotSectors <= CustomMusicSlots.ReleaseCapacity(p))),
+        "the copies' places hold 4:07 each; every Spyro 2 song fits every place");
+    var eight = new[] { toadSong, fleet }.Concat(s2.Take(6)).ToList();
+    Check(CustomMusicSlots.Assign([toadSong, fleet, glimmer]) is var p4 && p4[glimmer.TrackId] == 42 && CustomMusicSlots.Assign([glimmer, hurricos, shortest]) is var p5 &&
+        p5[hurricos.TrackId] == B && p5.Values.Order().SequenceEqual([30, 35, 42]) && CustomMusicSlots.Assign(eight).Values.Order().SequenceEqual([30, 35, 40, 42, 43, 44, 45, 47]) &&
+        Refuses(() => CustomMusicSlots.Assign([.. eight, s2[10]])) && CustomMusicSlots.Assign([glimmer, glimmer, toadSong]).Count == 2,
+        "a game holds eight songs from other games, the copies' places only after 30 and 35 (a song played by several levels counts once); a ninth is refused");
+    Check(s2.SelectMany(a => s2.Select(b => CustomMusicSlots.Assign([a, b]))).All(p => p.Values.All(v => v is A or B)), "two songs from other games or fewer never use the copies' places (the game's late music stays as it was)");
+    Check(CustomMusicSlots.WhyNot(s2[20], eight.Select((t, i) => (t, $"Level {i}")).ToList()) is { } why && why.StartsWith("All eight free song places are taken: Toad Village (Crash Bandicoot: Warped) in Level 0", StringComparison.Ordinal) &&
+        why.Contains("Lost Fleet (Spyro: Year of the Dragon) in Level 1", StringComparison.Ordinal) && CustomMusicSlots.WhyNot(glimmer, [(toadSong, "Stone Hill"), (fleet, "Dry Canyon")]) == null,
+        "a ninth song is greyed: all eight free song places are taken, by which songs in which levels (a third is not)");
+    Check(CustomMusicSlots.WhyNot(glimmer, [(toadSong, "Stone Hill"), (glimmer, "Dry Canyon"), (hurricos, "Ice Cavern")]) == null && CustomMusicSlots.WhyNot(glimmer, [(toadSong, "Stone Hill")]) == null &&
+        CustomMusicSlots.WhyNot(MusicTrackCatalog.SelectableTracks[3], [(toadSong, "Stone Hill"), (fleet, "Dry Canyon")]) == null,
+        "a song another level already plays shares its place; one free place is enough; Spyro's own tracks are never greyed");
+    Check(CustomMusicSlots.WhyNot(hurricos, [(toadSong, "Stone Hill")], slot => slot == A ? 4000 : 4300) is { } tooLong && tooLong.Contains("longer", StringComparison.Ordinal) &&
+        CustomMusicSlots.WhyNot(hurricos, [], slot => 3000) is { } tooLongAlone && tooLongAlone.Contains("longer than the free song places", StringComparison.Ordinal),
+        "a song longer than the free place is greyed, saying so");
+    Check(Refuses(() => CustomMusicSlots.Encode(glimmer, null, "/nonexistent.bin")) && Refuses(() => CustomMusicSlots.Encode(glimmer, null, "/nonexistent.bin", slot: A)),
+        "a Spyro 2 song without its disc is refused");
+}
 {
     // XA round trip on a chord with a sweep: the encoder must stay well above 4-bit ADPCM's usual ~30 dB.
     short[] pcm = new short[2 * XaAudio.FramesPerSector * 4];

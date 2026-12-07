@@ -30,12 +30,21 @@ public static class LevelMusicPatchExporter
         string outputImagePath = $"{outputPrefix}.bin";
         string outputCuePath = $"{outputPrefix}.cue";
         string outputPlanPath = $"{outputPrefix}.level-music-batch-plan.json";
+        // Songs from other games are written into their free song place; the plan maps the levels to it. The places are
+        // shared out over every such song in the game (the rest of Create BIN may add songs of its own).
+        MusicTrackEntry[] custom = request.Edits
+            .Select(edit => MusicTrackCatalog.FindAny(edit.TrackId))
+            .OfType<MusicTrackEntry>()
+            .Where(track => track.CustomSlot != null)
+            .ToArray();
+        IReadOnlyDictionary<int, int> places = ForeignSongPlaces(request.SourceImagePath, custom, request.ProjectSongs);
         LevelMusicBatchPatchPlan plan = await Task.Run(
             () => BuildBatchPlan(
                 request.SourceImagePath,
                 outputImagePath,
                 outputCuePath,
-                request.Edits),
+                request.Edits,
+                places),
             cancellationToken);
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPlanPath) ?? ".");
@@ -44,12 +53,6 @@ public static class LevelMusicPatchExporter
             JsonSerializer.Serialize(plan, new JsonSerializerOptions { WriteIndented = true }),
             cancellationToken);
 
-        // Songs from other games are written into their unused slot; the plan maps the levels to it.
-        MusicTrackEntry[] custom = request.Edits
-            .Select(edit => MusicTrackCatalog.FindAny(edit.TrackId))
-            .OfType<MusicTrackEntry>()
-            .Where(track => track.CustomSlot != null)
-            .ToArray();
         bool wroteImage = request.WriteImage && (plan.Patches.Count > 0 || custom.Length > 0);
         if (wroteImage)
         {
@@ -62,18 +65,27 @@ public static class LevelMusicPatchExporter
                 request.ConsumeDisposableSourceImage,
                 cancellationToken);
             if (custom.Length > 0)
-                await Task.Run(() => CustomMusicSlots.Install(outputImagePath, custom, request.Crash, request.Yotd), cancellationToken);
+                await Task.Run(() => CustomMusicSlots.Install(outputImagePath, custom, request.Crash, request.Yotd, request.Spyro2, places), cancellationToken);
         }
 
         return new LevelMusicBatchPatchResult(outputImagePath, outputCuePath, outputPlanPath, plan, wroteImage);
     }
 
+    /// <summary>The free song place of every song from another game in the game being made: over
+    /// <paramref name="songs"/> and <paramref name="projectSongs"/> (track numbers of the whole game's songs, when
+    /// known), with the places' sizes on the image.</summary>
+    public static IReadOnlyDictionary<int, int> ForeignSongPlaces(string imagePath, IEnumerable<MusicTrackEntry> songs, IEnumerable<int>? projectSongs = null) =>
+        CustomMusicSlots.Assign([.. songs, .. (projectSongs ?? []).Select(MusicTrackCatalog.FindAny).OfType<MusicTrackEntry>()],
+            slot => CustomMusicSlots.Capacity(imagePath, slot));
+
     public static LevelMusicBatchPatchPlan BuildBatchPlan(
         string sourceImagePath,
         string outputImagePath,
         string outputCuePath,
-        IReadOnlyList<LevelMusicReplacement> edits)
+        IReadOnlyList<LevelMusicReplacement> edits,
+        IReadOnlyDictionary<int, int>? places = null)
     {
+        places ??= ForeignSongPlaces(sourceImagePath, edits.Select(edit => MusicTrackCatalog.FindAny(edit.TrackId)).OfType<MusicTrackEntry>().Where(t => t.CustomSlot != null));
         DiscLayout discLayout = DiscImage.DetectLayout(sourceImagePath);
         using FileStream source = File.OpenRead(sourceImagePath);
         DiscFileRecord executable = DiscImage.FindRootFileRecord(source, discLayout, IsExecutableName);
@@ -92,6 +104,10 @@ public static class LevelMusicPatchExporter
             .OrderBy(edit => MusicTrackCatalog.GetLevelIndex(edit.Level))
             .ToList();
         List<LevelMusicPatch> patches = [];
+        // The twins' places this game uses (none with two songs from other games or fewer): each must hold the same
+        // sound as its twin on this disc, and a level given that built-in track plays its twin instead.
+        int[] twins = places.Values.Where(MusicTrackCatalog.IsTwinSlot).Distinct().Order().ToArray();
+        foreach (int slot in twins) CustomMusicSlots.RequireTwin(sourceImagePath, slot);
         foreach (LevelMusicReplacement edit in normalizedEdits)
         {
             MusicTrackEntry track = MusicTrackCatalog.FindAny(edit.TrackId)
@@ -112,7 +128,9 @@ public static class LevelMusicPatchExporter
                 track,
                 "level-track",
                 tableLayout.MappingTableOffset + levelIndex * sizeof(int),
-                track.CustomSlot ?? edit.TrackId,
+                track.CustomSlot == null ? (twins.Contains(edit.TrackId) ? MusicTrackCatalog.TwinOf(edit.TrackId) : edit.TrackId)
+                    : places.TryGetValue(track.TrackId, out int place) ? place
+                    : throw new InvalidOperationException($"{track.DisplayName} was given no free song place."),
                 track.CustomSlot == null ? "Changes the level's initial XA music track."
                     : "Plays the song written into the unused XA slot.");
 
@@ -132,6 +150,21 @@ public static class LevelMusicPatchExporter
                     "Keeps the selected track active when the late-music timer chooses an alternate slot.");
             }
         }
+        // A twin's place freed: its entry of the level-to-track table (the late-music table names entries of it) plays
+        // the twin, the same sound, and the track itself takes a song from another game.
+        if (normalizedEdits.Count > 0)
+            foreach (int slot in twins)
+                AddPatchIfChanged(
+                    patches,
+                    discLayout,
+                    executable.Lba,
+                    exeBytes,
+                    normalizedEdits[0].Level,
+                    places.Where(p => p.Value == slot).Select(p => MusicTrackCatalog.FindAny(p.Key)).OfType<MusicTrackEntry>().First(),
+                    "free-song-place",
+                    tableLayout.MappingTableOffset + slot * sizeof(int),
+                    MusicTrackCatalog.TwinOf(slot),
+                    $"Late music that named track {slot} plays its identical twin, track {MusicTrackCatalog.TwinOf(slot)}, so slot {slot} holds a song from another game.");
 
         return new LevelMusicBatchPatchPlan(
             GeneratedAt: DateTimeOffset.UtcNow,
@@ -204,7 +237,9 @@ public static class LevelMusicPatchExporter
         }
         for (int index = MappedLevelCount; index < TrackCount; index++)
         {
-            if (ReadInt32(exeBytes, mappingOffset + index * sizeof(int)) != index)
+            // Each entry names its own track, or (a freed song place) its identical twin.
+            int value = ReadInt32(exeBytes, mappingOffset + index * sizeof(int));
+            if (value != index && !(MusicTrackCatalog.IsTwinSlot(index) && value == MusicTrackCatalog.TwinOf(index)))
                 return false;
         }
         for (int index = 0; index < LateAlternateLevelCount * LateAlternateCountPerLevel; index++)
@@ -314,7 +349,9 @@ public sealed record LevelMusicBatchPatchRequest(
     bool WriteImage,
     bool ConsumeDisposableSourceImage = false,
     Spyro.Editor.Core.Crash.CrashWarpedDisc? Crash = null,
-    Spyro.Editor.Core.Music.YearOfTheDragonDisc? Yotd = null);
+    Spyro.Editor.Core.Music.YearOfTheDragonDisc? Yotd = null,
+    Spyro.Editor.Core.Spyro2.Spyro2Disc? Spyro2 = null,
+    IReadOnlyCollection<int>? ProjectSongs = null);
 
 public sealed record LevelMusicBatchPatchResult(
     string OutputImagePath,

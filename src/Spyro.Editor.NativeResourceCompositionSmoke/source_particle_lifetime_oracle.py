@@ -108,9 +108,8 @@ with open(sys.argv[1], "rb") as image:
             assert word >> 26 == 0x28
             render_writes.append(cursor + signed16(word & 65535))
     assert cursor == 0x20 and render_writes == [3,3]
-    assert words(exe[0x80057D9C-0x8000F800:0x80057DC4-0x8000F800]) == [
-        0x97EBFFF0,0x8FE3FFEC,0x000B6202,0x00AC2822,0x04A0FDC4,
-        0x316C00FF,0x000C60C0,0x002C0820,0x8C2B0004,0x8C2C0008]
+    # The game's own ten instructions there, known by hash only (2026-12-06).
+    assert sha(exe[0x80057D9C-0x8000F800:0x80057DC4-0x8000F800]) == "08691eb176e4a9b7eabffe4d85efdaa002500d2c69810fee4aee3c2b2f3684e2"
     # The full-pool allocator's masked random result always selects a slot.
     for rand in range(32768):
         offset = 0x2000 - ((rand & 255)+1)*0x20

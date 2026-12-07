@@ -24,22 +24,31 @@ int checks=0;
 void Check(bool b,string message){if(!b)throw new InvalidOperationException(message);checks++;}
 var windows=NativeMobySaveMap.Windows();
 Check(windows[0].Code.Length==384&&windows[1].Code.Length==316,"native owner lengths");
-byte[] exe=new byte[0x66000];
-Convert.FromHexString("e0ffbd271000b0af218080001400b1af2188a000160000121800bfaf1400228e00000000000342280300401400000000f355010c000000000780043c6459848c0780023c2074422480200400212082000780023c6058428c0000838c21105000211870000780013c605822ac000083ac0780033c2858638c000000002b10230221004014000000000780023c9058428c000000002b1022021b0040102320230240190400231864004019030021186400c010030021186200c013030023104300801002002110440023100200c3300200032202002128c0001f00c6300780023cb87842248020040021208200010003240418c3000000828c2130a0002510430058ee0008000082ac5600269200000000432106001f00c6300780033c08796324802004000780023c6459428c21282002401102002110430021208200010002240000838c0410c20025186200000083ac0780023cd461428c21380000000044909e56010c100006241800bf8f1400b18f1000b08f2000bd270800e00300000000").CopyTo(exe,(int)(NativeMobySaveMap.MarkAddress-UniversalExeBindings.ExeBase));
-Convert.FromHexString("433111001f0025320780033c087963240780023c6459428c8030060040110200211043002110c2000000428c0418b400241043002c004010000000000780013c210826009878228c000000002410430008004014212004023a0082907d0003247f0042301e00431000000000ec500008530093a00780023c2858428c00000000211002023a004290000000007f0045302000a228040040100410b40024104202de5000082b1002007e00a2380100422c07004010ff0003240780023c2858428c0000000021100202ec500008530043a00780043c2858848c00000000212090005a49010c000000000780043c2858848c58001026211004024800429000000000bfff531401003126218800000780023cb878422421184000e0ff64240000828c0400842401003126000062ac0800222afaff40140400632409001124").CopyTo(exe,(int)(NativeMobySaveMap.ReloadAddress-UniversalExeBindings.ExeBase));
-Convert.FromHexString("0780033c2858638c000000002b1083001e004014000000000780023c9058428c000000002b108200180040102320830040110400231044004011020021104400c018020021104300c01b020023186200801803002118640023180300c3280300031a03001f00a5300780023cb87842248018030021186200010002240000648c0410a20025208200000064ac0800e00300000000").CopyTo(exe,(int)(NativeMobySaveMap.DeleteAddress-UniversalExeBindings.ExeBase));
-Convert.FromHexString("212004023600828400000000801002000780013c210822007863228c000000000500410400000000aa49010c000000006f50000800000000734a010c000000000780053c2858a58c1000a4272128b000c05d000c0c00a5241000a4271800a28f0100053c000442247b35010c1800a2af0780043c2858848cf44c010c212090000780023c2858428c00000000211002023a004790000000007f00e2302000422c17004010433111001f002532802006000780013c210824009878228c0428b300241045000d0040100410f3000780023c6459428c0780033c087963244011020021104300211082000000428c0000000024104500020040140410f30025904202580010260780043c2858848c000000002110040248004390ff000224b8ff621401003126").CopyTo(exe,(int)(NativeMobySaveMap.PreInitAddress-UniversalExeBindings.ExeBase));
-Convert.FromHexString("212880000780043c2858848c000000002320a40040110400231044004011020021104400c018020021104300c01b020023186200801803002118640023180300c3200300031a03001f00843080180300010002240780013c210823009878238c041082002418620005006010213000005300a29000000000ff0042380100462c0800e0032110c000").CopyTo(exe,(int)(NativeMobySaveMap.CheckpointQueryAddress-UniversalExeBindings.ExeBase));
-BinaryPrimitives.WriteUInt32LittleEndian(exe.AsSpan((int)(NativeMobySaveMap.EmptyReloadBranchAddress-UniversalExeBindings.ExeBase)),0x10620046);
-byte[] sourceExe=exe.ToArray();
-byte[] badSecond=sourceExe.ToArray();badSecond[(int)(NativeMobySaveMap.ReloadAddress-UniversalExeBindings.ExeBase)+80]^=1;
-byte[] badSecondBefore=badSecond.ToArray();
-bool rejectedSecond=false;try{NativeMobySaveMap.PatchExe(badSecond);}catch(InvalidDataException){rejectedSecond=true;}
-Check(rejectedSecond&&badSecond.SequenceEqual(badSecondBefore),"all owner preimages validated before any mutation");
-NativeMobySaveMap.PatchExe(exe);byte[] once=exe.ToArray();NativeMobySaveMap.PatchExe(exe);
-Check(exe.SequenceEqual(once),"canonical native hooks idempotent");
-exe[(int)(NativeMobySaveMap.MarkAddress-UniversalExeBindings.ExeBase)+80]^=1;
-bool refused=false;try{NativeMobySaveMap.PatchExe(exe);}catch(InvalidDataException){refused=true;}Check(refused,"unrecognized native owner rejected");
+// The game's own routines the save map rewrites are read from the Spyro the Dragon disc named by SPYRO_EDITOR_RETAIL_IMAGE
+// (the editor carries none of the game's code); without one the checks that patch them are skipped.
+bool game=RetailCode.LoadFromEnvironment();
+bool refused;
+byte[] Original(uint address,int length,ulong hash)=>RetailCode.Spyro1(address,new RetailBytes(length,hash));
+if(game)
+{
+    byte[] exe=new byte[0x66000];
+    Original(0x8003B854,384,0x01827C885F9527AFUL).CopyTo(exe,(int)(NativeMobySaveMap.MarkAddress-UniversalExeBindings.ExeBase));
+    Original(0x800142C8,316,0x301924DB19BDFE14UL).CopyTo(exe,(int)(NativeMobySaveMap.ReloadAddress-UniversalExeBindings.ExeBase));
+    Original(0x8003B7C0,148,0x54FA3EE8449C8CA6UL).CopyTo(exe,(int)(NativeMobySaveMap.DeleteAddress-UniversalExeBindings.ExeBase));
+    Original(0x8001417C,292,0xD206CCC51C587BB2UL).CopyTo(exe,(int)(NativeMobySaveMap.PreInitAddress-UniversalExeBindings.ExeBase));
+    Original(0x80038494,136,0x7C71474BABE20865UL).CopyTo(exe,(int)(NativeMobySaveMap.CheckpointQueryAddress-UniversalExeBindings.ExeBase));
+    BinaryPrimitives.WriteUInt32LittleEndian(exe.AsSpan((int)(NativeMobySaveMap.EmptyReloadBranchAddress-UniversalExeBindings.ExeBase)),0x10620046);
+    byte[] sourceExe=exe.ToArray();
+    byte[] badSecond=sourceExe.ToArray();badSecond[(int)(NativeMobySaveMap.ReloadAddress-UniversalExeBindings.ExeBase)+80]^=1;
+    byte[] badSecondBefore=badSecond.ToArray();
+    bool rejectedSecond=false;try{NativeMobySaveMap.PatchExe(badSecond);}catch(InvalidDataException){rejectedSecond=true;}
+    Check(rejectedSecond&&badSecond.SequenceEqual(badSecondBefore),"all owner preimages validated before any mutation");
+    NativeMobySaveMap.PatchExe(exe);byte[] once=exe.ToArray();NativeMobySaveMap.PatchExe(exe);
+    Check(exe.SequenceEqual(once),"canonical native hooks idempotent");
+    exe[(int)(NativeMobySaveMap.MarkAddress-UniversalExeBindings.ExeBase)+80]^=1;
+    refused=false;try{NativeMobySaveMap.PatchExe(exe);}catch(InvalidDataException){refused=true;}Check(refused,"unrecognized native owner rejected");
+}
+else Console.Error.WriteLine("Save map patch checks skipped: they need the game's own routines (SPYRO_EDITOR_RETAIL_IMAGE).");
 uint start=UniversalOverlay.Base,copy=start+0x800;
 var bindings=new Dictionary<uint,UniversalExeBinding>{[UniversalExeBindings.UpdateGlobal]=new(UniversalExeBindings.UpdateGlobal,0,0,start),[UniversalExeBindings.InitGlobal]=new(UniversalExeBindings.InitGlobal,0,0,start),[UniversalExeBindings.CopyBufferGlobal]=new(UniversalExeBindings.CopyBufferGlobal,0,0,copy)};
 byte[] native=new byte[0x800];var original=new UniversalOverlay(native,bindings);
@@ -63,8 +72,33 @@ int[] eggMap=Enumerable.Repeat(-1,197).ToArray();eggMap[0]=195;eggMap[196]=197;
 var eggOverlay=NativeMobySaveMap.Append(original,native,start,copy,eggMap);
 const uint eggAddress=0x800A0000;
 byte[] eggCode=UniversalSpecialBehaviors.DragonflyEggUpdateCode(UniversalDragonflyEggs.Variants.Select(v=>v.Class).ToArray(),eggAddress,true);
+// Every proof of the game's own code that Create BIN makes over a range the save map rewrites (another level of the same
+// game may have installed it) looks through it (OriginalView): 2026-11-29 the Beast Makers / Misty Bog boar's did not, and a
+// Random Game's Misty Bog, rebuilt with its boars, was refused once any other level mapped its rows. Read from the sources.
+{
+    string root=AppContext.BaseDirectory;
+    while(!File.Exists(Path.Combine(root,"spyro-level-catalog.json")))root=Path.GetDirectoryName(root)??throw new DirectoryNotFoundException("spyro-level-catalog.json");
+    var spans=windows.Select(w=>(Start:w.Address,End:w.Address+(uint)w.Code.Length)).ToList();
+    var proof=new System.Text.RegularExpressions.Regex(@"(0x8[0-9A-Fa-f]{7})u?\s*,\s*(?:Length:)?(0x[0-9A-Fa-f]+|\d+)\s*,\s*(?:Sha:)?""[0-9a-f]{64}""|start\s*=\s*(0x8[0-9A-Fa-f]{7})u?\s*;\s*const int length\s*=\s*(0x[0-9A-Fa-f]+|\d+)");
+    int proofs=0;List<string> blind=[];
+    foreach(string folder in new[]{"Universal","Exporting"})
+        foreach(string file in Directory.EnumerateFiles(Path.Combine(root,"src","Spyro.Editor.Core",folder),"*.cs"))
+        {
+            if(Path.GetFileName(file)=="NativeMobySaveMap.cs")continue;
+            string text=File.ReadAllText(file);
+            foreach(System.Text.RegularExpressions.Match m in proof.Matches(text))
+            {
+                string a=m.Groups[1].Success?m.Groups[1].Value:m.Groups[3].Value,n=m.Groups[2].Success?m.Groups[2].Value:m.Groups[4].Value;
+                uint at=Convert.ToUInt32(a,16),length=n.StartsWith("0x",StringComparison.OrdinalIgnoreCase)?Convert.ToUInt32(n,16):uint.Parse(n);
+                if(!spans.Any(w=>at<w.End&&w.Start<at+length))continue;
+                proofs++;
+                if(!text.Contains("NativeMobySaveMap.OriginalView(",StringComparison.Ordinal)&&!text.Contains("save-map image",StringComparison.Ordinal))blind.Add($"{Path.GetFileName(file)} 0x{at:X8}+{length}");
+            }
+        }
+    Check(proofs>=4&&blind.Count==0,$"every proof over a range the save map rewrites looks through it ({proofs} proofs; blind: {string.Join(", ",blind)})");
+}
 if(args.Contains("--emit"))
 {
-Console.WriteLine(JsonSerializer.Serialize(new{marker="NATIVE_MOBY_SAVE_MAP_EMIT_OK",emptySetupAddress=0x800142A0,originalEmptySetup="0780043c2858848c0000000048008390ff000224460062102188000001001424ff00132421800000",emptyBranchAddress=NativeMobySaveMap.EmptyReloadBranchAddress,emptyBranch=Convert.ToHexString(windows.Single(w=>w.Address==NativeMobySaveMap.EmptyReloadBranchAddress).Code),preInitAddress=NativeMobySaveMap.PreInitAddress,preInit=Convert.ToHexString(NativeMobySaveMap.PreInitRoutine()),originalPreInit="212004023600828400000000801002000780013c210822007863228c000000000500410400000000aa49010c000000006f50000800000000734a010c000000000780053c2858a58c1000a4272128b000c05d000c0c00a5241000a4271800a28f0100053c000442247b35010c1800a2af0780043c2858848cf44c010c212090000780023c2858428c00000000211002023a004790000000007f00e2302000422c17004010433111001f002532802006000780013c210824009878228c0428b300241045000d0040100410f3000780023c6459428c0780033c087963244011020021104300211082000000428c0000000024104500020040140410f30025904202580010260780043c2858848c000000002110040248004390ff000224b8ff621401003126",queryAddress=NativeMobySaveMap.CheckpointQueryAddress,query=Convert.ToHexString(NativeMobySaveMap.CheckpointQueryRoutine()),originalQuery="212880000780043c2858848c000000002320a40040110400231044004011020021104400c018020021104300c01b020023186200801803002118640023180300c3200300031a03001f00843080180300010002240780013c210823009878238c041082002418620005006010213000005300a29000000000ff0042380100462c0800e0032110c000",deleteAddress=NativeMobySaveMap.DeleteAddress,delete=Convert.ToHexString(NativeMobySaveMap.DeleteRoutine()),originalDelete="0780033c2858638c000000002b1083001e004014000000000780023c9058428c000000002b108200180040102320830040110400231044004011020021104400c018020021104300c01b020023186200801803002118640023180300c3280300031a03001f00a5300780023cb87842248018030021186200010002240000648c0410a20025208200000064ac0800e00300000000",markAddress=NativeMobySaveMap.MarkAddress,reloadAddress=NativeMobySaveMap.ReloadAddress,mapAddress=NativeMobySaveMap.MapRowAddress,mark=Convert.ToHexString(windows[0].Code),reload=Convert.ToHexString(windows[1].Code),gateway=Convert.ToHexString(NativeMobySaveMap.GatewayRoutine()),overlay=Convert.ToHexString(overlay.Overlay),overlayBase=start,update=overlay.UpdatePointer,copy=overlay.CopyBuffer,map,eggMap,eggAddress,eggCode=Convert.ToHexString(eggCode),eggOverlay=Convert.ToHexString(eggOverlay.Overlay),eggUpdate=eggOverlay.UpdatePointer,classes=UniversalDragonflyEggs.Variants.Select(v=>v.Class).ToArray(),wordCopy="2030c400fcffc6200000aa8c0400ab8c0800ac8c0c00ad8c00008aac1000a5200a0086100400842000008bac070086100400842000008cac040086100400842000008dacf0ff8614040084200800e00300000000",originalMark="e0ffbd271000b0af218080001400b1af2188a000160000121800bfaf1400228e00000000000342280300401400000000f355010c000000000780043c6459848c0780023c2074422480200400212082000780023c6058428c0000838c21105000211870000780013c605822ac000083ac0780033c2858638c000000002b10230221004014000000000780023c9058428c000000002b1022021b0040102320230240190400231864004019030021186400c010030021186200c013030023104300801002002110440023100200c3300200032202002128c0001f00c6300780023cb87842248020040021208200010003240418c3000000828c2130a0002510430058ee0008000082ac5600269200000000432106001f00c6300780033c08796324802004000780023c6459428c21282002401102002110430021208200010002240000838c0410c20025186200000083ac0780023cd461428c21380000000044909e56010c100006241800bf8f1400b18f1000b08f2000bd270800e00300000000",originalReload="433111001f0025320780033c087963240780023c6459428c8030060040110200211043002110c2000000428c0418b400241043002c004010000000000780013c210826009878228c000000002410430008004014212004023a0082907d0003247f0042301e00431000000000ec500008530093a00780023c2858428c00000000211002023a004290000000007f0045302000a228040040100410b40024104202de5000082b1002007e00a2380100422c07004010ff0003240780023c2858428c0000000021100202ec500008530043a00780043c2858848c00000000212090005a49010c000000000780043c2858848c58001026211004024800429000000000bfff531401003126218800000780023cb878422421184000e0ff64240000828c0400842401003126000062ac0800222afaff40140400632409001124"}));
+Console.WriteLine(JsonSerializer.Serialize(new{marker="NATIVE_MOBY_SAVE_MAP_EMIT_OK",game,emptySetupAddress=0x800142A0,originalEmptySetup=game?Convert.ToHexString(Original(0x800142A0,40,0xE5D6375A812B5C0DUL)):null,emptyBranchAddress=NativeMobySaveMap.EmptyReloadBranchAddress,emptyBranch=Convert.ToHexString(windows.Single(w=>w.Address==NativeMobySaveMap.EmptyReloadBranchAddress).Code),preInitAddress=NativeMobySaveMap.PreInitAddress,preInit=Convert.ToHexString(NativeMobySaveMap.PreInitRoutine()),originalPreInit=game?Convert.ToHexString(Original(0x8001417C,292,0xD206CCC51C587BB2UL)):null,queryAddress=NativeMobySaveMap.CheckpointQueryAddress,query=Convert.ToHexString(NativeMobySaveMap.CheckpointQueryRoutine()),originalQuery=game?Convert.ToHexString(Original(0x80038494,136,0x7C71474BABE20865UL)):null,deleteAddress=NativeMobySaveMap.DeleteAddress,delete=Convert.ToHexString(NativeMobySaveMap.DeleteRoutine()),originalDelete=game?Convert.ToHexString(Original(0x8003B7C0,148,0x54FA3EE8449C8CA6UL)):null,markAddress=NativeMobySaveMap.MarkAddress,reloadAddress=NativeMobySaveMap.ReloadAddress,mapAddress=NativeMobySaveMap.MapRowAddress,mark=Convert.ToHexString(windows[0].Code),reload=Convert.ToHexString(windows[1].Code),gateway=Convert.ToHexString(NativeMobySaveMap.GatewayRoutine()),overlay=Convert.ToHexString(overlay.Overlay),overlayBase=start,update=overlay.UpdatePointer,copy=overlay.CopyBuffer,map,eggMap,eggAddress,eggCode=Convert.ToHexString(eggCode),eggOverlay=Convert.ToHexString(eggOverlay.Overlay),eggUpdate=eggOverlay.UpdatePointer,classes=UniversalDragonflyEggs.Variants.Select(v=>v.Class).ToArray(),wordCopy=game?Convert.ToHexString(Original(0x80016958,84,0x6DC35CDE9E0544AEUL)):null,originalMark=game?Convert.ToHexString(Original(0x8003B854,384,0x01827C885F9527AFUL)):null,originalReload=game?Convert.ToHexString(Original(0x800142C8,316,0x301924DB19BDFE14UL)):null}));
 }
 else Console.WriteLine($"NATIVE_MOBY_SAVE_MAP_SOURCE_FREE_OK checks={checks} runtime=false");

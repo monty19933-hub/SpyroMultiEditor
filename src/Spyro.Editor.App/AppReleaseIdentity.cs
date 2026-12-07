@@ -14,7 +14,7 @@ internal static class AppReleaseIdentity
     public static string DisplayName => StableVersion?.DisplayName ?? BetaVersion.DisplayName;
     /// <summary>Spyro Editor or Spyro Multi-Editor (<see cref="ProductIdentity"/>).</summary>
     public static ProductIdentity Product => ProductIdentity.Current;
-    /// <summary>The window title of a release: "Spyro Editor 2.5", "Spyro Multi-Editor 0.1 (beta)".</summary>
+    /// <summary>The window title of a release: "Spyro Editor 2.5", "Spyro Multi-Editor 1.0".</summary>
     public static string WindowTitle => Product.WindowTitle(DisplayName);
     private static EditorStableReleaseVersion? ReadStableVersion()
     {

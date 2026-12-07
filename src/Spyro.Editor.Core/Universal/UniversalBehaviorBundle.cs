@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Spyro.Editor.Core.Objectives;
 
 namespace Spyro.Editor.Core.Universal;
 
@@ -73,7 +74,8 @@ public static class UniversalBehaviorBundleBuilder
         IReadOnlyDictionary<string, UniversalDryCanyonBirdCertificate>? dryCanyonBirdBranches = null,
         IReadOnlyDictionary<string,UniversalFlightChestCertificate>? flightChests = null, IReadOnlyDictionary<string,UniversalFlightGateCertificate>? flightGates = null,IReadOnlyList<UniversalOwnedParticleCertificate>? ownedParticles = null, UniversalMagicPairCertificate? magicPair = null,IReadOnlyDictionary<string,UniversalDarkPassageLanternContext>? darkLanternContexts = null,IReadOnlyDictionary<string,UniversalDarkPassageProjectileParticleCertificate>? darkProjectileParticles = null, UniversalMagicDruidChainCertificate? magicChain = null,IReadOnlyDictionary<string,UniversalHighCavesSpellParticleCertificate>? highCavesSpellParticles = null,UniversalMagicDruidOriginalCertificate? magicOriginal = null,UniversalHighCavesWorldInstallation? highCavesWorld=null,UniversalGreenDruidWorldInstallation? greenDruidWorld=null,UniversalGreenDruidLinkedWorldInstallation? greenDruidLinkedWorld=null,
         IReadOnlyList<int>? crashBoxClasses = null, IReadOnlyList<int>? crashEnemyClasses = null, IReadOnlyList<int>? crashPlayerClasses = null,
-        UniversalHighValueRewardPlan? highValueRewards = null)
+        UniversalHighValueRewardPlan? highValueRewards = null, IReadOnlyList<int>? objectiveClasses = null, IReadOnlyList<int>? powerClasses = null,
+        bool hatchView = false)
     {
         if (baseAddress % 4 != 0) throw new ArgumentException("Bundle base must be word aligned.");
         if (highValueRewards != null && highValueGemClasses is not { Count: > 0 })
@@ -152,6 +154,16 @@ public static class UniversalBehaviorBundleBuilder
         if (crashPlayerClasses is { Count: > 0 })
         {
             w.Emit(UniversalMips.EncodeJ(3, 0), new(UniversalFixKind.JalLabel, Label: "crash_player_upd"));
+            w.Emit(UniversalMips.Nop);
+        }
+        if (objectiveClasses is { Count: > 0 })
+        {
+            w.Emit(UniversalMips.EncodeJ(3, 0), new(UniversalFixKind.JalLabel, Label: "objective_upd"));
+            w.Emit(UniversalMips.Nop);
+        }
+        if (powerClasses is { Count: > 0 })
+        {
+            w.Emit(UniversalMips.EncodeJ(3, 0), new(UniversalFixKind.JalLabel, Label: "power_upd"));
             w.Emit(UniversalMips.Nop);
         }
         w.Emit(UniversalMips.EncodeI(35, 29, 31, 0x10));
@@ -337,6 +349,19 @@ public static class UniversalBehaviorBundleBuilder
             parts.Add(UniversalSpecialBehaviors.CrashEnemyUpdate(crashEnemyClasses, "crash_enemy_upd"));
         if (crashPlayerClasses is { Count: > 0 })
             parts.Add(UniversalSpecialBehaviors.CrashPlayerUpdate(crashPlayerClasses, "crash_player_upd"));
+        if (objectiveClasses is { Count: > 0 })
+        {
+            bool orbs = objectiveClasses.Contains(ObjectiveCollectibles.OrbClass);
+            bool orbGlints = orbs && UniversalSpecialBehaviors.SupportsOrbGlints(nativeExecutable);
+            bool nativeParticles = UniversalHighValueGems.HasDestinationParticleOwner(destination);
+            bool orbStreaks = orbs && nativeParticles && nativeExecutable is not null && UniversalTerraceLineParticle77.HasNativeLineOwners(nativeExecutable);
+            parts.Add(UniversalSpecialBehaviors.ObjectiveUpdate(objectiveClasses, "objective_upd", remapSaveRows, hatchView,
+                orbGlints, orbGlints && nativeParticles, orbStreaks, goldEggStars: nativeParticles));
+        }
+        if (hatchView)
+            parts.Add(UniversalSpecialBehaviors.HatchView());
+        if (powerClasses is { Count: > 0 })
+            parts.Add(UniversalSpecialBehaviors.PowerUpdate(powerClasses, "power_upd"));
         int highValueRedirected = 0;
         IReadOnlyList<uint> highValueCalls = [];
         if (highValueRewards != null)

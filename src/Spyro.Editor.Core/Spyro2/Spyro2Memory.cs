@@ -27,7 +27,7 @@ public static class Spyro2Memory
     {
         if (executable.Length <= BufferTableOffset + Spyro2Levels.Count || wadEntry0.Length < 4) throw new InvalidDataException("The Spyro 2 executable or its shared data is too short.");
         long top = MemoryEnd - BinaryPrimitives.ReadUInt32LittleEndian(wadEntry0) - TopReserve;
-        long low = top - 2L * executable[BufferTableOffset + level.Index] * 1024;
+        long low = top - 2L * executable[BufferTableOffset + level.TemplateIndex] * 1024;
         return (int)(low - End(overlayBytes, level, entry));
     }
 

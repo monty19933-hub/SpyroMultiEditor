@@ -116,6 +116,8 @@ public static class NativeNewWorldExport
             if (NativeLevelWindow.NameRefusal(level.Document.Name) is { } why) throw new InvalidDataException($"{level.Document.Name}: {why}");
             if (MusicTrackCatalog.IsCustom(level.Document.MusicTrack))
                 throw new InvalidDataException($"{level.Document.Name} plays a song from another game; levels of your new world play Spyro's own music.");
+            if (level.Placements.Any(p => !p.Retired && Objectives.ObjectiveCollectibles.KindOf(p.SpecialId) == Objectives.ObjectiveKind.Orb))
+                throw new InvalidDataException($"{level.Document.Name}: " + Objectives.ObjectiveCollectibles.Refusal(id, Objectives.ObjectiveKind.Orb));
         }
         // How players get in and out: by balloon only (the homeworld's balloonist flies Spyro back; nothing is built into
         // the game's homeworlds), or with a doorway as well, whose way in and way back go together.
@@ -141,6 +143,14 @@ public static class NativeNewWorldExport
         var place = world.BalloonPlaceWith(hasBalloonist);
         if (place.Refusal() is { } placeWhy) throw new InvalidDataException("The world's place on the balloon route: " + placeWhy);
         var route = place.Route();
+        // On the route a balloon lands in the homeworld (drawn with the homeworld's own balloon), and no balloonist of the
+        // world may stand without his balloon (NativeBalloonTravel.BalloonRefusal).
+        foreach (var level in levels)
+        {
+            var objects = NativeBalloonTravel.Objects(level.Placements, (key, row) => BinaryPrimitives.ReadUInt16LittleEndian(donors.Get(key).Data.Row(row).AsSpan(0x36)));
+            if (NativeBalloonTravel.BalloonRefusal(level.Document.Name, NewWorldDocument.KeyFor(level.Document.WorldLevelId!.Value),
+                route != null && level.Document.WorldLevelId == NewWorldDocument.Homeworld, objects) is { } noBalloon) throw noBalloon;
+        }
         Directory.CreateDirectory(scratch);
         // The world's levels resolve like the game's (doorway names, sky and lettering read the catalog).
         var worldCatalog = new LevelCatalog([.. catalog.Levels, .. levels.Select(l => NewWorldDocument.Target(l.Document.WorldLevelId!.Value, l.Document.Name))]);
@@ -155,7 +165,7 @@ public static class NativeNewWorldExport
         Dictionary<int, byte[]> entries = [];
         List<(WorldLevel Level, int Template, int Music, int Kill, int Gems, int Dragons, IReadOnlyDictionary<uint, uint> Bindings)> built = [];
         Dictionary<int, int> near = [];
-        bool saveMap = false, worldLook = false;
+        bool saveMap = false, worldLook = false, worldSwimming = false;
         int entry = FirstEntry;
         foreach (var level in levels.OrderBy(l => l.Document.WorldLevelId))
         {
@@ -164,7 +174,7 @@ public static class NativeNewWorldExport
             // Swim water as the game it was made for has it: swimming where Spyro 2 or Year of the Dragon swims (its swim
             // floor and the controller below), water that costs a life elsewhere (NativeSwimming); never walk-on water.
             if (NativeSwimming.WhyNot(source) is { } noSwim) throw new InvalidDataException(noSwim);
-            var doc = NativeSwimming.Prepare(source);
+            var doc = NativeSwimming.Prepare(source, m => NativeAuthoredFarColors.Average(donors.ImagePath, m));
             byte[] overlay, data, exe; int slot, templateId;
             if (id == NewWorldDocument.Homeworld)
             {
@@ -173,7 +183,7 @@ public static class NativeNewWorldExport
                 var home = doc with { TargetBinding = new(template.Key, template.LevelId, template.SourceWadEntry, template.SourceWadEntry - 1,
                     UniversalSourceLibrary.OriginalUsaSha256, prefix) };
                 var compiled = await NativeClearedLevelCompilation.CaptureAsync(donors.ImagePath, home, worldCatalog,
-                    Path.Combine(scratch, $"world-{id}-host.bin"), token, SkyOf);
+                    Path.Combine(scratch, $"world-{id}-host.bin"), token, SkyOf, keepBaseline: false);
                 byte[] hostExe = NativeClearedRetailBinding.Prepare(original, original.ToArray(), template);
                 var result = compiled.NeedsComposition(level.Placements) ? compiled.ComposeWithExecutable(donors, level.Placements, hostExe, special) : null;
                 if (result != null) saveMap |= RequireOnlyWindowChanges(doc.Name, hostExe, result.Executable, template.LevelId, 0);
@@ -192,10 +202,19 @@ public static class NativeNewWorldExport
                 slot = NativeLevelWindow.WindowIndex; templateId = NativeLevelWindow.FreshTemplate;
                 near[id] = compilation.NearDistance;
             }
-            // Swimming: the controller after the level's own code, its update binding (the window keeps it per level).
+            // Swimming: the controller after the level's own code, its update binding (the window keeps it per level); its late part
+            // (his swims, pitch, bob, the water's light, splashes heard, bubbles, the screen under the water) hooked in at play, as the
+            // window keeps no particle update of the level's own (2026-11-30: before, the world's levels swam without them).
+            int bound = id == NewWorldDocument.Homeworld ? template.LevelId : NativeLevelWindow.FreshTemplate;
             if (NativeSwimming.Applies(source))
-                overlay = NativeSwimming.Install(exe, id == NewWorldDocument.Homeworld ? template.LevelId : NativeLevelWindow.FreshTemplate,
-                    overlay, data, source.Name).Overlay;
+            {
+                overlay = NativeSwimming.Install(exe, bound, overlay, data, source.Name, late: true, kinds: NativeSwimming.LiquidKinds(doc), hooked: true).Overlay;
+                worldSwimming = true;
+            }
+            // A random level's lava, ooze and water move (the liquids' light alone, hooked in the same way).
+            else if (NativeSwimming.LiquidsMove(doc) &&
+                NativeSwimming.InstallLiquidLight(exe, bound, overlay, data, source.Name, NativeSwimming.LiquidKinds(doc)!, hooked: true) is { } liquids)
+                overlay = liquids.Overlay;
             // Hover's wing flap in the world's levels (the rest of the game has it already).
             if (flap != null)
             {
@@ -207,6 +226,9 @@ public static class NativeNewWorldExport
             if (NativeSpyroLook.ApplyToWorldLevel(exe, id == NewWorldDocument.Homeworld ? template.LevelId : NativeLevelWindow.FreshTemplate,
                 doc.Name, overlay, data) is { } look)
             { overlay = look.Overlay; data = look.LevelData; worldLook = true; }
+            // Spyro 2's swims on his body, as the game's places that swim have them (with a Spyro 2 disc; not under the look).
+            if (NativeSwimming.Applies(source))
+                (overlay, data) = await NativeSwimAnimations.ApplyToWorldLevelAsync(donors.ImagePath, exe, bound, overlay, data, doc.Name, token);
             // The music table holds the track number itself (LevelMusicPatchExporter's level-track word).
             int music = doc.MusicTrack;
             int originalKill = (int)Word(original, Kill + 4 * (uint)(id == NewWorldDocument.Homeworld ? 0 : NativeLevelWindow.WindowIndex));
@@ -224,6 +246,8 @@ public static class NativeNewWorldExport
         // The finished image: its executable already carries every other edit; the window goes in last.
         var image = UniversalDiscImage.Read(imagePath);
         byte[] final = image.Exe.ToArray();
+        // A power shrine in the world gives superflame for good: the executable keeps it (Powers.Spyro1Powers).
+        Powers.Spyro1Powers.ApplyForExport(final, levels.SelectMany(l => l.Placements).Where(p => !p.Retired).Select(p => p.SpecialId));
         // The way in, built into the entry homeworld as the finished game has it (its WAD rows rebuilt to the new length).
         byte[] wad = image.Wad;
         Dictionary<int, byte[]> rebuilt = [];
@@ -302,6 +326,11 @@ public static class NativeNewWorldExport
         NativeSpyroColours.ApplyToEntries(entries, e => e >= FirstEntry && (e - FirstEntry) / 2 < worldIds.Length ? NewWorldDocument.KeyFor(worldIds[(e - FirstEntry) / 2]) : null);
         var placement = NativeLevelWindowDisc.Place(image, wad, entries, final.Length);
         NativeDrawBufferGuard.PatchExe(final, near);
+        if (worldSwimming)
+        {
+            NativeSwimSurfaceMotion.PatchExe(final);
+            NativeSwimBubbleDepth.PatchExe(final);
+        }
         // A level whose objects keep their saved identities in other rows carries a save map: its game-wide hooks.
         if (saveMap) NativeMobySaveMap.PatchExe(final);
         if (worldLook) NativeSpyroLook.PatchExe(final);

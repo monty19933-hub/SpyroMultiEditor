@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Levels;
 
 namespace Spyro.Editor.Core.Universal;
@@ -8,6 +9,17 @@ namespace Spyro.Editor.Core.Universal;
 /// grass, markers). A new object may take one of them; every existing card has its bit clear.</summary>
 public static class UniversalSaveIdentities
 {
+    /// <summary>Keep the prefix used by old projects and rescue scripts. An authored level may spend any other
+    /// certified unused identities after its appended slots. Homeworld doorway actors use their own allocator.</summary>
+    public static NativeSaveRowExtension? ForReplacement(UniversalSourceLibrary library, string key)
+    {
+        var original = library.Get(key);
+        if (original.Level.LevelId % 10 is < 1 or > 4) return null;
+        var rows = Reusable(original, library.SharedClasses).Where(i => !NativeClearedLevelCompilation.OwnIdentityClasses
+            .Contains(BinaryPrimitives.ReadUInt16LittleEndian(original.Data.Row(i).AsSpan(0x36)))).ToArray();
+        return rows.Length == 0 ? null : new(original.Data.Scene().RowCount, rows);
+    }
+
     public static IReadOnlyList<int> Reusable((LevelDefinition Level, UniversalLevelData Data, UniversalOverlay Overlay) original, IReadOnlySet<int> shared)
     {
         var sw = UniversalDispatchAnalysis.FindUpdateSwitch(original.Overlay);

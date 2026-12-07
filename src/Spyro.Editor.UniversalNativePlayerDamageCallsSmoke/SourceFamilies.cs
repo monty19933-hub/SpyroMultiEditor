@@ -20,10 +20,10 @@ internal static class SourceFamilies
             Check(UniversalNativePlayerDamageCalls.AnalyzeSource(key, source, new(), null).Calls.Count == 0, "No actual source call adds no dependency");
             foreach (var site in family.Value.Sites)
             {
-                var scalar = new UniversalAsmPart();
-                for (int n = 0; n < site.Words.Count; n++) scalar.Emit(site.Words[n], orig: site.Start + (uint)n * 4);
+                var scalar = new UniversalAsmPart(); var words = site.WordsIn(source);
+                for (int n = 0; n < words.Count; n++) scalar.Emit(words[n], orig: site.Start + (uint)n * 4);
                 Check(UniversalNativePlayerDamageCalls.AnalyzeSource(key, source, scalar, library.Disc.Exe).DamageMask == site.Mask, "Individual surviving call retains only its exact mask");
-                for (int n = 0; n < site.Words.Count; n++)
+                for (int n = 0; n < words.Count; n++)
                 {
                     uint pc = site.Start + (uint)n * 4; int index = part.Items.FindIndex(i => (i.SourcePc ?? i.Orig) == pc);
                     var altered = Copy(); altered.Items[index] = altered.Items[index] with { Word = altered.Items[index].Word ^ 1 };

@@ -41,10 +41,11 @@ public static class NativeHover
     private const uint ExeBase = UniversalExeBindings.ExeBase;
     private const int EnterWords = 24, FrameWords = 15;
 
-    // The USA game's state-16 entry (24 words), state 6's tail it shares, and state 16's ✕ test (its first 15 words).
-    private const string EnterOriginal = "0880023c6c8b428c0880033cf08a638c0880013cd48a20ac0880013c4c8b20ac0880013c508b20ac0880013c548b22ac6c02601440ff02240880023c088b428c00000000200042286602401040ff022443fa000c0000000035fe000840ff0224";
-    private const string TailOriginal = "0880023cf08a428c000000008402401440ff02240880023c088b428c00000000200042287e02401040ff022443fa000c0000000035fe000840ff0224";
-    private const string FrameOriginal = "0780023c7873428c000000004000423038fd4010000000000880023ca88b428c00000000a20440100f0004240880023cd88a428c0000000010004228";
+    // The USA game's state-16 entry (24 words), state 6's tail it shares, and state 16's ✕ test (its first 15 words):
+    // the game's own code, known here by length and hash only (RetailCode reads it from the user's disc when needed).
+    private static readonly RetailBytes EnterOriginal = new RetailBytes(96, 0xA2A507896DC9A84FUL);
+    private static readonly RetailBytes TailOriginal = new RetailBytes(60, 0xB58C899E2EACDB83UL);
+    private static readonly RetailBytes FrameOriginal = new RetailBytes(60, 0xB8043DD0FA2AAD4EUL);
 
     private const int Zero = 0, At = 1, V0 = 2, T0 = 8, T1 = 9, T2 = 10, T3 = 11, T4 = 12, T5 = 13;
     private static uint I(int op, int rs, int rt, int imm) => UniversalMips.EncodeI(op, rs, rt, imm);
@@ -124,31 +125,31 @@ public static class NativeHover
         return w;
     }
 
-    /// <summary>The changes: address, the USA game's bytes there, Hover's bytes.</summary>
-    public static IReadOnlyList<(uint Address, byte[] Before, byte[] After)> Patches()
-    {
-        return
-        [
-            (EnterAddress, Convert.FromHexString(EnterOriginal), Bytes(EnterCode())),
-            (FrameAddress, Convert.FromHexString(FrameOriginal), Bytes(FrameCode())),
-        ];
-    }
+    /// <summary>The changes: address, the USA game's bytes there (read from the user's Spyro the Dragon disc), Hover's bytes.</summary>
+    public static IReadOnlyList<(uint Address, byte[] Before, byte[] After)> Patches() =>
+        Changes().Select(c => (c.Address, c.Original.Spyro1At(c.Address), c.After)).ToArray();
+
+    private static IReadOnlyList<(uint Address, RetailBytes Original, byte[] After)> Changes() =>
+    [
+        (EnterAddress, EnterOriginal, Bytes(EnterCode())),
+        (FrameAddress, FrameOriginal, Bytes(FrameCode())),
+    ];
 
     public static bool IsInstalled(byte[] exe) =>
-        Patches().All(p => exe.Length >= Off(p.Address) + p.After.Length && exe.AsSpan(Off(p.Address), p.After.Length).SequenceEqual(p.After));
+        Changes().All(p => exe.Length >= Off(p.Address) + p.After.Length && exe.AsSpan(Off(p.Address), p.After.Length).SequenceEqual(p.After));
 
     /// <summary>Installs Hover (again: no change). Refuses an executable whose code differs from the USA game's at the
     /// patched places or at the state-6 steps the new entry continues into.</summary>
     public static void Install(byte[] exe)
     {
         if (exe.Length != 0x66000) throw new InvalidDataException("Hover needs the complete USA executable.");
-        if (!exe.AsSpan(Off(SharedTail), TailOriginal.Length / 2).SequenceEqual(Convert.FromHexString(TailOriginal)))
+        if (!TailOriginal.MatchesAt(exe, Off(SharedTail)))
             throw new InvalidDataException("The executable's falling code differs from the USA game's, so Hover can't be added.");
-        var patches = Patches();
+        var patches = Changes();
         foreach (var (address, before, after) in patches)
         {
             var current = exe.AsSpan(Off(address), before.Length);
-            if (!current.SequenceEqual(before) && !current.SequenceEqual(after))
+            if (!before.Matches(current) && !current.SequenceEqual(after))
                 throw new InvalidDataException($"The executable differs from the USA game where Hover goes (0x{address:X8}): another change uses that code.");
         }
         foreach (var (address, _, after) in patches) after.CopyTo(exe, Off(address));

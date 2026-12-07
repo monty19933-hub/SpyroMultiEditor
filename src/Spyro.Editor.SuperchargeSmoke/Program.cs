@@ -114,7 +114,41 @@ if (args.Length == 0)
     string retail = NativeSuperchargeAnimations.RetailNoRoomMessage("Dark Passage", 320);
     Check(retail.StartsWith("Dark Passage has supercharge ground") && retail.Contains("13,920") && retail.Contains("320 bytes short") &&
         retail.Contains("Tile Type…") && retail.Contains("8 MB") && !retail.Contains("0x"), "plain retail refusal wording");
+    // Supercharge tracks and metal chests on the Spyro 2 and Year of the Dragon tabs (HostedChecks.cs).
+    HostedChecks.Run(Check, Refuse);
     Console.WriteLine($"SUPERCHARGE_FREE_OK checks={checks}");
+    return 0;
+}
+
+// Lab: --handler-dump <USA.bin> <workspace> <level key> <class hex> <out dir>: the class's update path in that level's
+// overlay (where the class switch sends it) and the overlay and exe bytes, for disassembly.
+if (args.Length >= 6 && args[0] == "--handler-dump")
+{
+    string disc = Path.GetFullPath(args[1]);
+    var catalog = LevelCatalog.Load(args[2]);
+    var level = catalog.Levels.First(l => l.Key == args[3]);
+    int cls = Convert.ToInt32(args[4], 16);
+    var original = UniversalDiscImage.Read(disc);
+    var overlay = new UniversalOverlay(original.EntryBytes(level.SourceWadEntry - 1), UniversalExeBindings.Read(original.Exe, level.LevelId));
+    var sw = UniversalDispatchAnalysis.FindUpdateSwitch(overlay);
+    var t = UniversalDispatchAnalysis.Trace(overlay, sw.TreeStart, cls, sw.Seeds, sw.ClassRegister);
+    Directory.CreateDirectory(args[5]);
+    File.WriteAllBytes(Path.Combine(args[5], args[3] + ".ovl"), original.EntryBytes(level.SourceWadEntry - 1));
+    File.WriteAllBytes(Path.Combine(args[5], "exe.bin"), original.Exe.ToArray());
+    var faces = PortalSourceDataLocator.LocateTerrainSurfaces(disc, level).CollisionSurfaceTriangles.Where(t => t.HasSpecialSurface && t.SurfaceType == 4).ToList();
+    foreach (var f in faces)
+    {
+        float cx = (f.P1.X + f.P2.X + f.P3.X) / 3f, cy = (f.P1.Y + f.P2.Y + f.P3.Y) / 3f, cz = (f.P1.Z + f.P2.Z + f.P3.Z) / 3f;
+        Console.WriteLine($"super tri {f.TriangleIndex} surf {f.SurfaceIndex} p {f.Param1},{f.Param2} c ({cx:F0},{cy:F0},{cz:F0}) z {f.P1.Z:F0}/{f.P2.Z:F0}/{f.P3.Z:F0}");
+    }
+    var ld = new UniversalLevelData(original.EntryBytes(level.SourceWadEntry));
+    for (int i = 0; i < ld.Scene().RowCount; i++)
+    {
+        byte[] row = ld.Row(i);
+        if (BinaryPrimitives.ReadUInt16LittleEndian(row.AsSpan(0x36)) == cls)
+            Console.WriteLine($"row {i} at ({BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(0x0C))},{BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(0x10))},{BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(0x14))}) b50 {row[0x50]} b51 {row[0x51]}");
+    }
+    Console.WriteLine($"level {level.LevelId} {level.Key} overlay base 0x{UniversalOverlay.Base:X8} update 0x{overlay.Update:X8} tree 0x{sw.TreeStart:X8} class 0x{cls:X3} stop 0x{t.Stop:X8} default 0x{sw.DefaultStop:X8}");
     return 0;
 }
 

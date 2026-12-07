@@ -290,3 +290,9 @@ tools/Move-DuckStationWindow.ps1
 # install-local project layouts that bypass the numbered release verifier.
 !/tools/Build-SpyroEditorBeta.sh
 !/tools/New-SpyroEditorBeta.ps1
+!/tools/Make-SpyroGameTextFingerprints.py
+!/tools/tests/test_no_game_text.py
+!/tools/Make-SpyroGameCodeFingerprints.py
+!/tools/tests/test_no_game_code.py
+!/tools/spyro_retail_code.py
+!/tools/tests/data/

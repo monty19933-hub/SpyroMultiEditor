@@ -61,12 +61,9 @@ public sealed class UniversalMagicDruidOriginalCertificate
         // branches to100 only for selector2; the table owner retains it only for that pair.
         return table with{Targets=table.Targets.Select((target,i)=>table.TableAddress==0x8007B544?(i==_selector?target:0x800889F4u):table.TableAddress==0x8007B574?(i==_selector-1?target:0x800889F4u):(i is 0 or 2 or 3 or 4||_selector==2&&i==100?target:0x800889F4u)).ToArray()};
     }
-    private sealed record AssemblyOwner(IReadOnlyList<UniversalAsmItem> Items,IReadOnlyDictionary<string,IReadOnlyList<uint>> Tables,bool LenientTables);
     internal IReadOnlyList<UniversalAsmPart> ExpectedParts()
     {
-        using var resource=typeof(UniversalMagicDruidOriginalCertificate).Assembly.GetManifestResourceStream("Spyro.Editor.Core.Universal.MagicPairAssemblyOwner.json")??throw new InvalidDataException("Missing original common Magic native replay/init schema");
-        using var memory=new MemoryStream();resource.CopyTo(memory);var bytes=memory.ToArray();Require(H(bytes)=="591667503a0274040c285f9def7314b7e504549f46d90ba1083255e117ddfc08","whole common replay/init source schema changed");
-        var fixtures=JsonSerializer.Deserialize<AssemblyOwner[]>(bytes)!;var parts=fixtures.Select(f=>{var p=new UniversalAsmPart{LenientTables=f.LenientTables};p.Items.AddRange(f.Items);foreach(var t in f.Tables)p.Tables[t.Key]=t.Value;return p;}).ToArray();
+        var parts=UniversalAsmSchema.MagicPairOwner(_overlay);
         Require(parts.Length==5,"common behavior packet cardinality changed");
         // This source part is independently rebuilt from authenticated original
         // bytes, exact trace/table/state certificate and literal class271 owner.

@@ -110,7 +110,28 @@ internal static class RandomLevelCases
         Environment.GetEnvironmentVariable("RANDOM_SCENERY") is { Length: > 0 } folder ? SceneryLibrary.Load(folder)
         : Environment.GetEnvironmentVariable("RANDOM_LOOK_CACHE") is { Length: > 0 } cache ? SceneryLibrary.Load(SceneryLibrary.FolderIn(cache)) : null;
 
+    /// <summary>RANDOM_LOOKS: a folder of Spyro 2's looks (<see cref="Spyro2Looks"/>, made by <c>--spyro2-looks</c> from the
+    /// user's Spyro 2 disc); else the one in RANDOM_LOOK_CACHE's spyro2-looks folder. Null: Spyro the Dragon's looks.</summary>
+    /// <remarks>RANDOM_YOTD_LOOKS: a folder of Year of the Dragon's looks (<see cref="YearOfTheDragonLooks"/>, made by
+    /// <c>--yotd-looks</c>); else the one in RANDOM_LOOK_CACHE's yotd-looks folder.</remarks>
+    public static RandomLevelLooks? Looks()
+    {
+        string? cache = Environment.GetEnvironmentVariable("RANDOM_LOOK_CACHE") is { Length: > 0 } c ? c : null;
+        var spyro2 = Environment.GetEnvironmentVariable("RANDOM_LOOKS") is { Length: > 0 } folder ? Spyro2Looks.Load(folder) : cache != null ? Spyro2Looks.Load(Spyro2Looks.FolderIn(cache)) : null;
+        var yotd = Environment.GetEnvironmentVariable("RANDOM_YOTD_LOOKS") is { Length: > 0 } third ? YearOfTheDragonLooks.Load(third) : cache != null ? YearOfTheDragonLooks.Load(YearOfTheDragonLooks.FolderIn(cache)) : null;
+        return spyro2 == null && yotd == null ? null : RandomLevelLooks.From(spyro2, yotd);
+    }
+
+    /// <summary>RANDOM_LOOK_GAMES: SpyroTheDragon, Spyro2, BothGames or Mixed (unset: Spyro the Dragon's, as before).</summary>
+    public static LookGames? LookGamesFromEnvironment() => Enum.TryParse<LookGames>(Environment.GetEnvironmentVariable("RANDOM_LOOK_GAMES"), out var games) ? games : null;
+
     /// <summary>RANDOM_SCENERY_FROM: ThisGame or BothGames (unset: the default).</summary>
+    /// <summary>RANDOM_TEXTURES=matching|anything and RANDOM_PATHS=usual|always|never (unset: the usual).</summary>
+    public static RandomLevelOptions TextureAndPathChoices(RandomLevelOptions options) => options with
+    {
+        TextureMix = Environment.GetEnvironmentVariable("RANDOM_TEXTURES") is "anything" ? TextureMix.AnythingGoes : options.TextureMix,
+        Paths = Environment.GetEnvironmentVariable("RANDOM_PATHS") switch { "always" => LevelPaths.Always, "never" => LevelPaths.Never, "usual" => LevelPaths.Usual, _ => options.Paths },
+    };
     public static SceneryFrom? SceneryFromEnvironment() => Enum.TryParse<SceneryFrom>(Environment.GetEnvironmentVariable("RANDOM_SCENERY_FROM"), out var from) ? from : null;
 
     /// <summary>Variety: the seed decides how a level is laid out, how many rooms it has, how big they are and how high
@@ -138,7 +159,8 @@ internal static class RandomLevelCases
             return $"variety {what,-18} rooms {rooms[0]}-{At(rooms, .5)}-{rooms[^1]}, height {heights[0]}-{At(heights, .5)}-{heights[^1]}, faces {faces[0]}-{At(faces, .5)}-{faces[^1]}; " +
                 string.Join(", ", made.GroupBy(r => r.Report.Layout).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}"));
         }
-        foreach (var style in Enum.GetValues<LevelStyle>())
+        // (Spyro the Dragon's kinds; Spyro 2's have checks of their own, KindCases.)
+        foreach (var style in LevelKinds.Spyro1)
         {
             var made = Make(k => new RandomLevelOptions { Seed = 7000 + (int)style * 100 + k, Style = style }, seeds);
             check(made.Count == seeds, $"variety {style}: {seeds - made.Count} of {seeds} seeds made no level");
@@ -267,9 +289,17 @@ internal static class RandomLevelCases
         if (library != null) Console.WriteLine($"scenery library: {library.Pieces.Count} pieces, {library.Pieces.Count(p => p.Reviewed)} looked at");
         int checks = 0, failures = 0;
         void Check(bool ok, string what) { checks++; if (!ok) { failures++; Console.WriteLine("FAIL " + what); } }
+        // A full save table can put less treasure in actual enemy drops than the plan expected.
+        int[] cramped = [.. Enumerable.Repeat(25, 19), .. Enumerable.Repeat(2, 5)];
+        int[] fitted = LevelScatter.FitPlacedTreasure(cramped, 11, 500);
+        Check(fitted.Sum() == 500 && fitted.Take(11).All(v => v == 25) &&
+              fitted.Skip(11).All(v => LevelScatter.Colours.Contains(v)),
+            "a full gem and reward layout reaches 500 after five enemies start with green drops");
+        Check(LevelScatter.FitPlacedTreasure([25, 10], 1, 49).SequenceEqual([25, 10]),
+            "keep the nearest reachable reward total below a request that needs another slot");
         var fingerprints = new HashSet<string>();
         double highAway = 0, looseAway = 0; int highCount = 0, looseCount = 0;
-        var styles = Enum.GetValues<LevelStyle>();
+        var styles = LevelKinds.Spyro1.ToArray();
         var sizes = Enum.GetValues<LevelSize>();
         var themesSeen = new HashSet<string>();
         if (maps != null) Directory.CreateDirectory(maps);
@@ -374,6 +404,20 @@ internal static class RandomLevelCases
                     var want = new LevelScatter.Request(seed, 10, 5, 300, 200)
                     { Dragons = 3, ThiefRoutes = [6], Exit = true, ChestKinds = LevelScatter.Chests.ToHashSet(), Eggs = 2 };
                     var scatter = LevelScatter.Make(r.Scene, want, r.Scene.GemSpots);
+                    var scarce = new LevelScatter.Request(seed, 20, 0, 200, 18) { EnemySaveRows = 3 };
+                    var sparse = LevelScatter.Make(r.Scene, scarce, r.Scene.GemSpots);
+                    int usedRows = sparse.Gems.Count + sparse.Items.Sum(item => item.Kind == LevelScatter.Kind.Enemy ? scarce.EnemySaveRows : 1);
+                    Check(usedRows <= scarce.MaxObjects && sparse.Treasure > 0,
+                        $"{style} {seed} a crowded level budgets enemy helpers and leaves room for treasure");
+                    if (style == LevelStyle.Caverns)
+                    {
+                        var busy = LevelScatter.Make(r.Scene, new LevelScatter.Request(seed, 16, 8, 500, 28)
+                        { Dragons = 2, Exit = true, Eggs = 21, ChestKinds = LevelScatter.Chests.ToHashSet() }, r.Scene.GemSpots);
+                        var reachable = busy.Grid!.Walk(r.Scene.Spawn, requireReturn: true, swim: r.Scene.Swimming);
+                        Check(busy.Of(LevelScatter.Kind.Egg).Count() == 21 &&
+                            busy.Items.All(item => reachable.ContainsKey(busy.Grid.Nearest(item.Position))),
+                            $"{style} {seed} optional encounters leave room for the requested crossover pickups on returnable floor");
+                    }
                     int Of(LevelScatter.Kind kind) => scatter.Of(kind).Count();
                     Check(Of(LevelScatter.Kind.Exit) == 1 && Of(LevelScatter.Kind.Dragon) == 3 && Of(LevelScatter.Kind.Thief) == 1 && Of(LevelScatter.Kind.Enemy) >= 5 &&
                         Of(LevelScatter.Kind.Animal) >= 2 && Of(LevelScatter.Kind.Basket) >= 2 && Of(LevelScatter.Kind.StrongChest) >= 1 && Of(LevelScatter.Kind.LifeChest) == 1 &&
@@ -550,6 +594,55 @@ internal static class RandomLevelCases
         if (only == null) Variety(catalog, source, Check, scenery: library);
         // The games' own scenery (a library made here from made shapes: the same checks with or without the level cache).
         if (only == null) SceneryCases.Run(catalog, Check);
+        // Both games' looks (made-up Spyro 2 measurements; levels made without them pinned to their fingerprints from before).
+        if (only == null) CrossGameCases.Run(catalog, Check, pinned: source == null && library == null);
+        // Year of the Dragon's looks (made-up measurements of Sunny Villa): the third game's looks, all three games, mixes.
+        if (only == null) YotdLookCases.Run(catalog, Check);
+        // Swimming: lakes and seas to swim in, in both games.
+        if (only == null) SwimCases.Run(catalog, Check);
+        // Spyro 2's kinds of level, measured as its own levels were.
+        if (only == null) KindCases.Run(catalog, Check);
+        // Paths: laid in the ground in one piece, flush, without cracks, on gentle ground, with nothing standing in them.
+        if (only == null) PathCases.Run(catalog, Check);
+        if (only == null) InsomniacCases.Run(catalog, Check);
+        // Side branches off the way, and the games' own arches round a homeworld's doorways.
+        if (only == null)
+        {
+            string branchTemp = Path.Combine(Path.GetTempPath(), "spyro-branches-" + Guid.NewGuid().ToString("N"));
+            try { BranchCases.Run(catalog, Check, branchTemp); }
+            finally { if (Directory.Exists(branchTemp)) Directory.Delete(branchTemp, true); }
+        }
+        // Matching textures and levels without paths (2026-11-22).
+        if (only == null)
+        {
+            string textureTemp = Path.Combine(Path.GetTempPath(), "spyro-textures-paths-" + Guid.NewGuid().ToString("N"));
+            try { TexturePathCases.Run(catalog, Check, textureTemp); }
+            finally { if (Directory.Exists(textureTemp)) Directory.Delete(textureTemp, true); }
+        }
+        // Supercharge tracks down to metal chests.
+        if (only == null) SuperchargeCases.Run(catalog, Check);
+        // Objects always stand on the floor (2026-11-28).
+        if (only == null) GroundingCases.Run(catalog, Check);
+        if (only == null) ThreeGamesCases.Run(catalog, Check);
+        // Liquids are liquids (2026-11-24): water, lava and ooze drawn only with liquids of their kind, banks and beds natural.
+        if (only == null)
+        {
+            string liquidTemp = Path.Combine(Path.GetTempPath(), "spyro-liquids-" + Guid.NewGuid().ToString("N"));
+            try { LiquidCases.Run(catalog, Check, liquidTemp); }
+            finally { if (Directory.Exists(liquidTemp)) Directory.Delete(liquidTemp, true); }
+        }
+        // Random levels read as the games' own (2026-11-28): low land between parts and at the edge where safe, the start
+        // at the first room's edge, trees and rocks in clumps.
+        if (only == null) TrueSpyroCases.Run(catalog, Check);
+        // The gaps to the games' own closed (2026-11-30): views, rooms, side branches, dragons, clumps, the games' bridges.
+        if (only == null) LevelFeelCases.Run(catalog, Check);
+        // Textures do only the jobs they are for (2026-11-29): no trim, door, window, emblem or eye on the hills.
+        if (only == null)
+        {
+            string roleTemp = Path.Combine(Path.GetTempPath(), "spyro-texture-roles-" + Guid.NewGuid().ToString("N"));
+            try { TextureRoleCases.Run(catalog, Check, roleTemp); }
+            finally { if (Directory.Exists(roleTemp)) Directory.Delete(roleTemp, true); }
+        }
         Console.WriteLine(failures == 0 ? $"RANDOM_LEVEL_SMOKE_OK checks={checks}" : $"RANDOM_LEVEL_SMOKE_FAILED failures={failures} checks={checks}");
         return failures == 0 ? 0 : 1;
     }

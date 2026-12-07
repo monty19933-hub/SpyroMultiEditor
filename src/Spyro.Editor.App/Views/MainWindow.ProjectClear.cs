@@ -141,7 +141,20 @@ public sealed partial class MainWindow
         Try(() => { if (PortalRouteStore.Capture(root).Document.HasEdits) settings.Add("doorways sent to other levels"); });
         Try(() => { if (CrashPlayerSettings.Load(root).Count > 0) settings.Add("Play as Crash"); });
         Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) settings.Add("Spyro's look"); });
+        Try(() => { if (File.Exists(Path.Combine(root, CrossoverHatchlingSettings.FileName))) settings.Add("crossover hatchling"); });
+        Try(() => { if (Spyro.Editor.Core.Objectives.ObjectiveEndGoal.Load(root).Kind != Spyro.Editor.Core.Objectives.ObjectiveGoalKind.Everything) settings.Add("the Gnasty's Loot doorway"); });
         if (settings.Count > 0) holds.Add("game settings (" + string.Join(", ", settings) + ")");
+        // Spyro 2's and Year of the Dragon's changes are in the project too (their tabs' Save, _local/spyro2 and _local/yotd).
+        Try(() =>
+        {
+            int levels = _spyro2Edits.Levels.Count(l => !l.IsEmpty);
+            if (levels > 0 || !_spyro2Edits.IsEmpty) holds.Add($"your Spyro 2 changes ({Count(Math.Max(1, levels), "level", "levels")})");
+        });
+        Try(() =>
+        {
+            int levels = _yotdEdits.Areas.Where(a => !a.IsEmpty).Select(a => a.Level).Concat(_yotdEdits.Looks.Where(l => !l.IsEmpty).Select(l => l.Level)).Distinct().Count();
+            if (levels > 0 || !_yotdEdits.IsEmpty) holds.Add($"your Year of the Dragon changes ({Count(Math.Max(1, levels), "level", "levels")})");
+        });
         return holds;
     }
 

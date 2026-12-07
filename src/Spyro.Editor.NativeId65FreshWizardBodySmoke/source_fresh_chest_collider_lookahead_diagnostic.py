@@ -18,7 +18,7 @@ DIAGNOSTIC = 'src/Spyro.Editor.NativeId65FreshWizardBodySmoke/source_fresh_chest
 MACHINE = 'src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_variable_native_loader_oracle.py'
 PINS = {
     DIAGNOSTIC: 'a66004ad9fd42b5c20580adb3d8be2783f6e65b65f32e5bcaf94a47e6c057b3b',
-    MACHINE: '75f6762822c79520176bb3127e9b426822fb7b007b2ba6da931e4822cb43f283',
+    MACHINE: '16d738191a1871d22cc9b79127192e85890d67922751dfb5f42a6e68f3d9aa63',
 }
 
 

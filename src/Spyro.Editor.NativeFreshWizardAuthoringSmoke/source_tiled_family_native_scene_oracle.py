@@ -17,7 +17,7 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = "src/Spyro.Editor.NativeFreshWizardAuthoringSmoke/source_tiled_family_native_model_oracle.py"
-HELPERS = {MODEL: "20bf2c8f6ba2716752982b98c25869ccc9cd6cc8b3439b8c8d0894212e1521d7"}
+HELPERS = {MODEL: "854cad0a425b5cc74d6612f3780c417e3b6d04d059f9aa85bcec3351351d45c0"}
 SCENE_SHA = "4f560dcbfa2d997a3f02554cf297d95c1778f67fc5d8fcf8ff47f64d609a89e8"
 SCENE_SPANS = ("scene-global-reload", "scene-lists-arena-route-buffer-fixups")
 LISTS = ((0x80078560, 0x80078564, 12), (0x80078568, 0x8007856C, 12),

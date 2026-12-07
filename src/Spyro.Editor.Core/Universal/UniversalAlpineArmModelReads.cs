@@ -23,8 +23,8 @@ internal static class UniversalAlpineArmModelReads
         var predecessors=UniversalDestinationGemCollectionAdapter.Predecessors(source,code,tables);
         foreach(uint read in present)
         {
-            uint[] packet=[0x86630036,0x9262003C,0x00031880,0x3C018007,0x00230821,0x8C236378,0x00021080,0x00431021,0x8C420038,0,0x9042000C,
-                read==0x80082E2C?0x08022132u:0u,0xA2620041];
+            // The level's own words (two forms), known by length and hash only.
+            uint[] packet=source.Expect(read,read==0x80082E2C?new Spyro.Editor.Core.Exporting.RetailBytes(52, 0x9D52A2864E204521UL):new Spyro.Editor.Core.Exporting.RetailBytes(52, 0xDBAC4760B2476F22UL));
             // C58 kills the residual model root in v1 with the following LBU.
             // E2C jumps to native529E4 with A1=1: its bound prefix never reads
             // incoming v1 and replaces it with row+3C before any later use.

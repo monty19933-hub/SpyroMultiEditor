@@ -2,6 +2,9 @@ using System.Buffers.Binary;
 using Spyro.Editor.Core.Analysis;
 using Spyro.Editor.Core.Exporting;
 
+// The checks run the game's own routines, read from the USA disc (the last argument) or SPYRO_EDITOR_RETAIL_IMAGE.
+if(args.Length>=3)RetailCode.Read(args[^1]);
+if(!RetailCode.LoadFromEnvironment()){Console.WriteLine("JP_EGG_VISUAL_BEHAVIOR_SOURCE_FREE_OK checks=0 skipped: the checks run the game's own code (needs SPYRO_EDITOR_RETAIL_IMAGE).");return;}
 int checks = 0;
 void Check(bool value, string reason) { if (!value) throw new Exception(reason); checks++; }
 void Refuse(Action action, string reason)
@@ -42,8 +45,7 @@ static byte[] ExecutableFixture()
     byte[] b = new byte[0x66000];
     // Pure fixture helpers, deliberately not issued as native source evidence.
     Words(0x24020180,0x03E00008,0).CopyTo(b,0x7458);
-    Words(0x3C0341C6,0x3C028007,0x8C425AC0,0x34634E6D,0x00430018,0x00002012,
-        0x24823039,0x3C018007,0xAC225AC0,0x00021402,0x03E00008,0x30427FFF).CopyTo(b,0x52F2C);
+    RetailCode.Spyro1(0x8006272C, new RetailBytes(48, 0x7C7EC2BF89C9DC87UL)).CopyTo(b,0x52F2C);
     Words(0xA0850046,0x03E00008,0).CopyTo(b,0x296E0); return b;
 }
 void Verify(NativeJapaneseEggVisualBehaviorPlan plan)

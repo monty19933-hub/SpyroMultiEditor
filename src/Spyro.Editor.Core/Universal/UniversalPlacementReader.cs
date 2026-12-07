@@ -106,6 +106,26 @@ public static class UniversalPlacementReader
         return kinds;
     }
 
+    /// <summary>The kinds (<see cref="KindOf"/>) of the added objects whose placement ids are <paramref name="placementIds"/>
+    /// (Fix It For Me leaves those kinds out: <see cref="Exporting.ExportRepair.LeaveOutAdded"/>).</summary>
+    public static List<string> KindsOf(string nativeEditsPath, IReadOnlyCollection<string> placementIds)
+    {
+        List<string> kinds = [];
+        if (!File.Exists(nativeEditsPath) || placementIds.Count == 0) return kinds;
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(nativeEditsPath));
+        if (!doc.RootElement.TryGetProperty("edits", out var edits) || edits.ValueKind != JsonValueKind.Array) return kinds;
+        foreach (var edit in edits.EnumerateArray())
+        {
+            if (!IsUniversalEdit(edit)) continue;
+            bool added = edit.TryGetProperty("added", out var a) && a.ValueKind == JsonValueKind.True;
+            bool removed = edit.TryGetProperty("removed", out var r) && r.ValueKind == JsonValueKind.True;
+            if (!added || removed || !placementIds.Contains(UniversalPlacementLedger.IdentityOf(edit))) continue;
+            string kind = KindOf(edit);
+            if (!kinds.Contains(kind)) kinds.Add(kind);
+        }
+        return kinds;
+    }
+
     /// <param name="withoutKinds">Kinds of added object (<see cref="KindOf"/>) to read as if they had been deleted (left
     /// out of the game by Fix It For Me): their save rows stay kept for them, as a deleted object's do.</param>
     public static List<UniversalMobyPlacement> Read(string nativeEditsPath, IReadOnlySet<string>? withoutKinds = null)
@@ -145,7 +165,8 @@ public static class UniversalPlacementReader
             if (special == null && RewardByteOf(edit) is int reward) overrides[UniversalRewardChoice.RowOffset] = (byte)reward;
             string id = UniversalPlacementLedger.IdentityOf(edit);
             string? group = edit.TryGetProperty("universalLinkGroupId", out var lg) && lg.ValueKind == JsonValueKind.String ? lg.GetString() : null;
-            if (!slots.TryGetValue(id, out int slot) || !active.TryAdd(id, new(src, row, x, y, z, yaw, overrides, id, special, text, PersistentSlot: slot) { LinkGroupId = group, DragonColor = DragonStatueColor.Read(edit), PathNodes = ReadPathNodes(edit) }))
+            if (!slots.TryGetValue(id, out int slot) || !active.TryAdd(id, new(src, row, x, y, z, yaw, overrides, id, special, text, PersistentSlot: slot)
+                { LinkGroupId = group, DragonColor = DragonStatueColor.Read(edit), PathNodes = ReadPathNodes(edit), SaveIdentity = ledger.ReusedIdentity(slot) }))
                 throw new InvalidDataException("An imported object has a missing or duplicate placement identity; export stopped to preserve collected state.");
         }
         foreach (var entry in ledger.Entries)

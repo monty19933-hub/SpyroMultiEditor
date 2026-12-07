@@ -4,14 +4,15 @@ using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Persistence;
 using F=AttemptFixtures;
 
+// The checks run the game's own routines, read from the USA disc (the last argument) or SPYRO_EDITOR_RETAIL_IMAGE.
+if(args.Length>=3)RetailCode.Read(args[^1]);
+if(!RetailCode.LoadFromEnvironment()){Console.WriteLine("JP_EGG_LIFECYCLE_SOURCE_FREE_OK checks=0 skipped: the checks run the game's own code (needs SPYRO_EDITOR_RETAIL_IMAGE).");return;}
 int checks=0;
 void Check(bool value,string why){if(!value)throw new Exception(why);checks++;}
 void Refuse(Action action){try{action();}catch(InvalidDataException){checks++;return;}throw new Exception("Expected refusal");}
 const uint Code=0x800D0000,AttemptPc=0x800E0000,PredicatePc=0x800F0000,CollectorPc=0x80100000,QueryPc=0x80110000,
     Ledger=0x801FF600,Sp=0x801FFC00,Stop=0x80010000;
-byte[] retirement=F.Words(0x84850034,0x3C018007,0x24215778,0x04A0000C,0x8C210000,0x00052880,0x00A12820,
-    0x20A2FFFC,0x20450004,0x8CA20000,0,0x1444FFFC,0,0x8C820004,0,0xACA20000,0x3C018007,
-    0x24215890,0x8C210000,0,0x00240822,0x18200003,0x2002FFFD,0x03E00008,0xA0820048);
+byte[] retirement=RetailCode.Spyro1(0x80052568, new RetailBytes(100, 0xFC8F5E26C9BCA4ECUL));
 var manifest=F.Manifest(257);var space=new NativeAddressSpace(NativeAddressKind.LevelData,"lifecycle-test",NativeAddressRevision.Final,0x10000);
 void Verify(NativeJapaneseEggAuthoredClassesPlan authored,NativeJapaneseEggPickupPredicateSource predicateSource,bool source)
 {

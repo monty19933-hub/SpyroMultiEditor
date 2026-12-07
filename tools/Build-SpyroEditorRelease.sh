@@ -464,6 +464,11 @@ validate_multi_editor_changelog_contract() {
         echo "$changelog must not carry Spyro Editor's release headings." >&2
         return 1
     }
+    # The changelog is the release's notes on GitHub, which refuses notes over 125,000 characters.
+    python3 -c 'import sys; sys.exit(len(open(sys.argv[1], encoding="utf-8").read()) > 125000)' "$changelog" || {
+        echo "$changelog is longer than the 125,000 characters GitHub allows a release's notes." >&2
+        return 1
+    }
     awk 'NR > 3 && NF { found = 1 } END { exit(found ? 0 : 1) }' "$changelog" || {
         echo "$changelog must describe at least one change after its line-3 heading." >&2
         return 1
@@ -596,12 +601,13 @@ README
 $PUBLIC_RELEASE_NAME
 Internal build: $PROJECT_VERSION
 
-Spyro Multi-Editor is the multi-game beta of Spyro Editor: everything Spyro
-Editor 2.6 does for Spyro the Dragon, plus a tab for Spyro 2: Ripto's Rage!,
-levels and objects carried between the games, swimming and Spyro 2's Spyro.
+Spyro Multi-Editor is Spyro Editor for all three games: everything Spyro
+Editor 2.6 does for Spyro the Dragon, plus tabs for Spyro 2: Ripto's Rage! and
+Spyro: Year of the Dragon, objects, songs, skies and levels carried between the
+three games, Random Game on every tab, swimming and Spyro 2's Spyro.
 It is a separate app with its own projects, settings and updates, so it can be
-installed beside Spyro Editor. This is a beta: keep copies of work you care
-about.
+installed beside Spyro Editor. What it adds is newer than the rest: keep
+copies of work you care about.
 
 QUICK START
 
@@ -613,8 +619,9 @@ QUICK START
    editor also offers it while it has no project of its own). The Spyro Editor
    project is only read: it is not changed, moved or locked.
 3. Choose "Open Game..." and select your own unchanged USA Spyro the Dragon
-   disc image (.bin or .cue). For the Spyro 2 tab, choose your own USA
-   Spyro 2: Ripto's Rage! disc on that tab. The editor only reads them.
+   disc image (.bin or .cue). For the Spyro 2 and Year of the Dragon tabs,
+   choose your own USA Spyro 2: Ripto's Rage! and Spyro: Year of the Dragon
+   (Rev 1) discs on those tabs. The editor only reads them.
 4. Pick a level in "Your game" on the left and change it in the tabs on the
    right. Press Save, then Create BIN: the new BIN and CUE go in your project's
    "output" folder. Open that CUE in your PlayStation emulator.
@@ -629,7 +636,7 @@ GOOD TO KNOW
 - Settings and backups: Library/Application Support/$PRODUCT_FOLDER on a Mac,
   %LOCALAPPDATA%\\$PRODUCT_FOLDER on Windows. Logs: Library/Logs/$PRODUCT_FOLDER.
 - Check for Updates offers only Spyro Multi-Editor releases, from
-  github.com/$PRODUCT_REPOSITORY. Spyro Editor never offers this beta.
+  github.com/$PRODUCT_REPOSITORY. Spyro Editor never offers the Multi-Editor.
 - On a Mac, macOS asks once whether the editor may use your Documents folder
   (and the folders your disc images are in). Choose Allow; the editor's window
   appears after you answer.

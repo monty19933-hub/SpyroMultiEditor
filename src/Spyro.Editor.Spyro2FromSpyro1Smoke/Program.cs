@@ -32,7 +32,14 @@ if (args.Length == 3 && args[0] == "--list")
     foreach (var o in data.Objects) Console.WriteLine($"{o.Index,4} {o.Class,5} {Spyro2Classes.Find(o.Class).Name,-34} {o.Position.X,8:0.#} {o.Position.Y,8:0.#} {o.Position.Z,7:0.#} v50 {o.Byte50}");
     return 0;
 }
-UniversalSourceLibrary Library(string disc, string repo) => new(disc, LevelCatalog.Load(repo));
+// YOTD_DISC: the Year of the Dragon disc is attached too, so objects whose "level" is a Year of the Dragon kind ("yotd:frog")
+// come in as their Spyro the Dragon conversions.
+UniversalSourceLibrary Library(string disc, string repo)
+{
+    var lib = new UniversalSourceLibrary(disc, LevelCatalog.Load(repo));
+    if (Environment.GetEnvironmentVariable("YOTD_DISC") is { Length: > 0 } yotd) Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.Attach(lib, new Spyro.Editor.Core.Music.YearOfTheDragonDisc(yotd));
+    return lib;
+}
 if (args.Length == 5 && args[0] == "--plan")
 {
     var disc = new Spyro2Disc(args[1]);
@@ -64,6 +71,16 @@ if (args.Length >= 6 && args[0] == "--build")
     var result = Spyro2Export.Build(args[1], edits, args[5], new Spyro2ExportOptions { AllowGemTotalChange = args.Length == 7 && args[6] == "--any-gems", Spyro1 = Library(args[2], args[3]) });
     foreach (var l in result.Levels) Console.WriteLine($"{l.Level.Name}: {l.PlacedObjects} placed, {l.AddedObjects} added, gems {l.Gems}/{l.ReleaseGems}, memory +{l.MemoryGrowth} of {l.MemoryRoom}, entry {l.ReleaseEntryBytes} -> {l.EntryBytes}");
     Console.WriteLine($"wrote {result.BinPath} ({result.SectorsWritten} sectors), WAD {result.ReleaseWadBytes} -> {result.WadBytes}");
+    return 0;
+}
+if (args.Length == 5 && args[0] == "--size-survey") return SizeSurvey.Run(args[1], args[2], args[3], args[4]);
+if (args.Length == 5 && args[0] == "--yotd-catalog")
+{
+    // --yotd-catalog SPYRO2.bin SPYRO1.bin repo level (YOTD_DISC set): Year of the Dragon's kinds for one level.
+    var disc = new Spyro2Disc(args[1]);
+    var lib = Library(args[2], args[3]);
+    foreach (var (y, c) in Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.Spyro2Choices(disc, Spyro2Levels.Find(args[4]), lib))
+        Console.WriteLine($"{y.Id,-12} {y.Name,-44} {c.Kind.Role,-11} donor {c.Kind.ClassHex} host {c.HostClass,4} {c.HostName,-28} {c.HostLevel,-16} {(c.CanAdd ? "ok" : "NO: " + c.Refusal)}");
     return 0;
 }
 if (args.Length == 5 && args[0] == "--catalog")

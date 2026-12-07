@@ -15,7 +15,12 @@ Check(!plan.SourceCertified && !plan.PublicationApproved && !plan.ReadyIssued, "
 Check(plan.CopyOverlay().Length > 0x3800 && plan.CopyOverlay().Length % 0x800 == 0, "Complete original allocation retained before appended code/data.");
 const uint Stop=0x80010000, Stack=0x801FFCA0, Menu=0x80160000, Record=0x80100000;
 const uint Busy=0x80075B50, Latch=0x80075B58;
-byte[] poll=Convert.FromHexString("0780023c505b42240000428c0000000006004014000000000780023c585b428c0000000030004010ffff02240780083c505b08250000078d0780033c545b638c0c008014000000000780023c585b428c0000000013004014080003250000628c00000000fdff401000000000b39d0108000000000780023c585b428c0000000008004014000000000200c010000000000000c3ac1400a01021100000c49d01080000a7ac0600c010000000000780023c985b42240000428c000000000000c2ac0600a010000000000780023c945b42240000428c000000000000a2ac0780013c585b20ac010002240800e00300000000");
+// The game's own card poll routine runs in the CPU checks below: it is read from the Spyro the Dragon disc given as the
+// argument or named by SPYRO_EDITOR_RETAIL_IMAGE (the editor carries none of the game's code); without one they are skipped.
+if(args.Length==1) RetailCode.Read(args[0]);
+bool game=RetailCode.LoadFromEnvironment();
+var pollCode=new RetailBytes(240,0x0A5CAC3807A4C49EUL);
+byte[] poll=game?RetailCode.Spyro1(NativeCollectibleCardLoadPlan.PollPc,pollCode):[];
 byte[] Words(params uint[] words)
 { byte[] b=new byte[words.Length*4]; for(int i=0;i<words.Length;i++) BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(i*4),words[i]); return b; }
 byte[] Snapshot(RenderProbeCpu c,uint at,int n) => Enumerable.Range(0,n).Select(i=>(byte)c.Get(at+(uint)i,1)).ToArray();
@@ -145,7 +150,8 @@ void Verify(NativeCollectibleCardLoadPlan p)
     changed=p.CopyExecutable();changed[0x3030]^=1;Refuse(()=>p.RevertExecutableExact(changed));
     Check(!p.CardWrites&&!p.NativeResidenceIssued&&!p.RuntimeLayoutProven&&!p.ReadyIssued&&!p.PublicationApproved,"Source/fixture plans do not grant persistent residence or publication.");
 }
-for(int slot=0;slot<3;slot++) Verify(NativeCollectibleCardLoadPlan.CreateFixture(manifest,slot));
+if(game) for(int slot=0;slot<3;slot++) Verify(NativeCollectibleCardLoadPlan.CreateFixture(manifest,slot));
+else Console.WriteLine("Card load CPU checks skipped: they run the game's own poll routine (needs SPYRO_EDITOR_RETAIL_IMAGE).");
 foreach(int count in new[]{1,7,8,9,128,1408})
 {
     var m=DetachedCollectibleManifest.CreateNew(Id(9999),Enumerable.Range(1,count).Select(Id));
@@ -160,7 +166,7 @@ if(args.Length==1)
     using var source=NativeRegionalSourceSession.Open(args[0],NativeDiscRevision.UsaScus94228);
     var captured=NativeCollectibleCardLoadPlan.Capture(source,manifest,1);
     Check(captured.SourceCertified,"Original source ancestry captured without card/runtime authority.");
-    Check(source.ReadExecutableRange(0x80067628-0x8000F800,0xF0).SequenceEqual(poll),"Executed poll fixture exactly matches original complete native function.");
+    Check(pollCode.Matches(source.ReadExecutableRange(0x80067628-0x8000F800,0xF0)),"Executed poll fixture exactly matches original complete native function.");
     Verify(captured);
     byte[] exe=captured.CopyExecutable();
     foreach(var (start,end) in new (uint,uint)[]{(0x80012828,0x80012844),(0x8002E2FC,0x8002E314),(0x80033624,0x8003363C)})

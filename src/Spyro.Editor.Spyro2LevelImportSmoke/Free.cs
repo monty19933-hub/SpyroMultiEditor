@@ -198,7 +198,8 @@ static class Free
         bool Reaches(SceneDocument scene, bool swim) => new LevelFill.FloorGrid(scene).Walk(scene.Spawn, swim: swim).Keys.Any(p => p.X * LevelFill.Cell > 1450);
         var ownGrid = new LevelFill.FloorGrid(own);
         Check(ownGrid.Walk(own.Spawn).Keys.Any(p => p.X * LevelFill.Cell > 1450 && ownGrid.Point(p).Z < 950), "a level of this game walks along a pool's bottom as before");
-        var imported = own with { SourceGame = "Spyro 2" };
+        // A level from Spyro 2 marks its pool as swim water (only swim water is swum: NativeSwimming, LevelFill.FloorGrid).
+        var imported = own with { SourceGame = "Spyro 2", Surfaces = [Quad(1000, 1000, 1000), Quad(1400, 1000, 900), Quad(1400, 1000, 1000, AuthoredSurfaceKind.SwimWater)] };
         Check(!Reaches(imported, false) && Reaches(imported, true), "a level from Spyro 2 keeps out of the pool unless swimming");
     }
 

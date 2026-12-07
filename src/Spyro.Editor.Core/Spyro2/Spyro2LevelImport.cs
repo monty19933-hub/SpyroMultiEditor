@@ -237,11 +237,11 @@ public static class Spyro2LevelImport
             foreach (var v in new[] { t.A, t.B, t.C })
                 for (int dz = -1; dz <= 1; dz++) swimCorners.Add(((int)v.X, (int)v.Y, (int)(v.Z + lift) + dz));
         bool Swim(Vector3f[] v, AuthoredSurfaceKind? k) => k is { Type: 0, Param2: 0 } && v.Count(p => swimCorners.Contains(((int)p.X, (int)p.Y, (int)MathF.Round(p.Z)))) >= 3;
-        // For the swimming walk, water that is not Spyro 2's swimmable water (its sinking mud) is ooze: no water to swim in.
+        // Mark the verified swim surfaces explicitly. The editor's route planner treats any other water as a hazard.
         var analysis = scene with
         {
-            Surfaces = [.. scene.Surfaces.Select(s => s.Kind is { Type: 0, Param2: 0 } && !Swim(s.Vertices, s.Kind) ? s with { Kind = AuthoredSurfaceKind.DeadlyOoze } : s)],
-            CollisionFaces = scene.CollisionFaces is { } faces ? [.. faces.Select(f => f.Kind is { Type: 0, Param2: 0 } && !Swim(f.Vertices, f.Kind) ? f with { Kind = AuthoredSurfaceKind.DeadlyOoze } : f)] : null,
+            Surfaces = [.. scene.Surfaces.Select(s => Swim(s.Vertices, s.Kind) ? s with { Kind = AuthoredSurfaceKind.SwimWater } : s)],
+            CollisionFaces = scene.CollisionFaces is { } faces ? [.. faces.Select(f => Swim(f.Vertices, f.Kind) ? f with { Kind = AuthoredSurfaceKind.SwimWater } : f)] : null,
         };
         var grid = new LevelFill.FloorGrid(analysis);
         var dry = grid.Walk(scene.Spawn);

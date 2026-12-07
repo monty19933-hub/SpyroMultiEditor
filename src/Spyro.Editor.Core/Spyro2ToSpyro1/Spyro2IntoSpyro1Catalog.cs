@@ -28,14 +28,14 @@ public static class Spyro2IntoSpyro1Catalog
         _ => "Props",
     };
 
-    /// <summary>One entry per kind. Without the disc every entry carries <see cref="Spyro2IntoSpyro1.NoDisc"/> as its
+    /// <summary>One entry per kind Add Object offers (<see cref="Spyro2IntoSpyro1Kind.Offered"/>). Without the disc every entry carries <see cref="Spyro2IntoSpyro1.NoDisc"/> as its
     /// restriction. With a library the Spyro 2 disc is attached to, sizes are the converted model's and the donor's
     /// code; without, estimates.</summary>
     public static IReadOnlyList<UniversalMobyCatalogEntry> Entries(bool spyro2DiscAvailable, UniversalSourceLibrary? library = null)
     {
         List<UniversalMobyCatalogEntry> entries = [];
         string? restriction = spyro2DiscAvailable ? null : Spyro2IntoSpyro1.NoDisc;
-        foreach (var kind in Spyro2IntoSpyro1.Kinds)
+        foreach (var kind in Spyro2IntoSpyro1.Kinds.Where(k => k.Offered))
         {
             int cls = kind.DonorClass, model = 4096, behaviour = 4096, props = 16;
             if (library != null && Spyro2IntoSpyro1.DiscOf(library) != null && spyro2DiscAvailable)

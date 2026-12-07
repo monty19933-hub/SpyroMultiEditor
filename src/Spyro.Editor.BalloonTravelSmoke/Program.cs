@@ -204,6 +204,40 @@ static int LevelFillFacing(Spyro.Editor.Core.Primitives.Vector3f from, Spyro.Edi
     Check(Enumerable.Range(0, 256).Count(UniversalRewardChoice.IsGem) == 5 && Spyro.Editor.Core.Scene.GemValue.Known.All(g => UniversalRewardChoice.IsGem(g.IdByte)), "the five gems are the reward routine's five");
 }
 
+// ---- a balloon ride lands only where the level has a balloon (the arriving balloon is drawn with the landing level's own;
+// a rebuilt Peace Keepers without one stopped the game at USA 0x80020450 a few seconds into the ride from Artisans)
+{
+    Check(Enumerable.Range(0xBB, 6).All(UniversalBalloonistRows.IsBalloonist) && !UniversalBalloonistRows.IsBalloonist(0xBA) && !UniversalBalloonistRows.IsBalloonist(0xC1) &&
+          !UniversalBalloonistRows.IsBalloonist(UniversalBalloonistRows.BalloonClass), "the six balloonists are 0xBB-0xC0, Artisans' to Gnasty's World's");
+    NativeBalloonTravel.PlacedObject Pilot(int cls, string? group) => new(cls, group);
+    var balloon = UniversalBalloonistRows.BalloonClass;
+    var gem = new NativeBalloonTravel.PlacedObject(0x54, null);
+    for (int cls = 0xBB; cls <= 0xC0; cls++)
+        Check(NativeBalloonTravel.BalloonRefusal("RED DUNES", "peacekeepers", true, [gem, Pilot(cls, "g1"), new(balloon, "g1")]) == null,
+            $"balloonist 0x{cls:X2} with his balloon: a balloon lands and flies there");
+    var bare = NativeBalloonTravel.BalloonRefusal("RED DUNES", "peacekeepers", true, [gem]);
+    Check(bare != null && ExportRepair.Find(bare) is ExportRepair.PlaceBalloon { LevelKey: "peacekeepers" } && bare.Message.Contains("has no balloon"),
+        "a homeworld without a balloon is refused, with the repair that stands his balloonist and balloon: " + bare?.Message);
+    var lone = NativeBalloonTravel.BalloonRefusal("RED DUNES", "peacekeepers", true, [gem, Pilot(0xBC, null)]);
+    Check(lone != null && ExportRepair.Find(lone) is ExportRepair.PlaceBalloon && lone.Message.Contains("without his balloon"),
+        "a balloonist placed without his balloon (as every balloonist but Artisans' was) is refused: " + lone?.Message);
+    var apart = NativeBalloonTravel.BalloonRefusal("RED DUNES", "peacekeepers", true, [Pilot(0xBD, "g1"), new(balloon, "g2"), Pilot(0xBE, "g3"), new(balloon, "g3")]);
+    Check(apart != null && apart.Message.Contains("a balloonist standing without"), "a balloon of another group is not his");
+    var two = NativeBalloonTravel.BalloonRefusal("RED DUNES", "peacekeepers", false, [Pilot(0xBB, null), Pilot(0xBF, "")]);
+    Check(two != null && two.Message.Contains("2 balloonists"), "two lone balloonists are named together");
+    Check(NativeBalloonTravel.BalloonRefusal("SANDY CLIFFS", "stonehill", false, [gem]) == null, "a level no balloon lands in needs none");
+    Check(NativeBalloonTravel.BalloonRefusal("SANDY CLIFFS", "stonehill", false, [Pilot(0xBC, null)]) != null, "a lone balloonist is refused in any level");
+    Check(NativeBalloonTravel.BalloonRefusal("SKY ISLES", "world70", true, [new(balloon, null)]) == null, "a balloon alone is enough to land (its look is the landing level's)");
+    var placements = new UniversalMobyPlacement[]
+    {
+        new("peacekeepers", 53, 0, 0, 0) { LinkGroupId = "g" }, new("peacekeepers", 54, 0, 0, 0) { LinkGroupId = "g" },
+        new("artisans", 46, 0, 0, 0, Retired: true), new("artisans", 46, 0, 0, 0, SpecialId: "crash-box"), new("", 3, 0, 0, 0),
+    };
+    var read = NativeBalloonTravel.Objects(placements, (key, row) => row == 53 ? 0xBC : row == 54 ? balloon : 0x1A0);
+    Check(read.Count == 2 && read[0] == Pilot(0xBC, "g") && read[1] == new NativeBalloonTravel.PlacedObject(balloon, "g"),
+        "Create BIN reads the live copied rows, their classes and groups (not retired, special or unsourced ones)");
+}
+
 // ---- a balloonist's decision code, run for every state of the game (a synthetic overlay: the call that begins the talk,
 // then room as long as the game's own code, ending in the jump out)
 byte[] Synthetic(int words, out NativeBalloonTravel.Decision d)
@@ -482,6 +516,37 @@ if (source != null)
     byte[] moved = exe.ToArray();
     NativeBalloonTravel.PatchArrival(moved, 30, (11, 22, 33, 44), (55, 66));
     Check(BinaryPrimitives.ReadInt32LittleEndian(moved.AsSpan(Off(0x8006EA4C + 32))) == 11 && BinaryPrimitives.ReadInt32LittleEndian(moved.AsSpan(Off(0x8006EADC + 16 + 4))) == 66, "a rebuilt homeworld's landing replaces the game's");
+    // Why a level a balloon lands in needs a balloon: at take-off the talk routine keeps aside only the balloon object
+    // and class 0x1A0's model (the model table 0x80076378 + 4 x class); the loader, setting up the new level's objects,
+    // clears every model pointer below them and fills in the new level's own (so the arriving balloon is drawn with the
+    // landing level's balloon, and with nothing where it has none).
+    Check(0x80076378 + 4 * UniversalBalloonistRows.BalloonClass == 0x800769F8, "the balloon's model is the model table's entry for class 0x1A0");
+    // The game's own clearing loop, known by length and hash only (the editor carries none of the game's code).
+    Check(new RetailBytes(72, 0xB6B73AA043854FF7UL).MatchesAt(exe, Off(0x80015A84)),
+        "the loader clears the 512 model pointers that lie below the new level's objects (USA 0x80015A84)");
+    foreach (var h in homes)
+    {
+        var (o, tick, _) = Routines(h);
+        uint W(uint a) => BinaryPrimitives.ReadUInt32LittleEndian(o.AsSpan((int)(a - UniversalOverlay.Base)));
+        Check(W(tick + 0x17F8) == 0x8CA57850 && W(tick + 0x1840) == 0x3C108007 && W(tick + 0x1844) == 0x261069F8,
+            $"{h.DisplayName}: the take-off keeps the balloon object and class 0x1A0's model aside, nothing else");
+        // Its balloonist names his balloon and is copied with it (before, only Artisans' was: the others came alone).
+        var src = library.Get(h.Key);
+        int cls = UniversalBalloonistRows.BalloonistClass + h.LevelId / 10 - 1;
+        int ClassOf(int r) => BinaryPrimitives.ReadUInt16LittleEndian(src.Data.Row(r).AsSpan(0x36));
+        int[] rows = [.. Enumerable.Range(0, src.Data.Scene().RowCount).Where(r => ClassOf(r) == cls)];
+        Check(rows.Length == 1, $"{h.DisplayName}: one balloonist (class 0x{cls:X2})");
+        var pilot = UniversalIndexedRows.Capture(src.Data, src.Overlay, src.Data.CaptureRow(h.Key, rows[0]));
+        Check(pilot.SourceRowIndices.Count == 1 && pilot.SourceRowIndices[0] is { Offset: 0, SourceClass: 0x1A0 } link && ClassOf(link.SourceRow) == 0x1A0,
+            $"{h.DisplayName}: the balloonist's property word names his balloon's row");
+        var group = UniversalPlacementGroups.Expand(library.Get, new(h.Key, rows[0], 16 * 4000, 16 * 4000, 16 * 600));
+        Check(group.Count == 2 && group[1].SourceRowIndex == pilot.SourceRowIndices[0].SourceRow && group.Select(g => g.LinkGroupId).Distinct().Count() == 1 &&
+              !string.IsNullOrEmpty(group[0].LinkGroupId), $"{h.DisplayName}: the balloonist is placed with his balloon, in one group");
+        var objects = NativeBalloonTravel.Objects(group, (k, r) => BinaryPrimitives.ReadUInt16LittleEndian(library.Get(k).Data.Row(r).AsSpan(0x36)));
+        Check(NativeBalloonTravel.BalloonRefusal(h.DisplayName, h.Key, true, objects) == null &&
+              NativeBalloonTravel.BalloonRefusal(h.DisplayName, h.Key, true, [.. objects.Take(1)]) != null,
+            $"{h.DisplayName}: with his balloon Create BIN lets a balloon land there; alone (as he was placed before) it does not");
+    }
     Console.WriteLine($"BALLOON_TRAVEL_SOURCE_OK checks={checks}");
 
     int NameIndex(uint pointer)

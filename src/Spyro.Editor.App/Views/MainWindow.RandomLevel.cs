@@ -11,6 +11,7 @@ using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Music;
 using Spyro.Editor.Core.Scene;
+using Spyro.Editor.Core.Spyro2;
 using Spyro.Editor.Core.Universal;
 
 namespace Spyro.Editor.App.Views;
@@ -22,23 +23,69 @@ namespace Spyro.Editor.App.Views;
 /// project's new world, ready for objects.</summary>
 public sealed partial class MainWindow
 {
-    internal enum RandomLevelPlace { OpenLevel, NewLevel, World }
-    internal sealed record RandomLevelChoice(RandomLevelOptions Options, RandomLevelPlace Place, int WorldLevelId = 0, bool FillIn = false);
+    internal enum RandomLevelPlace { OpenLevel, NewLevel, World, Spyro2Ground, YotdGround }
+    internal sealed record RandomLevelChoice(RandomLevelOptions Options, RandomLevelPlace Place, int WorldLevelId = 0, bool FillIn = false)
+    {
+        /// <summary>The Spyro 2 tab's window: what becomes of the level's objects, whether it keeps its own sky, and the
+        /// Spyro 2 song it plays (null: its own).</summary>
+        public Spyro2ObjectsOnNewGround Spyro2Objects { get; init; }
+        public bool Spyro2OwnSky { get; init; }
+        public int? Spyro2Song { get; init; }
+        /// <summary>The Spyro 2 tab's window: a Spyro the Dragon track the level plays instead (null: none).</summary>
+        public int? Spyro1Song { get; init; }
+        /// <summary>The Year of the Dragon tab's window: some of the level's own objects swapped for the other games' kinds.</summary>
+        public bool YotdAllGames { get; init; }
+        /// <summary>The Spyro 2 tab's window: the level gets a fly-in like Spyro the Dragon's (MainWindow.Spyro2FlyIn.cs).</summary>
+        public bool FlyIn { get; init; }
+        public int? Treasure { get; init; }
+        public RandomGemSource GemSource { get; init; }
+        public bool? MixObjects { get; init; }
+        public bool MixYotdObjects { get; init; }
+        public int? Dragons { get; init; }
+        public int? Orbs { get; init; }
+        public int? Eggs { get; init; }
+    }
     /// <summary>Answers the Random Level dialog in tests (null: cancel).</summary>
     internal Func<RandomLevelChoice?>? RandomLevelChoiceForTesting { get; set; }
     /// <summary>The last random level made (tests read it).</summary>
     internal RandomLevelResult? LastRandomLevelForTesting { get; private set; }
-    /// <summary>Tests: the scenery library and carrier slots the last random level was made with.</summary>
-    internal (SceneryLibrary? Scenery, PictureCarriers? Carriers) LastRandomLevelInputsForTesting { get; private set; }
+    /// <summary>Tests: the scenery library, carrier slots and looks the last random level was made with.</summary>
+    internal (SceneryLibrary? Scenery, PictureCarriers? Carriers, RandomLevelLooks? Looks) LastRandomLevelInputsForTesting { get; private set; }
     private List<(int Wad, int Id)>? _pictureCarriers;
     private string? _pictureCarriersDisc;
 
-    private static readonly (LevelStyle? Style, string Label)[] RandomLevelKinds =
+    /// <summary>The kinds of level, by game (a heading for each game; the first five leave it to the seed among one game's
+    /// kinds, both games' or all three games'; the first three in their old places).</summary>
+    internal static readonly (LevelStyle? Style, LookGames? Games, string Label, bool Heading)[] RandomLevelKinds =
     [
-        (null, "Surprise me"), (LevelStyle.Valley, "Clearings among the hills (like Artisans)"), (LevelStyle.Islands, "Islands in the water"),
-        (LevelStyle.SkyIslands, "Islands in the sky (like Lofty Castle)"), (LevelStyle.Caverns, "Caverns and tunnels"),
-        (LevelStyle.Canyon, "Canyon (like Dry Canyon)"), (LevelStyle.Castle, "Castle courtyards"),
+        (null, null, "Surprise me (Spyro the Dragon's kinds)", false), (null, LookGames.Spyro2, "Surprise me from Spyro 2's kinds", false),
+        (null, LookGames.BothGames, "Surprise me from both games' kinds", false),
+        (null, LookGames.YearOfTheDragon, "Surprise me from Year of the Dragon's kinds", false), (null, LookGames.AllGames, "Surprise me from all three games' kinds", false),
+        (null, null, "Spyro the Dragon", true),
+        (LevelStyle.Valley, null, "Clearings among the hills (like Artisans)", false), (LevelStyle.Islands, null, "Islands in the water", false),
+        (LevelStyle.SkyIslands, null, "Islands in the sky (like Lofty Castle)", false), (LevelStyle.Caverns, null, "Caverns and tunnels", false),
+        (LevelStyle.Canyon, null, "Canyon (like Dry Canyon)", false), (LevelStyle.Castle, null, "Castle courtyards", false),
+        (null, null, "Spyro 2: Ripto's Rage!", true),
+        (LevelStyle.Lagoon, null, "A lagoon, the land climbing round it (like Idol Springs)", false),
+        (LevelStyle.Coast, null, "A coast with beaches and the sea (like Sunny Beach)", false),
+        (LevelStyle.TempleTown, null, "A temple town of terraces (like Glimmer, Colossus)", false),
+        (LevelStyle.Badlands, null, "Badlands of low mesas (like Skelos Badlands)", false),
+        (null, null, "Spyro: Year of the Dragon", true),
+        (LevelStyle.Mountain, null, "A mountain climbed in terraces (like Sheila's Alp, Icy Peak)", false),
+        (LevelStyle.Swamp, null, "A swamp of water and boardwalks (like Spooky Swamp)", false),
+        (LevelStyle.Ruins, null, "The ruins of an old town (like Desert Ruins)", false),
     ];
+    /// <summary>The kinds list's "surprise me from all three games' kinds" (the windows' first choice).</summary>
+    internal static int AllGamesKinds => Array.FindIndex(RandomLevelKinds, k => k.Style == null && k.Games == LookGames.AllGames && !k.Heading);
+    /// <summary>The kind list as combo-box items: game headings bold and not choosable, kinds indented under them.</summary>
+    private static ComboBoxItem[] RandomLevelKindItems() =>
+        [.. RandomLevelKinds.Select(k => new ComboBoxItem
+        {
+            Content = k.Label, IsEnabled = !k.Heading, FontWeight = k.Heading ? FontWeight.SemiBold : FontWeight.Normal,
+            Margin = k.Style != null ? new Thickness(14, 0, 0, 0) : default,
+        })];
+    private static readonly string RandomLevelKindsNote =
+        "Spyro 2's and Year of the Dragon's kinds are laid out by rules measured from their levels: how much of the floor is water, on how many terraces it stands, how far it climbs, how thinly it is spread. All three games' kinds: each game as likely as the others.";
     /// <summary>How a level is laid out (<see cref="RandomLevelOptions.Layout"/>); the first leaves it to the seed.</summary>
     private static readonly (string? Layout, string Label)[] RandomLevelLayouts =
     [
@@ -48,6 +95,19 @@ public sealed partial class MainWindow
         ("hub", "A clearing with rooms round it"), ("arena", "One great room with a hill, a mound or a moat"), ("climb", "A hill of terraces to climb"),
         ("gorge", "A winding gorge"), ("web", "A web of rooms, more than one way round"),
     ];
+    /// <summary>The Random Level window's "how the textures go together" and "Paths" choices (the usual first).</summary>
+    internal static readonly (TextureMix Mix, string Label)[] RandomLevelTextureMixes =
+    [
+        (TextureMix.Matching, "Textures: matching (the usual)"),
+        (TextureMix.AnythingGoes, "Textures: anything goes (the old mix)"),
+    ];
+    internal static readonly (LevelPaths Paths, string Label)[] RandomLevelPathChoices =
+    [
+        (LevelPaths.Usual, "As the level's kind usually has (the usual)"),
+        (LevelPaths.Always, "Always (trodden paths in every level, as before)"),
+        (LevelPaths.Never, "Never (open ground; the way shown by other things)"),
+    ];
+
     private static readonly (SurfaceRole? Liquid, string Label)[] RandomLevelLiquids =
     [
         (null, "Surprise me"), (SurfaceRole.Water, "Water"), (SurfaceRole.Goo, "Purple ooze"), (SurfaceRole.Lava, "Lava"),
@@ -114,7 +174,7 @@ public sealed partial class MainWindow
     {
         if (result.Doorways.Count == 0 || result.DoorwayMaterial == null || SceneDoorways.Unavailable(scene, _retailCatalog) != null) return (scene, "");
         var destinations = SceneDoorways.Destinations(scene, _retailCatalog, DestinationNameOrNull, scene.WorldLevelId == NewWorldDocument.Homeworld ? DoorwayWayBack() : null);
-        var shape = LevelThemes.DoorwayShape(result.Report.Theme);
+        var shape = LevelThemes.DoorwayShape(result.Report.ObjectsLevel);
         var (built, added, problems) = SceneDoorways.AddAll(scene, result.Doorways, destinations, shape, result.DoorwayMaterial);
         if (added.Count == 0) return (scene, problems.Count > 0 ? "Its doorways could not be built: " + problems[0] : "");
         string names = string.Join(", ", added.Select(id => destinations.First(d => d.LevelId == id).Name));
@@ -122,7 +182,9 @@ public sealed partial class MainWindow
         var kinds = built.Portals!.Where(d => added.Contains(d.DestinationLevelId)).Select(d => DoorwayShapes.Find(d.Shape)?.Name.ToLowerInvariant() ?? "doorway").Distinct().ToList();
         string look = kinds.Count == 1 ? $"{kinds[0]} doorways" : $"doorways ({string.Join(", ", kinds.Take(kinds.Count - 1))} and {kinds[^1]})";
         if (added.Count == 1) look = $"a {kinds[0]} doorway";
-        return (built, $"It has {look}, framed in the level's own stone, to {names}" +
+        // (Round the games' own arches, where the generator stood them: the doorways' openings fit inside them.)
+        string framed = result.Doorways.FirstOrDefault(d => d.Arch != null)?.Arch is { } arch ? $"each standing in {arch}" : "framed in the level's own stone";
+        return (built, $"It has {look}, {framed}, to {names}" +
             (missing.Length > 0 ? $"; there was no place left for {missing} (add it with Links › Doorways)." : "."));
     }
 
@@ -149,9 +211,40 @@ public sealed partial class MainWindow
         return places;
     }
 
-    private async Task<(RandomLevelChoice? Choice, RandomLevelResult? Preview)> ShowRandomLevelDialogAsync(bool homeworld = false)
+    private Task<(RandomLevelChoice? Choice, RandomLevelResult? Preview)> ShowRandomLevelDialogAsync(bool homeworld = false) => RandomLevelWindowAsync(homeworld, null);
+
+    /// <summary>A control that says why it can't be used (its tip shows while it is greyed out).</summary>
+    private static T NotOnSpyro2Yet<T>(T control, string why) where T : Control
     {
-        var allPlaces = RandomLevelPlaces();
+        control.IsEnabled = false;
+        ToolTip.SetTip(control, why);
+        ToolTip.SetShowOnDisabled(control, true);
+        return control;
+    }
+
+    /// <summary>The Random Level window, for either game: Spyro the Dragon's (File › Random Level…, Random Homeworld…) or,
+    /// with <paramref name="spyro2"/>, the Spyro 2 tab's Create › Random Level Here…, the same window in the open Spyro 2
+    /// level's place: what Spyro 2 can't do yet is greyed out and says why; water, ooze and lava are limited to the kinds
+    /// the level has; its objects stay, move or go, and can be filled in afresh. With <paramref name="yotd"/>, the Year of
+    /// the Dragon tab's Create › Random Level Here…, the same window in a Year of the Dragon level's main area (as the
+    /// Spyro 2 tab's, with what Year of the Dragon can't do yet greyed out; its objects are always placed afresh).</summary>
+    private async Task<(RandomLevelChoice? Choice, RandomLevelResult? Preview)> RandomLevelWindowAsync(bool homeworld, Spyro2Level? spyro2, YotdRandomHost? yotd = null)
+    {
+        bool s2 = spyro2 != null, y3 = yotd != null, hosted = s2 || y3;
+        // The level the window makes a new ground for (another game's), and that game's name in its words.
+        string hostName = spyro2?.Name ?? yotd?.Level.Name ?? "", hostGame = y3 ? "Year of the Dragon" : "Spyro 2";
+        // The controls' names: Spyro the Dragon's window's, the Spyro 2 tab's or the Year of the Dragon tab's.
+        string n = y3 ? "YotdGround" : s2 ? "Spyro2Ground" : "RandomLevel";
+        // The Spyro 2 level's own kinds of water, mud and lava (all, when there is no disc to read them from).
+        IReadOnlyList<Spyro2Ground>? grounds = yotd?.Grounds;
+        if (spyro2 != null && _spyro2Source?.Disc is { } spyro2Disc)
+            try { grounds = await Task.Run(() => Spyro2TerrainMap.Read(spyro2Disc, spyro2).Grounds); }
+            catch (Exception e) when (e is InvalidDataException or IOException) { }
+        bool swim = grounds?.Contains(Spyro2Ground.Water) ?? true, sink = grounds == null || grounds.Contains(Spyro2Ground.Sink) || grounds.Contains(Spyro2Ground.DeadlySink),
+            hot = grounds?.Contains(Spyro2Ground.Hot) ?? true;
+        bool anyLiquid = swim || sink || hot;
+        var allPlaces = spyro2 != null ? [(RandomLevelPlace.Spyro2Ground, 0, $"In place of {spyro2.Name}'s ground (☰ › Restore Before Clear… undoes it)")]
+            : y3 ? [(RandomLevelPlace.YotdGround, 0, $"In place of {hostName}'s ground, its main area (☰ › Restore Before Clear… undoes it)")] : RandomLevelPlaces();
         var places = allPlaces;
         var rnd = new Random();
         RandomLevelResult? preview = null;
@@ -161,24 +254,60 @@ public sealed partial class MainWindow
 
         TextBlock Label(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
         var left = new StackPanel { Spacing = 6, Width = 340 };
-        var kind = new ComboBox { Name = "RandomLevelKind", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelKinds.Select(k => k.Label).ToArray(), SelectedIndex = 0 };
-        var layout = new ComboBox { Name = "RandomLevelLayout", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelLayouts.Select(l => l.Label).ToArray(), SelectedIndex = 0 };
+        var kind = new ComboBox { Name = n + "Kind", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelKindItems(), MaxDropDownHeight = 560,
+            // (A new level: left to all three games' kinds, on every tab.)
+            SelectedIndex = AllGamesKinds };
+        ToolTip.SetTip(kind, RandomLevelKindsNote);
+        var layout = new ComboBox { Name = n + "Layout", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelLayouts.Select(l => l.Label).ToArray(), SelectedIndex = 0 };
         ToolTip.SetTip(layout, "How the level's rooms lie. Left to the seed, every level is laid out another way, with a few big rooms, a mix, or many small ones.");
-        var look = new ComboBox { Name = "RandomLevelLook", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "Surprise me" }.Concat(LevelThemes.All.Select(t => t.Name)).ToArray(), SelectedIndex = 0 };
-        var size = new ComboBox { Name = "RandomLevelSize", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "Small", "Medium", "Large" }, SelectedIndex = 1 };
+        // Both games' looks: Spyro the Dragon's levels, Spyro 2's (from the user's Spyro 2 disc) and mixes of the two.
+        var lookChoices = RandomLevelLookChoices(hosted ? hostName : null);
+        // (All three games' looks first, where another game's looks can be had.)
+        var look = new ComboBox { Name = n + "Look", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = LookChoiceItems(lookChoices), SelectedIndex = AllGamesLooks(lookChoices), MaxDropDownHeight = 560 };
+        ToolTip.SetTip(look, LookChoiceTip);
+        // Spyro 2: a level's memory holds a small or a middling level (the editor says so when even that doesn't fit).
+        var size = new ComboBox
+        {
+            Name = n + "Size", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = hosted ? 0 : 1,
+            ItemsSource = !hosted ? new[] { "Small", "Medium", "Large" } : new[]
+            {
+                new ComboBoxItem { Content = "Small (fits most levels)" }, new ComboBoxItem { Content = "Medium" },
+                y3 ? new ComboBoxItem { Content = "Large (where it fits: the editor says when not)" }
+                    : NotOnSpyro2Yet(new ComboBoxItem { Content = "Large" }, "Not on Spyro 2 yet: a large level is more than a Spyro 2 level's memory holds."),
+            },
+        };
         var what = new ComboBox
         {
-            Name = "RandomLevelMakes", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = homeworld ? 1 : 0,
-            ItemsSource = new[] { "A level", "A homeworld with its doorways" },
+            Name = n + "Makes", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = homeworld && !hosted ? 1 : 0,
+            ItemsSource = !hosted ? new[] { "A level", "A homeworld with its doorways" } : new[]
+            {
+                new ComboBoxItem { Content = "A level" },
+                NotOnSpyro2Yet(new ComboBoxItem { Content = "A homeworld with its doorways" }, y3
+                    ? "Year of the Dragon: open a homeworld (Sunrise Spring, Midday Garden, Evening Lake, Midnight Mountain) and make a level there: its new ground gets all its doorways."
+                    : "Spyro 2: open a homeworld (Summer Forest, Autumn Plains, Winter Tundra) and make a level there: its new ground gets all its doorways."),
+            },
         };
-        var whatNote = new TextBlock { Name = "RandomLevelMakesNote", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75, IsVisible = false };
-        var difficulty = new ComboBox { Name = "RandomLevelDifficulty", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "Easy", "Medium", "Hard", "Kaizo" }, SelectedIndex = 1 };
+        var whatNote = new TextBlock { Name = n + "MakesNote", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75, IsVisible = false };
+        // A Year of the Dragon homeworld's new ground always gets a place for each doorway and the way back from its boss.
+        if (yotd is { } home && Spyro.Editor.Core.YearOfTheDragon.YearOfTheDragonHomeworlds.Places(home.Level) is int homePlaces and > 0)
+        {
+            whatNote.Text = $"{home.Level.Name}'s new ground gets all {Spyro.Editor.Core.YearOfTheDragon.YearOfTheDragonTerrainCompiler.DoorwayCount(home.Level)} of its doorways (each leads to its level; Spyro comes back out in front of it) and a place where he comes back from its boss; the people and gates at them move along.";
+            whatNote.IsVisible = true;
+        }
+        // A Spyro 2 homeworld's too (Spyro2Homeworlds): every doorway, and its boss's door.
+        if (spyro2 is { } home2 && Spyro2Homeworlds.Takes(home2))
+        {
+            whatNote.Text = $"{home2.Name}'s new ground gets all {Spyro2Homeworlds.DoorwayCount(home2)} of its doorways (each leads to its level; Spyro comes back out in front of it) and its boss's door; the doorway gates and the people at them (Moneybags at a doorway he opens) move along.";
+            whatNote.IsVisible = true;
+        }
+        var difficulty = new ComboBox { Name = n + "Difficulty", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "Easy", "Medium", "Hard", "Kaizo" }, SelectedIndex = 1 };
         ToolTip.SetTip(difficulty, "Easy: wide paths, bridges, short hops, plenty of room. Hard: narrow paths, stepping stones, more ledges and lookouts, pools that cost a life. Kaizo: next to nothing to spare. Every jump and glide stays inside what Spyro can do.");
         left.Children.Add(Label("Make")); left.Children.Add(what); left.Children.Add(whatNote);
         left.Children.Add(Label("Kind of level")); left.Children.Add(kind);
         left.Children.Add(Label("Laid out as")); left.Children.Add(layout);
         left.Children.Add(Label("In the style of")); left.Children.Add(look);
-        left.Children.Add(new TextBlock { Text = "The level is built from that level's own ground, rock and paths, painted in its colours.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
+        left.Children.Add(new TextBlock { Text = hosted ? $"{hostName}'s new ground is built from that level's own ground, rock and paths, in its colours." : "The level is built from that level's own ground, rock and paths, painted in its colours.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
+        left.Children.Add(new TextBlock { Name = n + "LookNote", Text = BothGamesLookNote + " " + AllGamesLookNote + (RandomLevelYearOfTheDragonDisc().Length > 0 ? "" : " " + NoYearOfTheDragonLookNote), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
         var sizeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
         var sizeLabel = Label("Size"); var difficultyLabel = Label("Difficulty");
         Grid.SetColumn(difficultyLabel, 2); Grid.SetRow(size, 1); Grid.SetRow(difficulty, 1); Grid.SetColumn(difficulty, 2);
@@ -186,77 +315,148 @@ public sealed partial class MainWindow
         left.Children.Add(sizeRow);
         left.Children.Add(Label("What it has"));
         left.Children.Add(new TextBlock { Text = "A filled square leaves it to chance; a tick asks for it; empty leaves it out.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
-        var featureGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto") };
+        var featureGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto") };
         left.Children.Add(featureGrid);
         CheckBox Feature(string name, string text, string tip)
         {
             var box = new CheckBox { Name = name, Content = text, IsThreeState = true, IsChecked = null };
             ToolTip.SetTip(box, tip);
-            int n = featureGrid.Children.Count;
-            Grid.SetColumn(box, n % 2); Grid.SetRow(box, n / 2);
+            int count = featureGrid.Children.Count;
+            Grid.SetColumn(box, count % 2); Grid.SetRow(box, count / 2);
             featureGrid.Children.Add(box);
             return box;
         }
-        var caves = Feature("RandomLevelCaves", "Caves", "Caverns: more of the rooms are under rock. Canyons and castles: some paths run through tunnels.");
-        var charge = Feature("RandomLevelCharge", "Charge ramps", "A ramp too steep to walk, marked with arrows, up to a hidden nook: Spyro climbs it by charging.");
-        var glides = Feature("RandomLevelGlides", "Glides", "Steps up to a lookout, and a ledge across the room that Spyro reaches only by gliding from it.");
-        var hazards = Feature("RandomLevelHazards", "Pools and marshes", "Pools at the side of some rooms, and marshes with a boardwalk (or stepping stones) out to an islet, of the level's water, ooze or lava.");
-        var bridges = Feature("RandomLevelBridges", "Bridges", "Islands are joined by bridges (without them, by stepping stones).");
-        var secrets = Feature("RandomLevelSecrets", "Hidden nooks", "Small rooms off the level's rooms, with room for treasure.");
-        var rivers = Feature("RandomLevelRivers", "Rivers", "A river (of the level's water, ooze or lava) across a big room from bank to bank, with a wooden bridge over it.");
-        var houses = Feature("RandomLevelHouses", "Houses", "Houses with roofs, doors and windows round the rooms, a few together like a village; Spyro walks round them.");
-        var walls = Feature("RandomLevelWalls", "Castle walls", "Castle walls with a tower at each end along rooms' edges, and battlements along a castle's walls.");
-        var cuts = Feature("RandomLevelCuts", "Parts of real levels", "A part of the level it looks like (a keep, a fort, a tower, a hedge maze) stands whole in a room of its own, joined to its ground, where a room is big enough for one. Needs that level's own textures and your project's levels.");
+        var caves = Feature(n + "Caves", "Caves", "Caverns: more of the rooms are under rock. Canyons and castles: some paths run through tunnels.");
+        var charge = Feature(n + "Charge", "Charge ramps", "A ramp too steep to walk, marked with arrows, up to a hidden nook: Spyro climbs it by charging.");
+        var glides = Feature(n + "Glides", "Glides", "Steps up to a lookout, and a ledge across the room that Spyro reaches only by gliding from it.");
+        var hazards = Feature(n + "Hazards", "Pools and marshes", "Pools at the side of some rooms, and marshes with a boardwalk (or stepping stones) out to an islet, of the level's water, ooze or lava.");
+        var bridges = Feature(n + "Bridges", "Bridges", "Islands are joined by bridges (without them, by stepping stones).");
+        var secrets = Feature(n + "Secrets", "Hidden nooks", "Small rooms off the level's rooms, with room for treasure.");
+        var rivers = Feature(n + "Rivers", "Rivers", "A river (of the level's water, ooze or lava) across a big room from bank to bank, with a wooden bridge over it.");
+        var houses = Feature(n + "Houses", "Houses", "Houses with roofs, doors and windows round the rooms, a few together like a village; Spyro walks round them.");
+        var walls = Feature(n + "Walls", "Castle walls", "Castle walls with a tower at each end along rooms' edges, and battlements along a castle's walls.");
+        var cuts = Feature(n + "Cuts", "Parts of real levels", "A part of the level it looks like (a keep, a fort, a tower, a hedge maze) stands whole in a room of its own, joined to its ground, where a room is big enough for one. Needs that level's own textures and your project's levels.");
+        // Swimming (the owner's choice: random levels swim in both games): lakes, and the sea round islands, Spyro swims in.
+        const string swimTip = "Lakes Spyro swims in, as in Spyro 2: a beach to wade in from and walk back out on, deep water to dive in with □, treasure on the bottom, now and then an islet only a swim reaches. Islands in the water: the sea round them is swum in. On by default where the place can swim.";
+        var swimming = Feature(n + "Swim", "Swimming", swimTip);
+        swimming.IsChecked = true;
+        // Supercharge tracks down to metal chests (SuperchargeRules): Spyro the Dragon's own supercharge ground and metal
+        // chest; on the Spyro 2 and Year of the Dragon tabs their own supercharge (SuperchargeProgram) and metal chest.
+        var tracks = Feature(n + "Supercharge", "Supercharge tracks", "A straight downhill strip of supercharge ground from a room's edge to a little room below it, where a metal chest waits that only a supercharged Spyro breaks: charge down the strip and keep charging into the chest. Random objects puts the chest there."
+            + (s2 ? " In Spyro 2: the game's own supercharge (Hurricos'), and Sunny Beach's metal box." : y3 ? " In Year of the Dragon: the game's own supercharge ground (Molten Crater's), and Spyro the Dragon's metal chest." : ""));
+        if (hosted && RandomLevelTracksRefusal(spyro2, yotd) is { } noTracks) { tracks.IsChecked = false; tracks.IsEnabled = false; ToolTip.SetTip(tracks, noTracks); }
         left.Children.Add(Label("Water, ooze or lava"));
-        var liquid = new ComboBox { Name = "RandomLevelLiquid", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelLiquids.Select(l => l.Label).ToArray(), SelectedIndex = 0 };
+        var liquid = new ComboBox { Name = n + "Liquid", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelLiquids.Select(l => l.Label).ToArray(), SelectedIndex = 0 };
         ToolTip.SetTip(liquid, "What the level's rivers, marshes, pools and moats are full of. Surprise me: the look's own as a rule, now and then another. On Hard and Kaizo a fall in costs a life at once.");
-        left.Children.Add(liquid);
-        left.Children.Add(Label("Textures"));
-        var gameTextures = new RadioButton { Name = "RandomLevelGameTextures", GroupName = "RandomLevelTextures", Content = "That level's own textures and colours", IsChecked = true };
-        var painted = new RadioButton { Name = "RandomLevelPainted", GroupName = "RandomLevelTextures", Content = "New pictures painted in the look's colours" };
-        left.Children.Add(gameTextures); left.Children.Add(painted);
-        var ownPictures = NewButton("Use My Own Pictures…"); ownPictures.Name = "RandomLevelOwnPictures";
-        var ownNote = new TextBlock { Name = "RandomLevelOwnNote", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75, Text = "None chosen: every surface follows the choice above." };
-        left.Children.Add(ownPictures); left.Children.Add(ownNote);
-        left.Children.Add(Label("Trees and rocks from"));
-        var sceneryChoices = SceneryChoices(SceneryGame.SpyroTheDragon);
-        var scenery = new ComboBox { Name = "RandomLevelScenery", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = sceneryChoices.Select(c => c.Label).ToArray(), SelectedIndex = 0 };
-        ToolTip.SetTip(scenery, "Where the level's trees, rocks and crystals come from: the games' own, from their levels on your discs (by the level's look: leafy trees in a meadow, stumps in a bog, crystals in snow), or only Spyro the Dragon's.");
-        left.Children.Add(scenery);
-        left.Children.Add(new TextBlock { Text = SceneryChoiceNote, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
-        left.Children.Add(Label("Sky"));
-        var paintedSky = new RadioButton { Name = "RandomLevelPaintedSky", GroupName = "RandomLevelSky", Content = "A sky painted to match" };
-        var gameSky = new RadioButton { Name = "RandomLevelGameSky", GroupName = "RandomLevelSky", Content = "That level's sky", IsChecked = true };
-        var skyRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
-        skyRow.Children.Add(gameSky); skyRow.Children.Add(paintedSky);
-        left.Children.Add(skyRow);
-        left.Children.Add(Label("Music"));
-        // The game's own songs and the songs brought in from other games; a level of your own (the new level, a world's
-        // levels) plays the game's own songs only, so the list follows the place chosen below.
-        var music = new ComboBox { Name = "RandomLevelMusic", HorizontalAlignment = HorizontalAlignment.Stretch };
-        ToolTip.SetTip(music, "The song the level plays. The look's own: one of the songs of the level it looks like, picked by the seed. You can change it later in Look › Music.");
-        IReadOnlyList<MusicTrackEntry> musicChoices = [];
-        void ShowMusic(bool ownLevel)
+        if (hosted)
         {
-            int? was = music.SelectedIndex > 0 && music.SelectedIndex - 1 < musicChoices.Count ? musicChoices[music.SelectedIndex - 1].TrackId : null;
-            musicChoices = ownLevel ? MusicTrackCatalog.SelectableTracks : MusicTrackCatalog.PickerTracks;
-            music.ItemsSource = new[] { "The look's own (picked by the seed)" }.Concat(musicChoices.Select(t => t.DisplayName)).ToArray();
-            int keep = was is int id ? musicChoices.ToList().FindIndex(t => t.TrackId == id) : -1;
-            music.SelectedIndex = keep >= 0 ? keep + 1 : 0;
+            // Spyro 2 (and Year of the Dragon) sink, burn or swim Spyro only in the kinds its level was made with: the
+            // others are greyed out.
+            string NotIn(string kind) => $"Not in {hostName}: it has no {kind} of its own, and {hostGame} sinks, burns or swims Spyro only in the kinds a level has.";
+            liquid.ItemsSource = new[]
+            {
+                new ComboBoxItem { Content = !anyLiquid ? $"None ({hostName} has no water, mud or lava)" : hot && !swim && !sink ? "The level's own (lava)" : "The level's own (water)" },
+                swim || sink ? new ComboBoxItem { Content = swim ? "Water (Spyro swims in it)" : "Water" } : NotOnSpyro2Yet(new ComboBoxItem { Content = "Water" }, NotIn("water")),
+                sink ? new ComboBoxItem { Content = "Purple ooze" } : NotOnSpyro2Yet(new ComboBoxItem { Content = "Purple ooze" }, NotIn("mud or ooze")),
+                hot ? new ComboBoxItem { Content = "Lava" } : NotOnSpyro2Yet(new ComboBoxItem { Content = "Lava" }, NotIn("lava")),
+            };
+            ToolTip.SetTip(liquid, $"What the new ground's rivers, marshes and pools are full of: only the kinds {hostName} has.");
+            liquid.SelectedIndex = 0;
+            if (!anyLiquid)
+            {
+                NotOnSpyro2Yet(liquid, $"{hostName} has no water, mud or lava of its own, so its new ground has no rivers or pools.");
+                foreach (var box in new[] { hazards, rivers }) { box.IsChecked = false; NotOnSpyro2Yet(box, $"{hostName} has no water, mud or lava of its own."); }
+            }
+            // Spyro 2 swims Spyro only in a level made with swimming water: its swimming moves come with the level.
+            if (!swim) { swimming.IsChecked = false; NotOnSpyro2Yet(swimming, y3 ? YotdNoSwimming(hostName) : Spyro2NoSwimming(hostName)); }
+        }
+        left.Children.Add(liquid);
+        // Whether the level has paths (the owner: "not EVERY level needs a path").
+        left.Children.Add(Label("Paths"));
+        var paths = new ComboBox { Name = n + "Paths", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelPathChoices.Select(c => c.Label).ToArray(), SelectedIndex = 0 };
+        ToolTip.SetTip(paths, "As the level's kind usually has (the usual): as often as the three games' own levels of that kind have trodden paths or paved roads; the others are open ground, the way on shown by landmarks, stone plazas, the trees and rocks standing clear of it and lines of gems, or ways over water (bridges, stepping stones). Always: trodden paths in every level, as before. Never: open ground in every level.");
+        left.Children.Add(paths);
+        left.Children.Add(Label("Textures"));
+        var gameTextures = new RadioButton { Name = n + "GameTextures", GroupName = n + "Textures", Content = "That level's own textures and colours", IsChecked = true };
+        var painted = new RadioButton { Name = n + "Painted", GroupName = n + "Textures", Content = "New pictures painted in the look's colours" };
+        left.Children.Add(gameTextures); left.Children.Add(painted);
+        var ownPictures = NewButton("Use My Own Pictures…"); ownPictures.Name = n + "OwnPictures";
+        var ownNote = new TextBlock { Name = n + "OwnNote", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75, Text = "None chosen: every surface follows the choice above." };
+        left.Children.Add(ownPictures); left.Children.Add(ownNote);
+        // How the three games' textures go together (the owner: "only use textures from the 3 games that match together").
+        var textureMix = new ComboBox { Name = n + "TextureMix", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelTextureMixes.Select(c => c.Label).ToArray(), SelectedIndex = 0 };
+        ToolTip.SetTip(textureMix, "Matching (the usual): the level's look chooses one family of textures; its rock, buildings, trees and rocks come only from levels whose textures match it (at most three levels in all), and a building that would clash is painted with the level's own textures instead. A mix of two looks is made only when their rock matches. Anything goes: the old mix of any look and any piece that suits the level's kind.");
+        left.Children.Add(textureMix);
+        if (hosted)
+        {
+            string why = y3 ? $"Not in Year of the Dragon yet: a new ground takes {hostName}'s own textures nearest in colour to the look's (its sub-areas share them)."
+                : "Not on Spyro 2 yet: a new ground takes the look's own textures (brought in where the level has room, else the level's own nearest in colour).";
+            NotOnSpyro2Yet(painted, why); NotOnSpyro2Yet(ownPictures, why);
+            ownNote.Text = $"Painted pictures and your own pictures aren't on {hostGame} yet.";
+        }
+        left.Children.Add(Label("Buildings and trees from"));
+        var sceneryChoices = SceneryChoices(y3 ? SceneryGame.YearOfTheDragon : s2 ? SceneryGame.Spyro2 : SceneryGame.SpyroTheDragon);
+        var scenery = new ComboBox { Name = n + "Scenery", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = sceneryChoices.Select(c => c.Label).ToArray(), SelectedIndex = 0 };
+        ToolTip.SetTip(scenery, "Where the level's houses, towers, temples, trees, rocks and crystals come from: the games' own, from their levels on your discs (by the level's look and kind: huts by a lagoon, temples in a temple town, leafy trees in a meadow, stumps in a bog, crystals in snow), or only the game the level is for.");
+        left.Children.Add(scenery);
+        bool yotdDisc = RandomLevelYearOfTheDragonDisc().Length > 0;
+        left.Children.Add(new TextBlock { Name = n + "SceneryNote", Text = SceneryChoiceNote + (yotdDisc ? "" : " " + NoYearOfTheDragonNote) + (s2 ? $" {spyro2!.Name}'s own keep its own textures." : ""), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
+        left.Children.Add(Label("Sky"));
+        var paintedSky = new RadioButton { Name = n + "PaintedSky", GroupName = n + "Sky", Content = "A sky painted to match" };
+        var gameSky = new RadioButton { Name = n + "GameSky", GroupName = n + "Sky", Content = "That level's sky", IsChecked = true };
+        // Spyro 2 and Year of the Dragon: the look's own sky (where the level has the memory for it), or the level keeps its own.
+        var ownSky = new RadioButton { Name = n + "OwnSky", GroupName = n + "Sky", Content = "Its own sky", IsVisible = hosted };
+        var skyRow = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 16 };
+        skyRow.Children.Add(gameSky); skyRow.Children.Add(ownSky); skyRow.Children.Add(paintedSky);
+        if (spyro2 != null)
+        {
+            ToolTip.SetTip(gameSky, $"The look brings its level's sky (a Spyro the Dragon level's turned into Spyro 2's sky layout, a Year of the Dragon level's as it is), where {spyro2.Name} has the memory for it.");
+            NotOnSpyro2Yet(paintedSky, "Not on Spyro 2 yet: Look › Sky gives the level another Spyro 2 level's sky.");
+        }
+        if (y3)
+        {
+            // Year of the Dragon: the look's own sky (any of the three games'), which its sub-areas share, or its own.
+            ToolTip.SetTip(gameSky, $"The look brings its level's sky (a Spyro the Dragon level's turned into Year of the Dragon's sky layout, a Spyro 2 level's as it is), where {hostName} has the memory for it; its sub-areas show it too.");
+            NotOnSpyro2Yet(paintedSky, $"Not in Year of the Dragon yet: {hostName} takes its look's sky or keeps its own, which its sub-areas share.");
+        }
+        left.Children.Add(skyRow);
+        // Spyro 2: a fly-in like Spyro the Dragon's (MainWindow.Spyro2FlyIn.cs), off unless chosen.
+        // Year of the Dragon too (MainWindow.YearOfTheDragonFlyIn.cs).
+        var flyIn = new CheckBox { Name = n + "FlyIn", Content = FlyInText, IsChecked = false, IsVisible = s2 || y3 };
+        ToolTip.SetTip(flyIn, y3 ? YotdFlyInTip : Spyro2FlyInTip);
+        if (spyro2 != null && Spyro2FlyIn.Refusal(spyro2) is { } noFlyIn) NotOnSpyro2Yet(flyIn, noFlyIn);
+        if (yotd != null && Spyro.Editor.Core.YearOfTheDragon.YearOfTheDragonFlyIn.Refusal(yotd.Level) is { } noYotdFlyIn) NotOnSpyro2Yet(flyIn, noYotdFlyIn);
+        left.Children.Add(flyIn);
+        left.Children.Add(Label("Music"));
+        // Both games' songs under a heading each (MainWindow.RandomLevelMusic.cs); a level of your own (the new level, a
+        // world's levels) plays the game's own songs only, so the list follows the place chosen below.
+        var music = new ComboBox { Name = n + "Music", HorizontalAlignment = HorizontalAlignment.Stretch };
+        ToolTip.SetTip(music, "The song the level plays. The look's own: one of the songs of the level it looks like, picked by the seed. Spyro 2's songs and the other games' are copied from their discs at Create BIN. You can change it later in Look › Music.");
+        void ShowMusic(bool ownLevel) => ShowRandomLevelMusic(music, LastRandomLevelMusicRowsForTesting = RandomLevelMusicRows(ownLevel, _currentLevel?.Key), ChosenRandomLevelMusic(music));
+        if (y3)
+        {
+            music.ItemsSource = new[] { $"Its own ({hostName}'s songs)" };
+            music.SelectedIndex = 0;
+            NotOnSpyro2Yet(music, $"Not in Year of the Dragon yet: {hostName} plays its own songs.");
+        }
+        else if (s2)
+        {
+            ShowRandomLevelMusic(music, LastRandomLevelMusicRowsForTesting = RandomLevelSpyro2MusicRows(spyro2!), null);
+            ToolTip.SetTip(music, "The song the level plays: its own, any of Spyro 2's, or one of Spyro the Dragon's (copied from its disc onto the end of the Spyro 2 disc at Create BIN). You can change it later in Look › Music.");
         }
         left.Children.Add(music);
 
         var right = new StackPanel { Spacing = 8, Width = 380 };
-        var map = new Image { Name = "RandomLevelMap", Width = 300, Height = 300, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
+        var map = new Image { Name = n + "Map", Width = 300, Height = 300, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
         RenderOptions.SetBitmapInterpolationMode(map, BitmapInterpolationMode.None);
         var mapFrame = new Border { Background = new SolidColorBrush(Color.FromRgb(24, 28, 40)), CornerRadius = new CornerRadius(6), Padding = new Thickness(8), Child = map };
-        var summary = new TextBlock { Name = "RandomLevelSummary", TextWrapping = TextWrapping.Wrap, MinHeight = 80, Text = "Making a level…" };
+        var summary = new TextBlock { Name = n + "Summary", TextWrapping = TextWrapping.Wrap, MinHeight = 80, Text = "Making a level…" };
         var busy = new ProgressBar { IsIndeterminate = true, Height = 4, IsVisible = false };
-        var nameBox = new TextBox { Name = "RandomLevelName", MaxLength = NewWorldDocument.MaxNameLength, Watermark = "LEVEL NAME" };
-        var seedBox = new TextBox { Name = "RandomLevelSeed", Text = rnd.NextInt64(1, 999_999_999).ToString() };
-        var generate = NewButton("New Seed"); generate.Name = "RandomLevelGenerate";
+        var nameBox = new TextBox { Name = n + "Name", MaxLength = NewWorldDocument.MaxNameLength, Watermark = "LEVEL NAME" };
+        var seedBox = new TextBox { Name = n + "Seed", Text = rnd.NextInt64(1, 999_999_999).ToString() };
+        var generate = NewButton("New Seed"); generate.Name = n + "Generate";
         ToolTip.SetTip(generate, "Roll a new seed and make another level with these choices.");
-        var again = NewButton("Rebuild"); again.Name = "RandomLevelRebuild";
+        var again = NewButton("Rebuild"); again.Name = n + "Rebuild";
         ToolTip.SetTip(again, "Make the level again from this seed with the choices on the left (and the name you typed).");
         right.Children.Add(mapFrame); right.Children.Add(busy); right.Children.Add(summary);
         right.Children.Add(Label("Name"));
@@ -267,45 +467,148 @@ public sealed partial class MainWindow
         seedRow.Children.Add(seedBox); seedRow.Children.Add(generate); seedRow.Children.Add(again);
         right.Children.Add(seedRow);
 
+        right.Children.Add(Label("Collectibles"));
+        ComboBox CountChoice(string key, string label, bool enabled, int max = 12)
+        {
+            var count = new ComboBox
+            {
+                Name = n + key,
+                ItemsSource = new[] { "Default" }.Concat(Enumerable.Range(0, max + 1).Select(value => value.ToString())).ToArray(),
+                SelectedIndex = 0,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                IsEnabled = enabled,
+            };
+            right.Children.Add(Label(label));
+            right.Children.Add(count);
+            return count;
+        }
+        var dragonCount = CountChoice("Dragons", "Dragon rescues", true, hosted ? 12 : 5);
+        ComboBox? orbCount = !s2 ? CountChoice("Orbs", "Orbs", true) : null;
+        ComboBox? eggCount = !y3 ? CountChoice("Eggs", "Year of the Dragon eggs", true) : null;
+        NumericUpDown? treasureCount = null;
+        if (!hosted)
+        {
+            right.Children.Add(Label("Treasure value"));
+            treasureCount = new NumericUpDown { Name = n + "Treasure", Minimum = 0, Maximum = 14000, Increment = 25, Value = null };
+            ToolTip.SetTip(treasureCount, "Leave blank to use the generated level\u0027s default treasure value.");
+            right.Children.Add(treasureCount);
+        }
+        right.Children.Add(Label("Loose gems from"));
+        var gemSource = GemSourceChoice(n + "GemsFrom", RandomGemSource.MatchObjects,
+            hosted || !string.IsNullOrEmpty(Spyro2DiscLocator.Find(_workspace)),
+            hosted || !string.IsNullOrEmpty(YearOfTheDragonDiscLocator.Find(_workspace)),
+            !hosted || File.Exists(ResolveUniversalSourceDisc()), sharedSequelCut: hosted);
+        right.Children.Add(gemSource);
+        bool materialSpyro1 = !hosted || File.Exists(ResolveUniversalSourceDisc());
+        bool materialSpyro2 = s2 || !string.IsNullOrEmpty(Spyro2DiscLocator.Find(_workspace));
+        bool materialYotd = y3 || !string.IsNullOrEmpty(YearOfTheDragonDiscLocator.Find(_workspace));
+        var objectMix = new ComboBox
+        {
+            Name = n + "ObjectMix", IsVisible = !y3, HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0,
+            ItemsSource = new ComboBoxItem[]
+            {
+                new() { Content = "Match the terrain look" },
+                new() { Content = s2 ? "Spyro 2" : "Spyro the Dragon" },
+                new() { Content = "Spyro the Dragon and Spyro 2", IsEnabled = materialSpyro1 && materialSpyro2 },
+                new() { Content = "All three games", IsEnabled = materialSpyro1 && materialSpyro2 && materialYotd },
+            },
+        };
+        right.Children.Add(new TextBlock { Text = "Enemies and objects from", FontWeight = FontWeight.SemiBold, IsVisible = !y3 });
+        right.Children.Add(objectMix);
+        static int? CountValue(ComboBox? count) => count?.SelectedIndex > 0 ? count.SelectedIndex - 1 : null;
+
         var columns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24 };
         columns.Children.Add(left);
         columns.Children.Add(right);
 
         var content = new StackPanel { Margin = new Thickness(20, 16, 20, 8), Spacing = 10 };
-        var heading = new TextBlock { Text = homeworld ? "Make a random homeworld" : "Make a random level", FontSize = 20, FontWeight = FontWeight.SemiBold };
+        var heading = new TextBlock { Text = hosted ? $"A random level in {hostName}'s place" : homeworld ? "Make a random homeworld" : "Make a random level", FontSize = 20, FontWeight = FontWeight.SemiBold };
         content.Children.Add(heading);
         content.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, MaxWidth = 780, HorizontalAlignment = HorizontalAlignment.Left, FontSize = 13,
-            Text = "A new level built and painted like the level you pick, and no two alike. Choose what you like or leave it to chance; New Seed makes another. Every jump, glide and climb is inside what Spyro can do."
+            Text = y3
+                ? $"{hostName}'s main area gets a whole new ground built like the level you pick, and keeps its textures, sky, sounds, sub-areas and objects: its gems, baskets, vases, eggs, creatures and people are placed afresh over the new ground (its gems still add up). Its faces take {hostName}'s own textures nearest in colour to the look's; Spyro can swim in its water where {hostName} has swimming water of its own. Choose what you like or leave it to chance; New Seed makes another."
+                : s2
+                ? $"{spyro2!.Name} gets a whole new ground built like the level you pick, and keeps its sounds and objects. Its faces take the look's own textures (brought in where the level has room, else its own nearest in colour); Spyro can swim in its water where Spyro 2 has swimming water in this level. Choose what you like or leave it to chance; New Seed makes another."
+                : "A new level built and painted like the level you pick, and no two alike. Choose what you like or leave it to chance; New Seed makes another. Every jump, glide and climb is inside what Spyro can do."
         });
         content.Children.Add(columns);
         // The place, the objects and the buttons stay at the foot of the window: the choices above scroll when the
         // window is taller than the screen.
         var footer = new StackPanel { Margin = new Thickness(20, 6, 20, 16), Spacing = 8 };
-        var place = new ComboBox { Name = "RandomLevelPlace", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = places.Select(p => p.Label).ToArray(), SelectedIndex = 0 };
+        var place = new ComboBox { Name = n + "Place", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = places.Select(p => p.Label).ToArray(), SelectedIndex = 0 };
         footer.Children.Add(new TextBlock { Text = "Put it", FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
         footer.Children.Add(place);
-        var fill = new CheckBox { Name = "RandomLevelFillIn", Content = "Then fill it with objects for me: enemies, chests, gems, dragons and the way out (Objects › Random objects does it again another way)", IsChecked = false };
+        // Spyro 2: the level's objects stand where they still can and move onto the new ground, or all go.
+        var objects = new ComboBox
+        {
+            Name = n + "Objects", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0, IsVisible = hosted,
+            ItemsSource = y3 ? YotdObjectsChoices
+                : new[] { "Keep its objects: those off the new ground move onto it (its gems still add up)", "Take all its objects out (its gems then no longer add up)" },
+        };
+        footer.Children.Add(new TextBlock { Text = "Its objects", FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, IsVisible = hosted });
+        footer.Children.Add(objects);
+        if (y3) footer.Children.Add(new TextBlock { Name = n + "ObjectsNote", Text = YotdObjectsNote, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
+        var fill = new CheckBox
+        {
+            Name = n + "FillIn", IsChecked = y3, IsVisible = !y3,
+            Content = s2
+                ? "Then fill it with random objects: its own gems, vases, baskets, animals and enemies placed afresh the way Spyro 2's levels place them (in a Spyro the Dragon look, both games' objects; Objects › Random Objects does it again another way)"
+                : "Then fill it with objects for me: enemies, chests, gems, dragons and the way out (in a Spyro 2 look, both games' objects; Objects › Random objects does it again another way)",
+        };
         footer.Children.Add(fill);
+        void EnableCollectibles()
+        {
+            bool canFill = y3 || fill.IsEnabled && fill.IsChecked == true;
+            dragonCount.IsEnabled = canFill;
+            if (orbCount != null) orbCount.IsEnabled = canFill;
+            if (eggCount != null) eggCount.IsEnabled = canFill;
+            if (treasureCount != null) treasureCount.IsEnabled = canFill;
+            gemSource.IsEnabled = objectMix.IsEnabled = canFill;
+        }
+        fill.IsCheckedChanged += (_, _) => EnableCollectibles();
+        EnableCollectibles();
+        // Random objects arranges the level's own objects: none are left to arrange when they all go.
+        objects.SelectionChanged += (_, _) =>
+        {
+            bool none = !y3 && objects.SelectedIndex == 1;
+            if (none) fill.IsChecked = false;
+            fill.IsEnabled = !none;
+            EnableCollectibles();
+            ToolTip.SetTip(fill, none ? "Random objects places the level's own objects afresh: with all of them taken out there are none to place." : null);
+            ToolTip.SetShowOnDisabled(fill, true);
+        };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
         Button cancel = NewButton("Cancel"), make = NewButton("Make Level");
-        cancel.Name = "RandomLevelCancel"; make.Name = "RandomLevelMake";
+        cancel.Name = n + "Cancel"; make.Name = n + "Make";
         StyleModernPrimaryButton(make, ModernBlue, 132);
         actions.Children.Add(cancel); actions.Children.Add(make); footer.Children.Add(actions);
         var body = new DockPanel();
         var footerFrame = new Border { BorderBrush = new SolidColorBrush(Color.FromArgb(40, 0, 0, 0)), BorderThickness = new Thickness(0, 1, 0, 0), Child = footer };
         DockPanel.SetDock(footerFrame, Dock.Bottom);
         body.Children.Add(footerFrame);
-        body.Children.Add(new ScrollViewer { Name = "RandomLevelScroll", Content = content, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        body.Children.Add(new ScrollViewer { Name = n + "Scroll", Content = content, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         var dialog = new Window
         {
-            Name = "RandomLevelDialog", Title = "Random Level", Width = 840, SizeToContent = SizeToContent.Height, CanResize = true, MinHeight = 360,
+            Name = n + "Dialog", Title = y3 ? "Year of the Dragon: Random Level Here" : s2 ? "Spyro 2: Random Level Here" : "Random Level", Width = 840, SizeToContent = SizeToContent.Height, CanResize = true, MinHeight = 360,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = body
         };
         // No taller than the free part of the screen (the Dock stays clear of Make Level).
         if (ScreenFit.MaxHeightOver(this) is { } tallest) dialog.MaxHeight = tallest;
 
+        // Swimming where the place can have it: not the new level slot, nor a flight level's place (Spyro the Dragon).
+        void ShowSwimming()
+        {
+            if (hosted) return;
+            string? why = place.SelectedIndex >= 0 && place.SelectedIndex < places.Count ? RandomLevelNoSwimming(places[place.SelectedIndex].Place) : null;
+            bool could = swimming.IsEnabled;
+            swimming.IsEnabled = why == null;
+            ToolTip.SetTip(swimming, why ?? swimTip);
+            ToolTip.SetShowOnDisabled(swimming, true);
+            if (why != null) swimming.IsChecked = false;
+            else if (!could) swimming.IsChecked = true;
+        }
         // A homeworld goes where the game keeps its doorway code: the places that are homeworlds.
         IReadOnlyList<string> Doorways() => what.SelectedIndex == 1 && place.SelectedIndex >= 0 && place.SelectedIndex < places.Count
             ? RandomHomeworldDoorways(places[place.SelectedIndex].Place, places[place.SelectedIndex].World) : [];
@@ -336,18 +639,23 @@ public sealed partial class MainWindow
             string? name = (nameBox.Text ?? "").Trim().ToUpperInvariant();
             return new RandomLevelOptions
             {
-                Seed = seed, Style = RandomLevelKinds[Math.Max(0, kind.SelectedIndex)].Style, Size = (LevelSize)Math.Max(0, size.SelectedIndex),
+                Seed = seed, Style = RandomLevelKinds[Math.Max(0, kind.SelectedIndex)].Style, Kinds = RandomLevelKinds[Math.Max(0, kind.SelectedIndex)].Games,
+                Size = (LevelSize)Math.Max(0, size.SelectedIndex),
                 Layout = RandomLevelLayouts[Math.Clamp(layout.SelectedIndex, 0, RandomLevelLayouts.Length - 1)].Layout,
-                Theme = look.SelectedIndex > 0 ? LevelThemes.All[look.SelectedIndex - 1].Key : null,
+                Theme = lookChoices[Math.Clamp(look.SelectedIndex, 0, lookChoices.Count - 1)].Theme,
+                Looks = lookChoices[Math.Clamp(look.SelectedIndex, 0, lookChoices.Count - 1)].Games,
                 Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3), Doorways = Doorways().Count,
-                Caves = caves.IsChecked, ChargePaths = charge.IsChecked, Glides = glides.IsChecked, Hazards = hazards.IsChecked,
+                Caves = caves.IsChecked, ChargePaths = charge.IsChecked, SuperchargeTracks = tracks.IsEnabled ? tracks.IsChecked : false, Glides = glides.IsChecked, Hazards = hazards.IsChecked,
                 Bridges = bridges.IsChecked, Secrets = secrets.IsChecked, Rivers = rivers.IsChecked, Houses = houses.IsChecked, Walls = walls.IsChecked, Cuts = cuts.IsChecked,
                 Liquid = RandomLevelLiquids[Math.Clamp(liquid.SelectedIndex, 0, RandomLevelLiquids.Length - 1)].Liquid,
-                Textures = painted.IsChecked == true ? LevelTextureMode.GeneratedPictures : LevelTextureMode.GameTextures,
-                Pictures = new Dictionary<SurfaceRole, string>(pictures), PaintedSky = paintedSky.IsChecked == true,
-                Music = music.SelectedIndex > 0 && music.SelectedIndex - 1 < musicChoices.Count ? musicChoices[music.SelectedIndex - 1].TrackId : null,
+                Swimming = swimming.IsEnabled ? swimming.IsChecked : false,
+                Textures = painted.IsChecked == true && !hosted ? LevelTextureMode.GeneratedPictures : LevelTextureMode.GameTextures,
+                Pictures = new Dictionary<SurfaceRole, string>(hosted ? [] : pictures), PaintedSky = paintedSky.IsChecked == true && !hosted,
+                Music = hosted ? null : ChosenRandomLevelMusic(music)?.Track,
                 Name = string.IsNullOrEmpty(name) ? null : name,
                 SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
+                TextureMix = RandomLevelTextureMixes[Math.Clamp(textureMix.SelectedIndex, 0, RandomLevelTextureMixes.Length - 1)].Mix,
+                Paths = RandomLevelPathChoices[Math.Clamp(paths.SelectedIndex, 0, RandomLevelPathChoices.Length - 1)].Paths,
             };
         }
         async Task Preview(bool keepName)
@@ -362,11 +670,21 @@ public sealed partial class MainWindow
                 var lookSource = RandomLevelLookSource();
                 // The games' own trees and rocks (read from the discs the first time); Spyro 2's need carrier slots for
                 // their pictures, in the folder the level will have, so the preview can be the level itself.
-                var library = await RandomLevelSceneryAsync(new Progress<string>(_ => { if (!cancelSource.IsCancellationRequested) summary.Text = "Reading the games' own trees and rocks from your discs (only the first time)…"; }));
+                var library = await RandomLevelSceneryAsync(new Progress<string>(_ => { if (!cancelSource.IsCancellationRequested) summary.Text = "Reading the games' own buildings, trees and rocks from your discs (only the first time)…"; }));
                 if (cancelSource.IsCancellationRequested) return;
-                var carriers = NeedsSpyro2Pictures(options, library) ? await RandomLevelCarriersAsync(RandomLevelPictureFolder(options.Seed)) : null;
+                // Spyro 2's looks, measured from the Spyro 2 disc the first time; their pictures ride in carrier slots too.
+                var looks = UsesCrossGameLooks(options)
+                    ? await RandomLevelLooksAsync(new Progress<string>(m => { if (!cancelSource.IsCancellationRequested) summary.Text = m + " (from your disc, only the first time)"; }))
+                    : null;
                 if (cancelSource.IsCancellationRequested) return;
-                var result = await Task.Run(() => RandomLevelGenerator.Generate(options with { Textures = LevelTextureMode.GameTextures, Pictures = new Dictionary<SurfaceRole, string>() }, catalog, carriers, token: cancelSource.Token, source: lookSource, scenery: library), cancelSource.Token);
+                // Spyro 2: the new ground as Create › Random Level Here makes it (its pictures are brought in by the compiler).
+                var carriers = !hosted && (NeedsSpyro2Pictures(options, library) || looks is { Spyro2.Count: > 0 }) ? await RandomLevelCarriersAsync(RandomLevelPictureFolder(options.Seed)) : null;
+                if (cancelSource.IsCancellationRequested) return;
+                var result = await Task.Run(() => spyro2 != null
+                    ? RandomLevelGenerator.Generate(Spyro2GroundOptions(options, spyro2, grounds).Options, catalog, compile: false, token: cancelSource.Token, source: lookSource, scenery: library, looks: looks)
+                    : yotd != null
+                    ? RandomLevelGenerator.Generate(YotdGroundOptions(options, yotd.Level, grounds).Options, catalog, compile: false, token: cancelSource.Token, source: lookSource, scenery: library, looks: looks)
+                    : RandomLevelGenerator.Generate(options with { Textures = LevelTextureMode.GameTextures, Pictures = new Dictionary<SurfaceRole, string>() }, catalog, carriers, token: cancelSource.Token, source: lookSource, scenery: library, looks: looks), cancelSource.Token);
                 if (cancelSource.IsCancellationRequested) return;
                 preview = result; previewOptions = options;
                 map.Source = MapBitmap(result);
@@ -379,11 +697,16 @@ public sealed partial class MainWindow
             finally { if (running == cancelSource) { busy.IsVisible = false; make.IsEnabled = what.SelectedIndex != 1 || places.Count > 0; } }
         }
         bool OwnLevel() => place.SelectedIndex >= 0 && place.SelectedIndex < places.Count && places[place.SelectedIndex].Place is RandomLevelPlace.NewLevel or RandomLevelPlace.World;
-        ShowMusic(OwnLevel());
-        what.SelectionChanged += async (_, _) => { ShowPlaces(); ShowMusic(OwnLevel()); await Preview(true); };
+        if (!hosted) ShowMusic(OwnLevel());
+        ShowSwimming();
+        what.SelectionChanged += async (_, _) => { ShowPlaces(); ShowSwimming(); if (!hosted) ShowMusic(OwnLevel()); await Preview(true); };
         place.SelectionChanged += async (_, _) =>
         {
-            ShowMusic(OwnLevel());
+            if (!hosted) ShowMusic(OwnLevel());
+            bool swam = swimming.IsChecked != false;
+            ShowSwimming();
+            // Swimming taken away by the place (or given back): the level is made again.
+            if (swam != (swimming.IsChecked != false) && what.SelectedIndex != 1) { await Preview(true); return; }
             if (what.SelectedIndex != 1) return;
             ShowDoorways();
             // Another homeworld, another number of doorways: the level is laid out again for them.
@@ -408,14 +731,29 @@ public sealed partial class MainWindow
         var final = Read();
         // The preview was made with the game's textures; it is the level itself when nothing but the name changed.
         bool same = previewOptions is { } p && preview != null && final.Textures == LevelTextureMode.GameTextures && final.Pictures.Count == 0 &&
-            p.Seed == final.Seed && p.Style == final.Style && p.Layout == final.Layout && p.Size == final.Size && p.Theme == final.Theme && p.Caves == final.Caves &&
-            p.ChargePaths == final.ChargePaths && p.Glides == final.Glides && p.Hazards == final.Hazards && p.Bridges == final.Bridges &&
+            p.Seed == final.Seed && p.Style == final.Style && p.Kinds == final.Kinds && p.Layout == final.Layout && p.Size == final.Size && p.Theme == final.Theme && p.Caves == final.Caves &&
+            p.ChargePaths == final.ChargePaths && p.SuperchargeTracks == final.SuperchargeTracks && p.Glides == final.Glides && p.Hazards == final.Hazards && p.Bridges == final.Bridges &&
             p.Secrets == final.Secrets && p.Rivers == final.Rivers && p.Houses == final.Houses && p.Walls == final.Walls && p.Cuts == final.Cuts && p.Liquid == final.Liquid &&
-            p.PaintedSky == final.PaintedSky && p.Difficulty == final.Difficulty && p.Doorways == final.Doorways && p.Music == final.Music &&
-            p.SceneryFrom == final.SceneryFrom;
+            p.PaintedSky == final.PaintedSky && p.Difficulty == final.Difficulty && p.Doorways == final.Doorways && p.Music == final.Music && p.Swimming == final.Swimming &&
+            p.SceneryFrom == final.SceneryFrom && p.Looks == final.Looks && p.TextureMix == final.TextureMix && p.Paths == final.Paths;
         if (same && final.Name is { } typed && NewWorldDocument.IsValidName(typed) && typed.All(c => !char.IsDigit(c)) && typed != preview!.Scene.Name)
             preview = preview with { Scene = preview.Scene with { Name = typed } };
-        return (new RandomLevelChoice(final, chosen.Place, chosen.World, fill.IsChecked == true), same ? preview : null);
+        return (new RandomLevelChoice(final, chosen.Place, chosen.World, fill.IsChecked == true)
+        {
+            Spyro2Objects = objects.SelectedIndex == 1 ? Spyro2ObjectsOnNewGround.ClearAll : Spyro2ObjectsOnNewGround.KeepStanding,
+            Spyro2OwnSky = ownSky.IsChecked == true,
+            Spyro2Song = s2 ? ChosenRandomLevelMusic(music)?.Spyro2Song : null,
+            Spyro1Song = s2 ? ChosenRandomLevelMusic(music)?.Track : null,
+            YotdAllGames = y3 && objects.SelectedIndex == 1,
+            FlyIn = (s2 || y3) && flyIn.IsEnabled && flyIn.IsChecked == true,
+            Treasure = treasureCount?.IsEnabled == true && treasureCount.Value is { } treasure ? (int)treasure : null,
+            MixObjects = objectMix.IsEnabled && !y3 && objectMix.SelectedIndex > 0 ? objectMix.SelectedIndex >= 2 : null,
+            MixYotdObjects = objectMix.IsEnabled && !y3 && objectMix.SelectedIndex == 3,
+            GemSource = gemSource.IsEnabled ? (RandomGemSource)Math.Max(0, gemSource.SelectedIndex) : RandomGemSource.MatchObjects,
+            Dragons = dragonCount.IsEnabled ? CountValue(dragonCount) : null,
+            Orbs = orbCount?.IsEnabled == true ? CountValue(orbCount) : null,
+            Eggs = eggCount?.IsEnabled == true ? CountValue(eggCount) : null,
+        }, same ? preview : null);
     }
 
     /// <summary>Reads a look's level from the project's level cache (the untouched original terrain), so the generator
@@ -512,8 +850,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Makes the chosen level (pictures written into the project, textures checked against the built level's
-    /// texture memory with fewer textures when they do not fit) and puts it where it was asked.</summary>
-    private async Task MakeRandomLevelAsync(RandomLevelChoice choice, RandomLevelResult? preview)
+    /// texture memory with fewer textures when they do not fit) and puts it where it was asked. Returns the level made
+    /// (null: it stopped, the status line says why). <paramref name="quiet"/>: no window afterwards (Create › Random
+    /// Game… makes level after level).</summary>
+    private async Task<RandomLevelResult?> MakeRandomLevelAsync(RandomLevelChoice choice, RandomLevelResult? preview, bool quiet = false)
     {
         string root = _workspace.RootPath;
         var options = choice.Options;
@@ -525,7 +865,7 @@ public sealed partial class MainWindow
             if (doorways == 0)
             {
                 _statusText.Text = "A generated homeworld goes in the place of one of the game's homeworlds or in the homeworld of a world of your own: open a homeworld (or your world's homeworld) and choose Random Homeworld again.";
-                return;
+                return null;
             }
             if (doorways != options.Doorways) { options = options with { Doorways = doorways }; preview = null; }
         }
@@ -534,14 +874,14 @@ public sealed partial class MainWindow
         {
             _statusText.Text = "Making the random level…";
             string folder = RandomLevelPictureFolder(options.Seed);
-            var library = await RandomLevelSceneryAsync(new Progress<string>(_ => _statusText.Text = "Reading the games' own trees and rocks from your discs (only the first time)…"));
+            var library = await RandomLevelSceneryAsync(new Progress<string>(_ => _statusText.Text = "Reading the games' own buildings, trees and rocks from your discs (only the first time)…"));
             bool needPictures = options.Textures == LevelTextureMode.GeneratedPictures || options.Pictures.Count > 0;
             PictureCarriers? carriers = null;
             string disc = ResolveUniversalSourceDisc();
             if (needPictures)
             {
                 if (string.IsNullOrEmpty(disc) || !File.Exists(disc))
-                { _statusText.Text = "Pictures need your original Spyro the Dragon disc (Open Game…). Choose the game's own textures, or open the disc first."; return; }
+                { _statusText.Text = "Pictures need your original Spyro the Dragon disc (Open Game…). Choose the game's own textures, or open the disc first."; return null; }
                 Directory.CreateDirectory(folder);
                 // The user's pictures, read with the app's image support and written into the project at the game's size.
                 var own = new Dictionary<SurfaceRole, string>();
@@ -556,15 +896,19 @@ public sealed partial class MainWindow
                 _statusText.Text = "Finding the game's texture slots that can carry pictures (the first time takes a moment)…";
                 carriers = await RandomLevelCarriersAsync(folder);
             }
-            else if (NeedsSpyro2Pictures(options, library) && await RandomLevelCarriersAsync(folder) is { } slots)
+            var looks = UsesCrossGameLooks(options)
+                ? await RandomLevelLooksAsync(new Progress<string>(m => _statusText.Text = m + " (from your disc, only the first time)"))
+                : null;
+            if (carriers == null && (NeedsSpyro2Pictures(options, library) || looks is { Spyro2.Count: > 0 }) && await RandomLevelCarriersAsync(folder) is { } slots)
             {
-                // Spyro 2's trees ride in the game's carrier slots, with their pictures in the level's folder.
+                // Spyro 2's trees and a Spyro 2 look's textures ride in the game's carrier slots, with their pictures in
+                // the level's folder.
                 Directory.CreateDirectory(folder);
                 carriers = slots;
             }
             string? replaced = choice.Place == RandomLevelPlace.OpenLevel ? _freshSceneDocument?.TargetBinding?.LevelKey ?? slot?.Key : null;
             var lookSource = RandomLevelLookSource();
-            RandomLevelResult result = preview ?? await Task.Run(() => RandomLevelGenerator.Generate(options, _retailCatalog, carriers, source: lookSource, scenery: library));
+            RandomLevelResult result = preview ?? await Task.Run(() => RandomLevelGenerator.Generate(options, _retailCatalog, carriers, source: lookSource, scenery: library, looks: looks));
             // Fewer textures when they do not fit the built level's texture memory.
             if (!string.IsNullOrEmpty(disc) && File.Exists(disc))
             {
@@ -574,9 +918,9 @@ public sealed partial class MainWindow
                     string? problem = await RandomLevelTextureCheck.CheckAsync(disc, _retailCatalog, result.Materials, replaced);
                     if (problem == null) break;
                     budget = Math.Min(budget, result.Materials.Count) - 3;
-                    if (budget < 5) { _statusText.Text = "The level's textures do not fit the game's texture memory: " + problem; return; }
+                    if (budget < 5) { _statusText.Text = "The level's textures do not fit the game's texture memory: " + problem; return null; }
                     int b = budget;
-                    result = await Task.Run(() => RandomLevelGenerator.Generate(options, _retailCatalog, carriers, b, source: lookSource, scenery: library));
+                    result = await Task.Run(() => RandomLevelGenerator.Generate(options, _retailCatalog, carriers, b, source: lookSource, scenery: library, looks: looks));
                 }
             }
             foreach (var p in result.Pictures)
@@ -584,24 +928,24 @@ public sealed partial class MainWindow
                 if (Path.GetDirectoryName(p.Path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
                 await TerrainTexturePngWriter.WriteRgbaAsync(p.Path, 64, 64, p.Pixels);
             }
-            if (_workspace.RootPath != root) return;
+            if (_workspace.RootPath != root) return null;
             LastRandomLevelForTesting = result;
-            LastRandomLevelInputsForTesting = (library, carriers);
+            LastRandomLevelInputsForTesting = (library, carriers, looks);
             var scene = result.Scene;
             string where, doors = "";
             switch (choice.Place)
             {
                 case RandomLevelPlace.OpenLevel:
                 {
-                    if (slot == null || _currentLevel != slot) return;
+                    if (slot == null || _currentLevel != slot) return null;
                     var binding = await StartBlankBindingAsync(slot);
                     string slotName = _retailCatalog.FindByKey(binding?.LevelKey ?? "")?.DisplayName ?? slot.DisplayName;
                     var blank = await StartBlankConfirmedAsync(slot, starter: false);
-                    if (blank == null) return;
+                    if (blank == null) return null;
                     if (blank.Ledger.Entries.Count > 0 && await FreeRetiredSaveRowsConfirmedAsync() > 0) blank = CaptureFreshScene();
                     (var placed, doors) = WithHomeworldDoorways(Placed(blank, scene), result);
                     ApplyFreshScene(placed);
-                    if (!await SaveFreshSceneAsync()) return;
+                    if (!await SaveFreshSceneAsync()) return null;
                     where = $"in {slotName}{(slotName.EndsWith('s') ? "'" : "'s")} place (☰ › Restore Before Clear… brings {slotName} back)";
                     break;
                 }
@@ -614,7 +958,7 @@ public sealed partial class MainWindow
                         File.Copy(existing, Path.Combine(backups, $"created-level-{DateTime.Now:yyyyMMdd-HHmmss}.scene.json"), overwrite: false);
                     }
                     ApplyFreshScene(scene with { TargetBinding = null, WorldLevelId = null });
-                    if (!await SaveFreshSceneAsync()) return;
+                    if (!await SaveFreshSceneAsync()) return null;
                     where = "as the project's new level (Create BIN starts New Game in it)";
                     break;
                 }
@@ -642,37 +986,73 @@ public sealed partial class MainWindow
             }
             ApplyEditorExperienceForCurrentLevel(_modernTerrainWorkspaceTab);
             // Objects › Random objects starts on the level this one was made in the style of.
-            RefreshRandomObjectsCard(result.Report.Theme, options.Difficulty);
+            // (A look of Year of the Dragon, or a mix with one, starts on all three games' objects.)
+            bool yotdLook = result.Report.LookGame == SceneryGame.YearOfTheDragon || RandomLevelLooks.IsMixKey(result.Report.Theme) && RandomLevelLooks.NeedsYotd(result.Report.Theme, null);
+            RefreshRandomObjectsCard(result.Report.ObjectsLevel, options.Difficulty, result.Report.LookGame == SceneryGame.Spyro2 || RandomLevelLooks.IsMixKey(result.Report.Theme), yotdLook);
             string filled = "";
             if (choice.FillIn)
             {
                 // The way out, dragons, enemies, chests and gems, placed at random in that level's manner
                 // (Objects › Random objects places them again another way).
                 _startBlankBusy = false;
-                if (ReadRandomObjectsChoice() is { } objects) await RandomizeObjectsAsync(objects with { LevelKey = result.Report.Theme, EnemyLevelKey = result.Report.Theme, EnemyClass = 0 });
+                // A level in a look of Spyro 2 (or a mix of both games) is filled with both games' objects.
+                bool both = result.Report.LookGame == SceneryGame.Spyro2 || RandomLevelLooks.IsMixKey(result.Report.Theme);
+                if (ReadRandomObjectsChoice() is { } objects)
+                    await RandomizeObjectsAsync(objects with
+                    {
+                        LevelKey = result.Report.ObjectsLevel, EnemyLevelKey = result.Report.ObjectsLevel, EnemyClass = 0,
+                        BothGames = choice.MixObjects ?? (objects.BothGames || both || yotdLook),
+                        Yotd = choice.MixObjects.HasValue ? choice.MixYotdObjects : objects.Yotd || yotdLook, Seed = options.Seed,
+                        Treasure = choice.Treasure ?? objects.Treasure, DragonCount = choice.Dragons, GemSource = choice.GemSource,
+                        Dragons = choice.Dragons is { } dragons ? dragons != 0 : objects.Dragons,
+                        Orbs = choice.Orbs ?? objects.Orbs, YotdEggs = choice.Eggs ?? objects.YotdEggs,
+                        Enemies = choice.Treasure is { } wanted && objects.Enemies > 0 ? RandomObjectsEnemies(options.Difficulty, wanted) : objects.Enemies,
+                    });
                 filled = " " + (_statusText.Text ?? "");
                 _startBlankBusy = true;
                 if (_freshSceneDocument != null) await SaveFreshSceneAsync();
             }
             if (doors.Length > 0) { _doorwaysSignature = ""; RefreshDoorwaysCard(); }
-            _statusText.Text = $"{scene.Name} is made {where}. " + (doors.Length > 0 ? doors + " " : "") + (choice.FillIn ? "" : "Objects › Random objects fills it for you, or add objects and enemies with Add Object; then Create BIN.") + filled;
-            if (RandomLevelChoiceForTesting == null)
+            _statusText.Text = $"{scene.Name} is made {where}. " + (doors.Length > 0 ? doors + " " : "") + (choice.FillIn ? "" : "Objects › Random objects fills it for you, or add objects and enemies with Add Object; then Create BIN.") + filled +
+                (quiet || choice.Place is not (RandomLevelPlace.OpenLevel) ? "" : ProjectLogicWarning());
+            if (RandomLevelChoiceForTesting == null && !quiet)
                 await ShowRandomLevelReadyAsync(scene.Name, result.Report.Summary + (doors.Length > 0 ? "\n" + doors + " Links › Doorways moves, turns and reshapes them; their frames are ordinary tiles you can repaint." : ""), where, choice.FillIn,
                     doors.Length > 0 ? null : choice.Place switch { RandomLevelPlace.NewLevel => 65, RandomLevelPlace.World => choice.WorldLevelId, _ => _currentLevel?.LevelId });
+            return result;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException)
-        { _statusText.Text = "The random level could not be made: " + e.Message; }
+        { _statusText.Text = "The random level could not be made: " + e.Message; return null; }
         finally { _startBlankBusy = false; RefreshCurrentLevelDetails(); }
     }
 
-    /// <summary>The generated level in an emptied level's place: its own faces, start, sky, music, name and gem places, the
-    /// emptied level's save rows and binding kept.</summary>
+    /// <summary>The generated level in an emptied level's place: its own faces (and the faces Spyro feels but does not see:
+    /// a swum sea's deep floor and outer wall), start, sky, music, name, gem places and swimming, the emptied level's save
+    /// rows and binding kept.</summary>
     private static SceneDocument Placed(SceneDocument blank, SceneDocument level) => blank with
     {
         Name = level.Name, Surfaces = level.Surfaces, Spawn = level.Spawn, Heading = level.Heading, SkyColor = level.SkyColor,
         SkySourceWadEntry = level.SkySourceWadEntry, CustomSky = level.CustomSky, SkyBelow = level.SkyBelow, Ways = level.Ways, Design = level.Design, MusicTrack = level.MusicTrack, GemSpots = level.GemSpots,
-        FarMeshes = null, CollisionFaces = null, Portals = null,
+        FarMeshes = null, CollisionFaces = level.CollisionFaces, Portals = null, Swimming = level.Swimming,
     };
+
+    /// <summary>Why a random level made in this place cannot swim (null: it can): Spyro the Dragon's swimming goes in a
+    /// level that takes one of the game's ground levels' places or a level of your new world.</summary>
+    private string? RandomLevelNoSwimming(RandomLevelPlace place)
+    {
+        switch (place)
+        {
+            case RandomLevelPlace.NewLevel:
+                return "Swimming can't be used when the level goes into your project's New Level. To use it, change \"Put it\" at the bottom of this window to \"In place of …\" (the level you have open) or to one of your own world's levels.";
+            case RandomLevelPlace.OpenLevel:
+                int id = _freshSceneDocument?.TargetBinding?.LevelId ?? _currentLevel?.LevelId ?? 0;
+                return id is >= 10 and <= 64 && id % 10 == 5 ? "Swimming can't be used in place of a flight level, because Spyro flies the whole time there. Open one of the game's ordinary levels first." : null;
+            default: return null;
+        }
+    }
+
+    /// <summary>Why a Spyro 2 level's new ground can't swim: its swimming moves come with levels made with swimming water.</summary>
+    internal static string Spyro2NoSwimming(string level) =>
+        $"Spyro can't swim in {level}. In Spyro 2, Spyro can only swim in levels that already have swimming water: Idol Springs, Aquaria Towers, Sunny Beach and Mystic Marsh (his swimming moves are stored with those levels). Open one of those to make a level with swimming.";
 
     /// <summary>A picture shrunk (box average) to the game's 64 x 64 texture size.</summary>
     private static Rgba32[] Resize64(Spyro.Editor.Core.Sky.SkyImage image)

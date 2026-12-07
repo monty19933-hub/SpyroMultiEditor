@@ -10,8 +10,29 @@ public sealed record ThemeTexture(string Level, int Id, byte Shade = 128)
     /// <summary>A shade per channel (lava's orange) instead of <see cref="Shade"/>.</summary>
     public ColorRgba? Tint { get; init; }
     /// <summary>The colours the original level itself paints this texture with, darkest to lightest, when measured
-    /// (<see cref="LevelDnaTable"/>); the generator's faces take their colours from it.</summary>
-    public IReadOnlyList<ColorRgba>? Ramp => Tint == null ? LevelDna.Ramp(Level, Id) : null;
+    /// (<see cref="LevelDnaTable"/>, or for a Spyro 2 level's texture <see cref="Measured"/>); the generator's faces take
+    /// their colours from it.</summary>
+    public IReadOnlyList<ColorRgba>? Ramp => Tint == null ? Measured ?? LevelDna.Ramp(Level, Id) : null;
+    /// <summary>The texture's own colour (what it looks like far away), when measured.</summary>
+    public ColorRgba? Average => MeasuredAverage ?? LevelDna.Average(Level, Id);
+
+    /// <summary>A Spyro 2 level's texture (<see cref="Spyro2Looks"/>): its picture, a 64 x 64 PNG the editor made from the
+    /// user's disc (null: a Spyro the Dragon texture, which a built level names by WAD entry and number). A Spyro the
+    /// Dragon level carries the picture in a spare texture slot; a Spyro 2 level takes it in as a texture of its own (or,
+    /// in the level the texture comes from, uses it as it is).</summary>
+    public string? Picture { get; init; }
+    /// <summary>The Spyro 2 level's data entry (with <see cref="Picture"/>).</summary>
+    public int Entry { get; init; }
+    /// <summary>The Spyro 2 level's own vertex colours for the texture, darkest to lightest, and its picture's average.</summary>
+    public IReadOnlyList<ColorRgba>? Measured { get; init; }
+    public ColorRgba? MeasuredAverage { get; init; }
+    /// <summary>The Spyro the Dragon texture that stands in for a <see cref="Picture"/> a level cannot carry (no spare slot
+    /// left, no Spyro the Dragon disc for the slots): the texture nearest in colour that does the same job.</summary>
+    public ThemeTexture? Instead { get; init; }
+    /// <summary>The liquid a Spyro 2 or Year of the Dragon level's texture is by that level's own ground (water, lava, ooze:
+    /// <see cref="TextureNature.MeasuredLiquid(Spyro2LookTexture)"/>; null: not a liquid, or a Spyro the Dragon texture,
+    /// which <see cref="TextureNature"/> reviews by key).</summary>
+    public SurfaceRole? Liquid { get; init; }
 }
 
 /// <summary>What was measured from the original levels (<see cref="LevelDnaTable"/>), by level key and texture id.</summary>
@@ -65,6 +86,35 @@ public sealed record LevelTheme(string Key, string Name, IReadOnlyDictionary<Sur
     public bool Peaks { get; init; }
     /// <summary>Distant hills painted round the horizon (their colour; null: none).</summary>
     public ColorRgba? SkyHills { get; init; } = new(88, 120, 104);
+
+    /// <summary>The game the look comes from (a mix of both: the game of its floors).</summary>
+    public SceneryGame Game { get; init; } = SceneryGame.SpyroTheDragon;
+    /// <summary>How the look is named in sentences ("Artisans", "Spyro 2's Glimmer", "Glimmer with Stone Hill's rock").</summary>
+    public string Title { get => _title ?? Name; init => _title = value; }
+    private readonly string? _title;
+    /// <summary>The Spyro the Dragon look a look of Spyro 2 (or a mix) goes with, the one nearest it in kind and colour:
+    /// its made trees, music, doorway shapes and the kind of trees and rocks it takes, and the level whose objects Random
+    /// objects starts on (null: the look is one of Spyro the Dragon's own).</summary>
+    public string? Partner { get; init; }
+    /// <summary>The look's own sky as a Spyro the Dragon level keeps one (a Spyro 2 level's sky turned into the game's sky
+    /// format) and its background colour; null: <see cref="SkyLevel"/>'s sky.</summary>
+    public byte[]? Sky { get; init; }
+    public ColorRgba? SkyBackground { get; init; }
+    /// <summary>A Spyro 2 look's level (its name): on the Spyro 2 tab the level takes that level's sky.</summary>
+    public string? Spyro2Level { get; init; }
+    /// <summary>A Year of the Dragon look's level (its name).</summary>
+    public string? YotdLevel { get; init; }
+    /// <summary>A Year of the Dragon look's own sky as that game keeps it (a file in the project's editor-cache, in Spyro 2's
+    /// sky layout): a Spyro 2 level made in the look takes it (null: none).</summary>
+    public string? NativeSky { get; init; }
+    /// <summary>The Spyro the Dragon look whose key settles what depends on a level of Spyro the Dragon (its scenery kinds,
+    /// doorways, Random objects' level type).</summary>
+    public string Spyro1Key => Partner ?? Key;
+    /// <summary>For a look whose own water, lava or ooze is not that liquid (a wall's stone where its level's water lay
+    /// under it): the liquid of the kind from a look of the three games like it (green, snowy, dark…) nearest in colour to
+    /// what its level drew there (<see cref="RandomLevelLooks.From(Spyro2Looks?, YearOfTheDragonLooks?)"/>;
+    /// <see cref="TextureNature.WithLiquids"/>). Null: none needed.</summary>
+    public IReadOnlyDictionary<SurfaceRole, ThemeTexture>? LiquidStandIns { get; init; }
 }
 
 public static class LevelThemes
@@ -88,6 +138,8 @@ public static class LevelThemes
         (SurfaceRole.Underside, SurfaceRole.Rock), (SurfaceRole.Brick, SurfaceRole.Cliff), (SurfaceRole.Roof, SurfaceRole.Brick),
         (SurfaceRole.Wood, SurfaceRole.Paving),
     ];
+    /// <summary>Roles a look does not name take another role's texture, in this order (for looks of other games).</summary>
+    internal static IReadOnlyList<(SurfaceRole Role, SurfaceRole From)> FallbackRoles => Fallbacks;
 
     /// <summary>A look taken from one of the game's levels: the textures that level itself uses for its ground, banks,
     /// rock and paths (by how much of each the level is made of), painted with the level's own colours
@@ -107,21 +159,34 @@ public static class LevelThemes
         map[SurfaceRole.Leaves] = snowy ? map[SurfaceRole.GroundAlt] : dusk ? MossyLeaves : HedgeLeaves;
         map[SurfaceRole.Needles] = snowy ? map[SurfaceRole.GroundAlt] : PineNeedles;
         map[SurfaceRole.Bark] = Bark;
-        // The colours a painted picture of each surface is made in: the texture's own colour under the level's paint.
+        return new LevelTheme(level, name, map, PaintColours(map), level, music, adjectives, nouns) { Styles = styles.ToDictionary(x => x.Style, x => x.Weight) };
+    }
+
+    /// <summary>The colours a painted picture of each surface is made in: the texture's own colour under the level's paint
+    /// (the game's plain water, lava, ooze and charge arrows in their own colours).</summary>
+    internal static Dictionary<SurfaceRole, ThemeColors> PaintColours(IReadOnlyDictionary<SurfaceRole, ThemeTexture> map)
+    {
         var colours = new Dictionary<SurfaceRole, ThemeColors>();
         foreach (var (role, t) in map)
         {
-            var average = LevelDna.Average(t.Level, t.Id) ?? new ColorRgba(128, 128, 128);
+            var average = t.Average ?? new ColorRgba(128, 128, 128);
             var ramp = t.Ramp ?? [new(72, 72, 72), new(128, 128, 128), new(160, 160, 160)];
             ColorRgba Lit(ColorRgba paint) => new((byte)Math.Min(255, average.R * paint.R / 128), (byte)Math.Min(255, average.G * paint.G / 128), (byte)Math.Min(255, average.B * paint.B / 128));
             colours[role] = new(Lit(ramp[ramp.Count / 2]), Lit(ramp[ramp.Count / 5]), Lit(ramp[ramp.Count - 2]));
         }
         if (map[SurfaceRole.Water] == Water) colours[SurfaceRole.Water] = new(new(48, 112, 200), new(30, 70, 124), new(60, 140, 250));
-        colours[SurfaceRole.Lava] = new(new(232, 96, 24), new(144, 60, 15), new(255, 120, 30));
-        colours[SurfaceRole.Goo] = new(new(150, 48, 170), new(93, 30, 105), new(188, 60, 212));
+        if (map[SurfaceRole.Lava] == Lava) colours[SurfaceRole.Lava] = new(new(232, 96, 24), new(144, 60, 15), new(255, 120, 30));
+        if (map[SurfaceRole.Goo] == Goo) colours[SurfaceRole.Goo] = new(new(150, 48, 170), new(93, 30, 105), new(188, 60, 212));
         colours[SurfaceRole.Charge] = new(new(240, 200, 64), new(149, 124, 40), new(255, 250, 80));
-        return new LevelTheme(level, name, map, colours, level, music, adjectives, nouns) { Styles = styles.ToDictionary(x => x.Style, x => x.Weight) };
+        return colours;
     }
+
+    /// <summary>The game's plain liquids, charge arrows and made trees' pictures (Spyro the Dragon's), for looks of other
+    /// games that have none of their own.</summary>
+    internal static ThemeTexture PlainWater => Water;
+    internal static ThemeTexture PlainLava => Lava;
+    internal static ThemeTexture PlainGoo => Goo;
+    internal static ThemeTexture ChargeArrows => Chevrons;
 
     private static readonly string[] MeadowAdjectives = ["SUNNY", "GREEN", "BREEZY", "MEADOW", "CLOVER", "GOLDEN"], MeadowNouns = ["HILLS", "FIELDS", "GLEN", "DOWNS", "GARDENS", "VALE"];
     private static readonly string[] StoneAdjectives = ["STONY", "WINDY", "OLD", "MOSSY", "SHEPHERDS", "QUIET"], StoneNouns = ["HILL", "KEEP", "WELLS", "FOLD", "RIDGE", "HEIGHTS"];

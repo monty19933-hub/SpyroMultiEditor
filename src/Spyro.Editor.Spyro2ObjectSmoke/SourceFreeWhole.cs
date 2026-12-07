@@ -64,7 +64,10 @@ internal static partial class SourceFree
         foreach (var (_, m) in models) { modelAt.Add(modelFile.Position); modelFile.B(m); }
         int end = modelFile.Position;
         modelFile.W(-1);
-        byte[][] subs = [[.. vram, .. bank], terrain.Bytes, modelFile.Bytes, sub3];
+        byte[] upperSpu = new byte[0x6000];
+        upperSpu[0] = 0x61;
+        upperSpu[^1] = 0xA4;
+        byte[][] subs = [[.. vram, .. upperSpu, .. bank], terrain.Bytes, modelFile.Bytes, sub3];
         int Align(int n) => (n + 0x7FF) & ~0x7FF;
         byte[] entry = new byte[0x800 + subs.Take(3).Sum(s => Align(s.Length)) + sub3.Length];
         int pos = 0x800;
@@ -145,9 +148,12 @@ internal static partial class SourceFree
         for (int vv = 0; vv < 8; vv++) for (int u = 0; u < 16; u++)
                 same &= Texel(vram, field, field.U[0] + u, field.V[0] + vv) == Texel(avram, afield, afield.U[0] + u, afield.V[0] + vv);
         Check(same, "whole: every texel the brought face shows is the colour it showed in Colossus");
+        Check(entry.AsSpan(subs[0].Offset + 0x80000, 0x6000).SequenceEqual(
+            bEntry.AsSpan(Spyro2LevelData.Subfile(bEntry, "Glimmer")[0].Offset + 0x80000, 0x6000)),
+            "whole: the separate SPU upload before the level bank is preserved");
         var table = b.Sounds;
         Check(table.Count == 3 && model[4] == 2 && table.Sample(2).SequenceEqual(Spyro2SourceLevel.From(colossus, aEntry, aOverlay).Sounds.Sample(1)), "whole: the model's sound is a new descriptor with Colossus's sample");
-        Check(I32(table.Descriptor(2), 0) >= Bank(2).Length && I32(table.Descriptor(2), 4) == 0x1000, "whole: the sample follows Glimmer's whole bank; the descriptor keeps its settings");
+        Check(I32(table.Descriptor(2), 0) == 0x800 && I32(table.Descriptor(2), 4) == 0x1000, "whole: the sample follows Glimmer's whole bank; the descriptor keeps its settings");
         // Sub-file 3 as the game loads it.
         byte[] logic = entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray();
         uint at = 0x80150000;
@@ -170,6 +176,27 @@ internal static partial class SourceFree
             catch (InvalidDataException e) { return e.Message.Contains(words); }
         }
         Check(Refused(() => Spyro2ObjectImport.Apply(glimmer, bEntry, bOverlay, imports, Source, [], 2000), "no memory left"), "whole: refused without memory");
+        const int sectorBytes = 0x800;
+        byte[] nearLimit = Bank(2);
+        Array.Resize(ref nearLimit, Spyro2SoundTable.MaxBankBytes - sectorBytes);
+        var soundEntry = Entry(bvram, nearLimit, 2, [(100, StaticModel())], [(100, new byte[24], [])]);
+        Spyro2SourceLevel WithLongSound(int sampleBytes)
+        {
+            byte[] bank = Bank(2);
+            Array.Resize(ref bank, 0x100 + sampleBytes);
+            bank[0x111] = 0;
+            bank[^15] = 1;
+            var longSound = Entry(avram, bank, 2, [(300, AnimatedModel(0x0C, aclut, 16, 1)), (301, StaticModel())], [(300, own, [0]), (300, own, [0])]);
+            return Spyro2SourceLevel.From(colossus, longSound, aOverlay);
+        }
+        var exactSource = WithLongSound(sectorBytes);
+        var filled = Spyro2ObjectImport.Apply(glimmer, soundEntry, bOverlay, imports, _ => exactSource, [], 1 << 20);
+        int uploadEnd = Spyro2SoundTable.SoundMemoryBase
+            + Spyro2LevelData.Subfile(filled.Entry, glimmer.Name)[0].Size - Spyro2SoundTable.BankOffset;
+        Check(uploadEnd == 0x79810, "whole: a sample can fill the last sector below the shared SPU bank");
+        var oneFrameMore = WithLongSound(sectorBytes + 16);
+        Check(Refused(() => Spyro2ObjectImport.Apply(glimmer, soundEntry, bOverlay, imports, _ => oneFrameMore, [], 1 << 20),
+            "no sound memory left"), "whole: another ADPCM frame would need a sector crossing into the shared SPU bank");
         var twoSources = new Spyro2ImportEdits();
         twoSources.Add(colossus, 1, new Vector3f(300, 400, 50), 0);
         twoSources.Add(Spyro2Levels.All[10], 1, new Vector3f(300, 500, 50), 0);
@@ -179,8 +206,12 @@ internal static partial class SourceFree
         Array.Fill(fullVram, (byte)1);
         var fullEntry = Entry(fullVram, Bank(2), 2, [(100, StaticModel())], [(100, new byte[24], [])]);
         Check(Refused(() => Spyro2ObjectImport.Apply(glimmer, fullEntry, bOverlay, imports, Source, [], 1 << 20), "texture memory has no room"), "whole: refused without texture room");
-        var many = Entry(bvram, Bank(2), 2, [.. Enumerable.Range(400, 61).Select(c => (c, StaticModel()))], [(100, new byte[24], [])]);
-        Check(Refused(() => Spyro2ObjectImport.Apply(glimmer, many, bOverlay, imports, Source, [], 1 << 20), "no room for more kinds of objects"), "whole: refused with no model slots left");
+        var lastSlots = Entry(bvram, Bank(2), 2, [.. Enumerable.Range(400, 59).Select(c => (c, StaticModel()))], [(100, new byte[24], [])]);
+        var (filledSlots, _, _) = Spyro2ObjectImport.Apply(glimmer, lastSlots, bOverlay, imports, Source, [], 1 << 20);
+        Check(Spyro2Models.Registered(filledSlots).Count == 63 && I32(filledSlots, Spyro2Models.RegistrationOffsets + 63 * 4) == 0,
+            "whole: filling the last two object model slots leaves a zero offset for the native loader");
+        var many = Entry(bvram, Bank(2), 2, [.. Enumerable.Range(400, 60).Select(c => (c, StaticModel()))], [(100, new byte[24], [])]);
+        Check(Refused(() => Spyro2ObjectImport.Apply(glimmer, many, bOverlay, imports, Source, [], 1 << 20), "no room for more kinds of objects"), "whole: an import cannot use the zero offset slot");
         var self = new Spyro2ImportEdits();
         self.Add(glimmer, 0, new Vector3f(1, 1, 1), 0);
         Check(Refused(() => Spyro2ObjectImport.Apply(glimmer, bEntry, bOverlay, self, l => Spyro2SourceLevel.From(l, bEntry, bOverlay), [], 1 << 20), "Add a Copy"), "whole: an object of the level itself is sent to Add a Copy");

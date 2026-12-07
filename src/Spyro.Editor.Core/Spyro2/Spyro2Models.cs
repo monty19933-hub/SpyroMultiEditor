@@ -25,7 +25,8 @@ public sealed record Spyro2Mesh(int Class, Vector3f[] Vertices, IReadOnlyList<Sp
 /// <summary>The object models of a Spyro 2 level (USA). The data entry's header after its eight sub-file pairs holds the
 /// model registrations as Spyro the Dragon's does at 0x50/0x150 (here 0x40/0x140): 64 entry offsets (words; 0 ends the
 /// list) and 64 class ids (16 bits); slot 0 is class 0, Spyro's own animation pieces, at the start of sub-file 2; the
-/// next slots point at the models laid back to back in sub-file 2, and a last class-0 slot marks their end. An animated
+/// next slots point at the models laid back to back in sub-file 2, and a last class-0 slot marks their end. The list
+/// still needs a zero offset after that slot. An animated
 /// model (positive first word: its animation count; 16 sound slot bytes; +0x38 the data block; +0x3C one header per
 /// animation) is laid out and
 /// decoded as Year of the Dragon's (<see cref="YearOfTheDragonModels"/>; per-vertex steps from the executable's
@@ -34,6 +35,8 @@ public sealed record Spyro2Mesh(int Class, Vector3f[] Vertices, IReadOnlyList<Sp
 public sealed class Spyro2Models
 {
     public const int RegistrationOffsets = 0x40, RegistrationClasses = 0x140, Registrations = 64, ShiftTableOffset = 0x52E74;
+    // Spyro's own model, the end of the model data and the zero offset each use a slot.
+    public const int MaxObjectModels = Registrations - 3;
     public const string ShiftTableSha256 = "2820cb053de7d5241a092b6795b165db18458c47f257815a8d5e55d60485f6a3";
     private readonly YearOfTheDragonModels _decoder;
     private readonly byte[] _block;
@@ -73,6 +76,12 @@ public sealed class Spyro2Models
         return list;
     }
 
+    internal static void CheckModelRoom(string level, int existing, int added)
+    {
+        if (existing + added <= MaxObjectModels) return;
+        throw new InvalidDataException($"{level} has no room for more kinds of objects: the game lists at most {MaxObjectModels} object models per level, and {level} already has {existing} (these need {added} more).");
+    }
+
     public static Spyro2Models Parse(Spyro2Level level, byte[] entry, byte[] exe)
     {
         var subs = Spyro2LevelData.Subfile(entry, level.Name);
@@ -96,6 +105,9 @@ public sealed class Spyro2Models
 
     /// <summary>The registration of a class (null: the level has no model for it).</summary>
     public Spyro2ModelEntry? Find(int cls) => Entries.FirstOrDefault(e => e.Class == cls && e.Slot > 0);
+
+    /// <summary>A registered model's bytes as the level stores them (its offsets count from its own start).</summary>
+    public byte[] ModelBytes(Spyro2ModelEntry model) => _block.AsSpan(model.Offset, model.Length).ToArray();
 
     /// <summary>An animated model's animations (Year of the Dragon's decoder).</summary>
     public IReadOnlyList<YotdAnimation> Animations(Spyro2ModelEntry model) =>

@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         bool exitMissing=gap.ExitNeeded&&!gap.ExitPresent;
         bool hasGems=_currentMobys.Any(m=>!m.IsRemoved&&m.TreasureValue>0);
         var scene=CaptureFreshScene();
-        int free=Math.Max(0,256-(scene.TargetBinding?.NativePrefixRows??0)-scene.Ledger.Entries.Count);
+        int free=Math.Max(0,scene.Ledger.SaveCapacity(scene.TargetBinding?.NativePrefixRows??0)-scene.Ledger.Entries.Count);
         string slotName=slot?.DisplayName??level.DisplayName;
         // The original level's treasure (the game's table), as a starting total for the gems.
         int treasure=slot is {LevelId:>=10 and <=64}?System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(lib.Disc.Exe.AsSpan(0x5FC38+2*Spyro.Editor.Core.Exporting.NativeKillHeights.Index(slot.LevelId))):0;

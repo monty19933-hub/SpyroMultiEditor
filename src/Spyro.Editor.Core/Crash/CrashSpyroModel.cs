@@ -24,7 +24,12 @@ public static class CrashSpyroModel
     /// Crash 3's knight has a headless animation (Kn40V, played once its head, a model of its own, is knocked off),
     /// which converted as the knight's march made it lose its head in Spyro.</param>
     public sealed record Animation(string Name, bool Interpolated, IReadOnlyList<(int Frame, int Slot)>? Sounds = null, int Step = 1,
-        bool HidesParts = false);
+        bool HidesParts = false)
+    {
+        // Shared poses must decode the same way even when neighboring animations use different
+        // vertex orders or delta steps.
+        internal bool AbsoluteEndpoints { get; init; }
+    }
     /// <param name="UnitsPerSpyroUnit">Crash model-space units per Spyro unit.</param>
     /// <param name="Yaw">Quarter turns about the vertical axis (Crash models face -y).</param>
     /// <param name="Mirror">Mirror the model left to right (faces keep their outward winding).</param>
@@ -120,13 +125,17 @@ public static class CrashSpyroModel
     /// colours, whether its back is drawn too, and its 12-byte GPU texture field with the texture's average colour
     /// (for the far, untextured copy), or no field for a plain coloured face.</summary>
     public sealed record Triangle(int[] Vertices, (byte R, byte G, byte B)[] Colours, bool TwoSided, byte[]? Field,
-        (byte R, byte G, byte B) Average);
+        (byte R, byte G, byte B) Average)
+    {
+        public bool SemiTransparent { get; init; }
+    }
 
     /// <summary>Writes a Spyro animated object package from a model's frames (Spyro model space, world units, z down;
     /// one array of frames per animation) and triangles, with the texture image their fields point into.
     /// <paramref name="storedLimit"/> bounds every stored coordinate (see the scale choice below).</summary>
     public static Result Package(string modelName, IReadOnlyList<Animation> animations, (double X, double Y, double Z)[][][] world,
-        IReadOnlyList<Triangle> triangles, bool collision, IReadOnlyList<byte>? sounds, byte[] vram, int storedLimit = 1000, bool shareFrames = false)
+        IReadOnlyList<Triangle> triangles, bool collision, IReadOnlyList<byte>? sounds, byte[] vram, int storedLimit = 1000,
+        bool shareFrames = false, bool shareFaceData = false, bool packStaticQuads = false)
     {
         int vertexCount = world[0][0].Length;
         if (vertexCount > 255) throw new InvalidDataException($"{modelName} has {vertexCount} vertices; Spyro objects allow 255.");
@@ -172,36 +181,59 @@ public static class CrashSpyroModel
             // Bit 0: drawn from both sides (Crash's no-cull triangles).
             uint sided = t.TwoSided ? 1u : 0u;
             Word(nearFaces, vertices | sided | (t.Field != null ? 2u : 0u));
-            Word(nearFaces, (uint)(ni[0] << 19 | ni[1] << 10 | ni[2] << 1));
+            Word(nearFaces, (uint)(ni[0] << 19 | ni[1] << 10 | ni[2] << 1) | (t.SemiTransparent ? 1u : 0u));
             if (t.Field != null) nearFaces.Write(t.Field);
-            int[] fi = t.Colours.Select(c => Far(t.Field == null ? c : Modulate(t.Average, c))).ToArray();
-            Word(farFaces, vertices | sided);
-            Word(farFaces, (uint)(fi[0] << 19 | fi[1] << 10 | fi[2] << 1));
+            if (!t.SemiTransparent)
+            {
+                int[] fi = t.Colours.Select(c => Far(t.Field == null ? c : Modulate(t.Average, c))).ToArray();
+                Word(farFaces, vertices | sided);
+                Word(farFaces, (uint)(fi[0] << 19 | fi[1] << 10 | fi[2] << 1));
+            }
             faces++;
         }
         if (faces == 0) throw new InvalidDataException($"{modelName} has no drawable faces.");
         int colourCount = Math.Max(near.Count, far.Count);
         if (colourCount > 511) throw new InvalidDataException($"{modelName} uses more colours than a Spyro model allows.");
 
+        if (packStaticQuads && spyroFrames is [{ Length: 1 }])
+        {
+            byte[] nearQuads = Spyro1StaticQuads.Pack(nearFaces.GetBuffer().AsSpan(0, (int)nearFaces.Length), spyroFrames[0][0]);
+            byte[] farQuads = Spyro1StaticQuads.Pack(farFaces.GetBuffer().AsSpan(0, (int)farFaces.Length), spyroFrames[0][0]);
+            nearFaces.SetLength(0);
+            nearFaces.Write(nearQuads);
+            farFaces.SetLength(0);
+            farFaces.Write(farQuads);
+        }
+
         // Vertex data: the delta step (2, 4 or 8 units) that stores the frames in the fewest bytes.
         var body = new MemoryStream();
         int offNear = (int)body.Length; Word(body, (uint)nearFaces.Length); nearFaces.WriteTo(body);
-        int offFar = (int)body.Length; Word(body, (uint)farFaces.Length); farFaces.WriteTo(body);
+        int offFar = offNear;
+        if (!shareFaceData || !nearFaces.GetBuffer().AsSpan(0, (int)nearFaces.Length)
+            .SequenceEqual(farFaces.GetBuffer().AsSpan(0, (int)farFaces.Length)))
+        {
+            offFar = (int)body.Length;
+            Word(body, (uint)farFaces.Length);
+            farFaces.WriteTo(body);
+        }
         int offNearPalette = (int)body.Length;
         for (int i = 0; i < colourCount; i++) { var c = i < near.Count ? near[i] : near[^1]; body.Write([c.R, c.G, c.B, 0xFF]); }
         int offFarPalette = (int)body.Length;
-        for (int i = 0; i < colourCount; i++) { var c = i < far.Count ? far[i] : far[^1]; body.Write([c.R, c.G, c.B, 0]); }
+        for (int i = 0; i < colourCount; i++) { var c = i < far.Count ? far[i] : far.LastOrDefault(); body.Write([c.R, c.G, c.B, 0]); }
         int shift = Enumerable.Range(1, 3).MinBy(s => spyroFrames.SelectMany(a => a).Sum(f => Encode(f, s).Bytes.Length));
         var frameEntries = new List<List<(int Offset, int Absolute, int Radius)>>();
         // shareFrames: a frame stored once even when several animations (or a frame repeated to stretch an animation)
         // show it (Spyro2ToSpyro1).
         Dictionary<string, int> stored = [];
-        foreach (var anim in spyroFrames)
+        for (int a = 0; a < spyroFrames.Length; a++)
         {
+            var anim = spyroFrames[a];
             List<(int, int, int)> list = [];
-            foreach (var f in anim)
+            for (int frame = 0; frame < anim.Length; frame++)
             {
-                var (bytes, absolute) = Encode(f, shift);
+                var f = anim[frame];
+                bool endpoint = animations[a].AbsoluteEndpoints && (frame == 0 || frame == anim.Length - 1);
+                var (bytes, absolute) = Encode(f, shift, absoluteOnly: endpoint);
                 string key = Convert.ToHexString(bytes);
                 if (!shareFrames || !stored.TryGetValue(key, out int offset)) { offset = (int)body.Length; body.Write(bytes); stored[key] = offset; }
                 int radius = (int)Math.Ceiling(f.Max(p => Math.Sqrt((double)p.X * p.X + (double)p.Y * p.Y + (double)p.Z * p.Z)) / 8);
@@ -309,7 +341,8 @@ public static class CrashSpyroModel
     private static int Align(int v, int a) => (v + a - 1) / a * a;
 
     /// <summary>One frame: absolute words first, then 16-bit deltas, in the order the decoder reads them.</summary>
-    internal static (byte[] Bytes, int Absolute) Encode(IReadOnlyList<(int X, int Y, int Z)> vertices, int shift)
+    internal static (byte[] Bytes, int Absolute) Encode(IReadOnlyList<(int X, int Y, int Z)> vertices, int shift,
+        bool absoluteOnly = false)
     {
         List<uint> absolute = []; List<ushort> deltas = [];
         int step = 1 << shift;
@@ -330,7 +363,7 @@ public static class CrashSpyroModel
             }
             else decoded = Absolute(target, false).Decoded;
             bool following = false;
-            if (i + 1 < vertices.Count)
+            if (!absoluteOnly && i + 1 < vertices.Count)
             {
                 var n = vertices[i + 1];
                 int ex = (int)Math.Round((n.X - decoded.X) / (double)step), ey = (int)Math.Round((decoded.Y - n.Y) / (double)step), ez = (int)Math.Round((decoded.Z - n.Z) / (double)step);

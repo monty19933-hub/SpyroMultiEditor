@@ -22,17 +22,29 @@ internal sealed class Spyro2DiscSource : ISpyro2Source
 
     public Spyro2Disc? Disc => _disc;
 
-    public Task<Spyro2LevelShown> LoadAsync(Spyro2LevelRow level, string pictureFolder, CancellationToken token) =>
-        Task.Run(() => Spyro2Display.Load(_disc, _levels[level.Index], pictureFolder, token), token);
+    public Task<Spyro2LevelShown> LoadAsync(Spyro2LevelRow level, string pictureFolder, CancellationToken token)
+    {
+        // (An extra homeworld's place: its template's data as the disc has it, Spyro2NewWorld.Places.)
+        var l = _levels.TryGetValue(level.Index, out var own) ? own : Spyro2NewWorld.LevelOf(level.Index, World?.Invoke());
+        return Task.Run(() => Spyro2Display.Load(_disc, l, pictureFolder, token), token);
+    }
+
+    /// <summary>The game's extra homeworld (its places are levels of the tab too).</summary>
+    public Func<Spyro2NewWorldPlan?>? World { get; set; }
 
     public bool IsGemHolder(int cls) => Spyro2Classes.IsGemHolder(cls);
 
     /// <summary>Spyro the Dragon's disc library, for objects from Spyro the Dragon (null: none open).</summary>
     public Func<Spyro.Editor.Core.Universal.UniversalSourceLibrary?>? Spyro1 { get; set; }
 
-    private Spyro2ExportOptions Options() => new() { Spyro1 = Spyro1?.Invoke() };
+    /// <summary>The user's Year of the Dragon disc image, for its songs ("" or null: none chosen).</summary>
+    public Func<string?>? Yotd { get; set; }
+
+    private Spyro2ExportOptions Options() => new() { Spyro1 = Spyro1?.Invoke(), YearOfTheDragonDisc = Yotd?.Invoke() is { Length: > 0 } yotd ? yotd : null };
 
     public IReadOnlyList<string> Check(Spyro2Edits edits) => Spyro2Export.Check(_disc, edits, Options());
+
+    public IReadOnlyList<Spyro2ExportProblem> Problems(Spyro2Edits edits) => Spyro2Export.Problems(_disc, edits, Options());
 
     public async Task<string> BuildAsync(Spyro2Edits edits, string outputBin, CancellationToken token) =>
         (await Task.Run(() => Spyro2Export.Build(_disc.ImagePath, edits, outputBin, Options()), token)).CuePath;
@@ -47,7 +59,7 @@ public partial class MainWindow
         _openSpyro2Source ??= () =>
         {
             string path = Spyro2DiscLocator.Find(_workspace);
-            return path.Length > 0 && Spyro2DiscLocator.IsUsable(path) ? new Spyro2DiscSource(new Spyro2Disc(path)) { Spyro1 = Spyro2Spyro1Library } : null;
+            return path.Length > 0 && Spyro2DiscLocator.IsUsable(path) ? new Spyro2DiscSource(new Spyro2Disc(path)) { Spyro1 = Spyro2Spyro1Library, Yotd = RandomLevelYearOfTheDragonDisc, World = () => _spyro2Edits.NewWorld } : null;
         };
         _configureSpyro2Disc ??= picked => Task.Run(() => Spyro2DiscLocator.Configure(_workspace, DiscImageLocator.ResolveImagePath(picked)));
     }

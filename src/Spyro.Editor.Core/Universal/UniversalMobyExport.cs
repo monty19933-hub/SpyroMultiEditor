@@ -198,7 +198,14 @@ public static class UniversalMobyExport
                 useNativeOwnershipScan ? dropped => DefaultProtectedVram(currentImagePath, level, dropped).Concat(glow) : null, sources.SharedModelPackage, sources.PlayerAnimations,
                 removedTreasureAlreadyApplied, nativeSharedEntry8:current.EntryBytes(8),
                 dependencyClasses: dependencies is { Count: > 0 } ? dependencies : null);
-            var composed = composeWith?.Invoke(level, levelBytes, overlayBytes, exeNow, Compose) ?? Compose(levelBytes, []);
+            UniversalComposeResult composed;
+            try { composed = composeWith?.Invoke(level, levelBytes, overlayBytes, exeNow, Compose) ?? Compose(levelBytes, []); }
+            // An added object whose pictures find no room: said in plain words, with Fix It For Me's repair (leave it out).
+            catch (InvalidDataException e) when (ExportRepair.Find(e) == null && UniversalTextureRoomRefusal.For(level, placements, e.Message,
+                p => { try { return sources.Get(p.SourceLevelKey).Data.Row(p.SourceRowIndex) is { Length: > 0x37 } r ? BinaryPrimitives.ReadUInt16LittleEndian(r.AsSpan(0x36)) : null; }
+                       catch (Exception x) when (x is InvalidDataException or ArgumentException or IndexOutOfRangeException or KeyNotFoundException) { return null; } },
+                SpecialProvider(japanese, sources, crash, yotd)) is { } refusal)
+            { throw refusal; }
             if (superchargeHere) supercharge!.RequireDestination(composed.LevelData);
             exe = composed.Executable;
             replacements[level.SourceWadEntry] = composed.LevelData;
@@ -212,15 +219,15 @@ public static class UniversalMobyExport
             var placed = allPlacements.First(k => string.Equals(catalog.FindByKey(k.Key)?.Key, r.LevelKey, StringComparison.OrdinalIgnoreCase)).Value;
             var level = catalog.FindByKey(r.LevelKey)!;
             for (int i = 0; i < placed.Count; i++)
-                if (!placed[i].Retired && placed[i].SpecialId is { } id && UniversalDragonflyEggs.Variants.Any(v => v.Id == id))
-                    dragonflyEggs.Add((CollectedMaskIndex(level), r.Compose.PlacementSaveRows[i], UniversalDragonflyEggs.VariantIndex(id)));
+                if (!placed[i].Retired && placed[i].SpecialId is { } id && UniversalSpecialCatalog.InColumn(id))
+                    dragonflyEggs.Add((CollectedMaskIndex(level), r.Compose.PlacementSaveRows[i], UniversalSpecialCatalog.ColumnColour(id)));
         }
         var signLevels = allPlacements.Where(k => k.Value.Any(p => !p.Retired && UniversalSpecialCatalog.NeedsRenderHook(p.SpecialId)))
             .Select(k => catalog.FindByKey(k.Key)!.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!deferSpecialHooks)
         {
             UniversalSpecialBehaviors.PatchExeCave(exe, sources.Disc.Exe, signLevels.Count > 0, dragonflyEggs, dragonflyEggs.Count > 0 ? japanese?.InventoryEggModel() : null);
-            UniversalEggUnlocks.PatchOverlays(catalog, sources.Disc.EntryBytes, current.EntryBytes, replacements, dragonflyEggs.Count);
+            UniversalEggUnlocks.PatchOverlays(catalog, sources.Disc.EntryBytes, current.EntryBytes, replacements, UniversalSpecialBehaviors.CountedInColumn(dragonflyEggs));
             if (signLevels.Count > 0)
                 RequireSignMarkersOnlyIn(exe, catalog, signLevels, i => replacements.TryGetValue(i, out var r) ? r : current.EntryBytes(i));
             // The game's egg totals follow the egg thieves its levels hold.
@@ -228,6 +235,8 @@ public static class UniversalMobyExport
             // ... and its dragon totals the dragons.
             Spyro.Editor.Core.Exporting.NativeDragonTotals.ApplyForExport(exe, sources.Disc.Exe, replacements, current.EntryBytes, sources.Disc.EntryBytes);
         }
+        // A power shrine gives superflame for good: the executable keeps it (Powers.Spyro1Powers).
+        Powers.Spyro1Powers.ApplyForExport(exe, allPlacements.SelectMany(k => k.Value).Where(p => !p.Retired).Select(p => p.SpecialId));
         byte[] wad = current.RebuildWad(replacements);
         string staging = outputImagePath + ".pending-" + Guid.NewGuid().ToString("N");
         try
@@ -287,7 +296,15 @@ public static class UniversalMobyExport
             sources == null || crash == null ? [] : UniversalCrashPlayer.Assets(sources, crash).ToDictionary(a => a.Id));
         var creatures = new Lazy<Dictionary<string, UniversalSpecialAsset>>(() =>
             sources == null || yotd == null ? [] : UniversalCrashEnemies.YotdAssets(sources, yotd).ToDictionary(a => a.Id));
+        // Spyro 2's orb (the Spyro 2 disc attached to the library) and Year of the Dragon's egg.
+        var objectives = new Lazy<Dictionary<string, UniversalSpecialAsset>>(() =>
+            sources == null ? [] : Objectives.ObjectiveCollectibles.Assets(sources, yotd).ToDictionary(a => a.Id));
+        // The power-ups and shrines (their look: Spyro 2's power-up gate, from the Spyro 2 disc attached to the library).
+        var powers = new Lazy<Dictionary<string, UniversalSpecialAsset>>(() =>
+            sources == null ? [] : Powers.Spyro1Powers.Assets(sources).ToDictionary(a => a.Id));
         return id => (UniversalHighValueGems.IsId(id) ? gems.Value : UniversalCrashBoxes.IsId(id) ? boxes.Value
+            : Objectives.ObjectiveCollectibles.IsId(id) ? objectives.Value
+            : Powers.Spyro1Powers.IsId(id) ? powers.Value
             : UniversalCrashEnemies.IsYotdId(id) ? creatures.Value
             : UniversalCrashEnemies.IsId(id) ? enemies.Value : UniversalCrashPlayer.IsId(id) ? player.Value : japaneseAssets.Value).GetValueOrDefault(id);
     }

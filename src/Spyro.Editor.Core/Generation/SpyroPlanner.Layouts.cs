@@ -255,7 +255,10 @@ internal static partial class SpyroPlanner
         int count = Rooms(weight, rnd, arena ? 3 : 4, 10);
         double radius = arena ? Math.Max(_scale, 0.9) * Range(rnd, 960, 1180) : Math.Max(Rad(rnd, rnd.Chance(0.55) ? 3 : 4), _scale * Range(rnd, 760, 920));
         var hub = Room(L, 0, 0, Math.Max(_minRoom > 0 ? _minRoom + 60 : 0, radius), 0, "start");
-        if (arena) hub.Want = rnd.Pick<string>([("mount", 5.0), ("mound", 2.5), ("lake", 2.0)]);
+        // (A lagoon kind: the great room's middle is its lagoon, and the land round it climbs: measured, Idol Springs' and
+        // Sunny Beach's floors stand on 7 to 9 terraces over 930 to 1,430 units, the water 190 to 230 under their middle.)
+        bool lagoon = arena && _kind == LevelStyle.Lagoon;
+        if (arena) hub.Want = lagoon ? "lagoon" : rnd.Pick<string>([("mount", 5.0), ("mound", 2.5), ("lake", 2.0)]);
         int spokes = Math.Clamp(count - 1 - (count > 5 ? rnd.Next(1, 3) : count > 4 ? rnd.Next(0, 2) : 0), 2, _minRoom > 0 ? 5 : arena ? 4 : 6);
         double angle = Range(rnd, 0, 6.28);
         for (int k = 0; k < spokes; k++)
@@ -268,8 +271,8 @@ internal static partial class SpyroPlanner
             // (the middle opens into it). A homeworld's middle is a plaza with its parts round it, not a star of paths.
             if (rnd.Chance(_minRoom > 0 ? 0.85 : arena ? 0.4 : 0.5))
             {
-                string how = rnd.Pick<string>([("flight", 2.0), ("open", 1.6), ("step", 1.0)]);
-                bool up = rnd.Chance(0.75);
+                string how = rnd.Pick<string>(lagoon ? [("flight", 4.0), ("step", 1.0), ("open", 0.6)] : [("flight", 2.0), ("open", 1.6), ("step", 1.0)]);
+                bool up = rnd.Chance(lagoon ? 0.95 : 0.75);
                 // (Floating land: an island stands a good way over or under the next.)
                 if (how == "flight" ? Flight(L, hub, d, r, up, rnd, _apart ? 3 : 2) != null : Beside(L, hub, d, r, _apart && how == "open" ? "step" : how, up, rnd, arena ? 300 : double.MaxValue) != null) continue;
                 // A homeworld's room goes right against the plaza one way or another before it goes up a path.
@@ -278,7 +281,7 @@ internal static partial class SpyroPlanner
             double gap = rnd.Chance(0.2) ? Range(rnd, _gapTo, 1.5 * _gapTo) : Gap(rnd);
             var a = Room(L, d.X * (hub.R + r + gap), d.Y * (hub.R + r + gap), r, 0);
             double climb = Climb(gap, gap > _gapTo ? 260 : 190);
-            a.Z = rnd.Chance(0.7) ? climb * Range(rnd, 0.6, 1) : -climb * Range(rnd, 0.5, 1);
+            a.Z = rnd.Chance(lagoon ? 0.95 : 0.7) ? climb * Range(rnd, 0.6, 1) : -climb * Range(rnd, 0.5, 1);
             Join(L, hub, a, "path");
         }
         Further(L, hub, count, rnd);

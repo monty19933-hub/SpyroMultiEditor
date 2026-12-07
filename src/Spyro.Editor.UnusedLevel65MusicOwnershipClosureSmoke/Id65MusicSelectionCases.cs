@@ -13,6 +13,12 @@ internal static class Id65MusicSelectionCases
 
     public static void Run()
     {
+        // The bridge's preimage is the game's own code, read from the Spyro the Dragon disc (the editor carries none).
+        if (!RetailCode.LoadFromEnvironment())
+        {
+            Console.WriteLine("ID65_MUSIC_SELECTION_COMPILER_SMOKE_OK skipped: the compiler checks need the game's own code (SPYRO_EDITOR_RETAIL_IMAGE).");
+            return;
+        }
         // This fixture proves compiler mechanics, NOT retail provenance or
         // playback. Only this test assembly bypasses the private constructor;
         // production has no synthetic issuer and requires the frozen SCUS.
@@ -119,7 +125,7 @@ internal static class Id65MusicSelectionCases
         }
         for (int index = 0; index < 3; index++) Word(bytes, Late + 34 * 12 + index * 4, 34);
         for (int index = 0; index < 6; index++) Word(bytes, PeteXa + index * 4, (uint)(60000 + 10000 * index));
-        Convert.FromHexString("0780033C6459638C0780043C5CF08424402803002128A300802805002128A400").CopyTo(bytes, 0x1C594);
+        RetailCode.Spyro1(0x8002BD94, new RetailBytes(32, 0xAA8C342AEE627E53UL)).CopyTo(bytes, 0x1C594);
         Convert.FromHexString("0780033CC858638C").CopyTo(bytes, 0x1C5D8);
         bytes[0x7000] = 0xA5;
         return bytes;

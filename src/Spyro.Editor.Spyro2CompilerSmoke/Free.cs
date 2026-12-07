@@ -40,6 +40,9 @@ internal static class Free
             WriteAndEdits();
             Refusals();
             Pictures();
+            StartStops();
+            HurtWaterChecks.Run(Check);
+            HostWaterChecks.Run(Check);
             Console.WriteLine($"SPYRO2_COMPILER_FREE_OK checks={_checks}");
             return 0;
         }
@@ -171,14 +174,26 @@ internal static class Free
         var filed = Spyro2TerrainWriter.CellLists(col).SelectMany(c => c.Triangles).ToHashSet();
         Check(filed.Count == col.Count, "compile: every triangle filed in the lookup");
         Check(col.SectorBytes.Length == col.Count && col.SectorBytes.All(b => b < file.Sectors.Count), "compile: every triangle names its sector");
-        // Spyro the Dragon's rule (the default): no swimming; without sinking ground the liquids are plain ground, said so.
-        Check(col.Kinds.Length == 0 && Enumerable.Range(0, col.Count).All(i => !col.Triangle(i).Water) && r.Report.Notes.Any(n => n.Contains("no sinking")), "compile: liquids become plain ground where the level has no sinking ground, said so");
+        // Spyro the Dragon's rule (the default): no swimming; without sinking ground water and lava that are not deadly are
+        // plain ground (said so), deadly water the deadly sinking ground added (Spyro2SinkDeath: Spyro sinks in it).
+        Check(Enumerable.Range(0, col.Count).All(i => !col.Triangle(i).Water && col.KindByte(i) is Spyro2Collision.NoKind or (0xC0 | 1))
+            && Enumerable.Range(0, col.Count).Count(i => col.KindByte(i) == (0xC0 | 1)) is > 0 and <= 4 && ground.Kinds is [[8], [0, 1, 0]] && r.Report.Notes.Any(n => n.Contains("no sinking")),
+            "compile: water and lava that are not deadly become plain ground where the level has no sinking ground, said so; deadly water is deadly sinking ground");
+        Check(Under(col, 880, 1280, 500) && Under(col, 880, 1080, 500) && r.Ground.FallHeight is null, "compile: deadly water there is deadly sinking ground (Spyro sinks into it), the lava beside it plain; no fall height");
+        var hole = CompileScene(scene, new Spyro2TerrainCompileOptions { SinkEverywhere = false });
+        var holeCol = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry()), "Synthetic"), hole.Ground), "Synthetic").Collision;
+        Check(!Under(holeCol, 880, 1280, 500) && hole.Ground.FallHeight is > 0, "compile: with SinkEverywhere off the deadly water has no collision (Spyro falls into it) and the level gets a fall height");
         Spyro2Collision Built(Spyro2TerrainCompileResult x, bool water, bool grounds) => Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry(water, grounds)), "Synthetic"), x.Ground), "Synthetic").Collision;
         bool InPond((Vector3f A, Vector3f B, Vector3f C, bool Water) t) => t.A.Z == 480 && t.B.Z == 480 && t.C.Z == 480 && t.A.Y <= 1000 && t.B.Y <= 1000 && t.C.Y <= 1000;
         // Spyro 2's rule in a level with swimmable water: the pond (only it) is water.
         var swim = Built(CompileScene(scene, new Spyro2TerrainCompileOptions { Water = Spyro2WaterRule.Swim }, water: true), true, false);
         var wetTris = Enumerable.Range(0, swim.Count).Where(i => swim.Triangle(i).Water).Select(i => swim.Triangle(i)).ToList();
         Check(wetTris.Count >= 2 && wetTris.All(InPond), "compile: Spyro 2's rule: in a level with water the pond (and only it) is swimmable water");
+        // A random level's swim water (its lakes) is Spyro 2's swimming water the same way.
+        var lakes = scene with { Surfaces = [.. scene.Surfaces.Select(f => f.Kind == AuthoredSurfaceKind.Water ? f with { Kind = AuthoredSurfaceKind.SwimWater } : f)] };
+        var swum = Built(CompileScene(lakes, new Spyro2TerrainCompileOptions { Water = Spyro2WaterRule.Swim }, water: true), true, false);
+        var swumTris = Enumerable.Range(0, swum.Count).Where(i => swum.Triangle(i).Water).Select(i => swum.Triangle(i)).ToList();
+        Check(swumTris.Count == wetTris.Count && swumTris.All(InPond), "compile: a random level's swim water is Spyro 2's swimming water");
         var sinkRule = Built(CompileScene(scene, water: true), true, false);
         Check(Enumerable.Range(0, sinkRule.Count).All(i => !sinkRule.Triangle(i).Water), "compile: Spyro the Dragon's rule: no swimmable water even where the level has it");
         // A level with sinking, deadly sinking and burning ground: water sinks, deadly water sinks deadly, lava burns.
@@ -275,6 +290,64 @@ internal static class Free
         le.NewGround = new Spyro2NewGround();
         le.Tidy();
         Check(le.NewGround is null, "edits: an empty new ground is tidied away");
+    }
+
+    // ---- what stopped five levels as they started (2026-11-22) ----
+
+    private static void StartStops()
+    {
+        // Aquaria Towers, Breeze Harbor (and Ripto's Arena): the sector block's header lists the old ground's sectors the
+        // level's machinery moves. A new ground lists none, and a ground compiled before keeps none when written.
+        byte[] moving = Synthetic.Entry(moving: true);
+        var own = Spyro2TerrainFile.Parse(Synthetic.Terrain(moving), "x");
+        Check(own.SectorBlockHeader.Length == 32 && own.Sectors.Count == 1, "moving sectors: the made-up level lists one (a header of 32 bytes) and reads its sector");
+        var r = Spyro2TerrainCompiler.Compile(Level, moving, Scene(), new(), 400_000, new HashSet<int> { 77 });
+        Check(BinaryPrimitives.ReadInt32LittleEndian(r.Ground.Sectors.AsSpan(4)) == 4, "moving sectors: a new ground's sector block lists none");
+        var written = Spyro2TerrainFile.Parse(Synthetic.Terrain(Spyro2TerrainCompiler.Write(Level, moving, r.Ground, 400_000).Entry), "x");
+        Check(written.SectorBlockHeader.Length == 4 && written.Sectors.Count == r.Report.Sectors, "moving sectors: the written level lists none and reads every new sector");
+        byte[] header = own.SectorBlockHeader;
+        int count = BinaryPrimitives.ReadInt32LittleEndian(r.Ground.Sectors.AsSpan(8));
+        byte[] old = new byte[r.Ground.Sectors.Length + header.Length - 4];
+        BinaryPrimitives.WriteInt32LittleEndian(old, old.Length);
+        header.CopyTo(old, 4);
+        BinaryPrimitives.WriteInt32LittleEndian(old.AsSpan(4 + header.Length), count);
+        for (int k = 0; k < count; k++)
+            BinaryPrimitives.WriteInt32LittleEndian(old.AsSpan(4 + header.Length + 4 + 4 * k), BinaryPrimitives.ReadInt32LittleEndian(r.Ground.Sectors.AsSpan(12 + 4 * k)) + header.Length - 4);
+        r.Ground.Sectors.AsSpan(12 + 4 * count).CopyTo(old.AsSpan(4 + header.Length + 4 + 4 * count));
+        Check(Spyro2TerrainCompiler.WithoutMovingSectors(old).AsSpan().SequenceEqual(r.Ground.Sectors), "moving sectors: an old ground's list is taken out, its sectors as compiled");
+        Check(ReferenceEquals(Spyro2TerrainCompiler.WithoutMovingSectors(r.Ground.Sectors), r.Ground.Sectors), "moving sectors: a block that lists none is kept as it is");
+        var oldGround = new Spyro2NewGround { Name = r.Ground.Name, Level = r.Ground.Level, Against = r.Ground.Against, Sectors = old, Drawing = r.Ground.Drawing, SkyParts = r.Ground.SkyParts, Collision = r.Ground.Collision, Faces = r.Ground.Faces, Triangles = r.Ground.Triangles };
+        var fromOld = Spyro2TerrainFile.Parse(Synthetic.Terrain(Spyro2TerrainCompiler.Write(Level, moving, oldGround, 400_000).Entry), "x");
+        Check(fromOld.SectorBlockHeader.Length == 4 && fromOld.Sectors.Count == r.Report.Sectors, "moving sectors: an old ground in the edits is written without the list");
+        // ... and the collision's list of moving triangles (Breeze Harbor's machinery reads it whatever it holds): the new
+        // ground's is empty where the level has one, and there is none where the level has none.
+        Check(own.Collision.Ranges is { Length: 20 } && BinaryPrimitives.ReadInt32LittleEndian(r.Ground.Collision.AsSpan(36)) == 0, "moving triangles: the made-up level lists two; the compiled ground none");
+        Check(written.Collision.Ranges is { Length: 16 } ranges && ranges.All(b => b == 0) && written.Collision.Count == r.Report.Triangles, "moving triangles: the written level has an empty list (count 0) and every new triangle");
+        var plain = Spyro2TerrainFile.Parse(Synthetic.Terrain(Spyro2TerrainCompiler.Write(Level, Synthetic.Entry(), r.Ground, 400_000).Entry), "x");
+        Check(plain.Collision.Ranges is null && ReferenceEquals(Spyro2TerrainCompiler.WithMovingRanges(r.Ground.Collision, Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry()), "x")), r.Ground.Collision),
+            "moving triangles: a level without the list gets none");
+
+        // Fall heights: the executable's word per level (Spyro lower falls to his death; a gem lower flies to him, and
+        // Sunny Beach's 84 at once filled its objects): lowered to 256 units under the new ground's lowest point.
+        Check(Spyro2FallHeights.Offset(0) == 0x50A34 && Spyro2FallHeights.Offset(6) == 0x50A4C, "fall heights: the table at file offset 0x50A34, Sunny Beach's word at 0x50A4C");
+        Check(Spyro2FallHeights.For(17500, 482) == (482 - 256) * 16, "fall heights: 256 units under the lowest point (Sunny Beach's 17,500 under a ground at 482: 3,616)");
+        Check(Spyro2FallHeights.For(0, 482) == 0 && Spyro2FallHeights.For(1400, 482) == 1400, "fall heights: never above the level's own (Glimmer's 0, Zephyr's 1,400)");
+        Check(Spyro2FallHeights.For(28000, 100) == 0, "fall heights: never under 0");
+        Check(Spyro2FallHeights.Lowest(r.Ground) == 480, "fall heights: the new ground's lowest point (the pond at 480)");
+        // (The rule for a ground without deadly liquids Spyro falls into: HurtWater has its own.)
+        r = Spyro2TerrainCompiler.Compile(Level, moving, Scene(), new() { KeepDeadly = false }, 400_000, new HashSet<int> { 77 });
+        Check(r.Ground.FallHeight is null, "fall heights: a ground without deadly liquids Spyro falls into gives none of its own");
+        byte[] exe = new byte[Spyro2FallHeights.Offset(Spyro2Levels.Count - 1) + 4];
+        BinaryPrimitives.WriteInt32LittleEndian(exe.AsSpan(Spyro2FallHeights.Offset(1)), 17500);
+        BinaryPrimitives.WriteInt32LittleEndian(exe.AsSpan(Spyro2FallHeights.Offset(6)), 17500);
+        var edits = new Spyro2Edits();
+        r.ApplyTo(edits.For(Level));
+        byte[] lowered = Spyro2FallHeights.Write(exe, edits);
+        Check(Spyro2FallHeights.Read(lowered, 1) == (480 - 256) * 16 && Spyro2FallHeights.Read(lowered, 6) == 17500 && Spyro2FallHeights.Read(exe, 1) == 17500,
+            "fall heights: lowered for the level given a new ground only; the executable given is not changed");
+        Check(ReferenceEquals(Spyro2FallHeights.Write(exe, new Spyro2Edits()), exe), "fall heights: without a new ground the executable is the same");
+        BinaryPrimitives.WriteInt32LittleEndian(exe.AsSpan(Spyro2FallHeights.Offset(1)), 1000);
+        Check(ReferenceEquals(Spyro2FallHeights.Write(exe, edits), exe), "fall heights: a level whose own is already lower keeps it");
     }
 
     // ---- the new ground's own pictures ----
@@ -393,7 +466,11 @@ internal static class Synthetic
 
     public static byte[] Terrain(byte[] entry) { var s = Spyro2LevelData.Subfile(entry, "x")[1]; return entry.AsSpan(s.Offset, s.Size).ToArray(); }
 
-    public static byte[] Entry(bool water = false, bool grounds = false)
+    /// <summary>The doorway record of <see cref="Entry"/>'s homeworld (door: true): its outline (world units: bottom
+    /// (1100, 1000), facing out +x, 90 wide, 160 high) and the level id it leads to (Glimmer's, 11).</summary>
+    public static readonly int[] DoorOutline = [1100 * 16, 955 * 16, 500 * 16, 1100 * 16, 955 * 16, 600 * 16, 1100 * 16, 1000 * 16, 660 * 16, 1100 * 16, 1045 * 16, 600 * 16, 1100 * 16, 1045 * 16, 500 * 16];
+
+    public static byte[] Entry(bool water = false, bool grounds = false, bool moving = false, bool door = false, bool sinkOnly = false, bool hotOnly = false)
     {
         // Two textures; texture memory painted so texture 0 is green and texture 1 grey (their pictures' averages).
         var textures = new W().I(2);
@@ -409,9 +486,14 @@ internal static class Synthetic
         s.B(128, 128, 128, 0).B(100, 100, 100, 0);
         s.B(0, 1, 2, 3).B(0, 0, 0, 0).U(0).B(0, 0).H(0);
         s.B(1, 0, 4, 5).B(0, 0, 0, 0).U(0).B(1, 0).H(0);
-        var sectors = new W().I(4).I(1).I(12).B(s.Bytes);
+        // With moving: the block's header lists one sector the level's machinery moves (sector 0, group 1; 28 bytes), as
+        // Aquaria Towers' and Breeze Harbor's list theirs.
+        var sectors = moving ? new W().I(4 + 28).H(0, 1).Pad(24).I(1).I(12 + 28).B(s.Bytes) : new W().I(4).I(1).I(12).B(s.Bytes);
         // Kinds: type 8; with grounds also sinking (0; 0, 0), deadly sinking (0; 1, 0) and burning (1; 0).
-        var kinds = grounds ? new W().I(4).I(20, 24, 36, 48).I(8).I(0, 0, 0).I(0, 1, 0).I(1, 0) : new W().I(1).I(8).I(8);
+        // With door (a homeworld): one kind, a doorway (6; its record 0), on every floor triangle.
+        // With sinkOnly: type 8 and sinking (0; 0, 0) only (Crystal Glacier, Scorch, Shady Oasis); hotOnly: type 8 and burning.
+        var kinds = grounds ? new W().I(4).I(20, 24, 36, 48).I(8).I(0, 0, 0).I(0, 1, 0).I(1, 0) : door ? new W().I(1).I(8).I(6, 0)
+            : sinkOnly ? new W().I(2).I(12, 16).I(8).I(0, 0, 0) : hotOnly ? new W().I(2).I(12, 16).I(8).I(1, 0) : new W().I(1).I(8).I(8);
         // Collision: the floor (two triangles), with water a pond of two flat water triangles (100,000+ square units).
         List<(Vector3f A, Vector3f B, Vector3f C, bool Water)> floor = [(new(1000, 1000, 500), new(1200, 1200, 500), new(1200, 1000, 500), false), (new(1000, 1000, 500), new(1000, 1200, 500), new(1200, 1200, 500), false)];
         if (water)
@@ -459,11 +541,18 @@ internal static class Synthetic
         }
         if (tw.Length % 4 != 0) tw.H(0);
         byte[] tree = tw.Bytes, blocks = bw.Bytes;
-        int treeAt = 0x24, cellsAt = treeAt + tree.Length, trisAt = cellsAt + blocks.Length, kindsAt = trisAt + 12 * floor.Count, sectorsAt = kindsAt;
-        var col = new W().I(floor.Count, 0, floor.Count, treeAt, cellsAt, trisAt, kindsAt, sectorsAt, 0).B(tree).B(blocks).B(tris.Bytes).B(new byte[(floor.Count + 3) & ~3]);
+        int special = door ? floor.Count : 0;
+        int treeAt = 0x24, cellsAt = treeAt + tree.Length, trisAt = cellsAt + blocks.Length, kindsAt = trisAt + 12 * floor.Count, sectorsAt = kindsAt + ((special + 3) & ~3);
+        // With moving also a list of triangles the machinery moves (+0x24): [count 1][x][y][z][the first two triangles].
+        int rangesAt = moving ? sectorsAt + ((floor.Count + 3) & ~3) : 0;
+        var col = new W().I(floor.Count, special, floor.Count, treeAt, cellsAt, trisAt, kindsAt, sectorsAt, rangesAt).B(tree).B(blocks).B(tris.Bytes).B(Enumerable.Repeat((byte)0xC0, special).ToArray()).Pad(((special + 3) & ~3) - special).B(new byte[(floor.Count + 3) & ~3]);
+        if (moving) col.I(1, 0, 0, 0, 2);
         var sky = new W().U(0x00302010).I(1).I(12).Pad(12).B(1, 1).Pad(2).B(0, 0, 0, 0).U(0).U(0);
         var terrain = new W().B(Block(textures.Bytes)).B(Block(sectors.Bytes)).I(8).U(0xFFFFFFFF).I(4).B(Block(kinds.Bytes))
-            .B(Block(new W().I(0x10, 0x14, 0, 0x0080C0C0, 0, 0).Bytes)).I(0x100, 0x100, 0x500).B(Block(col.Bytes)).B(Block(sky.Bytes)).I(0x0A0B0C0D);
+            .B(Block(new W().I(0x10, 0x14, 0, 0x0080C0C0, 0, 0).Bytes)).I(0x100, 0x100, 0x500).B(Block(col.Bytes)).B(Block(sky.Bytes));
+        // A homeworld's doorway table after the sky: one record (its outline, its sky's offset, Glimmer's id), then its sky.
+        if (door) terrain.B(Block(new W().I(1).I(DoorOutline).I(8 + 68).I(11 << 16 | 0x20).I(0x7E7E7E7E).Bytes));
+        terrain.I(0x0A0B0C0D);
         // Sub-file 3: the start, blocks 0-7 empty, block 8 five objects, blocks 9 and 10 empty, no fix-ups.
         var logic = new W().I(1100 * 16, 1100 * 16, 530 * 16).B(0, 0, 64, 0).Pad(0x2C - 16);
         // Blocks 0-7: block 2 animates sector 0 (one record: length 12, count 1, offset, record with the sector at +4).

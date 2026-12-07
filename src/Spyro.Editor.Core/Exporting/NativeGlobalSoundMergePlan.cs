@@ -78,8 +78,8 @@ internal sealed class NativeGlobalSoundMergeLayout
 
     internal NativeGlobalSoundMergeLayout(ReadOnlySpan<byte> targetData, NativeSoundBank donor,
         IReadOnlyList<NativeGlobalSoundRequest> requests, IReadOnlyList<int> localDescriptorRequests,
-        int dataWadEntry = 0, long dataWadOffset = 0)
-        : this(targetData, donor, requests, localDescriptorRequests, true, dataWadEntry, dataWadOffset) { }
+        int dataWadEntry = 0, long dataWadOffset = 0, bool allowSwimDashLoop = false)
+        : this(targetData, donor, requests, localDescriptorRequests, true, dataWadEntry, dataWadOffset, allowSwimDashLoop) { }
 
     internal static NativeGlobalSoundRequest[] Snapshot(IReadOnlyList<NativeGlobalSoundRequest> requests, bool allowEmpty = false)
     {
@@ -106,11 +106,11 @@ internal sealed class NativeGlobalSoundMergeLayout
 
     internal NativeGlobalSoundMergeLayout(ReadOnlySpan<byte> targetData, NativeSoundBank donor,
         IReadOnlyList<NativeGlobalSoundRequest> requests, int dataWadEntry = 0, long dataWadOffset = 0)
-        : this(targetData, donor, requests, [], false, dataWadEntry, dataWadOffset) { }
+        : this(targetData, donor, requests, [], false, dataWadEntry, dataWadOffset, false) { }
 
     private NativeGlobalSoundMergeLayout(ReadOnlySpan<byte> targetData, NativeSoundBank donor,
         IReadOnlyList<NativeGlobalSoundRequest> requests, IReadOnlyList<int> localDescriptorRequests,
-        bool localMode, int dataWadEntry, long dataWadOffset)
+        bool localMode, int dataWadEntry, long dataWadOffset, bool allowSwimDashLoop)
     {
         ArgumentNullException.ThrowIfNull(donor);
         int[] locals = BoundedSnapshot(localDescriptorRequests, 0, 256, "local sound descriptor");
@@ -163,7 +163,8 @@ internal sealed class NativeGlobalSoundMergeLayout
                 int equivalent = target.Sound.Descriptors.Where(d => Equivalent(d, incoming)).Select(d => d.Index).DefaultIfEmpty(-1).Min();
                 if (equivalent >= 0) return equivalent;
             }
-            if (!incoming.IsSupportedOneShot)
+            if (!incoming.IsSupportedOneShot &&
+                !(allowSwimDashLoop && locals.Contains(incoming.Index) && NativeSwimSounds.IsDashLoop(incoming)))
                 throw new InvalidDataException("Import of looping/unknown sound descriptor or ADPCM semantics requires a separate native profile.");
             byte[] sampleBytes = incoming.Sample.CopyBytes(), descriptor = incoming.CopyDescriptor();
             int sampleOffset = sampleOwners.Where(s => s.Bytes.AsSpan().SequenceEqual(sampleBytes)).Select(s => s.Offset).DefaultIfEmpty(-1).Min();

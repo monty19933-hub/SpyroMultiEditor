@@ -31,7 +31,7 @@ internal static class UniversalSoundBankStorage
     }
 
     /// <summary>Unknown padding consumers and external absolute loop addresses are refused.
-    /// Original banks own one flags7 guard frame in each gap, then optional zero tail.
+    /// A gap may hold one original flags7 guard frame followed by zero sector padding.
     /// Every looping payload must set its own flags4 loop-start before its flags3 end.</summary>
     internal static int Compact(UniversalLevelData destination, NativeLevelSoundLayout layout)
     {
@@ -41,12 +41,12 @@ internal static class UniversalSoundBankStorage
         int cursor = 0;
         foreach (var sample in starts)
         {
-            RequireGap(bank.AsSpan(cursor, sample.BankOffset - cursor), false);
+            RequireGap(bank.AsSpan(cursor, sample.BankOffset - cursor));
             if (sample.FrameFlags[^1] == 3 && !sample.FrameFlags.Any(f => (f & 4) != 0))
                 throw new InvalidDataException("Sound storage reclamation requires an internal ADPCM loop-start owner.");
             cursor = sample.BankOffset + sample.ByteLength;
         }
-        RequireGap(bank.AsSpan(cursor), true);
+        RequireGap(bank.AsSpan(cursor));
         if (sound.Descriptors.Any(d => BinaryPrimitives.ReadUInt32LittleEndian(d.CopyDescriptor().AsSpan(4)) > 1))
             throw new InvalidDataException("Sound storage reclamation refuses an external native loop-address consumer.");
 
@@ -80,10 +80,10 @@ internal static class UniversalSoundBankStorage
         return used;
     }
 
-    private static void RequireGap(ReadOnlySpan<byte> gap, bool tail)
+    private static void RequireGap(ReadOnlySpan<byte> gap)
     {
-        if (gap.IsEmpty || tail && gap.IndexOfAnyExcept((byte)0) < 0) return;
-        if (gap.Length < 16 || !tail && gap.Length != 16 || (gap[0] >> 4) > 4 || (gap[0] & 15) > 12 || gap[1] != 7 ||
+        if (gap.IndexOfAnyExcept((byte)0) < 0) return;
+        if (gap.Length < 16 || (gap[0] >> 4) > 4 || (gap[0] & 15) > 12 || gap[1] != 7 ||
             !(gap.Slice(2, 14).IndexOfAnyExcept((byte)0) < 0 || gap.Slice(2, 14).IndexOfAnyExcept((byte)7) < 0) ||
             gap[16..].IndexOfAnyExcept((byte)0) >= 0)
             throw new InvalidDataException("Sound storage reclamation refuses unmodeled native padding ownership.");

@@ -197,9 +197,11 @@ order); text uses the USA HUD letters, so lowercase appears in capitals and
 other punctuation is dropped. Both need the unchanged Japanese disc.
 
 Start Blank in the twenty levels with short start-up code (Dark Hollow, Toasty and
-the rest of each world's other levels) moves the cleared level's start-up into one of
-two spare places in the game, so at most two of them can be cleared in one game.
-Played in the emulator in Dark Hollow only.
+the rest of each world's other levels): the first two cleared in a game get their
+start-up in two spare places in the game; every further one gets its own short
+start-up rewritten (five callbacks of its own, the other four shared with the first
+copy), so all of them can be cleared in one game. Played in the emulator in a Random
+Game of all 17 ordinary levels.
 
 Built levels: the close-up texture check simulates the game's own tests for camera
 positions on a 128-unit grid with 24 headings and eight pitches, counts every face

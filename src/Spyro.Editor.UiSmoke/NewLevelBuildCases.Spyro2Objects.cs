@@ -22,7 +22,7 @@ internal static partial class NewLevelBuildCases
         var lib = Library(window);
         var offered = entries.Where(e => Spyro2IntoSpyro1.IsKey(e.Default.SourceLevelKey)).ToArray();
         Console.WriteLine($"Add object offers {offered.Length} Spyro 2 kinds: {string.Join(", ", offered.Select(e => e.Name))}");
-        if (offered.Length != Spyro2IntoSpyro1.Kinds.Count || offered.Any(e => e.RestrictionReason != null || e.SubCategory != "Spyro 2: Ripto's Rage!"))
+        if (offered.Length != Spyro2IntoSpyro1.Kinds.Count(k => k.Offered) || offered.Any(e => e.RestrictionReason != null || e.SubCategory != "Spyro 2: Ripto's Rage!"))
             throw new InvalidOperationException("The object browser does not offer every Spyro 2 kind ready to use: " +
                 string.Join("; ", offered.Where(e => e.RestrictionReason != null).Select(e => e.Name + ": " + e.RestrictionReason)));
         var natives = Mobys(window).Where(m => !m.IsAdded && !m.IsRemoved).ToArray();

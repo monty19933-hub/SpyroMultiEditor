@@ -15,4 +15,6 @@ public sealed record LevelLink(int A, int B, string Kind, Vector3f From, Vector3
 /// <param name="Rivers">Rivers across big rooms, with bridges.</param>
 /// <param name="Houses">Houses round the rooms (a village or two).</param>
 /// <param name="Walls">Castle walls: along rooms' edges, battlements on a castle's rock walls.</param>
-internal sealed record FeatureSet(bool Caves, bool ChargePaths, bool Glides, bool Hazards, bool Bridges, bool Secrets, bool Rivers = false, bool Houses = false, bool Walls = false);
+/// <param name="Swim">Lakes to swim in (Spyro swims in them: <see cref="Exporting.NativeSwimming"/> in Spyro the Dragon,
+/// Spyro 2's own swimming in its levels with water).</param>
+internal sealed record FeatureSet(bool Caves, bool ChargePaths, bool Glides, bool Hazards, bool Bridges, bool Secrets, bool Rivers = false, bool Houses = false, bool Walls = false, bool Swim = false, int SuperchargeTracks = 0);

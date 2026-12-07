@@ -68,7 +68,7 @@ public static class UniversalTwilightTrooperParticles
   RequireSource(source);
   // The pipeline first requires the complete copied actor input schema. This
   // packet also owns all impact arguments and the vector subtraction delay.
-  UniversalNativeLinkedActorOwnership.RequirePacket(part,source,0x800805F8,[0x02202021,0x02202821,0x0C005DD6,0x26A6000C,0x24040001,0x2405000D,0x02203021,0x3C028007,0x8C4258E4,0,0x0040F809,0x02603821]);
+  UniversalNativeLinkedActorOwnership.RequirePacket(part,source,0x800805F8, source.Expect(0x800805F8, new(48, 0x56ACBA4F6FAF1C3FUL)));
   var sites=part.Items.Select((i,n)=>(i,n)).Where(x=>(x.i.Orig??x.i.SourcePc)==0x80080620).Select(x=>x.n).ToArray();Require(sites.Length>0,"copied B0 lost impact request");
   foreach(int at in sites)part.Items[at]=part.Items[at] with{Word=UniversalMips.EncodeJ(3,0),Fix=new(UniversalFixKind.JalLabel,Label:label)};
  }
@@ -89,8 +89,9 @@ public static class UniversalTwilightTrooperParticles
   Equal(0x80084E3C,0x80084430,60,false); //native alive/free/iteration packet
   // Type1 RGB tail differs by instruction scheduling only. Both write60 RGB,
   // kind4, primitive2E and zero spin, then enter their original iteration tail.
-  uint[] a=[0x2408002E,0xA248000F,0x24080004,0xA242000C,0xA242000D,0xA242000E,0xA2480011,0x080217EB,0xA2400010];
-  uint[] b=[0x2408002E,0xA242000C,0xA242000D,0xA242000E,0x24020004,0xA248000F,0xA2420011,0x0802154F,0xA2400010];
+  // Both games' own nine words, known by length and hash only.
+  uint[] a=source.Expect(0x80085740,new(36, 0x6F981DD628453190UL));
+  uint[] b=destination.Expect(0x80084CD0,new(36, 0xD8AE71D67D551D92UL));
   for(int n=0;n<a.Length;n++)Require(source.Word(0x80085740+(uint)n*4)==a[n]&&destination.Word(0x80084CD0+(uint)n*4)==b[n],"native1 scheduled RGB/kind/loop tail changed");
   void Equal(uint s,uint d,int bytes,bool swap)
   {

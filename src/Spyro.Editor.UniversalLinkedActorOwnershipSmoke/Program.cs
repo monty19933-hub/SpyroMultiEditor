@@ -23,7 +23,7 @@ foreach(var spec in new[]{(Start:0x800814D0u,Words:UniversalNativeLinkedActorOwn
     (Start:0x80085C04u,Words:UniversalNativeLinkedActorOwnership.IndexProducer,Init:true,Class:0xCF),
     (Start:0x800821A8u,Words:UniversalNativeLinkedActorOwnership.SharedParentConsumer,Init:false,Class:0xCA)})
 {
-    for(int n=0;n<spec.Words.Length;n++){
+    for(int n=0;n<spec.Words.Length/4;n++){
         uint pc=spec.Start+(uint)n*4;var u=Update();var ci=Constructors();var part=spec.Init?ci[spec.Class]:u;
         int at=part.Items.FindIndex(i=>(i.Orig??i.SourcePc)==pc);Check(at>=0,"native witness retained");
         part.Items[at]=part.Items[at] with{Word=part.Items[at].Word^1};

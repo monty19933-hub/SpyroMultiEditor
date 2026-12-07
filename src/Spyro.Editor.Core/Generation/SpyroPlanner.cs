@@ -73,6 +73,9 @@ internal sealed class PlannedLevel
     public readonly List<(string Kind, double X, double Y, int Zone, double Tx, double Ty, int Area)> Spots = [];
     /// <summary>Parts of the game's levels stood in this one (<see cref="LevelCuts"/>).</summary>
     public readonly List<PlacedCut> Cuts = [];
+    /// <summary>The games' own buildings stood where the plan built houses, by the house's zone: the piece and how it is
+    /// turned (<see cref="SpyroPlanner.StandRealBuildings"/>).</summary>
+    public readonly Dictionary<int, (SceneryPiece Piece, double Angle)> RealBuildings = [];
     public (double X, double Y) Start, Facing;
     /// <summary>Where Spyro starts when that is not the middle of the first room (a room with a hill in its middle).</summary>
     public (double X, double Y)? StartAt;
@@ -83,6 +86,38 @@ internal sealed class PlannedLevel
 
 internal static partial class SpyroPlanner
 {
+    /// <summary>The Spyro 2 kind of level being built (<see cref="LevelKinds"/>; a Spyro the Dragon kind: the style itself).</summary>
+    [ThreadStatic] private static LevelStyle _kind;
+    [ThreadStatic] private static RouteStyle _route;
+    /// <summary>Whether the level lays trodden paths or paved roads across its rooms (else open ground, its way on shown by
+    /// other things: <see cref="RouteStyle.None"/>, and the ways over water).</summary>
+    private static bool LaysPaths => _route is RouteStyle.Trodden or RouteStyle.Paved;
+    /// <summary>The surface of a path between rooms: the look's path (paving in a castle) as before; paving for paved
+    /// roads; with no paths, the floor of the room it leaves (the way on is the open ground between the banks).</summary>
+    private static SurfaceRole JoinFloor(bool castle, PlannedArea from) => _route switch
+    {
+        RouteStyle.Trodden => castle ? SurfaceRole.Paving : SurfaceRole.Path,
+        RouteStyle.Paved => SurfaceRole.Paving,
+        _ => castle ? SurfaceRole.Paving : from.Zone.Floor is SurfaceRole.Ground or SurfaceRole.GroundAlt or SurfaceRole.Sand or SurfaceRole.Dirt or SurfaceRole.Paving ? from.Zone.Floor : SurfaceRole.Ground,
+    };
+
+    /// <summary>A coast's sea side: across the level's breadth (its rooms' long way runs along the shore), the sea beyond
+    /// the middle of the rooms on one side, so about half of them have a beach on it and the rest stand inland behind
+    /// banks; the sea lies 34 under the lowest room, as Islands' does.</summary>
+    private static void Coastline(PlannedLevel L, LevelRandom rnd)
+    {
+        var plan = L.Plan;
+        double cx = L.Areas.Average(a => a.X), cy = L.Areas.Average(a => a.Y);
+        double sxx = L.Areas.Sum(a => (a.X - cx) * (a.X - cx)), syy = L.Areas.Sum(a => (a.Y - cy) * (a.Y - cy)), sxy = L.Areas.Sum(a => (a.X - cx) * (a.Y - cy));
+        // The rooms' long way, and across it the sea's side (either way).
+        double angle = 0.5 * Math.Atan2(2 * sxy, sxx - syy) + 3.14159265358979 / 2 + (rnd.Chance(0.5) ? 3.14159265358979 : 0);
+        var (dx, dy) = Dir(angle);
+        var reach = L.Areas.Select(a => (a.X - cx) * dx + (a.Y - cy) * dy + a.R).Order().ToList();
+        plan.CoastX = dx; plan.CoastY = dy;
+        plan.CoastOffset = cx * dx + cy * dy + reach[reach.Count / 2] - 80;
+        plan.SeaLevel = L.Areas.Min(a => a.Z) - 34;
+    }
+
     /// <summary>The ridge of land kept between rooms that are not joined, and between a room and a path that passes it.</summary>
     private const double Ridge = 560, PathClear = 470;
     /// <summary>This level's room size (1 = a valley's), the gaps its joins cross, and the space kept between rooms that
@@ -168,6 +203,9 @@ internal static partial class SpyroPlanner
         (_, true) => [("field", 3), ("plateaus", 2.4), ("terraces", 2.2), ("courts", 0.8), ("web", 1), ("loop", 0.7), ("climb", 0.6), ("journey", 0.4)],
     };
 
+    internal static IReadOnlyList<(string Shape, double Weight)> LayoutsFor(LevelStyle kind, bool homeworld) =>
+        !homeworld && LevelKinds.Layouts(kind) is { } choices ? choices : Layouts(LevelKinds.Base(kind), homeworld);
+
     /// <summary>Every layout's name, for an explicit choice.</summary>
     internal static readonly string[] AllLayouts = ["journey", "loop", "hub", "arena", "climb", "gorge", "web", "field", "plateaus", "terraces", "courts"];
     /// <summary>The layouts that are one floor of many parts (rooms run into each other at their own heights) rather
@@ -179,14 +217,24 @@ internal static partial class SpyroPlanner
 
     /// <param name="layout">The layout to build (<see cref="AllLayouts"/>), or null for the seed's own choice.</param>
     /// <param name="squeeze">Builds the same level with smaller rooms (0: full size): the level came out with more
-    /// faces than its size allows.</param>
+    /// faces than its size allows. Below 0 (since 2026-11-30, <see cref="LevelFeel"/>): bigger rooms, a level that came
+    /// out with faces to spare (<see cref="GrowRoom"/> each step, the floor it may cover with them).</param>
     /// <param name="cuts">Parts of the look's level the level may hold one of (<see cref="LevelCuts"/>; null or empty:
     /// none).</param>
+    /// <param name="swimSeed">Lakes to swim in, from this seed (<see cref="SpyroPlanner.Lake"/>); null: none.</param>
+    /// <param name="branches">The most side branches (<see cref="Branches"/>; -1: as many as the level's size asks for).</param>
     public static PlannedLevel Build(LevelStyle style, LevelSize size, FeatureSet features, LevelTheme theme, LevelRandom rnd, int shrink,
         LevelDifficulty difficulty = LevelDifficulty.Medium, int doorways = 0, string? layout = null, int squeeze = 0, SurfaceRole? liquid = null,
-        IReadOnlyList<LevelCut>? cuts = null)
+        IReadOnlyList<LevelCut>? cuts = null, long? swimSeed = null, LevelStyle? kind = null, int branches = -1, RouteStyle route = RouteStyle.Trodden)
     {
         _tuning = For(difficulty);
+        // How the level shows its way on (trodden paths as before, paved roads, or none: RandomLevelOptions.Paths).
+        _route = route;
+        // (Fewer side branches when the level asks for fewer faces: <paramref name="branches"/>, or -1 for its size's.)
+        _branchWant = branches >= 0 ? Math.Min(branches, BranchesWanted(size, shrink)) : BranchesWanted(size, shrink);
+        _superchargeWant = features.SuperchargeTracks;
+        // A Spyro 2 kind of level (LevelKinds): built like its Spyro the Dragon kind (style), with its own rules.
+        _kind = kind ?? style;
         // One of the look's level's parts, the same for every try at placing it; it wants a room with open floor all round.
         var cutRandom = rnd.Fork("cut");
         _cut = cuts is { Count: > 0 } ? cutRandom.Pick(cuts) : null;
@@ -196,13 +244,23 @@ internal static partial class SpyroPlanner
         _minRoom = doorways > 0 ? 600 : 0;
         // The level's own layout and grain: the same for every try at placing it.
         var own = rnd.Fork("layout");
-        string wanted = layout != null && Array.IndexOf(AllLayouts, layout) >= 0 ? layout : own.Pick<string>(Layouts(style, doorways > 0));
+        string wanted = layout != null && Array.IndexOf(AllLayouts, layout) >= 0 ? layout
+            : own.Pick<string>(LayoutsFor(_kind, doorways > 0));
         string grain = own.Pick<string>([("grand", 2.0), ("mixed", 4.0), ("fine", 2.2)]);
         // The level's water, ooze or lava: the look's own as a rule; now and then the purple ooze, lava (in a castle,
         // canyon or cave above all) or water.
         var wet = own.Fork("liquid");
         // (Islands keep the look's own sea.)
-        var hazard = liquid is SurfaceRole.Water or SurfaceRole.Goo or SurfaceRole.Lava ? liquid.Value : wet.Chance(0.6) || style == LevelStyle.Islands ? theme.Liquid : wet.Pick<SurfaceRole>([
+        // (Badlands: lava between the mesas as a rule; measured, 6 to 22% of their floor burns.)
+        var hazard = liquid is SurfaceRole.Water or SurfaceRole.Goo or SurfaceRole.Lava ? liquid.Value
+            : _kind == LevelStyle.Badlands && wet.Chance(0.75) ? SurfaceRole.Lava
+            // (Ruins: lava in about half of them, measured Desert Ruins 21% and Fireworks Factory 11% burning; a swamp's is
+            // its water, or the look's ooze.)
+            : _kind == LevelStyle.Ruins && wet.Chance(0.5) ? SurfaceRole.Lava
+            : _kind == LevelStyle.Swamp ? (theme.Liquid == SurfaceRole.Goo ? SurfaceRole.Goo : SurfaceRole.Water)
+            // (A coast's sea is water.)
+            : _kind == LevelStyle.Coast ? SurfaceRole.Water
+            : wet.Chance(0.6) || style == LevelStyle.Islands ? theme.Liquid : wet.Pick<SurfaceRole>([
             (SurfaceRole.Goo, theme.Liquid == SurfaceRole.Goo ? 0.4 : 2.0), (SurfaceRole.Water, theme.Liquid == SurfaceRole.Water ? 0.4 : 1.6),
             (SurfaceRole.Lava, style is LevelStyle.Castle or LevelStyle.Canyon or LevelStyle.Caverns ? 1.6 : 0.4)]);
         // A homeworld's doorways each want a room of their own size: no crowd of little rooms.
@@ -213,7 +271,12 @@ internal static partial class SpyroPlanner
         {
             var r = rnd.Fork("try" + attempt);
             _cutMade = false; _made = 0;
+            // Swimming's own random numbers, from the level's seed: a level without it is the level it always was.
+            _swim = swimSeed is long swimming ? new LevelRandom(swimming ^ (0x5717L * (attempt + 1))) : null;
             var plan = new TerrainPlan { Noise = new TerrainNoise(r.Fork("noise")) };
+            // (Spyro 2's and Year of the Dragon's Spyro pulls himself up onto ledges: the land between parts a little
+            // higher there, and the level's edge as high as ever.)
+            if (Game != SceneryGame.SpyroTheDragon) { plan.Vistas = false; plan.SeeOverHeight = TerrainPlan.SeeOver + 40; }
             var L = new PlannedLevel { Plan = plan };
             plan.LiquidRole = hazard;
             plan.LiquidKind = (hazard, Tune.Deadly) switch
@@ -230,6 +293,8 @@ internal static partial class SpyroPlanner
                 case LevelStyle.Caverns:
                     plan.Kind = EnclosureKind.Cliff; plan.Rise = Range(r, 430, 520); plan.CapWidth = 110; plan.Rough = 30; plan.Fillet = 40;
                     plan.WallFace = plan.WallTop = SurfaceRole.CaveWall;
+                    // (Under rock: the land between caves stays rock to the roof.)
+                    plan.Overlooks = false;
                     break;
                 case LevelStyle.Islands:
                     plan.Kind = EnclosureKind.Sea; plan.Ripple = 10; plan.Beach = 0; plan.SeaWidth = 620;
@@ -247,13 +312,32 @@ internal static partial class SpyroPlanner
                     plan.Spikes = theme.Peaks ? 260 : 0; plan.Ripple = 26; plan.RippleScale = 760;
                     break;
             }
+            // Badlands: low mesas and gullies (measured: their floors span 540 to 730 units, against the canyons' more).
+            if (_kind == LevelStyle.Badlands) plan.Rise *= 0.55;
+            // Year of the Dragon's: a mountain's cliffs stand high; a swamp's banks and ruins' walls low (measured, Spooky
+            // Swamp's floor spans 670 units, Desert Ruins' and Haunted Tomb's 640 to 650).
+            if (_kind == LevelStyle.Mountain) plan.Rise *= 1.35;
+            if (_kind is LevelStyle.Swamp or LevelStyle.Ruins) plan.Rise *= 0.65;
+            // A coast: the sea along one side (its side is found once the rooms stand, in Zones), beaches into it; swum in
+            // with swimming.
+            // (A swamp too: its water along one side, shallow and reedy, the land low behind it, marshes and rivers across it.)
+            if (_kind is LevelStyle.Coast or LevelStyle.Swamp)
+            {
+                plan.Coast = true; plan.Beach = _kind == LevelStyle.Swamp ? 140 : 240; plan.SeaWidth = _kind == LevelStyle.Swamp ? 360 : 560;
+                if (_swim != null) plan.SeaDepth = Math.Round(Range(_swim, LakeDeepFrom + 20, LakeDeepTo));
+            }
+            // Islands with swimming: the sea round them is swum in, their coasts beaches Spyro walks out of it on.
+            if (_swim != null && style == LevelStyle.Islands) { plan.SeaDepth = Math.Round(Range(_swim, LakeDeepFrom + 20, LakeDeepTo)); plan.Beach = 240; plan.SeaWidth = 560; }
             int weight = Math.Max(3, size switch { LevelSize.Small => 5, LevelSize.Large => 11, _ => 8 } - shrink);
             bool apart = plan.Kind is EnclosureKind.Sea or EnclosureKind.Sky;
             // Islands in the sky stand further apart than islands in the sea, over longer bridges that climb more.
             _apart = apart;
             if (apart) { _scale = 0.72; _gapFrom = 250; _gapTo = plan.Kind == EnclosureKind.Sky ? 560 : 430; weight += plan.Kind == EnclosureKind.Sky ? 2 : 1; } else { _scale = style == LevelStyle.Caverns ? 0.8 : 1; _gapFrom = 520; _gapTo = 800; }
+            // Badlands spread thin (Skelos Badlands' floor fills 45% of its box): longer ways between the mesas.
+            if (_kind == LevelStyle.Badlands) { _gapFrom *= 1.25; _gapTo *= 1.25; }
             _scale *= Tune.RoomScale;
             for (int k = 0; k < squeeze; k++) _scale *= 0.92;
+            for (int k = 0; k < -squeeze; k++) _scale *= GrowRoom;
             _ridge = apart ? 240 : Ridge;
             // The layout asked for while it can be placed; then the plain layouts that always could; a trail at the last.
             string shape = attempt < 24 ? wanted : doorways > 0 ? (style == LevelStyle.Castle ? "courts" : "field") : style switch
@@ -266,7 +350,8 @@ internal static partial class SpyroPlanner
             // The floor the rooms may cover: what the game can hold and draw of this kind of level.
             _land = (size switch { LevelSize.Small => 6.5e6, LevelSize.Large => 15.5e6, _ => 11e6 }) * (apart ? 0.62 : style == LevelStyle.Caverns ? 0.8 : 1);
             _land *= spread;
-            for (int k = 0; k < shrink + squeeze; k++) _land *= 0.86;
+            for (int k = 0; k < shrink + Math.Max(0, squeeze); k++) _land *= 0.86;
+            for (int k = 0; k < -squeeze; k++) _land *= GrowRoom * GrowRoom;
             bool ok = shape switch
             {
                 "loop" => Loop(L, weight, r), "hub" => Hub(L, weight, r, false), "arena" => Hub(L, weight, r, true), "climb" => Climb(L, weight, r),
@@ -286,7 +371,7 @@ internal static partial class SpyroPlanner
             {
                 if (attempt < 40) continue;
                 // A plain trail always fits.
-                L = new PlannedLevel { Plan = new TerrainPlan { Noise = plan.Noise, Kind = plan.Kind, Rise = plan.Rise, BankWidth = plan.BankWidth, CapWidth = plan.CapWidth, Rough = plan.Rough, Fillet = plan.Fillet, Ripple = plan.Ripple, RippleScale = plan.RippleScale, Spikes = plan.Spikes, LiquidRole = plan.LiquidRole, LiquidKind = plan.LiquidKind, WallFace = plan.WallFace, WallTop = plan.WallTop, CapRole = plan.CapRole, Beach = plan.Beach, SeaWidth = plan.SeaWidth } };
+                L = new PlannedLevel { Plan = new TerrainPlan { Noise = plan.Noise, Kind = plan.Kind, Rise = plan.Rise, BankWidth = plan.BankWidth, CapWidth = plan.CapWidth, Rough = plan.Rough, Fillet = plan.Fillet, Ripple = plan.Ripple, RippleScale = plan.RippleScale, Spikes = plan.Spikes, LiquidRole = plan.LiquidRole, LiquidKind = plan.LiquidKind, WallFace = plan.WallFace, WallTop = plan.WallTop, CapRole = plan.CapRole, Beach = plan.Beach, SeaWidth = plan.SeaWidth, SeaDepth = plan.SeaDepth, Coast = plan.Coast, Overlooks = plan.Overlooks, Vistas = plan.Vistas, SeeOverHeight = plan.SeeOverHeight } };
                 plan = L.Plan;
                 _grain = "mixed"; _cluster = false;
                 Trail(L, Math.Min(weight, 4), r);
@@ -296,9 +381,15 @@ internal static partial class SpyroPlanner
             L.Shape = shape; L.Grain = _grain ?? "mixed";
             if (features.Secrets && !apart) Nooks(L, features, r);
             Zones(L, style, features, r);
+            // A doorway stands in the bank behind it: the bank keeps its height there.
+            foreach (var door in L.Doors) plan.Walled.Add((door.X, door.Y, 380));
             return L;
         }
     }
+
+    /// <summary>How much bigger a level's rooms are each step it is grown (a negative squeeze): the games' fields are wider
+    /// than the random levels' rooms, and from inside them Spyro sees farther.</summary>
+    public const double GrowRoom = 1.09;
 
     private static PlannedArea Room(PlannedLevel L, double x, double y, double r, double z, string kind = "clearing")
     {
@@ -567,10 +658,12 @@ internal static partial class SpyroPlanner
         var plan = L.Plan;
         bool rocky = plan.Kind == EnclosureKind.Cliff, apart = plan.Kind is EnclosureKind.Sea or EnclosureKind.Sky;
         bool castle = style == LevelStyle.Castle, caves = style == LevelStyle.Caverns;
+        if (plan.Coast) Coastline(L, rnd);
         if (plan.Kind == EnclosureKind.Sea)
         {
             double low = L.Areas.Min(a => a.Z);
-            foreach (var a in L.Areas) a.Z = (a.Z - low) * 0.6 + 64;
+            // (A sea to swim in: the islands lower, their beaches gentle enough to walk out of the water on.)
+            foreach (var a in L.Areas) a.Z = (a.Z - low) * 0.6 + (plan.SeaDepth > 0 ? 34 : 64);
         }
         // Where rooms touch at different heights the higher one's floor lies over the lower one's.
         for (int pass = 0; pass < L.Areas.Count; pass++)
@@ -615,7 +708,8 @@ internal static partial class SpyroPlanner
             a.Zone = plan.Add(new TerrainZone
             {
                 Kind = "room", Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority, Blend = 0.3 * a.R, Wobble = castle ? 16 : apart ? 30 : rocky ? 60 : 45, Crisp = a.Priority > 1,
-                Floor = castle ? SurfaceRole.Paving : SurfaceRole.Ground,
+                // (Ruins stand on sand: their yards' floors are the ground.)
+                Floor = castle && _kind != LevelStyle.Ruins ? SurfaceRole.Paving : SurfaceRole.Ground,
                 // Caves: every room but the first is under rock (the first is the way in, open to the sky).
                 Roof = caves && a.Id != 0 && (a.Id == 1 || !features.Caves || rnd.Chance(0.8)) ? Range(rnd, 190, 230) : 0,
             });
@@ -681,123 +775,181 @@ internal static partial class SpyroPlanner
             L.Cuts.Add(placed);
             L.Count(_cut!.Name);
         }
-        foreach (var j in L.Joins)
-        {
-            var p = L.Areas[j.A]; var a = L.Areas[j.B];
-            bool charge = j.Kind == "charge";
-            double dx = a.X - p.X, dy = a.Y - p.Y, d = Math.Sqrt(dx * dx + dy * dy), ux = dx / d, uy = dy / d;
-            if (j.Kind == "open")
-            {
-                // One floor: walked from the middle of the one to the middle of the other.
-                L.Links.Add(new LevelLink(p.Id, a.Id, "path", new((float)p.X, (float)p.Y, (float)p.Z), new((float)a.X, (float)a.Y, (float)a.Z)));
-                L.Gems.Add(((p.X + a.X) / 2, (p.Y + a.Y) / 2, p.Zone.Id));
-                continue;
-            }
-            if (j.Kind == "step")
-            {
-                // The higher room's edge is a step in the lower room's floor: jumped from in front of it.
-                var (low, high) = p.Z <= a.Z ? (p, a) : (a, p);
-                double sx0 = low.X - high.X, sy0 = low.Y - high.Y, sl = Math.Sqrt(sx0 * sx0 + sy0 * sy0);
-                double ex0 = high.X + sx0 / sl * high.R, ey0 = high.Y + sy0 / sl * high.R;
-                L.Links.Add(new LevelLink(low.Id, high.Id, "ledge", new((float)(ex0 + sx0 / sl * 100), (float)(ey0 + sy0 / sl * 100), (float)low.Z),
-                    new((float)(ex0 - sx0 / sl * 120), (float)(ey0 - sy0 / sl * 120), (float)high.Z)) { JumpAt = 60 });
-                L.Count("step between rooms");
-                continue;
-            }
-            if (j.Kind == "flight")
-            {
-                // Two or three steps up from the lower room's floor to the higher room's edge, each a jump.
-                var (low, high) = p.Z <= a.Z ? (p, a) : (a, p);
-                var e = Unit(high.X - low.X, high.Y - low.Y);
-                (double X, double Y) q = (high.X - e.X * high.R, high.Y - e.Y * high.R);
-                int steps = (int)Math.Round((high.Z - low.Z) / SpyroMoves.DesignLedge);
-                double out1 = FlightReach(steps);
-                // Each step a disc let into the next: the lowest reaches furthest out, every tread about 140 deep.
-                for (int k = 1; k < steps; k++)
-                {
-                    double reach = k == steps - 1 && steps == 2 ? 160 : 140 * (steps - k) + 10, radius = steps == 2 ? 170 : 160 + 70 * (steps - 1 - k);
-                    Step(L, low, q.X - e.X * (reach - radius), q.Y - e.Y * (reach - radius), radius, low.Z + k * SpyroMoves.DesignLedge, low.Priority + k);
-                }
-                L.Links.Add(new LevelLink(low.Id, high.Id, "ledge", new((float)(q.X - e.X * (out1 + 90)), (float)(q.Y - e.Y * (out1 + 90)), (float)low.Z),
-                    new((float)(q.X - e.X * (out1 - 100)), (float)(q.Y - e.Y * (out1 - 100)), (float)(low.Z + SpyroMoves.DesignLedge))) { JumpAt = 60 });
-                L.Count("flight of steps");
-                continue;
-            }
-            if (j.Kind is not ("path" or "charge"))
-            {
-                L.Links.Add(new LevelLink(p.Id, a.Id, "overlook", new((float)p.X, (float)p.Y, (float)p.Z), new((float)a.X, (float)a.Y, (float)a.Z)));
-                L.Count(a.Id == 0 ? "overlook back over the start" : "overlook over an earlier room");
-                continue;
-            }
-            if (apart && !(features.Bridges && rnd.Chance(Tune.BridgeChance)) && Stones(L, p, a, rnd)) continue;
-            // From well inside one room to well inside the other, bowed to one side (a long way winds both ways). Into a
-            // room that is to have a hill of terraces the path ends just inside its edge, leaving the floor to the hill.
-            double inset = apart ? 110 : Math.Min(160, 0.45 * Math.Min(p.R, a.R));
-            double insetP = p.Want.StartsWith("mount") && !apart ? 70 : inset, insetA = a.Want.StartsWith("mount") && !apart ? 70 : inset;
-            double sx = p.X + ux * (p.R - insetP), sy = p.Y + uy * (p.R - insetP), ex = a.X - ux * (a.R - insetA), ey = a.Y - uy * (a.R - insetA);
-            double len = Dist(sx, sy, ex, ey), bow = apart ? 0 : Range(rnd, -0.16, 0.16) * len;
-            bool winding = !apart && !charge && len > 1250;
-            if (winding) bow = (rnd.Chance(0.5) ? 1 : -1) * Range(rnd, 0.09, 0.13) * len;
-            double mx = (sx + ex) / 2 - uy * bow, my = (sy + ey) / 2 + ux * bow;
-            var path = plan.Add(new TerrainZone
-            {
-                Kind = apart ? "bridge" : charge ? "charge" : "path", Z = p.Z, Z1 = a.Z, Area = a.Id, Priority = 0, HalfWidth = apart ? Tune.BridgeHalf : Range(rnd, Tune.PathFrom, Tune.PathTo), Wobble = apart ? 0 : 22, WobbleScale = 260,
-                Floor = apart ? SurfaceRole.Wood : charge ? SurfaceRole.Charge : castle ? SurfaceRole.Paving : SurfaceRole.Path, Flat = apart,
-                // Under rock: every path to or from a cave; with caves asked for, some paths between rock walls are tunnels.
-                Roof = p.Zone.Roof > 0 || a.Zone.Roof > 0 || rocky && !caves && !charge && features.Caves && rnd.Chance(0.5) ? 175 : 0,
-            });
-            if (winding)
-            {
-                // An S: out to one side over the first half, to the other over the second.
-                double q1x = sx + (ex - sx) * 0.25 - uy * bow, q1y = sy + (ey - sy) * 0.25 + ux * bow, q2x = sx + (ex - sx) * 0.75 + uy * bow, q2y = sy + (ey - sy) * 0.75 - ux * bow;
-                for (int q = 0; q <= 10; q++)
-                {
-                    double t = q / 10.0, u = 1 - t;
-                    path.Spine.Add((u * u * u * sx + 3 * u * u * t * q1x + 3 * u * t * t * q2x + t * t * t * ex, u * u * u * sy + 3 * u * u * t * q1y + 3 * u * t * t * q2y + t * t * t * ey));
-                }
-            }
-            else
-                for (int q = 0; q <= 6; q++)
-                {
-                    double t = q / 6.0, u = 1 - t;
-                    path.Spine.Add((u * u * sx + 2 * u * t * mx + t * t * ex, u * u * sy + 2 * u * t * my + t * t * ey));
-                }
-            // The ramp lies between the rooms, not inside them.
-            path.RampFrom = Math.Min(0.4, (insetP + 40) / path.Length); path.RampTo = 1 - Math.Min(0.4, (insetA + 40) / path.Length);
-            bool level = Math.Abs(a.Z - p.Z) < 6;
-            string kind = apart ? "bridge" : charge ? "charge ramp" : path.Roof > 0 && !caves ? "tunnel" : level ? "path" : "ramp";
-            if (winding)
-            {
-                // Walked in three stretches, as it winds.
-                int n = path.Spine.Count - 1;
-                for (int part = 0; part < 3; part++)
-                {
-                    var from = path.Spine[n * part / 3]; var to = path.Spine[n * (part + 1) / 3];
-                    L.Links.Add(new LevelLink(p.Id, a.Id, kind, new((float)from.X, (float)from.Y, (float)path.FloorAt(from.X, from.Y)), new((float)to.X, (float)to.Y, (float)path.FloorAt(to.X, to.Y))));
-                }
-            }
-            else L.Links.Add(new LevelLink(p.Id, a.Id, kind, new((float)sx, (float)sy, (float)p.Z), new((float)ex, (float)ey, (float)a.Z)));
-            if (!charge) L.Count(kind);
-            for (int q = 1; q < path.Spine.Count - 1; q++) L.Gems.Add((path.Spine[q].X, path.Spine[q].Y, path.Id));
-        }
+        foreach (var j in L.Joins) JoinZone(L, j, features, rnd, apart, castle, rocky, caves);
         Furnish(L, style, features, rnd);
+        // Side branches off the way, where the floor round the rooms is still free once all else is planned (from a random
+        // of their own: the rest of the level is laid as it was).
+        // Supercharge tracks down to metal chests, from a random of their own (a level without one is the level it was),
+        // before the side branches: the side branches keep clear of them, and however many branches the level's faces
+        // leave room for, the tracks are the same.
+        SuperchargeTracks(L, rnd.Aside("supercharge"), host, features, style);
+        Branches(L, rnd.Aside("branches"), host, features, style);
         var first = L.Areas[0];
         var next = L.Joins.Where(j => j.A == 0 && j.Kind is "path" or "open" or "step" or "flight").Select(j => L.Areas[j.B]).FirstOrDefault() ?? L.Areas[Math.Min(1, L.Areas.Count - 1)];
         // Facing the way on; from a start at a room's edge, the room's middle.
         L.Facing = L.StartAt != null ? (first.X, first.Y) : (next.X, next.Y);
+        if (TrueSpyro.On && L.StartAt == null) StartAtEdge(L, first, next);
         L.StartZone = plan.ZoneAt(L.Start.X, L.Start.Y) is int under and >= 0 ? under : first.Zone.Id;
         // Trodden paths across the rooms, with gems along them.
         Trails(L, rnd.Fork("trails"));
         TopSpots(L);
         // A few more places by the rooms' edges, where the game's gems lie along the foot of the walls.
         foreach (var a in L.Areas)
-            for (int q = 0; q < (a.R >= 800 ? 5 : a.R < 420 ? 2 : 3); q++)
+            for (int q = 0; q < (IsBranch(a) ? 0 : a.R >= 800 ? 5 : a.R < 420 ? 2 : 3); q++)
             {
                 var d = Dir(Range(rnd, 0, 6.2832));
                 double x = a.X + d.X * a.R * Range(rnd, 0.62, 0.86), y = a.Y + d.Y * a.R * Range(rnd, 0.62, 0.86);
                 int zone = plan.ZoneAt(x, y);
                 if (zone >= 0 && plan.Zones[zone].Liquid == null && !IsBuilt(plan.Zones[zone].Kind)) L.Gems.Add((x, y, zone));
             }
+    }
+
+    /// <summary>Spyro starts back from the first room's middle towards its edge, on the side away from the way on, looking
+    /// in across the room (the games start him at a level's edge with the level before him: Stone Hill's field and its
+    /// castle, Town Square's wall with the town above it), where that floor is the room's own and clear: of everything
+    /// laid on it, of other floors (but one it runs on into at its own height) and of doorways. Else in its middle.</summary>
+    private static void StartAtEdge(PlannedLevel L, PlannedArea first, PlannedArea next)
+    {
+        var plan = L.Plan;
+        if (first.R < 420 || first.Zone == null || first.Zone.Kind != "room" || next == first || first.Want == "cut") return;
+        double ux = next.X - first.X, uy = next.Y - first.Y, ul = Math.Sqrt(ux * ux + uy * uy);
+        if (ul < 1) return;
+        ux /= ul; uy /= ul;
+        foreach (double share in new[] { 0.55, 0.45, 0.35, 0.25 })
+            foreach (double turn in new[] { 0.0, 0.35, -0.35, 0.7, -0.7 })
+            {
+                double off = Math.Min(first.R * share, first.R - 420);
+                if (off < 120) continue;
+                var (bx, by) = Turn((-ux, -uy), turn);
+                double sx = first.X + bx * off, sy = first.Y + by * off;
+                if (plan.ZoneAt(sx, sy) != first.Zone.Id || plan.Land(sx, sy) > -400) continue;
+                // Room behind him for his camera, over his own floor.
+                double fx = L.Facing.X - sx, fy = L.Facing.Y - sy, fl = Math.Sqrt(fx * fx + fy * fy);
+                if (fl < 1 || plan.ZoneAt(sx - fx / fl * 330, sy - fy / fl * 330) != first.Zone.Id || plan.Land(sx - fx / fl * 330, sy - fy / fl * 330) > -60) continue;
+                if (plan.Zones.Any(z => z.Id != first.Zone.Id && z.Sdf(sx, sy, plan.Noise) < 260 && (z.Kind != "room" || Math.Abs(z.Z - first.Z) > 1 || z.Roof > 0))) continue;
+                if (L.Doors.Any(d => Dist(d.X, d.Y, sx, sy) < 420)) continue;
+                L.Start = (sx, sy);
+                return;
+            }
+    }
+
+    /// <summary>A join as zones: a path (a ramp, a tunnel, a bridge, a charge ramp) or a chain of stepping stones, and the
+    /// links the route checks walk; rooms that touch (the same floor running on, a step, a flight of steps, an overlook)
+    /// have their links only.</summary>
+    private static void JoinZone(PlannedLevel L, PlannedJoin j, FeatureSet features, LevelRandom rnd, bool apart, bool castle, bool rocky, bool caves)
+    {
+        var plan = L.Plan;
+        var p = L.Areas[j.A]; var a = L.Areas[j.B];
+        // A side branch's way draws on the branches' own random numbers.
+        bool branch = IsBranch(a);
+        var jr = branch ? _branchRnd ?? rnd : rnd;
+        bool charge = j.Kind == "charge";
+        double dx = a.X - p.X, dy = a.Y - p.Y, d = Math.Sqrt(dx * dx + dy * dy), ux = dx / d, uy = dy / d;
+        if (j.Kind == "open")
+        {
+            // One floor: walked from the middle of the one to the middle of the other.
+            L.Links.Add(new LevelLink(p.Id, a.Id, "path", new((float)p.X, (float)p.Y, (float)p.Z), new((float)a.X, (float)a.Y, (float)a.Z)));
+            L.Gems.Add(((p.X + a.X) / 2, (p.Y + a.Y) / 2, p.Zone.Id));
+            return;
+        }
+        if (j.Kind == "step")
+        {
+            // The higher room's edge is a step in the lower room's floor: jumped from in front of it.
+            var (low, high) = p.Z <= a.Z ? (p, a) : (a, p);
+            double sx0 = low.X - high.X, sy0 = low.Y - high.Y, sl = Math.Sqrt(sx0 * sx0 + sy0 * sy0);
+            double ex0 = high.X + sx0 / sl * high.R, ey0 = high.Y + sy0 / sl * high.R;
+            L.Links.Add(new LevelLink(low.Id, high.Id, "ledge", new((float)(ex0 + sx0 / sl * 100), (float)(ey0 + sy0 / sl * 100), (float)low.Z),
+                new((float)(ex0 - sx0 / sl * 120), (float)(ey0 - sy0 / sl * 120), (float)high.Z)) { JumpAt = 60 });
+            L.Count("step between rooms");
+            return;
+        }
+        if (j.Kind == "flight")
+        {
+            // Two or three steps up from the lower room's floor to the higher room's edge, each a jump.
+            var (low, high) = p.Z <= a.Z ? (p, a) : (a, p);
+            var e = Unit(high.X - low.X, high.Y - low.Y);
+            (double X, double Y) q = (high.X - e.X * high.R, high.Y - e.Y * high.R);
+            int steps = (int)Math.Round((high.Z - low.Z) / SpyroMoves.DesignLedge);
+            double out1 = FlightReach(steps);
+            // Each step a disc let into the next: the lowest reaches furthest out, every tread about 140 deep.
+            for (int k = 1; k < steps; k++)
+            {
+                double reach = k == steps - 1 && steps == 2 ? 160 : 140 * (steps - k) + 10, radius = steps == 2 ? 170 : 160 + 70 * (steps - 1 - k);
+                Step(L, low, q.X - e.X * (reach - radius), q.Y - e.Y * (reach - radius), radius, low.Z + k * SpyroMoves.DesignLedge, low.Priority + k);
+            }
+            L.Links.Add(new LevelLink(low.Id, high.Id, "ledge", new((float)(q.X - e.X * (out1 + 90)), (float)(q.Y - e.Y * (out1 + 90)), (float)low.Z),
+                new((float)(q.X - e.X * (out1 - 100)), (float)(q.Y - e.Y * (out1 - 100)), (float)(low.Z + SpyroMoves.DesignLedge))) { JumpAt = 60 });
+            L.Count("flight of steps");
+            return;
+        }
+        if (j.Kind is not ("path" or "charge"))
+        {
+            L.Links.Add(new LevelLink(p.Id, a.Id, "overlook", new((float)p.X, (float)p.Y, (float)p.Z), new((float)a.X, (float)a.Y, (float)a.Z)));
+            L.Count(a.Id == 0 ? "overlook back over the start" : "overlook over an earlier room");
+            return;
+        }
+        // (Ways over water: every way a bridge, or stepping stones wherever they fit.)
+        if (apart && _route != RouteStyle.Bridges && (_route == RouteStyle.Stones || !(features.Bridges && jr.Chance(Tune.BridgeChance))) && Stones(L, p, a, jr)) return;
+        // From well inside one room to well inside the other, bowed to one side (a long way winds both ways). Into a
+        // room that is to have a hill of terraces the path ends just inside its edge, leaving the floor to the hill.
+        double inset = apart ? 110 : Math.Min(160, 0.45 * Math.Min(p.R, a.R));
+        double insetP = p.Want.StartsWith("mount") && !apart ? 70 : inset, insetA = a.Want.StartsWith("mount") && !apart ? 70 : inset;
+        double sx = p.X + ux * (p.R - insetP), sy = p.Y + uy * (p.R - insetP), ex = a.X - ux * (a.R - insetA), ey = a.Y - uy * (a.R - insetA);
+        double len = Dist(sx, sy, ex, ey), bow = apart ? 0 : Range(jr, -0.16, 0.16) * len;
+        // A supercharge track runs straight down to its vault (SpyroPlanner.Supercharge.cs).
+        bool track = charge && IsVault(a);
+        if (track) bow = 0;
+        bool winding = !apart && !charge && len > 1250;
+        if (winding) bow = (jr.Chance(0.5) ? 1 : -1) * Range(jr, 0.09, 0.13) * len;
+        double mx = (sx + ex) / 2 - uy * bow, my = (sy + ey) / 2 + ux * bow;
+        var path = plan.Add(new TerrainZone
+        {
+            Kind = apart ? "bridge" : charge ? "charge" : "path", Z = p.Z, Z1 = a.Z, Area = a.Id, Priority = 0, HalfWidth = apart ? Tune.BridgeHalf : Math.Min(Range(jr, Tune.PathFrom, Tune.PathTo), branch ? 0.6 * a.R : double.MaxValue), Wobble = apart ? 0 : 22, WobbleScale = 260,
+            Floor = apart ? SurfaceRole.Wood : charge ? SurfaceRole.Charge : JoinFloor(castle, p), Flat = apart,
+            // Under rock: every path to or from a cave; with caves asked for, some paths between rock walls are tunnels.
+            Roof = p.Zone.Roof > 0 || a.Zone.Roof > 0 || rocky && !caves && !charge && features.Caves && jr.Chance(0.5) ? 175 : 0,
+        });
+        if (winding)
+        {
+            // An S: out to one side over the first half, to the other over the second.
+            double q1x = sx + (ex - sx) * 0.25 - uy * bow, q1y = sy + (ey - sy) * 0.25 + ux * bow, q2x = sx + (ex - sx) * 0.75 + uy * bow, q2y = sy + (ey - sy) * 0.75 - ux * bow;
+            for (int q = 0; q <= 10; q++)
+            {
+                double t = q / 10.0, u = 1 - t;
+                path.Spine.Add((u * u * u * sx + 3 * u * u * t * q1x + 3 * u * t * t * q2x + t * t * t * ex, u * u * u * sy + 3 * u * u * t * q1y + 3 * u * t * t * q2y + t * t * t * ey));
+            }
+        }
+        else
+            for (int q = 0; q <= 6; q++)
+            {
+                double t = q / 6.0, u = 1 - t;
+                path.Spine.Add((u * u * sx + 2 * u * t * mx + t * t * ex, u * u * sy + 2 * u * t * my + t * t * ey));
+            }
+        if (track)
+        {
+            // Supercharge ground, wide enough to steer a charge down, no gem places on it (it is kept clear).
+            path.Liquid = AuthoredSurfaceKind.Supercharge;
+            path.HalfWidth = SuperchargeTrackHalf;
+            path.Wobble = 6;
+        }
+        // The ramp lies between the rooms, not inside them.
+        path.RampFrom = Math.Min(0.4, (insetP + 40) / path.Length); path.RampTo = 1 - Math.Min(0.4, (insetA + 40) / path.Length);
+        if (track && TrackRampFrom(p, a, sx, sy, path.Length) is double rampFrom) path.RampFrom = rampFrom;
+        bool level = Math.Abs(a.Z - p.Z) < 6;
+        string kind = apart ? "bridge" : charge ? "charge ramp" : path.Roof > 0 && !caves ? "tunnel" : level ? "path" : "ramp";
+        if (winding)
+        {
+            // Walked in three stretches, as it winds.
+            int n = path.Spine.Count - 1;
+            for (int part = 0; part < 3; part++)
+            {
+                var from = path.Spine[n * part / 3]; var to = path.Spine[n * (part + 1) / 3];
+                L.Links.Add(new LevelLink(p.Id, a.Id, kind, new((float)from.X, (float)from.Y, (float)path.FloorAt(from.X, from.Y)), new((float)to.X, (float)to.Y, (float)path.FloorAt(to.X, to.Y))));
+            }
+        }
+        else L.Links.Add(new LevelLink(p.Id, a.Id, kind, new((float)sx, (float)sy, (float)p.Z), new((float)ex, (float)ey, (float)a.Z)));
+        if (!charge && !branch) L.Count(kind);
+        if (!track) for (int q = 1; q < path.Spine.Count - 1; q++) L.Gems.Add((path.Spine[q].X, path.Spine[q].Y, path.Id));
     }
 
     /// <summary>A chain of stepping stones between two rooms' edges, each within an easy jump of the next.</summary>
@@ -821,7 +973,7 @@ internal static partial class SpyroPlanner
         {
             double t = from + gap + r + k * (2 * r + gap), z = p.Z + (a.Z - p.Z) * (k + 1) / (n + 1.0);
             double side = Range(rnd, -26, 26);
-            var stone = plan.Add(new TerrainZone { Kind = "stone", Z = z, Z1 = z, Area = a.Id, Priority = 0, Blend = 0, Wobble = 6, WobbleScale = 150, Flat = true, Floor = SurfaceRole.Rock });
+            var stone = plan.Add(new TerrainZone { Kind = "stone", Natural = true, Z = z, Z1 = z, Area = a.Id, Priority = 0, Blend = 0, Wobble = 6, WobbleScale = 150, Flat = true, Floor = SurfaceRole.Rock });
             stone.Discs.Add((p.X + ux * t - uy * side, p.Y + uy * t + ux * side, r));
             L.Gems.Add((p.X + ux * t - uy * side, p.Y + uy * t + ux * side, stone.Id));
             hops.Add((p.X + ux * t - uy * side, p.Y + uy * t + ux * side, z));

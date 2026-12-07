@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using Spyro.Editor.Core.Editing;
+using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Scene;
 
@@ -28,8 +29,9 @@ public enum Spyro2ObjectsOnNewGround
 public enum Spyro2WaterRule
 {
     /// <summary>Spyro the Dragon's rule (a level keeps the rule of the game it was made for): Spyro cannot swim; water and
-    /// ooze are the level's sinking ground (deadly where the scene's are and the level has deadly sinking ground), lava its
-    /// burning ground.</summary>
+    /// ooze are the level's sinking ground (deadly where the scene's are: Spyro the Dragon's always are,
+    /// <see cref="Spyro1Liquids"/>), lava its burning ground; deadly liquids cost a life in every level
+    /// (<see cref="Spyro2TerrainCompileOptions.KeepDeadly"/>).</summary>
     Sink,
     /// <summary>Spyro 2's rule: water (not deadly water) is swimmable water where the level has it; elsewhere as <see cref="Sink"/>.</summary>
     Swim,
@@ -50,18 +52,41 @@ public sealed record Spyro2TerrainCompileOptions
     /// deadly ground; Spyro cannot swim) or Spyro 2's (water is swimmable water where the level has it).</summary>
     public Spyro2WaterRule Water { get; init; } = Spyro2WaterRule.Sink;
     /// <summary>Faces of a ground the level is not made with (water, lava... in a level without them) become plain
-    /// ground (true, the report says so) or are refused (false).</summary>
+    /// ground (true, the report says so) or are refused (false). Deadly liquids still cost a life (<see cref="KeepDeadly"/>).</summary>
     public bool PlainGroundForMissingKinds { get; init; } = true;
+    /// <summary>Deadly water, ooze and lava (Spyro the Dragon's always are, <see cref="Spyro1Liquids"/>; a random level's
+    /// deadly pools) cost Spyro a life in every level (<see cref="HurtWater"/>): the level's deadly sinking ground where it
+    /// has it or can sink Spyro (its own sinking ground: the deadly kind is added to its list), else no collision there, so
+    /// Spyro falls into the liquid and the level's fall height, just under it, takes the life. False: as before 2026-11-29
+    /// (the level's nearest ground, else plain ground Spyro walks on).</summary>
+    public bool KeepDeadly { get; init; } = true;
+    /// <summary>Deadly liquids sink Spyro in every level (2026-11-29, <see cref="Spyro2SinkDeath"/>): a level without sinking
+    /// ground of its own is given the deadly sinking kind too, and Create BIN gives it Spyro's sinking (the code and his
+    /// sinking piece). False: as before (only levels made with sinking ground sink him; elsewhere he falls into the liquid).</summary>
+    public bool SinkEverywhere { get; init; } = true;
     /// <summary>Bring the scene's own pictures into the level (new textures in texture memory the level leaves free; true)
     /// or only match them to the level's own textures by colour (false).</summary>
     public bool OwnPictures { get; init; } = true;
     /// <summary>A scene texture's picture in Spyro 2's layout (null or a null answer: matched by colour instead). Null:
     /// <see cref="Spyro2TerrainCompiler.Pictures"/> without a Spyro the Dragon disc (pictures files only).</summary>
     public Func<AuthoredMaterial, Spyro2TexturePicture?>? MaterialPicture { get; init; }
+    /// <summary>A liquid of the kind from another of Spyro 2's levels (2026-11-30), brought for the new ground's liquids drawn
+    /// as the level's own (<see cref="Spyro1Liquids.HostLiquid"/>: Spyro the Dragon's) when the level has none of that kind
+    /// (Glimmer has no liquid at all). Null or a null answer: none brought (as before: the level's nearest). The disc's
+    /// compile gives <see cref="LiquidStandIns"/> when this is null.</summary>
+    public Func<SurfaceRole, Spyro2TexturePicture?>? LiquidStandIn { get; init; }
+    /// <summary>The splash's spray sprite (Mystic Marsh's, <see cref="Spyro2SinkDeath.SpraySprite"/>), placed among the new
+    /// ground's pictures for a level that drowns Spyro and has no spray of its own (null: Create BIN looks for room then).
+    /// The disc's compile reads it when this is null.</summary>
+    public (ushort[] Pixels, ushort[] Clut)? Spray { get; init; }
     /// <summary>What a place may draw at most (null: the release's own most).</summary>
     public Spyro2Visibility.Budget? DrawBudget { get; init; }
     /// <summary>A name for the new ground in the edits file and the report ("Random meadow 1234", "Dark Hollow").</summary>
     public string? Name { get; init; }
+    /// <summary>A homeworld's doorway places (the random level's <see cref="Generation.RandomLevelResult.Doorways"/>: one per
+    /// doorway in their order, then the boss's door; <see cref="Spyro2Homeworlds.Places"/>). Null: a homeworld's new ground
+    /// has no doorways.</summary>
+    public IReadOnlyList<Generation.DoorwaySpot>? Doorways { get; init; }
 }
 
 /// <summary>A level's whole ground replaced: the compiled terrain parts the export writes into the level's terrain file
@@ -87,6 +112,27 @@ public sealed class Spyro2NewGround
     public byte[]? TextureBlock { get; set; }
     /// <summary>The new ground's pictures and palettes, written into the level's half of texture memory (null: none).</summary>
     public List<Spyro2VramPatch>? Pictures { get; set; }
+    /// <summary>The splash's spray sprite the new ground placed among its pictures (2026-11-30, a level without a spray of its
+    /// own that drowns Spyro: its two sprite-entry words, <see cref="SinkProgram.SprayWords"/>; null: none).</summary>
+    public int[]? Spray { get; set; }
+    /// <summary>A homeworld's doorway records' new outlines: per record [its number, then five points' x, y, z in world
+    /// units] (null: none change; <see cref="Spyro2Homeworlds.RestFor"/>).</summary>
+    public List<int[]>? Portals { get; set; }
+    /// <summary>A homeworld's places in the executable that move with its doorways (<see cref="Spyro2Homeworlds.Write"/>:
+    /// [0 return place / 1 load place, the level index / load place, x, y, z world units, heading 0-4095]; null: none).</summary>
+    public List<int[]>? Returns { get; set; }
+    /// <summary>The level's ground kinds with the deadly sinking ground the new ground's deadly liquids brought (a level
+    /// made with sinking ground only), each [type, parameters...]; null: the level's own (<see cref="HurtWater"/>).</summary>
+    public List<int[]>? Kinds { get; set; }
+    /// <summary>The level's fall height (world units) the new ground needs: just under its deadly liquids that have no
+    /// collision (<see cref="HurtWater"/>), under all its other ground; null: the level's own, lowered under the new
+    /// ground's lowest point (<see cref="Spyro2FallHeights"/>).</summary>
+    public int? FallHeight { get; set; }
+    /// <summary>Glimmer's original hunt fitted to this ground, when there is room for Bounsa and all six targets.</summary>
+    public Spyro2GlimmerHuntRoute? GlimmerHunt { get; set; }
+
+    /// <summary>Reward landmarks on the compiled ground, used when arranging collectibles in the editor.</summary>
+    public List<DesignSpot>? RewardSites { get; set; }
 
     [JsonIgnore] public bool IsEmpty => Sectors.Length == 0;
 }
@@ -109,17 +155,29 @@ public sealed record Spyro2TerrainCompileReport
     public int MemoryGrowth { get; init; }
     public int MemoryRoom { get; init; }
     public IReadOnlyList<string> Notes { get; init; } = [];
+    /// <summary>The new ground's liquid faces (scene face, its liquid) and what each became: the liquid the level's texture
+    /// is (null: none, or a picture brought with the scene) and whether the texture was brought.</summary>
+    internal IReadOnlyList<(int Face, SurfaceRole Wanted, SurfaceRole? Shown, bool Brought)> Liquids { get; init; } = [];
+    /// <summary>Every face (by the scene's surface), the level's texture it took and that texture's role
+    /// (<see cref="Generation.TextureRoles"/>; unknown: brought with its own picture, or not known), and whether it was brought.</summary>
+    internal IReadOnlyList<(int Face, int Texture, TextureRole Shown, bool Brought)> Roles { get; init; } = [];
+    /// <summary>For study: some of the new ground's deadly liquids Spyro falls into, each with flat ground beside it
+    /// (<see cref="HurtWater"/>; editor units).</summary>
+    public IReadOnlyList<(Vector3f Wet, Vector3f Shore)> HoleSpots { get; init; } = [];
 }
 
 /// <summary>The compiled ground and the object and start changes that go with it (<see cref="ApplyTo"/>).</summary>
 public sealed record Spyro2TerrainCompileResult(Spyro2NewGround Ground, Vector3f Start, int Heading, IReadOnlyList<int> TakenOut,
     IReadOnlyList<(int Index, Vector3f To)> Moved, Spyro2TerrainCompileReport Report)
 {
+    /// <summary>Objects turned with what they stand by (a homeworld's doorways: <see cref="Spyro2Homeworlds.Anchors"/>).</summary>
+    public IReadOnlyList<(int Index, int Heading)> Turned { get; init; } = [];
+
     /// <summary>Puts the new ground into the level's edits: the ground, Spyro's start, the objects taken out and moved.
     /// The level's own ground edits (moved corners, paints) name the old ground and are dropped.</summary>
     public void ApplyTo(Spyro2LevelEdits edits)
     {
-        if (edits.Level != Ground.Level) throw new InvalidDataException($"This ground was made for {Spyro2Levels.All[Ground.Level].Name}, not {Spyro2Levels.All[Math.Clamp(edits.Level, 0, Spyro2Levels.Count - 1)].Name}.");
+        if (edits.Level != Ground.Level) throw new InvalidDataException($"This ground was made for {Spyro2Levels.All[Math.Clamp(Ground.Level, 0, Spyro2Levels.Count - 1)].Name}, not {Spyro2Levels.All[Math.Clamp(edits.Level, 0, Spyro2Levels.Count - 1)].Name}.");
         edits.NewGround = Ground;
         edits.Terrain = null;
         edits.SetStart(Start, Heading);
@@ -127,6 +185,7 @@ public sealed record Spyro2TerrainCompileResult(Spyro2NewGround Ground, Vector3f
         // Moved objects take their homes and paths along (a creature keeps them in its own data and would run back to the
         // old ground's otherwise).
         foreach (var (i, to) in Moved) { edits.Move(i, to); edits.Change(i).PlacesFollow = true; }
+        foreach (var (i, heading) in Turned) edits.Turn(i, heading);
     }
 }
 
@@ -160,6 +219,9 @@ public static class Spyro2TerrainCompiler
     public const float MinAltitude = 2;
     /// <summary>Spyro's position word stands this far above the ground under him (measured in Glimmer).</summary>
     public const float SpyroHeight = 25.6f;
+    /// <summary>The kind <see cref="KindMatch"/> gives a deadly liquid the level can't sink Spyro in (<see cref="HurtWater"/>):
+    /// no collision there.</summary>
+    internal const int Hole = -2;
     /// <summary>Classes the compiler never takes out: Spyro's marker, the level controllers (no model, no ground).</summary>
     public static readonly IReadOnlySet<int> Helpers = new HashSet<int> { 3, 1024, 1026, 1031, 1035, 1036 };
     /// <summary>The executable's routine that moves a piece of ground with an object (0x8003C310): objects whose code calls
@@ -172,12 +234,50 @@ public static class Spyro2TerrainCompiler
         byte[] entry = Spyro2Levels.ReadEntry(disc, level);
         int room = Spyro2Memory.Room(disc.Executable(), disc.WadEntry(0), disc.WadEntrySize(level.OverlayEntry), level, entry);
         var movers = MovingClasses(level, Spyro2Levels.ReadOverlay(disc, level));
-        return Compile(level, entry, scene, options, room, movers);
+        options ??= new();
+        if (options.LiquidStandIn is null) options = options with { LiquidStandIn = LiquidStandIns(disc) };
+        if (options.Spray is null && options.KeepDeadly && options.SinkEverywhere && Spyro2SinkDeath.Supported(level.Index) && !Spyro2SinkDeath.OwnSpray.Contains(level.Index) && HurtWater.Deadly(scene))
+        {
+            try { options = options with { Spray = Spyro2SinkDeath.SpraySprite(Spyro2Levels.ReadEntry(disc, Spyro2Levels.All[Spyro2SinkDeath.PieceSource])) }; }
+            catch (InvalidDataException) { }
+        }
+        return Compile(level, entry, scene, options, room, movers, Spyro2Homeworlds.Takes(level) ? disc.Executable() : null);
+    }
+
+    /// <summary>Where a liquid brought into a Spyro 2 level without one of the kind comes from: Summer Forest's see-through
+    /// water (texture 87), Magma Cone's lava (2), Crystal Glacier's ooze (46).</summary>
+    public static readonly IReadOnlyDictionary<SurfaceRole, (int Level, int Texture)> StandInSources = new Dictionary<SurfaceRole, (int, int)>
+    {
+        [SurfaceRole.Water] = (0, 87), [SurfaceRole.Lava] = (17, 2), [SurfaceRole.Goo] = (11, 46),
+    };
+
+    /// <summary>The liquids brought into a level without one of the kind (<see cref="StandInSources"/>), read from the disc
+    /// once each.</summary>
+    public static Func<SurfaceRole, Spyro2TexturePicture?> LiquidStandIns(Spyro2Disc disc)
+    {
+        var cache = new Dictionary<SurfaceRole, Spyro2TexturePicture?>();
+        return kind =>
+        {
+            if (cache.TryGetValue(kind, out var p)) return p;
+            p = null;
+            if (StandInSources.TryGetValue(kind, out var source))
+            {
+                try
+                {
+                    var level = Spyro2Levels.All[source.Level];
+                    var data = Spyro2LevelData.Parse(level, Spyro2Levels.ReadEntry(disc, level));
+                    if (source.Texture < data.Textures.Count) p = Spyro2TexturePicture.FromLevel(data.Vram, data.Textures[source.Texture], $"{level.Name}'s {Spyro1Liquids.Words(kind)}");
+                }
+                catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or IndexOutOfRangeException) { p = null; }
+            }
+            return cache[kind] = p;
+        };
     }
 
     /// <summary>The compile on a level's data entry (<paramref name="memoryRoom"/>: the bytes free in memory, null: not
-    /// checked; <paramref name="movingClasses"/>: classes whose code moves pieces of ground).</summary>
-    public static Spyro2TerrainCompileResult Compile(Spyro2Level level, byte[] entry, SceneDocument scene, Spyro2TerrainCompileOptions? options, int? memoryRoom, IReadOnlySet<int>? movingClasses = null)
+    /// checked; <paramref name="movingClasses"/>: classes whose code moves pieces of ground; <paramref name="executable"/>:
+    /// the game's, for a homeworld's doorways: where Spyro comes back out of its levels).</summary>
+    public static Spyro2TerrainCompileResult Compile(Spyro2Level level, byte[] entry, SceneDocument scene, Spyro2TerrainCompileOptions? options, int? memoryRoom, IReadOnlySet<int>? movingClasses = null, byte[]? executable = null)
     {
         options ??= new();
         string name = level.Name;
@@ -186,6 +286,42 @@ public static class Spyro2TerrainCompiler
         var file = Spyro2TerrainFile.Parse(terrain, name);
         var data = Spyro2LevelData.Parse(level, entry);
         List<string> notes = [];
+
+        // 0. A homeworld: its doorways stand where the random level kept doorway places, each a frame round an opening whose
+        // collision is the doorway's own ground kind (the game loads the level when Spyro walks into it); the doorway table's
+        // records take the new openings; its doorway objects and the people and gates at each doorway, and the boss's door,
+        // move with them; and where Spyro comes back out of each level (the executable's places) with them (Spyro2Homeworlds).
+        // A ground with deadly liquids Spyro falls into lies high enough for the fall height under them (HurtWater).
+        if (options.KeepDeadly && HurtWater.Lift(scene) is float raise and > 0)
+        {
+            scene = YearOfTheDragon.YearOfTheDragonTerrainCompiler.Move(scene, 0, 0, raise);
+            options = options with
+            {
+                Start = options.Start is { } s0 ? s0 with { Z = s0.Z + raise } : null,
+                Doorways = options.Doorways is { } spots ? [.. spots.Select(d => d with { Position = d.Position with { Z = d.Position.Z + raise } })] : null,
+            };
+            notes.Add($"The new ground was raised {raise:0} units, so Spyro falls to his death under its deadly liquids.");
+        }
+        var start0 = options.Start ?? scene.Spawn;
+        int heading0 = options.Heading ?? scene.Heading;
+        var doors = Spyro2Homeworlds.Takes(level) && options.Doorways is not null ? Spyro2Homeworlds.Doorways(data, file) : [];
+        Dictionary<int, (Vector3f At, int Heading)> pinned = [];
+        List<int[]>? portals = null;
+        List<Spyro2Homeworlds.ExePlace>? exePlaces = null;
+        if (doors.Count > 0)
+        {
+            var spots = options.Doorways!;
+            if (spots.Count < doors.Count)
+                throw new InvalidDataException($"{name} has {doors.Count} doorways to its levels and the random level has room for {spots.Count}: make it again (another seed or a larger size) with its doorways.");
+            if (executable is null) throw new InvalidDataException($"{name}'s doorways need the game's executable (where Spyro comes back out of its levels).");
+            (scene, var openings) = YearOfTheDragon.YearOfTheDragonTerrainCompiler.WithDoorways(scene, doors, spots);
+            portals = [.. doors.Where(d => d.Record >= 0).OrderBy(d => d.Record).Select(d => (int[])[d.Record, .. openings[d.Param].Outline.SelectMany(v => new[] { (int)MathF.Round(v.X * 16), (int)MathF.Round(v.Y * 16), (int)MathF.Round(v.Z * 16) })])];
+            byte[] logic = entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray();
+            var (attached, places, anchorNotes) = Spyro2Homeworlds.Anchors(level, data, logic, executable, doors, openings, spots.Count > doors.Count ? spots[doors.Count] : null, start0, heading0, file);
+            pinned = attached; exePlaces = places;
+            notes.AddRange(anchorNotes);
+            notes.Add($"{name}'s {doors.Count} doorways stand in the random level, each leading to its own level as before; Spyro comes back out of each in front of it.");
+        }
 
         // 1. Faces in the game's steps.
         var faces = Faces(scene, name, notes);
@@ -196,15 +332,30 @@ public static class Spyro2TerrainCompiler
         var textures = new TextureMatch(data, file);
         var brought = new Dictionary<string, int>();
         Spyro2TerrainPictures? pictures = null;
-        int sceneTextures = faces.Select(f => f.Material).OfType<AuthoredMaterial>().Where(m => m.SourceWadEntry != data.Level.DataEntry).Select(TextureMatch.Key).Distinct().Count();
-        if (options.OwnPictures && sceneTextures > 0)
+        int sceneTextures = faces.Select(f => f.Material).OfType<AuthoredMaterial>().Where(m => m.SourceWadEntry != data.Level.DataEntry && !Spyro1Liquids.IsHostLiquid(m)).Select(TextureMatch.Key).Distinct().Count();
+        // (2026-11-30) Liquids drawn as the level's own (Spyro the Dragon's: Spyro1Liquids.HostLiquid): the level's own liquid
+        // textures of those kinds keep their pictures; a kind the level has none of is brought from another level of the game.
+        var hostKinds = HostLiquidKinds(faces);
+        var standIns = hostKinds.Where(k => !textures.HasLiquid(k)).Select(k => (Kind: k, Picture: options.LiquidStandIn?.Invoke(k))).Where(s => s.Picture is not null).ToList();
+        // (A level that will drown Spyro with no spray of its own: the splash's sprite first, 1 KB, before the pictures fill it.)
+        bool spray = options.Spray is not null && options.KeepDeadly && options.SinkEverywhere && Spyro2SinkDeath.Supported(level.Index) && !Spyro2SinkDeath.OwnSpray.Contains(level.Index)
+            && faces.Any(f => f.Kind is { Type: 0, Param1: not 0 });
+        (uint UvPalette, uint UvPage)? sprayWords = null;
+        if (options.OwnPictures && (sceneTextures > 0 || standIns.Count > 0 || spray))
         {
             pictures = new Spyro2TerrainPictures(data, ModelBytes(entry, name));
             foreach (int own in faces.Select(f => f.Material).OfType<AuthoredMaterial>().Where(m => m.SourceWadEntry == data.Level.DataEntry && m.TextureId >= 0 && m.TextureId < data.Textures.Count).Select(m => m.TextureId).Distinct())
                 pictures.Keep(own);
+            foreach (int own in hostKinds.SelectMany(textures.LiquidTextures).Distinct()) pictures.Keep(own);
+            if (spray && options.Spray is { } sprite) sprayWords = pictures.PlaceSprite(sprite.Pixels, sprite.Clut);
+            BringStandIns(pictures, textures, standIns, name, notes);
             var provider = options.MaterialPicture ?? DefaultPictures();
             List<string> noPicture = [], noRoom = [], noNumber = [];
-            foreach (var group in faces.Where(f => f.Material is { } m && m.SourceWadEntry != data.Level.DataEntry).GroupBy(f => TextureMatch.Key(f.Material!)).OrderByDescending(g => g.Count()))
+            // (Liquids' pictures first: water, lava and ooze keep their own pictures before the texture memory fills, so
+            // they never fall back to a texture of the level's that is no liquid of their kind.)
+            bool liquidsFirst = !TextureNature.LiquidOff;
+            foreach (var group in faces.Where(f => f.Material is { } m && m.SourceWadEntry != data.Level.DataEntry && !Spyro1Liquids.IsHostLiquid(m)).GroupBy(f => TextureMatch.Key(f.Material!))
+                .OrderBy(g => liquidsFirst && g.Any(f => TextureNature.LiquidOf(f.Kind) != null) ? 0 : 1).ThenByDescending(g => g.Count()))
             {
                 var material = group.First().Material!;
                 Spyro2TexturePicture? picture;
@@ -215,7 +366,7 @@ public static class Spyro2TerrainCompiler
                 else if (pictures.Place(picture) is int index) { brought[group.Key] = index; textures.AddOwn(index, picture.Average()); }
                 else noRoom.Add(Describe(material));
             }
-            notes.Add($"{brought.Count} of the new ground's {sceneTextures} textures came with their own pictures ({pictures.Halfwords * 2:N0} bytes of texture memory).");
+            if (sceneTextures > 0) notes.Add($"{brought.Count} of the new ground's {sceneTextures} textures came with their own pictures ({pictures.Halfwords * 2:N0} bytes of texture memory).");
             static string List(List<string> names) => string.Join(", ", names.Take(8)) + (names.Count > 8 ? ", …" : "");
             // Brought textures follow the level's own (things in the level may still name those by number).
             if (noNumber.Count > 0) notes.Add($"{noNumber.Count} textures did not fit: {name} has {pictures.OldCount} textures of its own and a level can have {Spyro2TerrainPictures.MaxTextures} in all, so they look like the level's own nearest in colour instead: {List(noNumber)}.");
@@ -223,6 +374,8 @@ public static class Spyro2TerrainCompiler
             if (noPicture.Count > 0) notes.Add($"{noPicture.Count} textures have no picture the editor can read and look like the level's own nearest in colour instead: {List(noPicture)}.");
         }
         var materialTexture = textures.Assign(faces, options.MaterialColour, brought, pictures?.Clobbered);
+        var liquids = textures.LiquidFaces(materialTexture);
+        if (!TextureNature.LiquidOff && TextureMatch.LiquidNote(liquids, name) is { } liquidNote) notes.Add(liquidNote);
 
         // 3. Sectors.
         var groups = Sectors(faces);
@@ -240,7 +393,12 @@ public static class Spyro2TerrainCompiler
             sectorBytes.Add(bytes); spheres.Add(sphere);
             cache += g.Count; farFaces += sphere.FarFaces;
         }
-        byte[] sectorBlock = SectorBlock(file.SectorBlockHeader, sectorBytes);
+        // The block's header lists the sectors the level's machinery moves (Aquaria Towers 79, Breeze Harbor 15, Ripto's
+        // Arena 34: a sector number and a group each; 0x8003C310 moves a group's sectors with the object that owns it). Those
+        // numbers name the old ground's sectors: on a new ground they lie past its last one, and the game stopped as the
+        // level started (a bus error at 0x8003C394, seen in the emulator, 2026-11-22). A new ground moves none: an empty
+        // header (its length word only), as the other 26 levels have.
+        byte[] sectorBlock = SectorBlock([4, 0, 0, 0], sectorBytes);
 
         // 4. The drawing tree.
         var lo = new Vector3f(faces.Min(f => f.Points.Min(p => p.X)), faces.Min(f => f.Points.Min(p => p.Y)), faces.Min(f => f.Points.Min(p => p.Z)));
@@ -249,8 +407,10 @@ public static class Spyro2TerrainCompiler
         int nodes = Spyro2Visibility.Decode(drawing.AsSpan(4)).Count;
 
         // 5. Collision.
-        var kinds = new KindMatch(file, options.PlainGroundForMissingKinds, options.Water, name, notes);
-        var (collision, floors) = Collision(faces, scene.CollisionFaces, groups, kinds, name, notes);
+        var kinds = new KindMatch(file, options.PlainGroundForMissingKinds, options.Water, name, notes, options.KeepDeadly,
+            options.SinkEverywhere && Spyro2SinkDeath.Supported(level.TemplateIndex));
+        var holes = HurtWater.Holes(faces, scene.CollisionFaces, kinds.For, name, notes);
+        var (collision, floors) = Collision(faces, scene.CollisionFaces, groups, kinds.For, name, notes, holes);
 
         // 6. Sky parts: every part drawn from everywhere (only where the level has the table).
         byte[]? skyParts = file.Block3.Length > 4 ? AllSkyParts() : null;
@@ -259,17 +419,40 @@ public static class Spyro2TerrainCompiler
         {
             TextureBlock = pictures is { Patches.Count: > 0 } ? pictures.TextureBlock(file.TextureBlock) : null,
             Pictures = pictures is { Patches.Count: > 0 } ? [.. pictures.Patches] : null,
+            Spray = sprayWords is { } sw ? [(int)sw.UvPalette, (int)sw.UvPage] : null,
             Name = options.Name ?? scene.Name, Level = level.Index, Against = Convert.ToHexStringLower(SHA256.HashData(terrain)),
             Sectors = sectorBlock, Drawing = drawing, SkyParts = skyParts, Collision = collision.Build(), Faces = total, Triangles = collision.Count,
+            Portals = portals, Kinds = kinds.Brought ? [.. kinds.Kinds.Select(k => (int[])[k.Type, .. k.Parameters])] : null,
+            RewardSites = RewardLandmarks.FromScene(scene),
+            FallHeight = holes.FallHeight is float fall ? (int)MathF.Floor(fall * 16) : null,
         };
+        // A homeworld's places in the executable: on the new floor there (as high over it as the game's own over its floor);
+        // where that has no floor (or leaves the game's space), in front of the doorway (a load place: at the start).
+        if (exePlaces is not null)
+        {
+            static bool Inside(Vector3f p) => p.X > 0 && p.Y > 0 && p.X * 4 <= ushort.MaxValue && p.Y * 4 <= ushort.MaxValue && p.Z > 0 && p.Z * 4 <= ushort.MaxValue;
+            ground.Returns = [.. exePlaces.Select(r =>
+            {
+                var q = r.At; int h = r.Heading;
+                if (!Inside(q) || floors.Below(q.X, q.Y, q.Z + 48) is not { } f || MathF.Abs(f.Z + r.Above - q.Z) >= 96)
+                {
+                    q = r.Front; h = r.FrontHeading;
+                    f = floors.Below(q.X, q.Y, q.Z + 48) ?? floors.Below(q.X, q.Y, q.Z + 400)
+                        ?? throw new InvalidDataException($"{name}: there is no floor in front of the doorway to {(r.IsLoad ? "the place a saved game starts at" : Spyro2Levels.All[r.Number].Name)} for Spyro to come back out onto. Make it again (another seed).");
+                }
+                q = q with { Z = f.Z + r.Above };
+                if (!Inside(q)) throw new InvalidDataException($"{name}: the doorway to {(r.IsLoad ? "the place a saved game starts at" : Spyro2Levels.All[r.Number].Name)} stands at the edge of the game's space. Make it again (another seed).");
+                return (int[])[r.IsLoad ? 1 : 0, r.Number, (int)MathF.Round(q.X * 16), (int)MathF.Round(q.Y * 16), (int)MathF.Round(q.Z * 16), h & 0xFFF];
+            })];
+        }
 
         // 7. Memory.
         byte[] built = Build(file, ground);
         int growth = Spyro2Memory.Kept(built) - Spyro2Memory.Kept(terrain);
 
         // 8. Start and objects.
-        var start = options.Start ?? scene.Spawn;
-        int heading = options.Heading ?? scene.Heading;
+        var start = start0;
+        int heading = heading0;
         if (heading is < 0 or > 255) throw new ArgumentOutOfRangeException(nameof(options), "A heading is 0-255.");
         var startFloor = floors.Below(start.X, start.Y, start.Z + 64) ?? floors.Nearest(start.X, start.Y)
             ?? throw new InvalidDataException($"The ground for {name} has no floor for Spyro to start on.");
@@ -283,34 +466,121 @@ public static class Spyro2TerrainCompiler
         // cells; the writer then marks them removed, under the ground): some kinds come back to life (fodder), and the
         // game files a revived object in its grid cell again; parked far away, that cell is never walked.
         var park = Park(lo, hi);
+        // In a homeworld, what stands at its doorways goes with them (pinned), and what stands on a star pad with the pad.
+        List<(int, int)> turned = [];
+        var stacked = pinned.Count > 0 ? Spyro2Homeworlds.Stacks(data.Objects, pinned.Keys.ToHashSet()) : [];
+        // People who stand at a doorway (Moneybags at the doorway he opens, Elora, Hunter) stand on the new floor, nearer the
+        // doorway's front where the floor ends, facing it when there is no floor in front of them (they talk to Spyro when he
+        // comes up in front of them); else they go as the others do.
+        var fronts = (portals ?? []).Select(p =>
+        {
+            var o = Enumerable.Range(0, 5).Select(k => new Vector3f(p[1 + 3 * k] / 16f, p[2 + 3 * k] / 16f, p[3 + 3 * k] / 16f)).ToList();
+            var b = Spyro2Homeworlds.BottomOf(o); double way = Spyro2Homeworlds.OutOf(o) / 128.0 * Math.PI;
+            return new Vector3f(b.X + 200 * (float)Math.Cos(way), b.Y + 200 * (float)Math.Sin(way), b.Z);
+        }).ToList();
+        // Moneybags who sells a gate of the old ground (a bridge, the wall, the submarine, the elevator) is taken out: the new
+        // ground has no such piece, so he would take the gems for nothing; what lay behind it is open (Spyro2GroundGates).
+        var sellers = Spyro2GroundGates.Sellers(data, entry.AsSpan(subs[3].Offset, subs[3].Size));
+        var gone = sellers.Select(s => s.Seller.Index).ToHashSet();
+        foreach (var (_, gate) in sellers) notes.Add(Spyro2GroundGates.Note(gate));
+        foreach (int i in gone) pinned.Remove(i);
+        foreach (var (i, place) in pinned.ToList())
+        {
+            if (Spyro2Classes.Find(data.Objects[i].Class).Category != Spyro2ClassCategory.Npc) continue;
+            var front = fronts.Count == 0 ? startAt : fronts.MinBy(f => (f.X - place.At.X) * (f.X - place.At.X) + (f.Y - place.At.Y) * (f.Y - place.At.Y));
+            if (Spyro2Homeworlds.Settle(place.At, place.Heading, front, (x, y, z) => floors.Below(x, y, z)?.Z) is { } settled) pinned[i] = settled;
+            else pinned.Remove(i);
+        }
+        foreach (var (i, place) in pinned) { moved.Add((i, place.At)); turned.Add((i, place.Heading)); used.Add(place.At); }
         foreach (var o in data.Objects)
         {
-            if (o.Removed) continue;
+            if (o.Removed || pinned.ContainsKey(o.Index) || stacked.ContainsKey(o.Index)) continue;
             if (Helpers.Contains(o.Class)) { kept++; continue; }
-            if (options.Objects == Spyro2ObjectsOnNewGround.ClearAll || movingClasses.Contains(o.Class)) { takenOut.Add(o.Index); moved.Add((o.Index, park)); continue; }
+            if (options.Objects == Spyro2ObjectsOnNewGround.ClearAll || movingClasses.Contains(o.Class) || gone.Contains(o.Index)) { takenOut.Add(o.Index); moved.Add((o.Index, park)); continue; }
             var p = o.Position;
-            if (floors.Standing(p) is not null) { kept++; used.Add(p); continue; }
+            // In a homeworld the people who talk to Spyro when he comes near (Moneybags, Elora, Hunter) stand well away
+            // from where he arrives and comes back out of its doorways, so none starts talking as he appears.
+            bool talker = exePlaces is not null && Spyro2Classes.Find(o.Class).Category == Spyro2ClassCategory.Npc;
+            if (talker && floors.Standing(p) is not null && Spyro2Homeworlds.ClearOfArrivals(p, startAt, ground.Returns)) { kept++; used.Add(p); continue; }
+            if (!talker && floors.Standing(p) is not null) { kept++; used.Add(p); continue; }
             // Anything that no longer stands on ground goes onto the nearest open floor (gems a little above it).
-            if (floors.Open(p.X, p.Y, used, startAt) is { } s) { var to = new Vector3f(s.X, s.Y, s.Z + (o.Class == 1 ? 16 : 0)); moved.Add((o.Index, to)); used.Add(to); continue; }
+            if ((talker ? floors.Open(p.X, p.Y, used, startAt, Spyro2Homeworlds.TalkClear, Spyro2Homeworlds.Arrivals(ground.Returns)) ?? floors.Open(p.X, p.Y, used, startAt) : floors.Open(p.X, p.Y, used, startAt)) is { } s)
+            { var to = new Vector3f(s.X, s.Y, s.Z + (o.Class == 1 ? 16 : 0)); moved.Add((o.Index, to)); used.Add(to); continue; }
             takenOut.Add(o.Index); moved.Add((o.Index, park));
+        }
+        foreach (var (follower, leader) in stacked)
+        {
+            var lead = data.Objects[leader];
+            var to = moved.Where(m => m.Item1 == leader).Select(m => (Vector3f?)m.Item2).FirstOrDefault() ?? lead.Position;
+            var f = data.Objects[follower];
+            if (takenOut.Contains(leader)) { takenOut.Add(follower); moved.Add((follower, park)); continue; }
+            moved.Add((follower, new(to.X + f.Position.X - lead.Position.X, to.Y + f.Position.Y - lead.Position.Y, to.Z + f.Position.Z - lead.Position.Z)));
+        }
+        if (level.TemplateIndex == Spyro2GlimmerHunt.Level && options.Objects == Spyro2ObjectsOnNewGround.KeepStanding
+            && Spyro2GlimmerHunt.Fit(data, entry, collision, kinds.Kinds, startAt, moved, takenOut) is { } hunt)
+        {
+            int alreadyMoved = moved.RemoveAll(m => hunt.Actors.ContainsKey(m.Item1));
+            kept -= hunt.Actors.Count - alreadyMoved;
+            moved.AddRange(hunt.Actors.Select(pair => (pair.Key, pair.Value)));
+            ground.GlimmerHunt = hunt.Escort;
+            notes.Add(hunt.Escort is null
+                ? "Glimmer's six lizards and their burrows were set on reachable ground with room for their original running paths."
+                : "Bounsa's route and all six lizards were fitted to the new ground for Glimmer's original orb challenge.");
+        }
+        if (!level.IsHomeworld && options.Objects == Spyro2ObjectsOnNewGround.KeepStanding &&
+            data.Objects.FirstOrDefault(o => o.Class == Spyro2RewardGround.ExitClass && !o.Removed) is { } exit)
+        {
+            int move = moved.FindIndex(m => m.Item1 == exit.Index);
+            bool parked = takenOut.Remove(exit.Index);
+            var at = move >= 0 && !parked ? moved[move].Item2 : exit.Position;
+            var to = FitExitPosition(Spyro2ScatterFloor.From(collision, kinds.Kinds), startAt, at, name);
+            if (parked || to != at)
+            {
+                if (move >= 0) moved[move] = (exit.Index, to);
+                else { moved.Add((exit.Index, to)); kept--; }
+                notes.Add("The exit was placed on a clear floor connected to Spyro's start.");
+            }
         }
         int placed = moved.Count(m => !takenOut.Contains(m.Item1));
         if (placed > 0) notes.Add($"{placed} objects that no longer stood on ground (gems, what holds them, creatures, people) were moved onto the nearest open floor of the new ground, so {name} keeps its gems.");
         if (movingClasses.Count > 0 && data.Objects.Any(o => movingClasses.Contains(o.Class)))
             notes.Add($"{name}'s objects that move pieces of its old ground (lifts, bridges) were taken out.");
         notes.Add(level.IsHomeworld
-            ? $"{name}'s doorways were part of its old ground (each doorway's floor tells the game where it leads); the new ground has none, so its levels are not reached from it."
+            ? doors.Count > 0 ? $"Spyro comes back out of each of {name}'s levels in front of its doorway, and a saved game starts by the doorway it was saved by (Create BIN writes those places into the game)."
+            : $"{name}'s doorways were part of its old ground (each doorway's floor tells the game where it leads); the new ground has none, so its levels are not reached from it."
             : $"Spyro leaves {name} as he leaves the original level: its exit and the level's own end come with the objects that stay.");
 
         var report = new Spyro2TerrainCompileReport
         {
             Level = name, SceneFaces = scene.Surfaces.Count, Faces = total, Sectors = groups.Count, FarFaces = farFaces, Triangles = collision.Count,
             TreeNodes = nodes, Textures = textures.Report(materialTexture), ObjectsKept = kept, ObjectsMoved = placed, ObjectsTakenOut = takenOut.Count,
-            MemoryGrowth = growth, MemoryRoom = memoryRoom ?? 0, Notes = [.. notes.Distinct()],
+            MemoryGrowth = growth, MemoryRoom = memoryRoom ?? 0, Notes = [.. notes.Distinct()], Liquids = liquids, Roles = textures.RoleFaces(materialTexture), HoleSpots = holes.Spots,
         };
         if (memoryRoom is { } room && growth > room - Spyro2LevelWriter.MemoryMargin)
             throw new InvalidDataException($"{name} has no memory for this ground: it needs {growth:N0} bytes more than {Spyro2LookWriter.Possessive(name)} own and the level leaves {Math.Max(0, room - Spyro2LevelWriter.MemoryMargin):N0} free below the game's drawing buffers. Use a smaller or simpler level.");
-        return new(ground, startAt, heading, takenOut, moved, report);
+        return new(ground, startAt, heading, takenOut, moved, report) { Turned = turned };
+    }
+
+    /// <summary>Keep a reachable exit, or find a dry clearing for it toward the end of the walk.</summary>
+    internal static Vector3f FitExitPosition(Spyro2ScatterFloor floor, Vector3f start, Vector3f at, string name)
+    {
+        var walk = floor.Walk(start);
+        if (floor.Under(at, 24, 40) is { } old && walk.ContainsKey(old) && floor.IsPlain(old)) return at;
+
+        // End the route on a late, open floor near the old exit. The wider site gives room for the arch and
+        // the approach. Narrow levels can use a smaller clearing as long as it has floor on each side.
+        int far = walk.Values.DefaultIfEmpty().Max();
+        var candidates = walk.Keys.Where(p => floor.IsPlain(p) && floor.IsLevel(p))
+            .Select(p => (Place: p, Position: floor.Point(p), Open: floor.Openness(p, 4)))
+            .Where(p => p.Open >= 2)
+            .OrderByDescending(p => walk[p.Place] * 5 >= far * 3)
+            .ThenByDescending(p => p.Open)
+            .ThenBy(p => (p.Position.X - at.X) * (p.Position.X - at.X) + (p.Position.Y - at.Y) * (p.Position.Y - at.Y))
+            .ThenBy(p => p.Place.X).ThenBy(p => p.Place.Y).ThenBy(p => p.Place.Layer)
+            .Select(p => (Vector3f?)p.Position).FirstOrDefault();
+        if (candidates is not { } to)
+            throw new InvalidDataException($"{name}'s exit needs a clear floor connected to Spyro's start.");
+        return to;
     }
 
     /// <summary>The level's data entry with its ground replaced (the export's call, before the level's object edits):
@@ -386,8 +656,59 @@ public static class Spyro2TerrainCompiler
     /// sounds) as stored.</summary>
     public static byte[] Build(Spyro2TerrainFile file, Spyro2NewGround ground)
     {
-        byte[] kinds = file.KindBlock.Length > 0 ? file.KindBlock : KindBlock(file.Kinds);
-        return [.. ground.TextureBlock ?? file.TextureBlock, .. ground.Sectors, .. ground.Drawing, .. ground.SkyParts ?? file.Block3, .. kinds, .. EmptyBlock5(file.Block5), .. file.Words, .. ground.Collision, .. file.Rest];
+        byte[] kinds = ground.Kinds is { } brought ? KindBlock([.. brought.Select(k => new Spyro2GroundKindRecord(k[0], [.. k.Skip(1)]))])
+            : file.KindBlock.Length > 0 ? file.KindBlock : KindBlock(file.Kinds);
+        byte[] head = [.. ground.TextureBlock ?? file.TextureBlock, .. WithoutMovingSectors(ground.Sectors), .. ground.Drawing, .. ground.SkyParts ?? file.Block3, .. kinds, .. EmptyBlock5(file.Block5), .. file.Words];
+        byte[] collision = WithMovingRanges(ground.Collision, file);
+        if (ground.Portals is { Count: > 0 })
+        {
+            // A homeworld's doorway table (after the sky) stays at least as far into the file as the game's own: walking into
+            // a doorway the game draws the destination's sky from that table while the level loads over the homeworld from
+            // the bottom of memory up (Year of the Dragon stopped in its drawing code with a smaller ground, seen in the
+            // emulator). The collision block takes the difference at its end (its length word says so; nothing points there).
+            int own = file.Build().Length - file.Rest.Length;
+            if (head.Length + collision.Length < own)
+            {
+                int pad = (own - head.Length - collision.Length + 3) & ~3;
+                collision = [.. collision, .. new byte[pad]];
+                BinaryPrimitives.WriteInt32LittleEndian(collision, collision.Length);
+            }
+        }
+        return [.. head, .. collision, .. Spyro2Homeworlds.RestFor(file.Rest, ground.Portals)];
+    }
+
+    /// <summary>The new ground's collision with an empty list of moving triangles ([count 0][x][y][z]: none move) when the
+    /// level's own collision has one (Aquaria Towers, Breeze Harbor, Shady Oasis, Ripto's Arena). Their machinery moves
+    /// its triangles through that list (0x8004BE20 reads the collision's +0x24, whatever it holds): without one it read the
+    /// collision's own header as the list and the game stopped as Breeze Harbor started (an overflow at 0x8004BF28, seen
+    /// in the emulator, 2026-11-22). The same collision otherwise.</summary>
+    public static byte[] WithMovingRanges(byte[] collision, Spyro2TerrainFile file)
+    {
+        if (file.Collision.Ranges is null || collision.Length < Spyro2Collision.HeaderBytes || BinaryPrimitives.ReadInt32LittleEndian(collision.AsSpan(36)) != 0) return collision;
+        var c = Spyro2Collision.Read(collision, 0, "The new ground");
+        c.Ranges = new byte[16];
+        return c.Build();
+    }
+
+    /// <summary>A new ground's sector block with an empty header (no sectors moved by the level's machinery, see
+    /// <see cref="Compile(Spyro2Level, byte[], SceneDocument, Spyro2TerrainCompileOptions?, int?, IReadOnlySet{int}?)"/>):
+    /// grounds compiled before 2026-11-22 kept Aquaria Towers' and Breeze Harbor's lists, which name the old ground's
+    /// sectors. The same block when its header is already empty.</summary>
+    public static byte[] WithoutMovingSectors(byte[] block)
+    {
+        static int I(byte[] b, int at) => BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(at));
+        if (block.Length < 12 || I(block, 4) == 4) return block;
+        int header = I(block, 4);
+        if (header < 4 || header % 4 != 0 || 4 + header + 4 > block.Length) throw new InvalidDataException("A new ground's sectors are not laid out as the game's.");
+        int count = I(block, 4 + header), cut = header - 4, first = 4 + header + 4 + 4 * count;
+        if (count < 0 || first > block.Length) throw new InvalidDataException("A new ground's sectors are not laid out as the game's.");
+        byte[] r = new byte[block.Length - cut];
+        BinaryPrimitives.WriteInt32LittleEndian(r, r.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(4), 4);
+        BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(8), count);
+        for (int k = 0; k < count; k++) BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(12 + 4 * k), I(block, 4 + header + 4 + 4 * k) - cut);
+        block.AsSpan(first).CopyTo(r.AsSpan(12 + 4 * count));
+        return r;
     }
 
     /// <summary>Where objects taken out are parked: the middle of a corner cell of the object grid (8,192 world units,
@@ -422,7 +743,7 @@ public static class Spyro2TerrainCompiler
         return r;
     }
 
-    private static byte[] KindBlock(IReadOnlyList<Spyro2GroundKindRecord> kinds)
+    internal static byte[] KindBlock(IReadOnlyList<Spyro2GroundKindRecord> kinds)
     {
         var records = kinds.Select(k => k.Bytes()).ToList();
         byte[] r = new byte[8 + 4 * kinds.Count + records.Sum(x => x.Length)];
@@ -433,7 +754,7 @@ public static class Spyro2TerrainCompiler
         return r;
     }
 
-    private static byte[] SectorBlock(byte[] header, List<byte[]> sectors)
+    internal static byte[] SectorBlock(byte[] header, List<byte[]> sectors)
     {
         int first = 4 + header.Length + 4 + 4 * sectors.Count;
         byte[] r = new byte[first + sectors.Sum(s => s.Length)];
@@ -467,6 +788,10 @@ public static class Spyro2TerrainCompiler
                 return l > 0 ? new(n.X / l, n.Y / l, n.Z / l) : default;
             }
         }
+        /// <summary>A random level's face: its texture's job and whether it is a natural landform's
+        /// (<see cref="AuthoredSurface.Job"/>; null: none known).</summary>
+        public SurfaceRole? Job { get; init; }
+        public bool NaturalJob { get; init; }
         /// <summary>floor, wall or ceiling, as the face shows itself.</summary>
         public int Role { get { float z = FrontReversed ? -Normal.Z : Normal.Z; return z > 0.6f ? 0 : z < -0.6f ? 2 : 1; } }
     }
@@ -490,7 +815,7 @@ public static class Spyro2TerrainCompiler
             var pts = keep.Select(k => p[k]).ToArray();
             var near = keep.Select(k => s.NearColors is { } n && k < n.Length ? n[k] : s.Color).ToArray();
             var far = keep.Select(k => s.FarColors is { } f && k < f.Length ? f[k] : near[keep.IndexOf(k)]).ToArray();
-            var face = new Face(i, pts, near, far, s.Material, s.Color, s.Kind, s.TwoSided, s.FrontReversed, s.NoCollision, s.Sector);
+            var face = new Face(i, pts, near, far, s.Material, s.Color, s.Kind, s.TwoSided, s.FrontReversed, s.NoCollision, s.Sector) { Job = s.Job, NaturalJob = s.NaturalJob };
             if (face.Normal == default) { dropped++; continue; }
             faces.Add(face);
         }
@@ -498,7 +823,7 @@ public static class Spyro2TerrainCompiler
         return faces;
     }
 
-    private static Vector3f Snap(Vector3f v) => new(MathF.Round(v.X), MathF.Round(v.Y), 2 * MathF.Round(v.Z / 2));
+    internal static Vector3f Snap(Vector3f v) => new(MathF.Round(v.X), MathF.Round(v.Y), 2 * MathF.Round(v.Z / 2));
 
     // ---- sectors ----
 
@@ -547,7 +872,7 @@ public static class Spyro2TerrainCompiler
     }
 
     /// <summary>One sector's bytes (header, far mesh, near mesh) and its sphere for the drawing tree.</summary>
-    private static (byte[] Bytes, Spyro2Visibility.Sector Sphere) EncodeSector(List<Face> g, Dictionary<Face, int> textureOf, TextureMatch textures, int cache, string name)
+    internal static (byte[] Bytes, Spyro2Visibility.Sector Sphere) EncodeSector(List<Face> g, Dictionary<Face, int> textureOf, TextureMatch textures, int cache, string name)
     {
         var points = g.SelectMany(f => f.Points).Distinct().ToList();
         var index = points.Select((p, i) => (p, i)).ToDictionary(x => x.p, x => x.i);
@@ -710,11 +1035,12 @@ public static class Spyro2TerrainCompiler
         public Vector3f? Standing(Vector3f p) => Heights(p.X, p.Y).Any(h => h <= p.Z + 16 && h >= p.Z - 64) ? p : null;
         public Vector3f? Nearest(float x, float y) => _spots.Count == 0 ? null : _spots.MinBy(s => (s.X - x) * (s.X - x) + (s.Y - y) * (s.Y - y));
         /// <summary>A floor spot near (x, y) at least 40 units from the spots already used and from Spyro's start.</summary>
-        public Vector3f? Open(float x, float y, List<Vector3f> used, Vector3f start)
+        public Vector3f? Open(float x, float y, List<Vector3f> used, Vector3f start, float clear = 80, IReadOnlyList<Vector3f>? away = null)
         {
             foreach (var s in _spots.OrderBy(s => (s.X - x) * (s.X - x) + (s.Y - y) * (s.Y - y)).Take(4000))
             {
-                if (used.Any(u => Spyro2TerrainWriter.Distance2(u, s) < 40 * 40) || Spyro2TerrainWriter.Distance2(start, s) < 80 * 80) continue;
+                if (used.Any(u => Spyro2TerrainWriter.Distance2(u, s) < 40 * 40) || Spyro2TerrainWriter.Distance2(start, s) < clear * clear) continue;
+                if (away is not null && away.Any(a => (a.X - s.X) * (a.X - s.X) + (a.Y - s.Y) * (a.Y - s.Y) < clear * clear)) continue;
                 // Open: the floor is the highest thing here (no roof right above it).
                 if (Heights(s.X, s.Y).Any(h => h > s.Z + 2 && h < s.Z + 200)) continue;
                 return new(MathF.Round(s.X), MathF.Round(s.Y), MathF.Round(s.Z));
@@ -723,7 +1049,9 @@ public static class Spyro2TerrainCompiler
         }
     }
 
-    private static (Spyro2Collision Collision, Floors Floors) Collision(List<Face> faces, IReadOnlyList<AuthoredCollisionFace>? extra, List<List<Face>> groups, KindMatch kinds, string name, List<string> notes)
+    /// <summary>The collision of the faces (and the scene's extra collision faces), each scene ground through <paramref name="kinds"/>
+    /// (the host's kind byte, or <see cref="Spyro2Collision.NoKind"/>, and the water bit). Year of the Dragon's compiler shares it.</summary>
+    internal static (Spyro2Collision Collision, Floors Floors) Collision(List<Face> faces, IReadOnlyList<AuthoredCollisionFace>? extra, List<List<Face>> groups, Func<AuthoredSurfaceKind?, (int Kind, bool Water)> kinds, string name, List<string> notes, HurtWater.Plan? holes = null)
     {
         var sectorOf = new Dictionary<Face, int>();
         for (int s = 0; s < groups.Count; s++) foreach (var f in groups[s]) sectorOf[f] = s;
@@ -732,7 +1060,11 @@ public static class Spyro2TerrainCompiler
         int slivers = 0;
         void Add(Vector3f a, Vector3f b, Vector3f c, AuthoredSurfaceKind? kind, bool reversed, int sector)
         {
-            var (k, water) = kinds.For(kind);
+            var (k, water) = kinds(kind);
+            // A deadly liquid the level can't sink Spyro in: no collision (HurtWater), nothing to stand on.
+            if (k == Hole) return;
+            // Sinking and burning ground is no floor to stand Spyro or an object on (a liquid that became plain ground is).
+            bool hazard = kind is { Type: 0 } && k != Spyro2Collision.NoKind && !water;
             var (p, q, r) = reversed ? NativeWinding(a, c, b) : NativeWinding(a, b, c);
             foreach (var piece in Spyro2TerrainWriter.Pieces(p, q, r, 0))
             {
@@ -740,24 +1072,34 @@ public static class Spyro2TerrainCompiler
                 // cannot work out: its arithmetic overflows and the game stops (seen in the emulator). Left out.
                 if (Altitude(piece.A, piece.B, piece.C) < MinAltitude) { slivers++; continue; }
                 tris.Add((piece.A, piece.B, piece.C, k, water, sector));
-                floors.Add(piece.A, piece.B, piece.C);
+                if (!hazard) floors.Add(piece.A, piece.B, piece.C);
             }
         }
         foreach (var f in faces)
         {
             if (f.NoCollision) continue;
             var p = f.Points;
-            Add(p[0], p[1], p[2], f.Kind, f.FrontReversed, sectorOf[f]);
-            if (p.Length == 4) Add(p[0], p[2], p[3], f.Kind, f.FrontReversed, sectorOf[f]);
+            // (A deadly liquid over a floor that would catch Spyro stays plain ground: HurtWater.Holes.)
+            var kind = holes is not null && holes.Solid.Contains(f) ? null : f.Kind;
+            Add(p[0], p[1], p[2], kind, f.FrontReversed, sectorOf[f]);
+            if (p.Length == 4) Add(p[0], p[2], p[3], kind, f.FrontReversed, sectorOf[f]);
         }
         foreach (var c in extra ?? [])
         {
             var v = c.Vertices.Select(Snap).ToArray();
             if (v.Length is not (3 or 4)) continue;
-            Add(v[0], v[1], v[2], c.Kind, false, Spyro2Collision.NoSector);
-            if (v.Length == 4) Add(v[0], v[2], v[3], c.Kind, false, Spyro2Collision.NoSector);
+            var kind = holes is not null && holes.SolidExtra.Contains(c) ? null : c.Kind;
+            Add(v[0], v[1], v[2], kind, false, Spyro2Collision.NoSector);
+            if (v.Length == 4) Add(v[0], v[2], v[3], kind, false, Spyro2Collision.NoSector);
         }
         if (slivers > 0) notes.Add($"{slivers} collision pieces thinner than {MinAltitude} units were left out (the game cannot work out how they face).");
+        return (Pack([.. tris.Select(t => (t.A, t.B, t.C, t.Kind, t.Water, t.Sector, (uint[]?)null))], name), floors);
+    }
+
+    /// <summary>A collision block of triangles (corners in editor units, the kind byte, the water bit, the sector byte;
+    /// stored words where a triangle is copied as stored, null: encoded): the kinded ones first, the lookup over them.</summary>
+    internal static Spyro2Collision Pack(List<(Vector3f A, Vector3f B, Vector3f C, int Kind, bool Water, int Sector, uint[]? Stored)> tris, string name)
+    {
         if (tris.Count > MaxTriangles) throw new InvalidDataException($"The ground for {name} needs {tris.Count:N0} collision triangles; the game holds {MaxTriangles:N0}. Use a smaller or simpler level.");
         if (tris.Count == 0) throw new InvalidDataException($"The ground for {name} has nothing for Spyro to stand on.");
         // Triangles with a ground kind first (the kind bytes cover only them).
@@ -767,7 +1109,8 @@ public static class Spyro2TerrainCompiler
         for (int i = 0; i < ordered.Count; i++)
         {
             var t = ordered[i];
-            var (x, y, z) = Spyro2TerrainWriter.Encode(t.A, t.B, t.C, t.Water ? 0x4000u : 0) ?? throw new InvalidOperationException("A collision piece does not fit.");
+            var (x, y, z) = t.Stored is [var sx, var sy, var sz] ? (sx, sy, sz)
+                : Spyro2TerrainWriter.Encode(t.A, t.B, t.C, t.Water ? 0x4000u : 0) ?? throw new InvalidOperationException("A collision piece does not fit.");
             words[3 * i] = x; words[3 * i + 1] = y; words[3 * i + 2] = z;
         }
         byte[] kindBytes = [.. ordered.Take(withKind).Select(t => (byte)t.Kind)];
@@ -802,7 +1145,7 @@ public static class Spyro2TerrainCompiler
         }
         var (tree, blocks) = Index(1) ?? Index(0) ??
             throw new InvalidDataException($"The ground for {name} has more collision than the game's lookup can hold (its lists are found by 16-bit numbers). Use a smaller or simpler level.");
-        return (new Spyro2Collision(words, kindBytes, sectorBytes, tree, blocks, null), floors);
+        return new Spyro2Collision(words, kindBytes, sectorBytes, tree, blocks, null);
     }
 
     /// <summary>A collision triangle's narrowest width: twice its area over its longest side.</summary>
@@ -821,32 +1164,89 @@ public static class Spyro2TerrainCompiler
         return (a, b, c);
     }
 
-    /// <summary>Scene grounds onto the level's own. Spyro the Dragon's liquids (water, lava, ooze: type 0, first parameter 1
-    /// deadly, second the liquid) keep Spyro the Dragon's rule under <see cref="Spyro2WaterRule.Sink"/>: Spyro cannot swim
-    /// in them; they become the level's deadly sinking ground when deadly (else its sinking ground), lava the level's
-    /// burning ground (else its sinking ground), water and ooze its sinking ground. Under <see cref="Spyro2WaterRule.Swim"/>
-    /// water becomes swimmable water where the level has it (else as under Sink). A ground the level is not made with
-    /// becomes plain ground (or is refused): Spyro 2 gives Spyro a ground's moves only in levels made with it (its
-    /// handlers are the executable's, 0x8002AB04, but Spyro's animations for them come with the level).</summary>
-    private sealed class KindMatch(Spyro2TerrainFile file, bool plain, Spyro2WaterRule rule, string name, List<string> notes)
+    /// <summary>Scene grounds onto the level's own. Liquids (water, lava, ooze: type 0, first parameter 1 deadly, second
+    /// the liquid) under <see cref="Spyro2WaterRule.Sink"/> keep Spyro the Dragon's rule: Spyro cannot swim in them. Lava
+    /// becomes the level's burning ground, water and ooze its sinking ground. Under <see cref="Spyro2WaterRule.Swim"/>
+    /// water that is not deadly becomes swimmable water where the level has it (else as under Sink). Spyro 2 gives Spyro a
+    /// ground's moves only in levels made with it: the kinds are the executable's (0x8002AB04), but Spyro's states on
+    /// sinking and burning ground (28-30, as swimming's 40-44) are the level's own code (the executable's state switches
+    /// call the level's hooks 0x80067078/74/10 for them) and pieces of him. So a deadly liquid (Spyro the Dragon's always
+    /// are) costs a life as <see cref="HurtWater"/> says: the level's deadly sinking ground; in a level made with sinking
+    /// ground only, that ground's deadly kind added to its list (Spyro sinks and loses a life, as in Mystic Marsh: seen in
+    /// Shady Oasis); elsewhere a hole (<see cref="Hole"/>). Other grounds the level lacks become plain ground (or are
+    /// refused).</summary>
+    private sealed class KindMatch
     {
-        private readonly bool _water = Spyro2TerrainWriter.SwimmableWater(file.Collision) >= Spyro2TerrainWriter.MinWaterArea;
-        private readonly int _hot = file.Kinds.FindIndex(k => k.Type == 1), _sink = file.Kinds.FindIndex(k => k.Type == 0 && (k.Parameters.Count == 0 || k.Parameters[0] == 0));
-        private readonly int _deadly = file.Kinds.FindIndex(k => k.Type == 0 && k.Parameters.Count > 0 && k.Parameters[0] != 0);
+        private readonly Spyro2TerrainFile _file;
+        private readonly bool _plain, _water, _keepDeadly, _sinkAnywhere;
+        private readonly Spyro2WaterRule _rule;
+        private readonly string _name;
+        private readonly List<string> _notes;
+        private readonly int _hot, _sink;
+        private int _deadly;
+        /// <summary>The level's kinds and the deadly sinking ground added after them.</summary>
+        public List<Spyro2GroundKindRecord> Kinds { get; }
+        public bool Brought => Kinds.Count > _file.Kinds.Count;
+
+        public KindMatch(Spyro2TerrainFile file, bool plain, Spyro2WaterRule rule, string name, List<string> notes, bool keepDeadly = true, bool sinkAnywhere = false)
+        {
+            _file = file; _plain = plain; _rule = rule; _name = name; _notes = notes; _keepDeadly = keepDeadly; _sinkAnywhere = sinkAnywhere;
+            _water = Spyro2TerrainWriter.SwimmableWater(file.Collision) >= Spyro2TerrainWriter.MinWaterArea;
+            Kinds = [.. file.Kinds];
+            _hot = Kinds.FindIndex(k => k.Type == 1);
+            _sink = Kinds.FindIndex(k => k.Type == 0 && (k.Parameters.Count == 0 || k.Parameters[0] == 0));
+            _deadly = Kinds.FindIndex(k => k.Type == 0 && k.Parameters.Count > 0 && k.Parameters[0] != 0);
+        }
+
+        /// <summary>Spyro 2's deadly sinking ground (Mystic Marsh's: type 0, deadly, water).</summary>
+        public static readonly Spyro2GroundKindRecord DeadlySink = new(0, [1, 0]);
+
         public (int Kind, bool Water) For(AuthoredSurfaceKind? kind)
         {
+            // A homeworld's doorway: the homeworld's own kind for that doorway's number (Spyro2Homeworlds).
+            if (kind is { Type: 6 })
+            {
+                int door = _file.Kinds.FindIndex(k => k.Type == 6 && k.Parameters.Count > 0 && k.Parameters[0] == kind.Param2);
+                return door >= 0 ? (0xC0 | door, false) : (Spyro2Collision.NoKind, false);
+            }
+            // Swim water (a random level's lakes): Spyro 2's swimming water where the level has it, else as water.
+            if (kind == AuthoredSurfaceKind.SwimWater) kind = AuthoredSurfaceKind.Water;
+            // Supercharge ground (a random level's supercharge track): the kind Spyro 2's executable knows as supercharge
+            // ground (type 2; on foot it does nothing by itself), added to the list; Create BIN gives the level the code that
+            // supercharges a charging Spyro on it (Spyro2Supercharge).
+            if (kind == AuthoredSurfaceKind.Supercharge)
+            {
+                int charge = Kinds.FindIndex(k => k.Type == SuperchargeGround.KindType);
+                if (charge < 0 && Kinds.Count < 63) { Kinds.Add(SuperchargeGround.Kind); charge = Kinds.Count - 1; }
+                return charge >= 0 ? (0xC0 | charge, false) : (Spyro2Collision.NoKind, false);
+            }
             if (kind is null || kind.Type != 0) return (Spyro2Collision.NoKind, false);
             string what = kind.Param2 switch { 0 => "water", 1 => "lava", _ => "ooze" };
-            if (rule == Spyro2WaterRule.Swim && kind.Param2 == 0 && kind.Param1 == 0 && _water) return (Spyro2Collision.NoKind, true);
-            int k = kind.Param1 != 0 && _deadly >= 0 ? _deadly : kind.Param2 == 1 && _hot >= 0 ? _hot : _sink;
+            if (_rule == Spyro2WaterRule.Swim && kind.Param2 == 0 && kind.Param1 == 0 && _water) return (Spyro2Collision.NoKind, true);
+            if (kind.Param2 == 1 && _hot >= 0) return (0xC0 | _hot, false);
+            if (kind.Param1 != 0 && _keepDeadly)
+            {
+                // A deadly liquid costs a life: the level's deadly sinking ground, added where the level sinks Spyro, and
+                // (2026-11-29) where it does not: Create BIN then gives the level Spyro's sinking (Spyro2SinkDeath).
+                if (_deadly < 0 && (_sink >= 0 || _sinkAnywhere) && Kinds.Count < 63)
+                {
+                    Kinds.Add(DeadlySink);
+                    _deadly = Kinds.Count - 1;
+                    _notes.Add(_sink >= 0
+                        ? $"{_name} is given deadly sinking ground (as Mystic Marsh's) for the new ground's deadly liquids: Spyro sinks in them and loses a life, as in Spyro the Dragon."
+                        : $"{_name} is given deadly sinking ground (as Mystic Marsh's) for the new ground's deadly liquids, and Create BIN gives it Mystic Marsh's sinking: Spyro goes in, sinks under the surface and loses a life, as he drowns in Spyro the Dragon.");
+                }
+                return _deadly >= 0 ? (0xC0 | _deadly, false) : (Hole, false);
+            }
+            int k = kind.Param1 != 0 && _deadly >= 0 ? _deadly : _sink;
             if (k >= 0)
             {
-                if (kind.Param1 != 0 && k != _deadly) notes.Add($"{name} has no deadly sinking ground (only Mystic Marsh has it), so the new ground's deadly {what} is {(k == _hot ? "burning" : "sinking")} ground there.");
+                if (kind.Param1 != 0 && k != _deadly) _notes.Add($"{_name} has no deadly sinking ground (only Mystic Marsh has it), so the new ground's deadly {what} is sinking ground there.");
                 return (0xC0 | k, false);
             }
-            if (!plain)
-                throw new InvalidDataException($"{name} has no sinking or burning ground for the new ground's {what} (Spyro 2 sinks or burns Spyro only in levels made with it: sinking ground in Crystal Glacier, Scorch, Shady Oasis and Mystic Marsh; burning ground in Crush's Dungeon, Skelos Badlands, Breeze Harbor, Magma Cone, Fracture Hills, Gulp's Overlook, Canyon Speedway and Ripto's Arena). Choose one of those levels or let it become plain ground.");
-            notes.Add($"{name} has no sinking{(kind.Param2 == 1 ? " or burning" : "")} ground, so the new ground's {what} is plain ground there (Spyro walks on it).");
+            if (!_plain)
+                throw new InvalidDataException($"{_name} has no sinking or burning ground for the new ground's {what} (Spyro 2 sinks or burns Spyro only in levels made with it: sinking ground in Crystal Glacier, Scorch, Shady Oasis and Mystic Marsh; burning ground in Crush's Dungeon, Skelos Badlands, Breeze Harbor, Magma Cone, Fracture Hills, Gulp's Overlook, Canyon Speedway and Ripto's Arena). Choose one of those levels or let it become plain ground.");
+            _notes.Add($"{_name} has no sinking{(kind.Param2 == 1 ? " or burning" : "")} ground, so the new ground's {what} is plain ground there (Spyro walks on it).");
             return (Spyro2Collision.NoKind, false);
         }
     }
@@ -855,16 +1255,30 @@ public static class Spyro2TerrainCompiler
 
     /// <summary>The level's textures as candidates: their average colours (the whole picture), how the level uses each
     /// (floor, wall, ceiling: counts of its own faces by their normal), see-through ones left out.</summary>
-    private sealed class TextureMatch
+    internal sealed class TextureMatch
     {
         private readonly List<(float R, float G, float B)> _average = [];
         private readonly List<int[]> _use;
         private readonly List<bool> _usable = [];
         private readonly int _entry;
+        /// <summary>The liquid each texture is by the level's own ground (water, lava, ooze; null: none), brought textures
+        /// none; null: not measured (every texture a candidate for any face, as before the liquid rule).</summary>
+        private readonly List<SurfaceRole?>? _liquid;
+        /// <summary>What each of the level's textures is for in it (<see cref="TextureRoles"/>; brought ones unknown); null:
+        /// not known (every texture a candidate for any job, as before the role rule).</summary>
+        private readonly List<TextureRole>? _roles;
+        /// <summary>The level's own textures (brought ones are numbered after them).</summary>
+        public int Own { get; }
         public TextureMatch(Spyro2LevelData data, Spyro2TerrainFile file)
         {
             _entry = data.Level.DataEntry;
             int n = data.Textures.Count;
+            Own = n;
+            try { _liquid = [.. Spyro2Looks.LiquidKinds(n, data.Sectors, data.Collision, data.GroundKinds)]; }
+            catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException) { _liquid = null; }
+            string key = RandomLevelLooks.KeyFor(data.Level.Name);
+            _roles = [.. Enumerable.Range(0, n).Select(t => TextureRoles.RoleOf(key, t))];
+            if (_roles.All(r => r == TextureRole.Unknown)) _roles = null;
             _use = [.. Enumerable.Range(0, n).Select(_ => new int[3])];
             for (int t = 0; t < n; t++)
             {
@@ -886,14 +1300,44 @@ public static class Spyro2TerrainCompiler
                     if (t < n) _use[t][z > 0.6f ? 0 : z < -0.6f ? 2 : 1]++;
                 }
         }
+        /// <summary>Another game's level as candidates (Year of the Dragon's): its textures' average colours, which are usable
+        /// (not see-through) and how its own faces use each (floor, wall, ceiling counts); <paramref name="entry"/> the WAD
+        /// entry whose textures a scene names as the level's own (-1: none).</summary>
+        /// <remarks><paramref name="liquids"/>: the liquid each texture is (null: not measured).</remarks>
+        internal TextureMatch(int entry, IEnumerable<(float R, float G, float B)> averages, IEnumerable<bool> usable, IEnumerable<int[]> use, IEnumerable<SurfaceRole?>? liquids = null,
+            IEnumerable<TextureRole>? roles = null)
+        {
+            _entry = entry; _average = [.. averages]; _usable = [.. usable]; _use = [.. use];
+            _liquid = liquids == null ? null : [.. liquids];
+            _roles = roles == null ? null : [.. roles];
+            if (_roles != null && (_roles.Count != _average.Count || _roles.All(r => r == TextureRole.Unknown))) _roles = null;
+            Own = _average.Count;
+            if (_average.Count != _usable.Count || _average.Count != _use.Count || _liquid != null && _liquid.Count != _average.Count) throw new ArgumentException("One average, use and usable flag per texture.");
+        }
         public (float R, float G, float B) Average(int t) => _average[t];
+        /// <summary>The liquid the level's texture <paramref name="t"/> is (null: none, brought, or not measured).</summary>
+        public SurfaceRole? Liquid(int t) => _liquid != null && t >= 0 && t < _liquid.Count ? _liquid[t] : null;
+        /// <summary>What the level's texture <paramref name="t"/> is for (unknown: brought, or not known).</summary>
+        public TextureRole RoleOf(int t) => _roles != null && t >= 0 && t < _roles.Count ? _roles[t] : TextureRole.Unknown;
+        /// <summary>Whether the role rule matches this level's textures (they are known and the rule is on).</summary>
+        private bool Roles => _roles != null && !TextureRoles.Off;
+        /// <summary>Whether the liquid rule matches this level's textures (they were measured and the rule is on).</summary>
+        private bool Liquids => _liquid != null && !TextureNature.LiquidOff;
 
-        /// <summary>A texture the new ground brought (its number follows the level's own).</summary>
-        public void AddOwn(int index, (float R, float G, float B) average)
+        /// <summary>A texture the new ground brought (its number follows the level's own); <paramref name="liquid"/>: the liquid
+        /// it is (a liquid brought from another of the game's levels for the new ground's liquids of that kind), null: none.</summary>
+        public void AddOwn(int index, (float R, float G, float B) average, SurfaceRole? liquid = null)
         {
             if (index != _average.Count) throw new InvalidOperationException("Brought textures are numbered after the level's own.");
-            _average.Add(average); _usable.Add(true); _use.Add(new int[3]);
+            _average.Add(average); _usable.Add(true); _use.Add(new int[3]); _liquid?.Add(liquid); _roles?.Add(TextureRole.Unknown);
         }
+
+        /// <summary>Whether the level has a liquid texture of the kind of its own (or brought), as the liquid rule matches
+        /// them; true when the rule does not apply (nothing to bring).</summary>
+        public bool HasLiquid(SurfaceRole kind) => !Liquids || _liquid!.Contains(kind);
+
+        /// <summary>The level's own textures that are the liquid (to keep their pictures when others are brought).</summary>
+        public IEnumerable<int> LiquidTextures(SurfaceRole kind) => _liquid is null ? [] : Enumerable.Range(0, Math.Min(Own, _liquid.Count)).Where(t => _liquid[t] == kind);
 
         /// <summary>The key a scene texture is grouped by (its source, number and picture).</summary>
         public static string Key(AuthoredMaterial m) => $"{m.SourceWadEntry}:{m.TextureId}:{m.Image}";
@@ -905,9 +1349,18 @@ public static class Spyro2TerrainCompiler
         {
             var result = new Dictionary<Face, int>();
             var taken = new Dictionary<int, int>();
-            var groups = faces.GroupBy(f => (Key: f.Material is { } m ? Key(m) : $"#{f.Color.R:X2}{f.Color.G:X2}{f.Color.B:X2}", f.Role))
+            bool liquids = Liquids;
+            // (With the liquid rule, a face's liquid goes with its texture and way: water, lava and ooze take only the level's
+            // own liquid of their kind, and no other face takes a liquid.)
+            var liquidOf = liquids ? LiquidsOf(faces) : null;
+            // (With the role rule, a face's job goes with its texture and way: ground takes the level's natural ground, rock its
+            // natural rock, a path its paving, a wall its walls; never a trim, a door, a window, an emblem or a piece of a
+            // picture.)
+            bool roles = Roles;
+            var groups = faces.GroupBy(f => (Key: f.Material is { } m ? Key(m) : $"#{f.Color.R:X2}{f.Color.G:X2}{f.Color.B:X2}", f.Role, Liquid: liquidOf?[f],
+                    Job: roles ? f.Job : null, Natural: roles && f.NaturalJob))
                 .OrderByDescending(g => g.Count()).ToList();
-            bool Open(int t) => _usable[t] && !(unavailable?.Contains(t) ?? false);
+            bool Open(int t) => _usable[t] && !(unavailable?.Contains(t) ?? false) && !(liquids && _liquid![t] != null);
             foreach (var g in groups)
             {
                 var first = g.First();
@@ -928,7 +1381,31 @@ public static class Spyro2TerrainCompiler
                 var c = first.Material is { } m && colour?.Invoke(m) is { } known ? known
                     : new ColorRgba((byte)g.Average(f => f.Color.R), (byte)g.Average(f => f.Color.G), (byte)g.Average(f => f.Color.B));
                 int role = g.Key.Role;
-                var candidates = Enumerable.Range(0, _use.Count).Where(t => Open(t) && _use[t][role] > 0 && _use[t][role] * 2 >= _use[t].Sum()).ToList();
+                List<int> candidates = [];
+                if (g.Key.Liquid is { } kind)
+                {
+                    // The level's own liquid of the kind (its see-through water too: the level draws its water so); water
+                    // in a level without, its sinking ooze (what the water becomes there); else another of its liquids.
+                    bool Free(int t) => !(unavailable?.Contains(t) ?? false);
+                    candidates = [.. Enumerable.Range(0, _liquid!.Count).Where(t => _liquid[t] == kind && Free(t))];
+                    if (candidates.Count == 0 && kind == SurfaceRole.Water) candidates = [.. Enumerable.Range(0, _liquid.Count).Where(t => _liquid[t] == SurfaceRole.Goo && Free(t))];
+                    if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _liquid.Count).Where(t => _liquid[t] != null && Free(t))];
+                }
+                if (candidates.Count == 0 && roles && g.Key.Job is { } job && TextureRoles.IsTerrainJob(job))
+                    // The level's own textures for the job, the best role it has first (those it uses that way first).
+                    foreach (var wanted in TextureRoles.For(job, g.Key.Natural).Concat(TextureRoles.HostedLast(job)))
+                    {
+                        var of = Enumerable.Range(0, _roles!.Count).Where(t => Open(t) && _roles[t] == wanted && _use[t].Sum() > 0).ToList();
+                        if (of.Count == 0) continue;
+                        candidates = [.. of.Where(t => _use[t][role] > 0 && _use[t][role] * 2 >= _use[t].Sum())];
+                        if (candidates.Count == 0) candidates = of;
+                        break;
+                    }
+                // (A random level's face never a trim, a one-purpose picture or a piece of one, should the level have no
+                // texture for its job; other faces, an imported level's and the games' buildings', as before.)
+                bool Fill(int t) => !roles || g.Key.Job == null || !TextureRoles.IsOnePurpose(_roles![t]) && _roles[t] != TextureRole.Edge;
+                if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _use.Count).Where(t => Open(t) && Fill(t) && _use[t][role] > 0 && _use[t][role] * 2 >= _use[t].Sum())];
+                if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _use.Count).Where(t => Open(t) && _use[t][role] > 0 && _use[t][role] * 2 >= _use[t].Sum())];
                 if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _use.Count).Where(t => Open(t) && _use[t].Sum() > 0)];
                 if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _average.Count).Where(Open)];
                 if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _average.Count)];
@@ -952,7 +1429,41 @@ public static class Spyro2TerrainCompiler
             list.Add(at >= 0 ? key[(at + 1)..] : key);
         }
         private readonly Dictionary<int, List<string>> _names = [];
+        /// <summary>Every face and the role of the texture it took (unknown: brought with its own picture, or not known) and
+        /// whether that texture was brought.</summary>
+        public IReadOnlyList<(int Face, int Texture, TextureRole Shown, bool Brought)> RoleFaces(Dictionary<Face, int> assigned) =>
+            [.. assigned.OrderBy(a => a.Key.Index).Select(a => (a.Key.Index, a.Value, RoleOf(a.Value), a.Value >= Own))];
         public IReadOnlyList<(string, int)> Report(Dictionary<Face, int> assigned) => [.. _names.SelectMany(kv => kv.Value.Distinct().Select(n => (n, kv.Key))).OrderBy(x => x.Item2)];
+
+        /// <summary>Every liquid face (water, lava, ooze by its ground) and what it became: the liquid its texture is (null:
+        /// none, or a brought picture, <paramref name="assigned"/>), and whether the texture was brought with the scene.</summary>
+        public IReadOnlyList<(int Face, SurfaceRole Wanted, SurfaceRole? Shown, bool Brought)> LiquidFaces(Dictionary<Face, int> assigned)
+        {
+            var of = LiquidsOf(assigned.Keys);
+            return [.. assigned.Where(a => of[a.Key] != null).OrderBy(a => a.Key.Index).Select(a => (a.Key.Index, of[a.Key]!.Value, Liquid(a.Value), a.Value >= Own))];
+        }
+
+        /// <summary>The liquid each face is: its ground's (water, swum water, lava, ooze), else its texture's where the scene's
+        /// faces of that texture on a liquid ground are that liquid (a sea far out, which Spyro never touches and which has
+        /// no ground, takes the shore water's texture).</summary>
+        internal static Dictionary<Face, SurfaceRole?> LiquidsOf(IEnumerable<Face> faces)
+        {
+            var list = faces.ToList();
+            var byMaterial = list.Where(f => f.Material != null && TextureNature.LiquidOf(f.Kind) != null).GroupBy(f => Key(f.Material!))
+                .ToDictionary(g => g.Key, g => g.GroupBy(f => TextureNature.LiquidOf(f.Kind)!.Value).OrderByDescending(x => x.Count()).ThenBy(x => x.Key).First().Key);
+            return list.ToDictionary(f => f, f => TextureNature.LiquidOf(f.Kind) ?? (f.Material is { } m && byMaterial.TryGetValue(Key(m), out var k) ? k : null));
+        }
+
+        /// <summary>A sentence for the report when some of the new ground's liquids could not take a liquid of their own kind
+        /// from the level (null: all did, or were brought with their own pictures).</summary>
+        public static string? LiquidNote(IReadOnlyList<(int Face, SurfaceRole Wanted, SurfaceRole? Shown, bool Brought)> liquids, string name)
+        {
+            var off = liquids.Where(l => !l.Brought && l.Shown != l.Wanted).ToList();
+            if (off.Count == 0) return null;
+            static string Words(SurfaceRole r) => r switch { SurfaceRole.Lava => "lava", SurfaceRole.Goo => "ooze", _ => "water" };
+            var parts = off.GroupBy(l => (l.Wanted, l.Shown)).Select(g => $"{g.Count()} faces of {Words(g.Key.Wanted)} look like its {(g.Key.Shown is { } s ? Words(s) : "ground")}");
+            return $"{name} has no {string.Join(" or ", off.Select(l => Words(l.Wanted)).Distinct())} of its own for the new ground's to take (and its own pictures did not come with it): {string.Join("; ", parts)}.";
+        }
     }
 
     /// <summary>The pictures of scene textures for <see cref="Spyro2TerrainCompileOptions.MaterialPicture"/>: a texture
@@ -978,6 +1489,28 @@ public static class Spyro2TerrainCompiler
     private static Func<AuthoredMaterial, Spyro2TexturePicture?> DefaultPictures() => Pictures(null);
 
     private static string Describe(AuthoredMaterial m) => m.Image is { Length: > 0 } path ? Path.GetFileName(path) : $"texture {m.TextureId} of WAD entry {m.SourceWadEntry}";
+
+    /// <summary>The kinds of liquid the scene draws as the level's own (<see cref="Spyro1Liquids.HostLiquid"/>), by their faces' grounds.</summary>
+    internal static List<SurfaceRole> HostLiquidKinds(IEnumerable<Face> faces) =>
+        [.. faces.Where(f => Spyro1Liquids.IsHostLiquid(f.Material)).Select(f => TextureNature.LiquidOf(f.Kind)).OfType<SurfaceRole>().Distinct().Order()];
+
+    /// <summary>Brings each stand-in liquid (its kind the level has none of) into the level's texture memory as a texture of
+    /// that liquid, see-through as its own level draws it; a note says which came and which had no room.</summary>
+    internal static void BringStandIns(Spyro2TerrainPictures pictures, TextureMatch textures, IReadOnlyList<(SurfaceRole Kind, Spyro2TexturePicture? Picture)> standIns, string name, List<string> notes)
+    {
+        foreach (var (kind, picture) in standIns)
+        {
+            if (picture is null) continue;
+            // (The whole picture where it fits; else its distant picture alone, 1 KB, which the close-up pictures draw too.)
+            bool whole = pictures.Fits(picture);
+            if ((whole ? pictures.Place(picture) : pictures.PlaceSmall(picture)) is int index)
+            {
+                textures.AddOwn(index, picture.Average(), kind);
+                notes.Add($"{name} has no {Spyro1Liquids.Words(kind)} of its own, so {picture.Source} came into it for the new ground's {Spyro1Liquids.Words(kind)}{(picture.SeeThrough ? " (see-through, as it is there)" : "")}{(whole ? "" : $" in its distant picture only ({name}'s texture memory is nearly full)")}.");
+            }
+            else notes.Add($"{name} has no {Spyro1Liquids.Words(kind)} of its own and no room in its texture memory for one, so the new ground's {Spyro1Liquids.Words(kind)} looks like its nearest liquid or ground.");
+        }
+    }
 
     /// <summary>Each registered model's bytes (from its registration to the next one's), for keeping its pictures.</summary>
     internal static IEnumerable<byte[]> ModelBytes(byte[] entry, string name)

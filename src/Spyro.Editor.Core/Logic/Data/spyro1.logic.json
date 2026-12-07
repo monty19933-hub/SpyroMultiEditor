@@ -1,0 +1,3030 @@
+{
+ "format": 1,
+ "game": "spyro1",
+ "name": "Spyro the Dragon (USA)",
+ "start": "artisans.start",
+ "startWith": {
+  "glide": 1,
+  "charge": 1,
+  "flame": 1
+ },
+ "payments": {
+  "reduceGems": false,
+  "evidence": "Spyro the Dragon has no gem payments: the balloonists and Gnasty's Loot test treasure found (0x80075860) and take nothing"
+ },
+ "items": [
+  {
+   "id": "dragon",
+   "name": "dragons",
+   "total": 80,
+   "evidence": "NativeDragonTotals.RetailPerLevel (exe table)"
+  },
+  {
+   "id": "egg",
+   "name": "dragon eggs",
+   "total": 12,
+   "evidence": "NativeEggTotals.RetailPerLevel (exe table)"
+  },
+  {
+   "id": "gem",
+   "name": "treasure",
+   "total": 14000,
+   "evidence": "exe 0x5FC38: 12,000 + Gnasty's Loot 2,000"
+  }
+ ],
+ "regions": [
+  {
+   "id": "artisans.start",
+   "level": "artisans",
+   "name": "Artisans (homeworld)",
+   "evidence": "level id 10; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "stonehill.start",
+   "level": "stonehill",
+   "name": "Stone Hill",
+   "evidence": "level id 11; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkhollow.start",
+   "level": "darkhollow",
+   "name": "Dark Hollow",
+   "evidence": "level id 12; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "townsquare.start",
+   "level": "townsquare",
+   "name": "Town Square",
+   "evidence": "level id 13; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "toasty.start",
+   "level": "toasty",
+   "name": "Toasty",
+   "evidence": "level id 14; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "sunnyflight.start",
+   "level": "sunnyflight",
+   "name": "Sunny Flight",
+   "evidence": "level id 15; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "peacekeepers.start",
+   "level": "peacekeepers",
+   "name": "Peace Keepers (homeworld)",
+   "evidence": "level id 20; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "drycanyon.start",
+   "level": "drycanyon",
+   "name": "Dry Canyon",
+   "evidence": "level id 21; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "clifftown.start",
+   "level": "clifftown",
+   "name": "Cliff Town",
+   "evidence": "level id 22; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "icecavern.start",
+   "level": "icecavern",
+   "name": "Ice Cavern",
+   "evidence": "level id 23; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "doctorshemp.start",
+   "level": "doctorshemp",
+   "name": "Doctor Shemp",
+   "evidence": "level id 24; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "nightflight.start",
+   "level": "nightflight",
+   "name": "Night Flight",
+   "evidence": "level id 25; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "magiccrafters.start",
+   "level": "magiccrafters",
+   "name": "Magic Crafters (homeworld)",
+   "evidence": "level id 30; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "alpineridge.start",
+   "level": "alpineridge",
+   "name": "Alpine Ridge",
+   "evidence": "level id 31; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "highcaves.start",
+   "level": "highcaves",
+   "name": "High Caves",
+   "evidence": "level id 32; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "wizardpeak.start",
+   "level": "wizardpeak",
+   "name": "Wizard Peak",
+   "evidence": "level id 33; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "blowhard.start",
+   "level": "blowhard",
+   "name": "Blowhard",
+   "evidence": "level id 34; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "crystalflight.start",
+   "level": "crystalflight",
+   "name": "Crystal Flight",
+   "evidence": "level id 35; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "beastmakers.start",
+   "level": "beastmakers",
+   "name": "Beast Makers (homeworld)",
+   "evidence": "level id 40; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "terracevillage.start",
+   "level": "terracevillage",
+   "name": "Terrace Village",
+   "evidence": "level id 41; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "mistybog.start",
+   "level": "mistybog",
+   "name": "Misty Bog",
+   "evidence": "level id 42; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "treetops.start",
+   "level": "treetops",
+   "name": "Tree Tops",
+   "evidence": "level id 43; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "metalhead.start",
+   "level": "metalhead",
+   "name": "Metalhead",
+   "evidence": "level id 44; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "wildflight.start",
+   "level": "wildflight",
+   "name": "Wild Flight",
+   "evidence": "level id 45; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "dreamweavers.start",
+   "level": "dreamweavers",
+   "name": "Dream Weavers (homeworld)",
+   "evidence": "level id 50; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkpassage.start",
+   "level": "darkpassage",
+   "name": "Dark Passage",
+   "evidence": "level id 51; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "loftycastle.start",
+   "level": "loftycastle",
+   "name": "Lofty Castle",
+   "evidence": "level id 52; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "hauntedtowers.start",
+   "level": "hauntedtowers",
+   "name": "Haunted Towers",
+   "evidence": "level id 53; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "jacques.start",
+   "level": "jacques",
+   "name": "Jacques",
+   "evidence": "level id 54; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "icyflight.start",
+   "level": "icyflight",
+   "name": "Icy Flight",
+   "evidence": "level id 55; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnastysworld.start",
+   "level": "gnastysworld",
+   "name": "Gnasty's World (homeworld)",
+   "evidence": "level id 60; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnorccove.start",
+   "level": "gnorccove",
+   "name": "Gnorc Cove",
+   "evidence": "level id 61; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "twilightharbor.start",
+   "level": "twilightharbor",
+   "name": "Twilight Harbor",
+   "evidence": "level id 62; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnastygnorc.start",
+   "level": "gnastygnorc",
+   "name": "Gnasty Gnorc",
+   "evidence": "level id 63; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnastysloot.start",
+   "level": "gnastysloot",
+   "name": "Gnasty's Loot",
+   "evidence": "level id 64; RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  }
+ ],
+ "connections": [
+  {
+   "id": "artisans>stonehill",
+   "from": "artisans.start",
+   "to": "stonehill.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Stone Hill's doorway in Artisans",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "artisans>darkhollow",
+   "from": "artisans.start",
+   "to": "darkhollow.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Dark Hollow's doorway in Artisans",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "artisans>townsquare",
+   "from": "artisans.start",
+   "to": "townsquare.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Town Square's doorway in Artisans",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "artisans>toasty",
+   "from": "artisans.start",
+   "to": "toasty.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Toasty's doorway in Artisans",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "artisans>sunnyflight",
+   "from": "artisans.start",
+   "to": "sunnyflight.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Sunny Flight's doorway in Artisans",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "peacekeepers>drycanyon",
+   "from": "peacekeepers.start",
+   "to": "drycanyon.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Dry Canyon's doorway in Peace Keepers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "peacekeepers>clifftown",
+   "from": "peacekeepers.start",
+   "to": "clifftown.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Cliff Town's doorway in Peace Keepers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "peacekeepers>icecavern",
+   "from": "peacekeepers.start",
+   "to": "icecavern.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Ice Cavern's doorway in Peace Keepers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "peacekeepers>doctorshemp",
+   "from": "peacekeepers.start",
+   "to": "doctorshemp.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Doctor Shemp's doorway in Peace Keepers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "peacekeepers>nightflight",
+   "from": "peacekeepers.start",
+   "to": "nightflight.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Night Flight's doorway in Peace Keepers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "magiccrafters>alpineridge",
+   "from": "magiccrafters.start",
+   "to": "alpineridge.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Alpine Ridge's doorway in Magic Crafters",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "magiccrafters>highcaves",
+   "from": "magiccrafters.start",
+   "to": "highcaves.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "High Caves's doorway in Magic Crafters",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "magiccrafters>wizardpeak",
+   "from": "magiccrafters.start",
+   "to": "wizardpeak.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Wizard Peak's doorway in Magic Crafters",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "magiccrafters>blowhard",
+   "from": "magiccrafters.start",
+   "to": "blowhard.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Blowhard's doorway in Magic Crafters",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "magiccrafters>crystalflight",
+   "from": "magiccrafters.start",
+   "to": "crystalflight.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Crystal Flight's doorway in Magic Crafters",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "beastmakers>terracevillage",
+   "from": "beastmakers.start",
+   "to": "terracevillage.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Terrace Village's doorway in Beast Makers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "beastmakers>mistybog",
+   "from": "beastmakers.start",
+   "to": "mistybog.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Misty Bog's doorway in Beast Makers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "beastmakers>treetops",
+   "from": "beastmakers.start",
+   "to": "treetops.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Tree Tops's doorway in Beast Makers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "beastmakers>metalhead",
+   "from": "beastmakers.start",
+   "to": "metalhead.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Metalhead's doorway in Beast Makers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "beastmakers>wildflight",
+   "from": "beastmakers.start",
+   "to": "wildflight.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Wild Flight's doorway in Beast Makers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "dreamweavers>darkpassage",
+   "from": "dreamweavers.start",
+   "to": "darkpassage.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Dark Passage's doorway in Dream Weavers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "dreamweavers>loftycastle",
+   "from": "dreamweavers.start",
+   "to": "loftycastle.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Lofty Castle's doorway in Dream Weavers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "dreamweavers>hauntedtowers",
+   "from": "dreamweavers.start",
+   "to": "hauntedtowers.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Haunted Towers's doorway in Dream Weavers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "dreamweavers>jacques",
+   "from": "dreamweavers.start",
+   "to": "jacques.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Jacques's doorway in Dream Weavers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "dreamweavers>icyflight",
+   "from": "dreamweavers.start",
+   "to": "icyflight.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Icy Flight's doorway in Dream Weavers",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "gnastysworld>gnorccove",
+   "from": "gnastysworld.start",
+   "to": "gnorccove.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Gnorc Cove's doorway in Gnasty's World",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "gnastysworld>twilightharbor",
+   "from": "gnastysworld.start",
+   "to": "twilightharbor.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Twilight Harbor's doorway in Gnasty's World",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "gnastysworld>gnastygnorc",
+   "from": "gnastysworld.start",
+   "to": "gnastygnorc.start",
+   "kind": "doorway",
+   "twoWay": true,
+   "name": "Gnasty Gnorc's doorway in Gnasty's World",
+   "evidence": "Every Spyro the Dragon doorway is open (no test in the homeworld code; the game's only gates are the balloonists and Gnasty's Loot's doorway); Exit Level / the Return Home vortex take Spyro back. guessed for Gnasty Gnorc's doorway (no test found)"
+  },
+  {
+   "id": "gnastysworld>gnastysloot",
+   "from": "gnastysworld.start",
+   "to": "gnastysloot.start",
+   "kind": "end-doorway",
+   "twoWay": true,
+   "name": "Gnasty's Loot's doorway in Gnasty's World",
+   "evidence": "Gnasty's World overlay 0x80081874 (18 words, ObjectiveEndGoals.GateAddress): treasure 0x80075860 >= 12,000, dragons 0x80075750 >= 80, eggs 0x80075810 >= 12, then the doorway opens (0x800818BC) and stays open (saved flag)",
+   "needs": {
+    "all": [
+     {
+      "count": {
+       "item": "dragon",
+       "n": 80
+      }
+     },
+     {
+      "count": {
+       "item": "egg",
+       "n": 12
+      }
+     },
+     {
+      "gemsFound": 12000
+     }
+    ]
+   }
+  },
+  {
+   "id": "balloon:artisans>peacekeepers",
+   "from": "artisans.start",
+   "to": "peacekeepers.start",
+   "needs": {
+    "count": {
+     "item": "dragon",
+     "n": 10
+    }
+   },
+   "kind": "balloon",
+   "name": "MARCO's balloon from Artisans to Peace Keepers",
+   "evidence": "NativeBalloonTravel.Retail (the game's balloonists: 10 dragons, 1,200 treasure, 5 eggs, 50 dragons, 6,000 treasure; counters 0x80075750 dragons, 0x80075860 treasure, 0x80075810 eggs; BalloonTravelSmoke --source runs the overlays' own decision code); emulator: route proofs 2026-11-10 (spyro-balloon-route-v2)"
+  },
+  {
+   "id": "balloon:peacekeepers>artisans",
+   "from": "peacekeepers.start",
+   "to": "artisans.start",
+   "kind": "balloon",
+   "name": "balloon back from Peace Keepers to Artisans",
+   "evidence": "the balloonists' menu lists every world already opened (NativeBalloonTravel: flags 0x800758D0-D5)"
+  },
+  {
+   "id": "balloon:peacekeepers>magiccrafters",
+   "from": "peacekeepers.start",
+   "to": "magiccrafters.start",
+   "needs": {
+    "gemsFound": 1200
+   },
+   "kind": "balloon",
+   "name": "GOSNOLD's balloon from Peace Keepers to Magic Crafters",
+   "evidence": "NativeBalloonTravel.Retail (the game's balloonists: 10 dragons, 1,200 treasure, 5 eggs, 50 dragons, 6,000 treasure; counters 0x80075750 dragons, 0x80075860 treasure, 0x80075810 eggs; BalloonTravelSmoke --source runs the overlays' own decision code); emulator: route proofs 2026-11-10 (spyro-balloon-route-v2)"
+  },
+  {
+   "id": "balloon:magiccrafters>peacekeepers",
+   "from": "magiccrafters.start",
+   "to": "peacekeepers.start",
+   "kind": "balloon",
+   "name": "balloon back from Magic Crafters to Peace Keepers",
+   "evidence": "the balloonists' menu lists every world already opened (NativeBalloonTravel: flags 0x800758D0-D5)"
+  },
+  {
+   "id": "balloon:magiccrafters>beastmakers",
+   "from": "magiccrafters.start",
+   "to": "beastmakers.start",
+   "needs": {
+    "count": {
+     "item": "egg",
+     "n": 5
+    }
+   },
+   "kind": "balloon",
+   "name": "TUCO's balloon from Magic Crafters to Beast Makers",
+   "evidence": "NativeBalloonTravel.Retail (the game's balloonists: 10 dragons, 1,200 treasure, 5 eggs, 50 dragons, 6,000 treasure; counters 0x80075750 dragons, 0x80075860 treasure, 0x80075810 eggs; BalloonTravelSmoke --source runs the overlays' own decision code); emulator: route proofs 2026-11-10 (spyro-balloon-route-v2)"
+  },
+  {
+   "id": "balloon:beastmakers>magiccrafters",
+   "from": "beastmakers.start",
+   "to": "magiccrafters.start",
+   "kind": "balloon",
+   "name": "balloon back from Beast Makers to Magic Crafters",
+   "evidence": "the balloonists' menu lists every world already opened (NativeBalloonTravel: flags 0x800758D0-D5)"
+  },
+  {
+   "id": "balloon:beastmakers>dreamweavers",
+   "from": "beastmakers.start",
+   "to": "dreamweavers.start",
+   "needs": {
+    "count": {
+     "item": "dragon",
+     "n": 50
+    }
+   },
+   "kind": "balloon",
+   "name": "CRAY's balloon from Beast Makers to Dream Weavers",
+   "evidence": "NativeBalloonTravel.Retail (the game's balloonists: 10 dragons, 1,200 treasure, 5 eggs, 50 dragons, 6,000 treasure; counters 0x80075750 dragons, 0x80075860 treasure, 0x80075810 eggs; BalloonTravelSmoke --source runs the overlays' own decision code); emulator: route proofs 2026-11-10 (spyro-balloon-route-v2)"
+  },
+  {
+   "id": "balloon:dreamweavers>beastmakers",
+   "from": "dreamweavers.start",
+   "to": "beastmakers.start",
+   "kind": "balloon",
+   "name": "balloon back from Dream Weavers to Beast Makers",
+   "evidence": "the balloonists' menu lists every world already opened (NativeBalloonTravel: flags 0x800758D0-D5)"
+  },
+  {
+   "id": "balloon:dreamweavers>gnastysworld",
+   "from": "dreamweavers.start",
+   "to": "gnastysworld.start",
+   "needs": {
+    "gemsFound": 6000
+   },
+   "kind": "balloon",
+   "name": "AMOS's balloon from Dream Weavers to Gnasty's World",
+   "evidence": "NativeBalloonTravel.Retail (the game's balloonists: 10 dragons, 1,200 treasure, 5 eggs, 50 dragons, 6,000 treasure; counters 0x80075750 dragons, 0x80075860 treasure, 0x80075810 eggs; BalloonTravelSmoke --source runs the overlays' own decision code); emulator: route proofs 2026-11-10 (spyro-balloon-route-v2)"
+  },
+  {
+   "id": "balloon:gnastysworld>dreamweavers",
+   "from": "gnastysworld.start",
+   "to": "dreamweavers.start",
+   "kind": "balloon",
+   "name": "balloon back from Gnasty's World to Dream Weavers",
+   "evidence": "the balloonists' menu lists every world already opened (NativeBalloonTravel: flags 0x800758D0-D5)"
+  }
+ ],
+ "locations": [
+  {
+   "id": "artisans.treasure",
+   "region": "artisans.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 100
+   },
+   "name": "Artisans: treasure (100)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "artisans.dragon1",
+   "region": "artisans.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Artisans: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "artisans.dragon2",
+   "region": "artisans.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Artisans: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "artisans.dragon3",
+   "region": "artisans.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Artisans: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "artisans.dragon4",
+   "region": "artisans.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Artisans: dragon 4",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "stonehill.treasure",
+   "region": "stonehill.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 200
+   },
+   "name": "Stone Hill: treasure (200)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "stonehill.dragon1",
+   "region": "stonehill.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Stone Hill: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "stonehill.dragon2",
+   "region": "stonehill.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Stone Hill: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "stonehill.dragon3",
+   "region": "stonehill.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Stone Hill: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "stonehill.dragon4",
+   "region": "stonehill.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Stone Hill: dragon 4",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "stonehill.egg1",
+   "region": "stonehill.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Stone Hill: egg thief 1",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "stonehill.key",
+   "region": "stonehill.start",
+   "kind": "key",
+   "gives": {
+    "key.stonehill": 1
+   },
+   "name": "Stone Hill: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "stonehill.lockedchest",
+   "region": "stonehill.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.stonehill"
+   },
+   "name": "Stone Hill: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "darkhollow.treasure",
+   "region": "darkhollow.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 100
+   },
+   "name": "Dark Hollow: treasure (100)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkhollow.dragon1",
+   "region": "darkhollow.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dark Hollow: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkhollow.dragon2",
+   "region": "darkhollow.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dark Hollow: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkhollow.dragon3",
+   "region": "darkhollow.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dark Hollow: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkhollow.key",
+   "region": "darkhollow.start",
+   "kind": "key",
+   "gives": {
+    "key.darkhollow": 1
+   },
+   "name": "Dark Hollow: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "darkhollow.lockedchest",
+   "region": "darkhollow.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.darkhollow"
+   },
+   "name": "Dark Hollow: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "townsquare.treasure",
+   "region": "townsquare.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 200
+   },
+   "name": "Town Square: treasure (200)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "townsquare.dragon1",
+   "region": "townsquare.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Town Square: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "townsquare.dragon2",
+   "region": "townsquare.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Town Square: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "townsquare.dragon3",
+   "region": "townsquare.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Town Square: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "townsquare.dragon4",
+   "region": "townsquare.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Town Square: dragon 4",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "townsquare.egg1",
+   "region": "townsquare.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Town Square: egg thief 1",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "toasty.treasure",
+   "region": "toasty.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 100
+   },
+   "name": "Toasty: treasure (100)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "toasty.dragon1",
+   "region": "toasty.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Toasty: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "toasty.beaten",
+   "region": "toasty.start",
+   "kind": "event",
+   "gives": {
+    "toasty_beaten": 1
+   },
+   "name": "Toasty beaten",
+   "task": "beat the boss",
+   "evidence": "guessed (the boss's dragon is freed after)"
+  },
+  {
+   "id": "sunnyflight.treasure",
+   "region": "sunnyflight.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 300
+   },
+   "name": "Sunny Flight: treasure (300)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "peacekeepers.treasure",
+   "region": "peacekeepers.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 200
+   },
+   "name": "Peace Keepers: treasure (200)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "peacekeepers.dragon1",
+   "region": "peacekeepers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Peace Keepers: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "peacekeepers.dragon2",
+   "region": "peacekeepers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Peace Keepers: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "peacekeepers.dragon3",
+   "region": "peacekeepers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Peace Keepers: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "peacekeepers.egg1",
+   "region": "peacekeepers.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Peace Keepers: egg thief 1",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "peacekeepers.key",
+   "region": "peacekeepers.start",
+   "kind": "key",
+   "gives": {
+    "key.peacekeepers": 1
+   },
+   "name": "Peace Keepers: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "peacekeepers.lockedchest",
+   "region": "peacekeepers.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.peacekeepers"
+   },
+   "name": "Peace Keepers: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "drycanyon.treasure",
+   "region": "drycanyon.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 400
+   },
+   "name": "Dry Canyon: treasure (400)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "drycanyon.dragon1",
+   "region": "drycanyon.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dry Canyon: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "drycanyon.dragon2",
+   "region": "drycanyon.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dry Canyon: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "drycanyon.dragon3",
+   "region": "drycanyon.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dry Canyon: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "drycanyon.dragon4",
+   "region": "drycanyon.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dry Canyon: dragon 4",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "drycanyon.egg1",
+   "region": "drycanyon.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Dry Canyon: egg thief 1",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "drycanyon.key",
+   "region": "drycanyon.start",
+   "kind": "key",
+   "gives": {
+    "key.drycanyon": 1
+   },
+   "name": "Dry Canyon: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "drycanyon.lockedchest",
+   "region": "drycanyon.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.drycanyon"
+   },
+   "name": "Dry Canyon: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "clifftown.treasure",
+   "region": "clifftown.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 400
+   },
+   "name": "Cliff Town: treasure (400)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "clifftown.dragon1",
+   "region": "clifftown.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Cliff Town: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "clifftown.dragon2",
+   "region": "clifftown.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Cliff Town: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "clifftown.dragon3",
+   "region": "clifftown.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Cliff Town: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "clifftown.egg1",
+   "region": "clifftown.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Cliff Town: egg thief 1",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "icecavern.treasure",
+   "region": "icecavern.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 400
+   },
+   "name": "Ice Cavern: treasure (400)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "icecavern.dragon1",
+   "region": "icecavern.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Ice Cavern: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "icecavern.dragon2",
+   "region": "icecavern.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Ice Cavern: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "icecavern.dragon3",
+   "region": "icecavern.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Ice Cavern: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "icecavern.dragon4",
+   "region": "icecavern.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Ice Cavern: dragon 4",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "icecavern.dragon5",
+   "region": "icecavern.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Ice Cavern: dragon 5",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "icecavern.key",
+   "region": "icecavern.start",
+   "kind": "key",
+   "gives": {
+    "key.icecavern": 1
+   },
+   "name": "Ice Cavern: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "icecavern.lockedchest",
+   "region": "icecavern.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.icecavern"
+   },
+   "name": "Ice Cavern: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "doctorshemp.treasure",
+   "region": "doctorshemp.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 300
+   },
+   "name": "Doctor Shemp: treasure (300)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "doctorshemp.dragon1",
+   "region": "doctorshemp.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Doctor Shemp: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "doctorshemp.key",
+   "region": "doctorshemp.start",
+   "kind": "key",
+   "gives": {
+    "key.doctorshemp": 1
+   },
+   "name": "Doctor Shemp: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "doctorshemp.lockedchest",
+   "region": "doctorshemp.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.doctorshemp"
+   },
+   "name": "Doctor Shemp: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "doctorshemp.beaten",
+   "region": "doctorshemp.start",
+   "kind": "event",
+   "gives": {
+    "doctorshemp_beaten": 1
+   },
+   "name": "Doctor Shemp beaten",
+   "task": "beat the boss",
+   "evidence": "guessed (the boss's dragon is freed after)"
+  },
+  {
+   "id": "nightflight.treasure",
+   "region": "nightflight.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 300
+   },
+   "name": "Night Flight: treasure (300)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "magiccrafters.treasure",
+   "region": "magiccrafters.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 300
+   },
+   "name": "Magic Crafters: treasure (300)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "magiccrafters.dragon1",
+   "region": "magiccrafters.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Magic Crafters: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "magiccrafters.dragon2",
+   "region": "magiccrafters.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Magic Crafters: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "magiccrafters.dragon3",
+   "region": "magiccrafters.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Magic Crafters: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "magiccrafters.egg1",
+   "region": "magiccrafters.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Magic Crafters: egg thief 1",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "magiccrafters.egg2",
+   "region": "magiccrafters.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Magic Crafters: egg thief 2",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "magiccrafters.key",
+   "region": "magiccrafters.start",
+   "kind": "key",
+   "gives": {
+    "key.magiccrafters": 1
+   },
+   "name": "Magic Crafters: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "magiccrafters.lockedchest",
+   "region": "magiccrafters.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.magiccrafters"
+   },
+   "name": "Magic Crafters: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "alpineridge.treasure",
+   "region": "alpineridge.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "Alpine Ridge: treasure (500)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "alpineridge.dragon1",
+   "region": "alpineridge.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Alpine Ridge: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "alpineridge.dragon2",
+   "region": "alpineridge.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Alpine Ridge: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "alpineridge.dragon3",
+   "region": "alpineridge.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Alpine Ridge: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "alpineridge.dragon4",
+   "region": "alpineridge.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Alpine Ridge: dragon 4",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "alpineridge.egg1",
+   "region": "alpineridge.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Alpine Ridge: egg thief 1",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "highcaves.treasure",
+   "region": "highcaves.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "High Caves: treasure (500)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "highcaves.dragon1",
+   "region": "highcaves.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "High Caves: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "highcaves.dragon2",
+   "region": "highcaves.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "High Caves: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "highcaves.dragon3",
+   "region": "highcaves.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "High Caves: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "highcaves.egg1",
+   "region": "highcaves.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "High Caves: egg thief 1",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "highcaves.egg2",
+   "region": "highcaves.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "High Caves: egg thief 2",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "wizardpeak.treasure",
+   "region": "wizardpeak.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "Wizard Peak: treasure (500)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "wizardpeak.dragon1",
+   "region": "wizardpeak.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Wizard Peak: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "wizardpeak.dragon2",
+   "region": "wizardpeak.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Wizard Peak: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "wizardpeak.dragon3",
+   "region": "wizardpeak.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Wizard Peak: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "wizardpeak.egg1",
+   "region": "wizardpeak.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Wizard Peak: egg thief 1",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "wizardpeak.egg2",
+   "region": "wizardpeak.start",
+   "kind": "egg",
+   "gives": {
+    "egg": 1
+   },
+   "name": "Wizard Peak: egg thief 2",
+   "task": "catch the egg thief",
+   "reliesOn": [
+    "the thief's run (its path object)"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "blowhard.treasure",
+   "region": "blowhard.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 400
+   },
+   "name": "Blowhard: treasure (400)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "blowhard.dragon1",
+   "region": "blowhard.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Blowhard: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "blowhard.beaten",
+   "region": "blowhard.start",
+   "kind": "event",
+   "gives": {
+    "blowhard_beaten": 1
+   },
+   "name": "Blowhard beaten",
+   "task": "beat the boss",
+   "evidence": "guessed (the boss's dragon is freed after)"
+  },
+  {
+   "id": "crystalflight.treasure",
+   "region": "crystalflight.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 300
+   },
+   "name": "Crystal Flight: treasure (300)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "beastmakers.treasure",
+   "region": "beastmakers.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 300
+   },
+   "name": "Beast Makers: treasure (300)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "beastmakers.dragon1",
+   "region": "beastmakers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Beast Makers: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "beastmakers.dragon2",
+   "region": "beastmakers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Beast Makers: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "beastmakers.key",
+   "region": "beastmakers.start",
+   "kind": "key",
+   "gives": {
+    "key.beastmakers": 1
+   },
+   "name": "Beast Makers: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "beastmakers.lockedchest",
+   "region": "beastmakers.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.beastmakers"
+   },
+   "name": "Beast Makers: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "terracevillage.treasure",
+   "region": "terracevillage.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 400
+   },
+   "name": "Terrace Village: treasure (400)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "terracevillage.dragon1",
+   "region": "terracevillage.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Terrace Village: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "terracevillage.dragon2",
+   "region": "terracevillage.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Terrace Village: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "mistybog.treasure",
+   "region": "mistybog.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "Misty Bog: treasure (500)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "mistybog.dragon1",
+   "region": "mistybog.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Misty Bog: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "mistybog.dragon2",
+   "region": "mistybog.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Misty Bog: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "mistybog.dragon3",
+   "region": "mistybog.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Misty Bog: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "mistybog.dragon4",
+   "region": "mistybog.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Misty Bog: dragon 4",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "treetops.treasure",
+   "region": "treetops.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "Tree Tops: treasure (500)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "treetops.dragon1",
+   "region": "treetops.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Tree Tops: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "treetops.dragon2",
+   "region": "treetops.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Tree Tops: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "treetops.dragon3",
+   "region": "treetops.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Tree Tops: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "treetops.key",
+   "region": "treetops.start",
+   "kind": "key",
+   "gives": {
+    "key.treetops": 1
+   },
+   "name": "Tree Tops: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "treetops.lockedchest",
+   "region": "treetops.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.treetops"
+   },
+   "name": "Tree Tops: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "metalhead.treasure",
+   "region": "metalhead.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "Metalhead: treasure (500)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "metalhead.dragon1",
+   "region": "metalhead.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Metalhead: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "metalhead.key",
+   "region": "metalhead.start",
+   "kind": "key",
+   "gives": {
+    "key.metalhead": 1
+   },
+   "name": "Metalhead: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "metalhead.lockedchest",
+   "region": "metalhead.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.metalhead"
+   },
+   "name": "Metalhead: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "metalhead.beaten",
+   "region": "metalhead.start",
+   "kind": "event",
+   "gives": {
+    "metalhead_beaten": 1
+   },
+   "name": "Metalhead beaten",
+   "task": "beat the boss",
+   "evidence": "guessed (the boss's dragon is freed after)"
+  },
+  {
+   "id": "wildflight.treasure",
+   "region": "wildflight.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 300
+   },
+   "name": "Wild Flight: treasure (300)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "dreamweavers.treasure",
+   "region": "dreamweavers.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 300
+   },
+   "name": "Dream Weavers: treasure (300)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "dreamweavers.dragon1",
+   "region": "dreamweavers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dream Weavers: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "dreamweavers.dragon2",
+   "region": "dreamweavers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dream Weavers: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "dreamweavers.dragon3",
+   "region": "dreamweavers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dream Weavers: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkpassage.treasure",
+   "region": "darkpassage.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "Dark Passage: treasure (500)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkpassage.dragon1",
+   "region": "darkpassage.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dark Passage: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkpassage.dragon2",
+   "region": "darkpassage.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dark Passage: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkpassage.dragon3",
+   "region": "darkpassage.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dark Passage: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkpassage.dragon4",
+   "region": "darkpassage.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dark Passage: dragon 4",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "darkpassage.dragon5",
+   "region": "darkpassage.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Dark Passage: dragon 5",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "loftycastle.treasure",
+   "region": "loftycastle.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 400
+   },
+   "name": "Lofty Castle: treasure (400)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "loftycastle.dragon1",
+   "region": "loftycastle.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Lofty Castle: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "loftycastle.dragon2",
+   "region": "loftycastle.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Lofty Castle: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "loftycastle.dragon3",
+   "region": "loftycastle.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Lofty Castle: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "loftycastle.key",
+   "region": "loftycastle.start",
+   "kind": "key",
+   "gives": {
+    "key.loftycastle": 1
+   },
+   "name": "Lofty Castle: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "loftycastle.lockedchest",
+   "region": "loftycastle.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.loftycastle"
+   },
+   "name": "Lofty Castle: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "hauntedtowers.treasure",
+   "region": "hauntedtowers.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "Haunted Towers: treasure (500)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "hauntedtowers.dragon1",
+   "region": "hauntedtowers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Haunted Towers: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "hauntedtowers.dragon2",
+   "region": "hauntedtowers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Haunted Towers: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "hauntedtowers.dragon3",
+   "region": "hauntedtowers.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Haunted Towers: dragon 3",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "jacques.treasure",
+   "region": "jacques.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "Jacques: treasure (500)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "jacques.dragon1",
+   "region": "jacques.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Jacques: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "jacques.dragon2",
+   "region": "jacques.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Jacques: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "jacques.key",
+   "region": "jacques.start",
+   "kind": "key",
+   "gives": {
+    "key.jacques": 1
+   },
+   "name": "Jacques: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "jacques.lockedchest",
+   "region": "jacques.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.jacques"
+   },
+   "name": "Jacques: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "jacques.beaten",
+   "region": "jacques.start",
+   "kind": "event",
+   "gives": {
+    "jacques_beaten": 1
+   },
+   "name": "Jacques beaten",
+   "task": "beat the boss",
+   "evidence": "guessed (the boss's dragon is freed after)"
+  },
+  {
+   "id": "icyflight.treasure",
+   "region": "icyflight.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 300
+   },
+   "name": "Icy Flight: treasure (300)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnastysworld.treasure",
+   "region": "gnastysworld.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 200
+   },
+   "name": "Gnasty's World: treasure (200)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnastysworld.dragon1",
+   "region": "gnastysworld.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Gnasty's World: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnastysworld.dragon2",
+   "region": "gnastysworld.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Gnasty's World: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnorccove.treasure",
+   "region": "gnorccove.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 400
+   },
+   "name": "Gnorc Cove: treasure (400)",
+   "task": "gems loose, in chests, from enemies; the locked chest needs its key",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnorccove.dragon1",
+   "region": "gnorccove.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Gnorc Cove: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnorccove.dragon2",
+   "region": "gnorccove.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Gnorc Cove: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnorccove.key",
+   "region": "gnorccove.start",
+   "kind": "key",
+   "gives": {
+    "key.gnorccove": 1
+   },
+   "name": "Gnorc Cove: the key",
+   "task": "find the key",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "gnorccove.lockedchest",
+   "region": "gnorccove.start",
+   "kind": "chest",
+   "gives": {
+    "lockedchest": 1
+   },
+   "needs": {
+    "item": "key.gnorccove"
+   },
+   "name": "Gnorc Cove: the locked chest",
+   "task": "open it with the key (its treasure is counted in the level's total above)",
+   "evidence": "locked chests measured on disc (RandomGameSlots.LockedChest)"
+  },
+  {
+   "id": "twilightharbor.treasure",
+   "region": "twilightharbor.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 400
+   },
+   "name": "Twilight Harbor: treasure (400)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "twilightharbor.dragon1",
+   "region": "twilightharbor.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Twilight Harbor: dragon 1",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "twilightharbor.dragon2",
+   "region": "twilightharbor.start",
+   "kind": "dragon",
+   "gives": {
+    "dragon": 1
+   },
+   "name": "Twilight Harbor: dragon 2",
+   "task": "walk into the statue (the rescue scene plays)",
+   "reliesOn": [
+    "the statue",
+    "the rescue camera track in the level's archive"
+   ],
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnastygnorc.treasure",
+   "region": "gnastygnorc.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 500
+   },
+   "name": "Gnasty Gnorc: treasure (500)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  },
+  {
+   "id": "gnastygnorc.beaten",
+   "region": "gnastygnorc.start",
+   "kind": "event",
+   "gives": {
+    "gnasty_beaten": 1
+   },
+   "name": "Gnasty Gnorc beaten",
+   "task": "chase and beat Gnasty Gnorc (the ending film plays)",
+   "reliesOn": [
+    "Gnasty's run and his level's ground"
+   ],
+   "evidence": "guessed (the game ends there: the ending film)"
+  },
+  {
+   "id": "gnastysloot.treasure",
+   "region": "gnastysloot.start",
+   "kind": "gems",
+   "gives": {
+    "gem": 2000
+   },
+   "name": "Gnasty's Loot: treasure (2,000)",
+   "task": "gems loose, in chests, from enemies",
+   "evidence": "RandomGameSlots.SpyroTheDragon (checked against the USA disc by RandomGameSmoke --disc: treasure = exe table 0x5FC38, dragons = NativeDragonTotals.RetailPerLevel, eggs = NativeEggTotals.RetailPerLevel, locked chests measured on disc)"
+  }
+ ],
+ "costs": [],
+ "cutscenes": [
+  {
+   "id": "film.intro",
+   "name": "The opening (Gnasty Gnorc's broadcast, the dragons turned to statues)",
+   "level": null,
+   "trigger": "New Game",
+   "opens": [],
+   "changes": "ends in Artisans",
+   "reliesOn": [
+    "its own cutscene entry (WAD 4-7)"
+   ],
+   "ifMoved": "nothing: the films carry their own scenes",
+   "handling": "keep",
+   "evidence": "WAD entries 4-7 (WadAnalysisBuilder cutscene-candidate); NativeSpyroColours: \"the cutscenes and the title screen (WAD entries 3 to 6)\""
+  },
+  {
+   "id": "film.ending",
+   "name": "The ending (Gnasty Gnorc beaten)",
+   "level": "gnastygnorc",
+   "trigger": "Gnasty beaten",
+   "opens": [],
+   "changes": "the credits",
+   "reliesOn": [
+    "its own cutscene entry"
+   ],
+   "ifMoved": "nothing; but Gnasty Gnorc's level must keep Gnasty (a Random Game keeps the boss levels unless asked)",
+   "handling": "keep",
+   "evidence": "guessed which entry"
+  },
+  {
+   "id": "film.starring",
+   "name": "The credits' cast ('starring' films of the dragons and enemies)",
+   "level": null,
+   "trigger": "after the ending",
+   "opens": [],
+   "changes": "",
+   "reliesOn": [
+    "WAD 83-102 (starring-candidate)"
+   ],
+   "ifMoved": "nothing",
+   "handling": "keep",
+   "evidence": "WadAnalysisBuilder starring-candidate"
+  },
+  {
+   "id": "dragon.rescue",
+   "name": "A dragon freed (80 of them: the statue breaks, the dragon talks, Spyro is saved there)",
+   "level": null,
+   "trigger": "walking into a statue",
+   "opens": [
+    "dragon"
+   ],
+   "changes": "the camera flies round the statue; game state 8",
+   "reliesOn": [
+    "the statue's place",
+    "the dragon's camera track in the level's archive (nested header 0x20 + index x 8; DragonRescueCameraLocator)",
+    "the dragon's lines"
+   ],
+   "ifMoved": "the editor already moves the camera track with the statue (NativeDragonRescueCamera.Move); random levels place dragons with it (emulator-proven in random levels)",
+   "handling": "keep-and-move",
+   "evidence": "DragonRescueCameraLocator; spyro-dragon-rescue-rebuilt"
+  },
+  {
+   "id": "balloon.ride",
+   "name": "A balloon ride to the next world (5, and 3 egg-hint flights)",
+   "level": null,
+   "trigger": "talking to the balloonist once his price is met",
+   "opens": [
+    "balloon"
+   ],
+   "changes": "the balloon rises, the destination loads, the balloon lands",
+   "reliesOn": [
+    "the balloonist and balloon",
+    "the landing tables 0x8006EA4C (x,y,z,yaw) / 0x8006EADC (step-off)",
+    "the destination's floor 522 below the landing"
+   ],
+   "ifMoved": "Create BIN patches a rebuilt homeworld's landing (PatchArrival); a random homeworld places the slot's balloonist (Random objects: \"the way out\")",
+   "handling": "keep-and-move",
+   "evidence": "NativeBalloonTravel; spyro-balloon-route-v2 (emulator: route proofs)"
+  },
+  {
+   "id": "doorway.walk",
+   "name": "Walking into a doorway and back out (Exit Level / the vortex)",
+   "level": null,
+   "trigger": "a doorway, Exit Level",
+   "opens": [],
+   "changes": "the walk in; coming back Spyro walks out along the doorway's path nodes",
+   "reliesOn": [
+    "the doorway's records (<=10 convex points)",
+    "its path object (+0x10 which node, +0x14 yaw, +0x18 camera preset)"
+   ],
+   "ifMoved": "DoorwayPlacement and the generated homeworlds place both (proven 5/5 in every homeworld's place)",
+   "handling": "keep-and-move",
+   "evidence": "spyro-doorways, spyro-balloon-route-v2 (walk-out 0x80015F1C)"
+  },
+  {
+   "id": "vortex.exit",
+   "name": "The Return Home vortex",
+   "level": null,
+   "trigger": "stepping into it",
+   "opens": [],
+   "changes": "Spyro is carried back to the homeworld",
+   "reliesOn": [
+    "the vortex object"
+   ],
+   "ifMoved": "Random objects places one as the way out; not played in a Random Game yet (its class is renumbered in game)",
+   "handling": "keep-and-move",
+   "evidence": "spyro-random-game"
+  },
+  {
+   "id": "level.flyin",
+   "name": "Arriving in a level (Spyro lands at its start)",
+   "level": null,
+   "trigger": "entering a level",
+   "opens": [],
+   "changes": "",
+   "reliesOn": [
+    "the level's start pose (level-entry poses)"
+   ],
+   "ifMoved": "a random level has its own start",
+   "handling": "keep-and-move",
+   "evidence": "editor-cache level-entry-poses"
+  },
+  {
+   "id": "loot.door",
+   "name": "The doorway to Gnasty's Loot opens (every dragon, egg, 12,000 treasure)",
+   "level": "gnastysworld",
+   "trigger": "arriving in Gnasty's World with everything",
+   "opens": [
+    "gnastysworld>gnastysloot"
+   ],
+   "changes": "the doorway opens and stays open (saved)",
+   "reliesOn": [
+    "Gnasty's World's overlay test 0x80081874"
+   ],
+   "ifMoved": "Gnasty's World always stays in a Random Game",
+   "handling": "keep",
+   "evidence": "ObjectiveEndGoals"
+  },
+  {
+   "id": "attract.demos",
+   "name": "The title screen's attract demos (recorded play in some levels)",
+   "level": null,
+   "trigger": "waiting on the title screen",
+   "opens": [],
+   "changes": "a recorded run plays in a level",
+   "reliesOn": [
+    "the level's ground the run was recorded on"
+   ],
+   "ifMoved": "on a level made anew the recorded run walks into the new ground",
+   "handling": "skip-open-same",
+   "evidence": "NativeClearedTitleDemosSmoke (the editor clears demos of rebuilt levels)"
+  }
+ ],
+ "goal": "ending",
+ "goals": [
+  {
+   "id": "ending",
+   "name": "Gnasty Gnorc beaten (the ending)",
+   "needs": {
+    "event": "gnasty_beaten"
+   }
+  },
+  {
+   "id": "gnastysworld",
+   "name": "Gnasty's World reached",
+   "needs": {
+    "reach": "gnastysworld.start"
+   }
+  },
+  {
+   "id": "loot",
+   "name": "Gnasty's Loot opened (every dragon, egg and 12,000 treasure)",
+   "needs": {
+    "reach": "gnastysloot.start"
+   }
+  },
+  {
+   "id": "hundred",
+   "name": "100% (80 dragons, 12 eggs, 12,000 treasure)",
+   "needs": {
+    "all": [
+     {
+      "count": {
+       "item": "dragon",
+       "n": 80
+      }
+     },
+     {
+      "count": {
+       "item": "egg",
+       "n": 12
+      }
+     },
+     {
+      "gemsFound": 12000
+     }
+    ]
+   }
+  },
+  {
+   "id": "everything",
+   "name": "120% (with Gnasty's Loot's 2,000)",
+   "needs": {
+    "gemsFound": 14000
+   }
+  },
+  {
+   "id": "toasty_beaten",
+   "name": "Toasty beaten",
+   "needs": {
+    "event": "toasty_beaten"
+   }
+  },
+  {
+   "id": "doctorshemp_beaten",
+   "name": "Doctor Shemp beaten",
+   "needs": {
+    "event": "doctorshemp_beaten"
+   }
+  },
+  {
+   "id": "blowhard_beaten",
+   "name": "Blowhard beaten",
+   "needs": {
+    "event": "blowhard_beaten"
+   }
+  },
+  {
+   "id": "metalhead_beaten",
+   "name": "Metalhead beaten",
+   "needs": {
+    "event": "metalhead_beaten"
+   }
+  },
+  {
+   "id": "jacques_beaten",
+   "name": "Jacques beaten",
+   "needs": {
+    "event": "jacques_beaten"
+   }
+  }
+ ],
+ "notes": [
+  "Spyro has every move from the start (glide, charge, flame); nothing in a level is behind an ability. Spyro the Dragon has no swimming; the editor's ported swimming (random levels' lakes) is per level and needs no lesson.",
+  "Each level is one region: what is in it needs nothing but the level (and its key for the locked chest).",
+  "Balloon prices are the game's own (NativeBalloonTravel.Retail); the doorway to Gnasty's Loot asks for everything (ObjectiveEndGoals)."
+ ]
+}

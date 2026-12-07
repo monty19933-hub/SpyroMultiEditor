@@ -499,6 +499,42 @@ public static class NativeBalloonTravel
         ExePut(exe, StepOffTable + 8 * w, (uint)stepOff.X); ExePut(exe, StepOffTable + 8 * w + 4, (uint)stepOff.Y);
     }
 
+    /// <summary>One object of a level Create BIN builds, as <see cref="BalloonRefusal"/> reads it: its class and the
+    /// group it was placed with (a balloonist and his balloon share one).</summary>
+    public readonly record struct PlacedObject(int ClassId, string? Group);
+
+    /// <summary>The placed objects of a level as <see cref="BalloonRefusal"/> reads them: every live copied row, by class
+    /// (<paramref name="classOf"/> reads a placement's source row; specials and retired placements are left out).</summary>
+    public static IReadOnlyList<PlacedObject> Objects(IEnumerable<UniversalMobyPlacement> placements, Func<string, int, int> classOf) =>
+        [.. placements.Where(p => !p.Retired && p.SpecialId == null && p.SourceRowIndex >= 0 && !string.IsNullOrEmpty(p.SourceLevelKey))
+            .Select(p => new PlacedObject(classOf(p.SourceLevelKey, p.SourceRowIndex), p.LinkGroupId))];
+
+    /// <summary>Why a balloon ride can't land in or leave the level <paramref name="levelName"/> (built in
+    /// <paramref name="levelKey"/>'s place) as it stands, or null. The balloon that brings Spyro is drawn, once the level
+    /// it flies to is loaded, with that level's own balloon (class 0x1A0): the game copies the departing balloon's model
+    /// aside at take-off (the talk routine, tick +0x1808), but the loader clears every model pointer below the new level's
+    /// objects when it sets them up (USA 0x80015A84) and fills in only the new level's own models. Every homeworld of the
+    /// game has a balloon by its balloonist; a level built without one leaves the arriving balloon with no model, and the
+    /// drawing routine's depth sum overflows (USA 0x80020450, exception 12: the game stops a few seconds into the ride).
+    /// <paramref name="landsHere"/>: a balloon can land there (a homeworld on the route). A balloonist placed without his
+    /// balloon (before every balloonist brought his: <see cref="UniversalBalloonistRows"/>) would fly some other
+    /// object, wherever he stands.</summary>
+    public static InvalidDataException? BalloonRefusal(string levelName, string levelKey, bool landsHere, IReadOnlyList<PlacedObject> objects)
+    {
+        bool Balloon(PlacedObject o) => o.ClassId == UniversalBalloonistRows.BalloonClass;
+        int lone = objects.Count(o => UniversalBalloonistRows.IsBalloonist(o.ClassId) &&
+            (string.IsNullOrEmpty(o.Group) || !objects.Any(b => Balloon(b) && b.Group == o.Group)));
+        string how = "Fix It For Me does it, or by hand: Add Object… › Balloonist (his balloon comes with him), or Objects › Random objects (\"The way out\").";
+        if (lone > 0)
+            return ExportRepair.Refusal($"{levelName} has {(lone == 1 ? "a balloonist" : $"{lone} balloonists")} standing without {(lone == 1 ? "his balloon" : "their balloons")} " +
+                $"(placed before the editor brought each balloonist's balloon with him): a balloon ride with {(lone == 1 ? "him" : "them")} would fly the wrong object and stop the game. " +
+                $"Place {(lone == 1 ? "him" : "them")} again with {(lone == 1 ? "his balloon" : "their balloons")}. " + how, new ExportRepair.PlaceBalloon(levelKey));
+        if (landsHere && !objects.Any(Balloon))
+            return ExportRepair.Refusal($"{levelName} has no balloon. The balloon that brings Spyro there by balloon ride takes its look from the balloon of the level it lands in, " +
+                $"so without one the game would stop during the ride. Give {levelName} its balloonist with his balloon. " + how, new ExportRepair.PlaceBalloon(levelKey));
+        return null;
+    }
+
     /// <summary>The executable's part of a route (after the level window is installed): a new game starts with every
     /// position closed (the game opens the first byte, Artisans' own, which is now position 1's); the cheat that opens
     /// every world keeps doing so; the new world's landing goes where "THIGH MASTERS" was. When the balloonist before the

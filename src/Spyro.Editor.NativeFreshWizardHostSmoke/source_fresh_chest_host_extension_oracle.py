@@ -28,12 +28,12 @@ DISC_BODY = "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py
 REWARD = "src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_reward_precondition_witness.py"
 MACHINE = "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_variable_native_loader_oracle.py"
 PINS = {
-    MACHINE: "75f6762822c79520176bb3127e9b426822fb7b007b2ba6da931e4822cb43f283",
+    MACHINE: "16d738191a1871d22cc9b79127192e85890d67922751dfb5f42a6e68f3d9aa63",
     LINKED: "3a66f4e6cfaa00c22c551c6ba713ec077473ab2b18d42486e099e0b53799c2e2",
     SELECTOR: "02d104d41ca33f5616ffa3097b9c431954ba1092a3c37b388fd09e4f9ec557a5",
-    DISC: "f93780c582df180f378a4121a824d01dec6f13e3c5da68a61af571772e732608",
-    DISC_BODY: "e69619f391814c270c9c28bc588f432f79f8a6cd3f61301e3a1c483a8645ad07",
-    REWARD: "0868d7ce9cbab4abcb29b768490f2bfaded357bb7d57abbdc96c471509620405",
+    DISC: "e5e6e2b020467c6681442457cf90f125b838a0df89f12ab8ad311d9eb2bd7903",
+    DISC_BODY: "872ab6176bfeb91d65aa588d6ad10c1bc14803a6e568f94a18a17231c04055ec",
+    REWARD: "c09a3acf56b5dd968950bbb16cf4e30124e58aca098c9b34ff98a2b49d9ca8fc",
 }
 HOST_SHA = "ad6d952cbf70ab8b1eab53f7637ffd0235271b7b20696956c9406f36f714fa7e"
 CURRENT_EXE_SHA = "a0eb46c2735355c05d66cc33492ed70c6c2174e77e8e8eb6c2ca8fae0f3fc8dc"

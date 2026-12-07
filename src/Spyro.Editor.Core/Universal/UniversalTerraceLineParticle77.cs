@@ -53,10 +53,19 @@ public static class UniversalTerraceLineParticle77
   RequireOwner(destination,0x8007AB74,324,"138aafd4977dd3327e9283992d2082469c5d064b08b373848f2101d53cce3997");
   // Recoloured dragons reuse four certified-unused math functions inside these owners; prove the native code beneath them.
   exe=Spyro.Editor.Core.Exporting.NativeDragonStatueColors.OriginalRendererView(exe);
-  foreach(var n in Native)
-   if(n.Pc<UniversalExeBindings.ExeBase || (ulong)n.Pc-UniversalExeBindings.ExeBase+(uint)n.Length>(uint)exe.Length || Hash(exe.AsSpan((int)(n.Pc-UniversalExeBindings.ExeBase),n.Length))!=n.Sha)
-    throw new InvalidDataException("Native line particle allocator, vectors, RNG, trig or LINE_G2 renderer changed.");
+  if(!MatchesNativeLineOwners(exe))
+   throw new InvalidDataException("Native line particle allocator, vectors, RNG, trig or LINE_G2 renderer changed.");
  }
+ internal static bool HasNativeLineOwners(byte[] executable)
+ {
+  if(executable.Length < 0x8005A890 - UniversalExeBindings.ExeBase)return false;
+  try {return MatchesNativeLineOwners(Spyro.Editor.Core.Exporting.NativeDragonStatueColors.OriginalRendererView(executable));}
+  catch(InvalidDataException) {return false;}
+ }
+ private static bool MatchesNativeLineOwners(byte[] executable)=>Native.All(n=>
+  n.Pc>=UniversalExeBindings.ExeBase && (ulong)n.Pc-UniversalExeBindings.ExeBase+(uint)n.Length<=(uint)executable.Length &&
+  Hash(executable.AsSpan((int)(n.Pc-UniversalExeBindings.ExeBase),n.Length))==n.Sha);
+
  private static void RequireEquivalentLeaves(UniversalOverlay source,UniversalOverlay destination)
  {
   // Complete original callback hashes own compiler-layout differences in stack

@@ -150,13 +150,23 @@ if (args.Length == 1 && args[0] == "--loader-spare")
 
 if (args.Length == 1 && args[0] == "--emit-global")
 {
-    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(NativeFreeFlightPatchBuilder.BuildGlobalNormal().Select(w => new { w.Name, address = w.Address, before = Convert.ToHexStringLower(w.Before), after = Convert.ToHexStringLower(w.After) })));
+    // The original windows are the game's own code: given only when SPYRO_EDITOR_RETAIL_IMAGE names the disc they come from.
+    bool emitGame = RetailCode.LoadFromEnvironment();
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(NativeFreeFlightPatchBuilder.BuildGlobalNormal().Select(w => new { w.Name, address = w.Address, before = emitGame ? Convert.ToHexStringLower(w.Before) : null, after = Convert.ToHexStringLower(w.After) })));
     return;
 }
 
 int checks = 0;
 if (args.Length > 2)
     throw new ArgumentException("Usage: NativeFreeFlightSmoke [original.bin] [global-report.json]");
+// Every check below runs the game's original windows beside the patched ones: the original code is read from the disc
+// (the source image given, or SPYRO_EDITOR_RETAIL_IMAGE); the editor's source carries none of it.
+if (args.Length >= 1) RetailCode.Read(args[0]);
+if (!RetailCode.LoadFromEnvironment())
+{
+    Console.WriteLine("NATIVE_FREE_FLIGHT_SOURCE_FREE_OK checks=0 skipped: the checks run the game's own code (needs SPYRO_EDITOR_RETAIL_IMAGE).");
+    return;
+}
 
 const int target = 14;
 var windows = NativeFreeFlightPatchBuilder.Build(target);

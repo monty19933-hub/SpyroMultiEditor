@@ -34,11 +34,12 @@
     <Product>Spyro Editor Beta V$(PublicReleaseVersion)</Product>
     <Description>Spyro Editor Beta V$(PublicReleaseVersion)</Description>
     <!--
-      Spyro Multi-Editor (SpyroProduct=MultiEditor, see Directory.Build.props) is a separate beta app built from this
-      code, with release numbers of its own (its first is 0.1) and no legacy beta channel.
+      Spyro Multi-Editor (SpyroProduct=MultiEditor, see Directory.Build.props) is a separate app built from this
+      code, with release numbers of its own (its first, a beta, was 0.1) and no legacy beta channel.
     -->
-    <MultiEditorReleaseVersion>0.1</MultiEditorReleaseVersion>
-    <MultiEditorVersion>0.1.0</MultiEditorVersion>
+    <MultiEditorReleaseVersion>1.0</MultiEditorReleaseVersion>
+    <MultiEditorVersion>1.0.0</MultiEditorVersion>
+    <MultiEditorPreviousReleaseVersion>0.1</MultiEditorPreviousReleaseVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(ReleaseChannel)' == 'beta'">
@@ -58,7 +59,7 @@
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <Product>Spyro Multi-Editor $(StableReleaseVersion)</Product>
-    <Description>Spyro Multi-Editor $(StableReleaseVersion) (beta)</Description>
+    <Description>Spyro Multi-Editor $(StableReleaseVersion)</Description>
   </PropertyGroup>
   <ItemGroup Condition="'$(ReleaseChannel)' == 'stable'">
     <AssemblyMetadata Include="SpyroEditorReleaseChannel" Value="stable" />

@@ -14,6 +14,51 @@ public sealed record Spyro2TexturePicture(ushort[] Far, ushort[] FarPalette, ush
 {
     public const int Side = 32, FarRowHalfwords = 8, QuarterRowHalfwords = 16;
 
+    /// <summary>The flags byte of each of the record's six pictures as the picture's own level draws them (bits 4-6 turn and
+    /// mirror it, bit 7 draws it see-through); null: plain (0).</summary>
+    public byte[]? Flags { get; init; }
+    /// <summary>The blend a see-through picture is drawn with (the page byte's bits 5-6, the GPU's ABR: 1 added, as every
+    /// see-through texture of Spyro 2 and Year of the Dragon).</summary>
+    public int Blend { get; init; }
+    /// <summary>Whether the picture is drawn see-through (<see cref="Flags"/>).</summary>
+    public bool SeeThrough => Flags?.Any(f => (f & 0x80) != 0) == true;
+
+    /// <summary>A Spyro 2 or Year of the Dragon level's own terrain texture, copied as the level stores it (the two games lay
+    /// a texture out alike: pictures 0 and 1 the distant one, 32 x 32 texels at 4 bits with its 16 colours; 2-5 the close-up
+    /// quarters, 32 x 32 at 8 bits with their 256 colours each), with the way the level draws each picture (turned, mirrored,
+    /// see-through, its blend), from the level's half of texture memory (x 512-1023 as 0-511, 512 rows). Null when a picture
+    /// lies outside that half or is not laid out so.</summary>
+    public static Spyro2TexturePicture? FromLevel(byte[] vram, YotdTerrainTexture texture, string source)
+    {
+        if (texture.Quads.Count != 6 || vram.Length < 512 * 512 * 2) return null;
+        ushort Half(int x, int y) => BinaryPrimitives.ReadUInt16LittleEndian(vram.AsSpan((y * 512 + x) * 2));
+        ushort[]? Rect(YotdTextureQuad q, int depth, int rowHalfwords)
+        {
+            if (q.Depth != depth || q.Right - q.Left != Side - 1 || q.Bottom - q.Top != Side - 1) return null;
+            int px = (q.Page & 15) * 64 - 512, py = (q.Page >> 4 & 1) * 256, x0 = px + q.Left / (depth == 8 ? 2 : 4), y0 = py + q.Top;
+            if (px < 0 || x0 + rowHalfwords > 512 || y0 + Side > 512) return null;
+            var r = new ushort[rowHalfwords * Side];
+            for (int y = 0; y < Side; y++) for (int x = 0; x < rowHalfwords; x++) r[y * rowHalfwords + x] = Half(x0 + x, y0 + y);
+            return r;
+        }
+        ushort[]? Palette(YotdTextureQuad q, int n)
+        {
+            int cx = (q.Clut & 0x3F) * 16 - 512, cy = q.Clut >> 6 & 0x1FF;
+            if (cx < 0 || cx + n > 512 || cy >= 512) return null;
+            return [.. Enumerable.Range(0, n).Select(i => Half(cx + i, cy))];
+        }
+        var far = Rect(texture.Quads[0], 4, FarRowHalfwords);
+        var farPalette = Palette(texture.Quads[0], 16);
+        if (far is null || farPalette is null) return null;
+        var quarters = new ushort[4][]; var palettes = new ushort[4][];
+        for (int q = 0; q < 4; q++)
+        {
+            if (Rect(texture.Quads[2 + q], 8, QuarterRowHalfwords) is not { } quarter || Palette(texture.Quads[2 + q], 256) is not { } palette) return null;
+            quarters[q] = quarter; palettes[q] = palette;
+        }
+        return new(far, farPalette, quarters, palettes, source) { Flags = [.. texture.Quads.Select(q => q.Flags)], Blend = texture.Blend };
+    }
+
     /// <summary>The picture's average colour (8 bits a channel), from its close-up quarters.</summary>
     public (float R, float G, float B) Average()
     {
@@ -324,6 +369,28 @@ internal sealed class Spyro2TerrainPictures
         _space.Mark(448, 256, 511, 511);
     }
 
+    /// <summary>Texture memory of a Year of the Dragon level (2026-11-30, a liquid brought into a level without one): nothing
+    /// old is reused (its sub-areas draw with the level's textures too); what the level's textures (every area's,
+    /// <paramref name="kept"/>), its models (every area's, their pictures and palette stacks) and the areas' own pictures
+    /// (<paramref name="reserved"/>, copied in when an area loads) read is kept, as <see cref="YearOfTheDragonForeignWriter"/>
+    /// keeps it for objects of other games.</summary>
+    public Spyro2TerrainPictures(byte[] vram, IReadOnlyList<YotdTerrainTexture> textures, IEnumerable<YotdTerrainTexture> kept, IEnumerable<byte[]> models,
+        IEnumerable<(int X, int Y, int W, int H)> reserved)
+    {
+        _vram = vram.ToArray();
+        _old = textures;
+        _oldCount = textures.Count;
+        _fog = FitFog(_vram, textures);
+        _space = new Spyro2TextureSpace(_vram);
+        foreach (var t in textures.Concat(kept)) _space.MarkTerrain(t);
+        foreach (var m in models)
+        {
+            try { _space.MarkModel(m); Spyro2PaletteStacks.MarkModel(_space, m); }
+            catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException) { UnreadableModels++; }
+        }
+        foreach (var (x, y, w, h) in reserved) _space.Mark(x, y, x + w - 1, y + h - 1);
+    }
+
     /// <summary>Keeps one of the level's own textures (the new ground uses it): its pictures and palettes are not
     /// reused.</summary>
     public void Keep(int texture)
@@ -347,6 +414,88 @@ internal sealed class Spyro2TerrainPictures
 
     /// <summary>Places a picture; its texture number, or null when the level has no room left (texture memory or
     /// numbers).</summary>
+    /// <summary>Whether <see cref="Place"/> would find room for the whole picture (nothing is taken).</summary>
+    public bool Fits(Spyro2TexturePicture p)
+    {
+        if (Count >= MaxTextures) return false;
+        var space = _space.Copy();
+        bool Take(int w, int h, int span, int align)
+        {
+            if (space.Find(w, h, span, align) is not { } s) return false;
+            space.Mark(s.X, s.Y, s.X + w - 1, s.Y + h - 1);
+            return true;
+        }
+        if (!Take(Spyro2TexturePicture.FarRowHalfwords, Spyro2TexturePicture.Side, 64, 8) || !Take(16, StackRows, 512, 16)) return false;
+        var palettes = new List<ushort[]>();
+        for (int q = 0; q < 4; q++)
+        {
+            if (!Take(Spyro2TexturePicture.QuarterRowHalfwords, Spyro2TexturePicture.Side, 128, 16)) return false;
+            if (palettes.Any(k => k.AsSpan().SequenceEqual(p.QuarterPalettes[q]))) continue;
+            palettes.Add(p.QuarterPalettes[q]);
+            if (!Take(256, 1, 512, 16)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Places only a picture's distant picture (its 16 colours and their fade rows, 1 KB of texture memory: a level
+    /// whose texture memory has no room for the whole), whose quarters the close-up pictures draw, 16 x 16 texels each;
+    /// its texture number, or null when even that has no room.</summary>
+    public int? PlaceSmall(Spyro2TexturePicture p)
+    {
+        if (Count >= MaxTextures) return null;
+        var far = _space.Find(Spyro2TexturePicture.FarRowHalfwords, Spyro2TexturePicture.Side, 64, 8);
+        if (far is not { } f) return null;
+        _space.Mark(f.X, f.Y, f.X + Spyro2TexturePicture.FarRowHalfwords - 1, f.Y + Spyro2TexturePicture.Side - 1);
+        var pal = _space.Find(16, StackRows, 512, 16);
+        if (pal is not { } c) return null;
+        _space.Mark(c.X, c.Y, c.X + 15, c.Y + StackRows - 1);
+        foreach (var (x, y, w, h, data) in new[] { (f.X, f.Y, Spyro2TexturePicture.FarRowHalfwords, Spyro2TexturePicture.Side, p.Far), (c.X, c.Y, 16, StackRows, FadeStack(p.FarPalette)) })
+            Patch(x, y, w, h, data);
+        byte[] record = new byte[48];
+        int absX = f.X + 512, pageX = absX / 64 * 64, pageY = f.Y / 256 * 256;
+        int u0 = (absX - pageX) * 4, v0 = f.Y - pageY, clut = (c.X + 512) / 16 | c.Y << 6;
+        for (int k = 0; k < 6; k++)
+        {
+            int u = u0 + (k >= 2 ? (k - 2) % 2 * 16 : 0), v = v0 + (k >= 2 ? (k - 2) / 2 * 16 : 0), size = k >= 2 ? 16 : 32;
+            byte flags = p.Flags is { Length: 6 } fl ? fl[k] : (byte)0;
+            record[8 * k] = (byte)u; record[8 * k + 1] = (byte)v;
+            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(8 * k + 2), (ushort)clut);
+            record[8 * k + 4] = (byte)(u + size - 1); record[8 * k + 5] = (byte)(v + size - 1);
+            record[8 * k + 6] = (byte)(pageX / 64 | (pageY / 256) << 4 | ((flags & 0x80) != 0 ? (p.Blend & 3) << 5 : 0));
+            record[8 * k + 7] = (byte)(flags & 0x80);
+        }
+        _records.Add(record);
+        return Count - 1;
+    }
+
+    /// <summary>Places the splash's spray sprite (<see cref="SinkProgram"/>: 32 x 32 texels at 4 bits, 8 halfwords a row,
+    /// and its 16 colours) in free texture memory; its two sprite-entry words (<see cref="SinkProgram.SprayWords"/>), or null
+    /// when there is no room.</summary>
+    public (uint UvPalette, uint UvPage)? PlaceSprite(ushort[] pixels, ushort[] clut)
+    {
+        if (pixels.Length != 8 * 32 || clut.Length != 16) return null;
+        if (_space.Find(8, 32, 64, 8) is not { } at) return null;
+        _space.Mark(at.X, at.Y, at.X + 7, at.Y + 31);
+        if (_space.Find(16, 1, 512, 16) is not { } c) return null;
+        _space.Mark(c.X, c.Y, c.X + 15, c.Y);
+        Patch(at.X, at.Y, 8, 32, pixels);
+        Patch(c.X, c.Y, 16, 1, clut);
+        return SinkProgram.SprayWords(at, c);
+    }
+
+    private void Patch(int x, int y, int w, int h, ushort[] data)
+    {
+        var patch = new Spyro2VramPatch { X = x, Y = y, Width = w, Height = h, Data = new byte[w * h * 2] };
+        for (int i = 0; i < w * h; i++) BinaryPrimitives.WriteUInt16LittleEndian(patch.Data.AsSpan(2 * i), data[i]);
+        for (int r = 0; r < h; r++) patch.Data.AsSpan(r * w * 2, w * 2).CopyTo(_vram.AsSpan(((y + r) * Spyro2TextureSpace.Side + x) * 2));
+        _patches.Add(patch);
+        Halfwords += w * h;
+        for (int t = 0; t < _oldCount; t++)
+            if (!_clobbered.Contains(t))
+                foreach (var q in _old[t].Quads)
+                    ForEachRect(q, (ox, oy, ow, oh) => { if (ox < x + w && x < ox + ow && oy < y + h && y < oy + oh) _clobbered.Add(t); });
+    }
+
     public int? Place(Spyro2TexturePicture p)
     {
         if (Count >= MaxTextures) return null;
@@ -395,11 +544,13 @@ internal sealed class Spyro2TerrainPictures
             int absX = at.X + 512, pageX = absX / 64 * 64, pageY = at.Y / 256 * 256;
             int u = (absX - pageX) * (depth == 4 ? 4 : 2), v = at.Y - pageY;
             int clut = (pal.X + 512) / 16 | pal.Y << 6;
-            int page = pageX / 64 | (pageY / 256) << 4 | (depth == 8 ? 0x80 : 0);
+            // (A picture copied from a level keeps the way that level draws it: turned, mirrored, see-through with its blend.)
+            byte flags = p.Flags is { Length: 6 } f ? f[k] : (byte)0;
+            int page = pageX / 64 | (pageY / 256) << 4 | (depth == 8 ? 0x80 : 0) | ((flags & 0x80) != 0 ? (p.Blend & 3) << 5 : 0);
             record[8 * k] = (byte)u; record[8 * k + 1] = (byte)v;
             BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(8 * k + 2), (ushort)clut);
             record[8 * k + 4] = (byte)(u + 31); record[8 * k + 5] = (byte)(v + 31);
-            record[8 * k + 6] = (byte)page; record[8 * k + 7] = 0;
+            record[8 * k + 6] = (byte)page; record[8 * k + 7] = flags;
         }
         Quad(0, farAt.Value, 4, farPal.Value);
         Quad(1, farAt.Value, 4, farPal.Value);

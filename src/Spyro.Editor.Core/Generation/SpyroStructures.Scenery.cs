@@ -183,9 +183,26 @@ internal static partial class SpyroStructures
         var named = new Dictionary<string, int>(StringComparer.Ordinal);
         string Name(string what) => $"{what} {(named[what] = named.GetValueOrDefault(what) + 1)}";
         bool debug = Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "scenery";
+        // What was stood on a room's floor (clear of the paths as first laid, TerrainPlan.KeepClear): its group, where, how
+        // far clear it keeps, what it is (as counted) and the games' piece it is (null: made).
+        var stood = new List<(string Group, double X, double Y, double Clear, string What, string? Piece, bool Tree, bool Made)>();
+        int firstPiece = pieces.Count;
         var areaOf = new Dictionary<int, PlannedArea>();
         foreach (var a in L.Areas) if (a.Zone != null) areaOf.TryAdd(a.Zone.Id, a);
-        bool Room(double x, double y, double r) => placed.All(p => (p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y) >= (p.R + r + 40) * (p.R + r + 40));
+        // (Since 2026-11-28 a clump's trees or rocks stand close, their crowns touching, as the games' own do: what was
+        // stood from index `clump` on is the clump being stood.)
+        bool on = TrueSpyro.On, feel = LevelFeel.On;
+        int clump = int.MaxValue;
+        bool Room(double x, double y, double r)
+        {
+            for (int i = 0; i < placed.Count; i++)
+            {
+                var p = placed[i];
+                double need = i >= clump ? (p.R + r) * 0.72 : p.R + r + 40;
+                if ((p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y) < need * need) return false;
+            }
+            return true;
+        }
         // On a room's own open floor, clear of what is laid on it (paths, ledges, pools, houses), of where Spyro arrives
         // and of the ways through the room. The room it is in, or null.
         PlannedArea? OnFloor(double x, double y, double clear)
@@ -193,9 +210,21 @@ internal static partial class SpyroStructures
             int zone = plan.ZoneAt(x, y);
             if (zone < 0 || !areaOf.TryGetValue(zone, out var a) || a.Zone.Kind != "room" || a.Zone.Roof > 0 || a.Want == "cut") return null;
             if (plan.Zones.Any(z => z.Kind != "room" && z.Sdf(x, y, plan.Noise) < clear + 70)) return null;
-            if (plan.Decals.Any(d => d.Sdf(x, y, plan.Noise) < clear + 30)) return null;
+            if (plan.KeepClear.Any(d => d.Sdf(x, y, plan.Noise) < clear + 30)) return null;
             if ((x - L.Start.X) * (x - L.Start.X) + (y - L.Start.Y) * (y - L.Start.Y) < 380 * 380) return null;
+            // (Since 2026-11-28 nor in Spyro's first view: from his camera behind him to well ahead of him.)
+            if (on && StartView(x, y) < clear + 200) return null;
             return SpyroPlanner.OnWay(L, a, x, y, clear + 90) ? null : a;
+        }
+        // How far a point is from the line Spyro first looks along (his camera 330 behind him to 800 ahead of him).
+        double StartView(double x, double y)
+        {
+            double fx = L.Facing.X - L.Start.X, fy = L.Facing.Y - L.Start.Y, fl = Math.Sqrt(fx * fx + fy * fy);
+            if (fl < 1) return Math.Sqrt((x - L.Start.X) * (x - L.Start.X) + (y - L.Start.Y) * (y - L.Start.Y));
+            fx /= fl; fy /= fl;
+            double t = Math.Clamp((x - L.Start.X) * fx + (y - L.Start.Y) * fy, -330, 800);
+            double px = L.Start.X + fx * t, py = L.Start.Y + fy * t;
+            return Math.Sqrt((x - px) * (x - px) + (y - py) * (y - py));
         }
         // Every place of the land on a grid, with how far inside its edge (negative) or out on the hills round it.
         double x0 = L.Areas.Min(a => a.X - a.R) - 500, x1 = L.Areas.Max(a => a.X + a.R) + 500, y0 = L.Areas.Min(a => a.Y - a.R) - 500, y1 = L.Areas.Max(a => a.Y + a.R) + 500;
@@ -213,6 +242,19 @@ internal static partial class SpyroStructures
                 (land > -330 ? edge : open).Add((x, y));
             }
         rnd.Shuffle(edge); rnd.Shuffle(open); rnd.Shuffle(hill); rnd.Shuffle(foot);
+        // The games stand their clumps in the corners of a floor, where its edge turns round them: the places with the
+        // most land's edge round them first (the shuffled order kept among equals).
+        if (on)
+        {
+            int Corner((double X, double Y) p)
+            {
+                int n = 0;
+                for (int k = 0; k < 12; k++) if (plan.Land(p.X + SpyroPlanner.Cos(k * 0.5236) * 400, p.Y + SpyroPlanner.Sin(k * 0.5236) * 400) > 0) n++;
+                return n;
+            }
+            edge = [.. edge.Select((p, i) => (p, i, c: Math.Min(Corner(p), 7))).OrderByDescending(t => t.c).ThenBy(t => t.i).Select(t => t.p)];
+            foot = [.. foot.Select((p, i) => (p, i, c: Math.Min(Corner(p), 7))).OrderByDescending(t => t.c).ThenBy(t => t.i).Select(t => t.p)];
+        }
         // A small level has less of it than a big one (as it has less of everything).
         int most = (int)Math.Clamp((edge.Count + open.Count) * 0.31, 140, SceneryFaces);
         var groups = new List<(double X, double Y)>();
@@ -241,6 +283,9 @@ internal static partial class SpyroStructures
         // One of the games' trees here, if one fits (room for its crown, faces left, ground under it).
         var misses = new Dictionary<string, int>(StringComparer.Ordinal);
         bool Miss(string why) { misses[why] = misses.GetValueOrDefault(why) + 1; return false; }
+        double clearOf = 0;
+        // (A clump's tree at a floor's edge may stand at the bank's foot too, since 2026-11-30.)
+        bool footOfBank = false;
         bool Real(SceneryPiece piece, double x, double y, bool onHill, int budget)
         {
             if (faces + piece.Faces.Count > budget) return Miss("faces");
@@ -250,18 +295,22 @@ internal static partial class SpyroStructures
             if (onHill)
             {
                 double land = plan.Land(x, y);
-                if (plan.ZoneAt(x, y) >= 0 || land < hillFrom || land > hillTo) return Miss("hill");
+                if (plan.ZoneAt(x, y) >= 0 || land < (footOfBank ? 30 : hillFrom) || land > hillTo) return Miss("hill");
                 ground = Foot(piece, x, y, TerrainPlan.Enclosure);
             }
             else
             {
                 // Paths and ways are kept clear of the trunk and the crown's lower half (the games' crowns overhang a little).
                 if (OnFloor(x, y, Math.Max(piece.Trunk, crown * 0.55)) is not { } a) return Miss("floor");
+                clearOf = Math.Max(piece.Trunk, crown * 0.55);
                 if (plan.Land(x, y) > -(piece.Trunk + 60)) return Miss("edge");
                 ground = Foot(piece, x, y, a.Zone.Id);
             }
             if (ground is not double g) return Miss("slope");
-            var made = PlaceReal(piece, x, y, g, Range(rnd, 0, 6.2832), 10, Name(piece.Name)).ToList();
+            double turn = Range(rnd, 0, 6.2832);
+            string group = Name(piece.Name);
+            if (!onHill) stood.Add((group, x, y, clearOf, piece.Name, piece.Id, true, false));
+            var made = PlaceReal(piece, x, y, g, turn, 10, group).ToList();
             pieces.AddRange(made); faces += made.Count;
             real!.Used[piece.Id] = real.Used.GetValueOrDefault(piece.Id) + 1;
             placed.Add((x, y, crown));
@@ -286,7 +335,7 @@ internal static partial class SpyroStructures
             if (onHill)
             {
                 double land = plan.Land(x, y);
-                if (plan.ZoneAt(x, y) >= 0 || land < hillFrom || land > hillTo) return false;
+                if (plan.ZoneAt(x, y) >= 0 || land < (footOfBank ? 30 : hillFrom) || land > hillTo) return false;
                 ground = plan.Height(TerrainPlan.Enclosure, x, y);
             }
             else
@@ -295,9 +344,11 @@ internal static partial class SpyroStructures
                 ground = plan.Height(a.Zone.Id, x, y);
             }
             string treeGroup = real == null ? $"tree {treeCount + 1}" : Name("tree");
+            if (!onHill) stood.Add((treeGroup, x, y, radius, "tree", null, true, realTrees));
             var made = MakeTree(kind, x, y, ground, height, radius, Range(rnd, 0, 6.2832), rnd).Select(p => p with { Group = treeGroup }).ToList();
             pieces.AddRange(made); faces += made.Count; treeCount++;
             if (realTrees) real!.MadeTrees++;
+            if (real != null) real.AllMadeTrees++;
             placed.Add((x, y, radius));
             return true;
         }
@@ -312,17 +363,48 @@ internal static partial class SpyroStructures
                 if (realTrees) grovePiece = rnd.Pick(real!.Trees);
                 if (!Apart(x, y, apart) || !Tree(x, y, onHill, budget)) continue;
                 groups.Add((x, y)); made++;
-                int more = rnd.Pick<int>([(0, 2.5), (1, 4.0), (2, 3.0), (3, 1.0)]);
+                // (Since 2026-11-28: clumps of two to five, close together, as the games' own measure: a third alone, a
+                // third in twos and threes, a third in fours and more.)
+                if (on) clump = placed.Count - 1;
+                int more = feel ? rnd.Pick<int>([(0, 1.0), (1, 2.2), (2, 2.6), (3, 2.4), (4, 1.6), (5, 0.8)])
+                    : on ? rnd.Pick<int>([(0, 1.2), (1, 3.0), (2, 3.4), (3, 2.2), (4, 1.0)]) : rnd.Pick<int>([(0, 2.5), (1, 4.0), (2, 3.0), (3, 1.0)]);
                 double px = x, py = y;
-                for (int n = 0, tries = 0; n < more && tries < 8 && faces < budget; tries++)
+                if (feel)
+                {
+                    // (Since 2026-11-30 clumps of four and more as often as the games': each next tree a crown's width on
+                    // from any of the clump's, tried many ways round; at a floor's edge one may stand up the bank behind.)
+                    var members = new List<(double X, double Y)> { (x, y) };
+                    for (int n = 0, tries = 0; n < more && tries < 64 && faces < budget; tries++)
+                    {
+                        var (bx, by) = members[rnd.Next(members.Count)];
+                        // (Mostly along the floor's edge, as the games' clumps follow it, some in from it, a few any way.)
+                        double gx = plan.Land(bx + 24, by) - plan.Land(bx - 24, by), gy = plan.Land(bx, by + 24) - plan.Land(bx, by - 24), way = rnd.NextDouble();
+                        double at = gx * gx + gy * gy < 1e-6 || way >= 0.85 ? Range(rnd, 0, 6.2832)
+                            : way < 0.6 ? Math.Atan2(gx, -gy) + (rnd.Chance(0.5) ? 0 : Math.PI) + Range(rnd, -0.45, 0.45)
+                            : Math.Atan2(-gy, -gx) + Range(rnd, -0.6, 0.6);
+                        double far = grovePiece != null ? grovePiece.Radius * Range(rnd, 1.1, 1.4) : Range(rnd, 100, 150);
+                        double qx = bx + SpyroPlanner.Cos(at) * far, qy = by + SpyroPlanner.Sin(at) * far;
+                        bool stoodHere = Tree(qx, qy, onHill, budget);
+                        if (!stoodHere && !onHill && plan.Land(qx, qy) > 30) { footOfBank = true; stoodHere = Tree(qx, qy, true, budget); footOfBank = false; }
+                        if (!stoodHere) continue;
+                        members.Add((qx, qy)); n++;
+                    }
+                    if (debug) Console.Error.WriteLine($"grove {(onHill ? "hill" : "floor")} at {x:0},{y:0}: {1 + more} wanted, {placed.Count - clump} stood; misses {string.Join(" ", misses.Select(m => $"{m.Key} {m.Value}"))}");
+                    clump = int.MaxValue;
+                    continue;
+                }
+                for (int n = 0, tries = 0; n < more && tries < (on ? 14 : 8) && faces < budget; tries++)
                 {
                     double at = Range(rnd, 0, 6.2832), far = Range(rnd, 120, 190);
                     // The games' trees are broader: the next one a crown's width on.
-                    if (grovePiece != null) far = Math.Max(far, grovePiece.Radius * 1.6);
+                    if (grovePiece != null) far = on ? grovePiece.Radius * Range(rnd, 1.15, 1.45) : Math.Max(far, grovePiece.Radius * 1.6);
+                    else if (on) far = Range(rnd, 100, 160);
                     double qx = px + SpyroPlanner.Cos(at) * far, qy = py + SpyroPlanner.Sin(at) * far;
                     if (!Tree(qx, qy, onHill, budget)) continue;
                     n++; if (rnd.Chance(0.5)) { px = qx; py = qy; }
                 }
+                if (debug) Console.Error.WriteLine($"grove {(onHill ? "hill" : "floor")} at {x:0},{y:0}: {1 + more} wanted, {placed.Count - clump} stood; misses {string.Join(" ", misses.Select(m => $"{m.Key} {m.Value}"))}");
+                clump = int.MaxValue;
             }
         }
         if (trees)
@@ -351,34 +433,74 @@ internal static partial class SpyroStructures
         {
             if (rocksMade >= rocks || faces >= most) break;
             if (stones.Any(g => (g.X - x) * (g.X - x) + (g.Y - y) * (g.Y - y) < 300 * 300)) continue;
-            int size = rnd.Chance(0.4) ? 2 : 1; bool any = false;
-            for (int n = 0; n < size && faces < most; n++)
+            // (Since 2026-11-30 heaps of four and five too, as the games' boulders lie.)
+            int size = feel ? rnd.Pick<int>([(1, 2.2), (2, 3.2), (3, 2.6), (4, 1.6), (5, 0.8)]) : on ? rnd.Pick<int>([(1, 3.0), (2, 4.0), (3, 2.5)]) : rnd.Chance(0.4) ? 2 : 1; bool any = false;
+            if (on) clump = placed.Count;
+            // (Since 2026-11-30 a heap's stone that does not fit is tried again elsewhere round it.)
+            bool ok = false;
+            for (int n = 0, tries = 0; n < size && faces < most && (!feel || tries < size * 5); tries++, n += !feel || ok ? 1 : 0)
             {
+                ok = false;
+                bool first = feel ? n == 0 && tries == 0 : n == 0;
                 if (realRocks)
                 {
-                    // One of the games' rocks or crystals, where it fits; a made boulder where it does not.
+                    // One of the games' rocks or crystals, where it fits (the smallest of them where the one picked does
+                    // not); none where none does (the games' own are not mixed with made boulders).
                     var piece = rnd.Pick(real!.Rocks);
-                    double rx = x + (n == 0 ? 0 : Range(rnd, -1, 1) * 140), ry = y + (n == 0 ? 0 : Range(rnd, -1, 1) * 140), rr = piece.Radius * 0.85;
+                    double rx = x + (first ? 0 : Range(rnd, -1, 1) * 140), ry = y + (first ? 0 : Range(rnd, -1, 1) * 140), rr = piece.Radius * 0.85;
+                    bool Fits(SceneryPiece p) => faces + p.Faces.Count <= most && Room(rx, ry, p.Radius * 0.85) && OnFloor(rx, ry, p.Radius * 0.6) is { } on && plan.Land(rx, ry) <= -(p.Trunk * 0.5 + 14) && Foot(p, rx, ry, on.Zone.Id) is double;
+                    if (!Fits(piece) && real.Rocks.OrderBy(r => r.Radius).ThenBy(r => r.Id, StringComparer.Ordinal).First() is var smallest && smallest != piece && Fits(smallest))
+                    { piece = smallest; rr = piece.Radius * 0.85; }
                     if (faces + piece.Faces.Count <= most && Room(rx, ry, rr) && OnFloor(rx, ry, rr * 0.7) is { } at && plan.Land(rx, ry) <= -(piece.Trunk * 0.5 + 14) && Foot(piece, rx, ry, at.Zone.Id) is double g)
                     {
-                        var stood = PlaceReal(piece, rx, ry, g, Range(rnd, 0, 6.2832), 8, Name(piece.Name)).ToList();
-                        pieces.AddRange(stood); faces += stood.Count; any = true;
+                        double turn = Range(rnd, 0, 6.2832);
+                        string group = Name(piece.Name);
+                        stood.Add((group, rx, ry, rr * 0.7, piece.Name, piece.Id, false, false));
+                        var lifted = PlaceReal(piece, rx, ry, g, turn, 8, group).ToList();
+                        pieces.AddRange(lifted); faces += lifted.Count; any = true; ok = true;
                         real.Used[piece.Id] = real.Used.GetValueOrDefault(piece.Id) + 1;
                         placed.Add((rx, ry, rr));
                         continue;
                     }
+                    continue;
                 }
                 bool spire = !trees && !castle && rnd.Chance(0.45);
                 double radius = spire ? Range(rnd, 42, 60) : Range(rnd, 38, 72) * (n == 1 ? 0.7 : 1), height = spire ? Range(rnd, 190, 300) : radius * Range(rnd, 0.8, 1.5);
-                double px = x + (n == 0 ? 0 : Range(rnd, -1, 1) * 120), py = y + (n == 0 ? 0 : Range(rnd, -1, 1) * 120);
+                double px = x + (first ? 0 : Range(rnd, -1, 1) * 120), py = y + (first ? 0 : Range(rnd, -1, 1) * 120);
                 if (!Room(px, py, radius) || OnFloor(px, py, radius) is not { } a || plan.Land(px, py) > -(radius + 14)) continue;
                 string rockGroup = real == null ? $"rock {rockCount + 1}" : Name("rock");
+                stood.Add((rockGroup, px, py, radius, "rock", null, false, realRocks));
                 var made = Boulder(px, py, plan.Height(a.Zone.Id, px, py), height, radius, Range(rnd, 0, 6.2832), rnd, rock).Select(p => p with { Group = rockGroup }).ToList();
-                pieces.AddRange(made); faces += made.Count; rockCount++; any = true;
+                pieces.AddRange(made); faces += made.Count; rockCount++; any = true; ok = true;
                 if (realRocks) real!.MadeRocks++;
+                if (real != null) real.AllMadeRocks++;
                 placed.Add((px, py, radius));
             }
+            clump = int.MaxValue;
             if (any) { stones.Add((x, y)); rocksMade++; }
+        }
+        // The paths as laid are wider than they were first planned: what stands where they run now is taken out, so no
+        // tree or rock stands in a path (and everything else stands where it did).
+        var gone = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var t in stood)
+        {
+            if (!plan.Decals.Any(d => d.Sdf(t.X, t.Y, plan.Noise) < t.Clear + 30) || !gone.Add(t.Group)) continue;
+            if (real == null) { if (t.Tree) treeCount--; else rockCount--; }
+            else
+            {
+                named[t.What]--;
+                if (t.Piece is { } id && --real.Used[id] <= 0) real.Used.Remove(id);
+                if (t.Made && t.Tree) real.MadeTrees--;
+                if (t.Made && !t.Tree) real.MadeRocks--;
+                if (t.Piece == null && t.Tree) real.AllMadeTrees--;
+                if (t.Piece == null && !t.Tree) real.AllMadeRocks--;
+            }
+        }
+        if (gone.Count > 0)
+        {
+            var kept = pieces.Skip(firstPiece).Where(p => p.Group == null || !gone.Contains(p.Group)).ToList();
+            pieces.RemoveRange(firstPiece, pieces.Count - firstPiece);
+            pieces.AddRange(kept);
         }
         if (debug) Console.Error.WriteLine($"scenery: {edge.Count} edge, {open.Count} open, {hill.Count} hill, {foot.Count} foot places; {treeCount} trees, {rockCount} rocks, {faces} faces" +
             (real == null ? "" : $"; misses {string.Join(" ", misses.Select(m => $"{m.Key} {m.Value}"))}; real: trees {string.Join(" ", real.Trees.Select(t => $"{t.Id}(r{t.Radius:0})"))}, rocks {string.Join(" ", real.Rocks.Select(t => t.Id))}, {real.Pictures.Count} pictures, used {real.Used.Values.Sum()}"));

@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 READER = "src/Spyro.Editor.NativeWizardFamilyAssetSmoke/source_wizard_family_asset_oracle.py"
 DECODE = "src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_continuation_oracle.py"
 PINS = {READER: "e92cfc1a4c53611cfe11ccc87931dec71ce6b4c254c34a9d6a74bf56caef2a43",
-        DECODE: "4f407c80de5ae78642f94bf727dd113384ba3ad5baa62da308e9b4407a946b8a"}
+        DECODE: "d3f38ebfcf5b9b85261d2327a4bb682d133da408c403df9488751549f8ab3355"}
 EXE, TOWN = 0x8000F800, 0x8007AA38
 OWNERS = {
     "exe": (None, 53875 * 2048, 0x66000, "a533d75cab8afaae6107ec35a02a9a5fe979a92c7c955f9cf1ee50f693a1b998"),

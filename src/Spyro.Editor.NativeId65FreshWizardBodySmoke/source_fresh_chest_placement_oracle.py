@@ -19,7 +19,7 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 SCENE = "src/Spyro.Editor.NativeId65FreshWizardBodySmoke/source_fresh_chest_scene_extension_oracle.py"
-SCENE_SHA = "7452a116ad1ef1d7c20aa2846d954c9fe7ea1e86fe9dd9d3dd9c4e3add7cf610"
+SCENE_SHA = "9bedb8a992d4ebd28784df22ae12adcf481cb7bbbdd58eaf3b019880434c8ed7"
 SURFACE = "src/Spyro.Editor.NativeId65AuthoredSurfaceSmoke/source_surface_oracle.py"
 SURFACE_SHA = "bcaa7349277bc5150cd17cf3e8cebbc689b68a58e9dee21a2709841c899aa592"
 P2_SHA = "70312f09b2441c602ac5e8a5edd10dd0be7edb3246928ad0bf9aba8450653cf0"

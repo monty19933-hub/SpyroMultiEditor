@@ -87,6 +87,37 @@ public static class NativeTerrainTextureImageWriter
         }
     }
 
+    /// <summary>Every texel texture <paramref name="texture"/> draws blends (<see cref="AuthoredMaterial.BlendAll"/>): bit 15 (the
+    /// PlayStation's semi-transparency bit) is set in every colour of its palettes in <paramref name="vram"/> (normal, close
+    /// and far tiles, every distance row) but 0x0000, which stays never drawn. The texels keep their colours; a face drawn
+    /// solid ignores the bit, so a palette another texture shares draws as before there. False (nothing changed) for a
+    /// texture that is animated or laid out unusually (<see cref="Records"/>).</summary>
+    public static bool BlendAll(Span<byte> vram, ReadOnlySpan<byte> textureList, int texture)
+    {
+        if (vram.Length != 0x80000) throw new InvalidDataException("Terrain textures are in the level's 0x80000-byte VRAM upload.");
+        var records = Records(textureList);
+        if (texture < 0 || texture >= records.Count) throw new ArgumentOutOfRangeException(nameof(texture), "No such texture.");
+        if (records[texture] is not { } record) return false;
+        HashSet<int> done = [];
+        for (int k = 0; k < record.Descriptors.Count; k++)
+        {
+            var tile = record.Descriptors[k];
+            int colours = k < 3 ? 16 : 256;                                        // far: 4 bpp; normal and close: 8 bpp
+            for (int row = 0; row < tile.PaletteRowCount; row++)
+            {
+                int at = tile.PaletteByteOffset + row * 1024;
+                if (!done.Add(at)) continue;
+                for (int i = 0; i < colours; i++)
+                {
+                    var c = vram.Slice(at + i * 2, 2);
+                    ushort v = BinaryPrimitives.ReadUInt16LittleEndian(c);
+                    if (v != 0) BinaryPrimitives.WriteUInt16LittleEndian(c, (ushort)(v | 0x8000));
+                }
+            }
+        }
+        return true;
+    }
+
     private static byte[][] RawRecords(ReadOnlySpan<byte> textureList)
     {
         int count = BinaryPrimitives.ReadInt32LittleEndian(textureList[4..]);

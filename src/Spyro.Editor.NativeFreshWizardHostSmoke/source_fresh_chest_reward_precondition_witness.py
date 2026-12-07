@@ -19,14 +19,12 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 INSPECTOR = "src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_reward_helpers_inspector.py"
-INSPECTOR_SHA = "a2ce7274c41850693deba94b4bc1c338eddbb436c4c920e5387a03fc77526f4c"
-PRECONDITIONS_SHA = "8fda30564e5d1ad8f8262a77375dc6bbdc0b846be137ce842e5b90b4d4def6c8"
-CONTINUATION_SHA = "4f407c80de5ae78642f94bf727dd113384ba3ad5baa62da308e9b4407a946b8a"
+INSPECTOR_SHA = "64c444d3d74e01ed6de4c73a785174603d17eadf66221e60060e9140270b1bbc"
+PRECONDITIONS_SHA = "d3cd9dafd5dbf65b8ea5a3011ea748867c92110452fa86cc3202b41f3250239c"
+CONTINUATION_SHA = "d3f38ebfcf5b9b85261d2327a4bb682d133da408c403df9488751549f8ab3355"
 SUB_ENTRY, SUB_BYTES = 0x8001778C, 0x34
 SUB_SHA = "6915fb72b182f1d700f2505c7df98ab3bdc03271110b2051c56b21975a4f9e6a"
-SUB_WORDS = (0x8CA10000, 0x8CA20004, 0x8CA30008, 0x8CC70000, 0x8CC80004,
-             0x8CC90008, 0x00270822, 0x00481022, 0x00691822, 0xAC810000,
-             0xAC820004, 0x03E00008, 0xAC830008)
+# The 13-instruction leaf is the game's own code, read from the disc and known here only by SUB_SHA (2026-12-06).
 ENTRY, LOOP, RESET = 0x8007E59C, 0x8008A20C, 0x80088CF4
 ROWS, PRIVATE, STRIDE, ROW_COUNT = 0x80140000, 0x80150000, 0x58, 123
 BASE_GLOBAL, END_GLOBAL = 0x80075828, 0x80075890
@@ -75,7 +73,7 @@ def source_code(owners, inspected, prior):
     require(sha(control) == inspected.COPY_SHA
             and control[:0x1C] == struct.pack("<7I", *inspected.COPY_WORDS), "Exact complete copy control")
     subtract = prior.extent(owners, "exe", SUB_ENTRY, SUB_BYTES)
-    require(sha(subtract) == SUB_SHA and subtract == struct.pack("<13I", *SUB_WORDS), "Exact inspected subtraction leaf")
+    require(sha(subtract) == SUB_SHA, "Exact inspected subtraction leaf")
     spans = (("reward", ENTRY, reward), ("copy-leaf-only", inspected.COPY_ENTRY, control[:0x1C]),
              ("subtract-leaf", SUB_ENTRY, subtract))
     code, evidence = {}, []

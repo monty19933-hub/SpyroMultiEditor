@@ -22,7 +22,6 @@ internal static class UniversalMagicPairCollisionShadow
     internal const uint Cache = 0x800700F4;
     internal const int ShadowBytes = 1024, Frame = 64;
     internal static readonly (uint Call, uint Target)[] Calls = [(0x800877D0, 0x80039398), (0x80087C84, 0x80039910), (0x80088340, 0x80039398)];
-    private sealed record Fixture(IReadOnlyList<UniversalAsmItem> Items, IReadOnlyDictionary<string, IReadOnlyList<uint>> Tables);
     private static string Hash(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
     private static void Require(bool ok, string message) { if (!ok) throw new InvalidDataException("Private Magic pair shadow: " + message); }
     private static string CallLabel(uint pc) => $"private_magic_pair_call_{pc:X8}";
@@ -78,11 +77,9 @@ internal static class UniversalMagicPairCollisionShadow
     }
     internal static void RequireCopiedOwner(UniversalAsmPart part)
     {
-        using var stream = typeof(UniversalMagicPairCollisionShadow).Assembly.GetManifestResourceStream("Spyro.Editor.Core.Universal.PrivateMagicPairSourcePart.json") ?? throw new InvalidDataException("Missing private copied source fixture");
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true }; options.Converters.Add(new JsonStringEnumConverter());
-        var expected = JsonSerializer.Deserialize<Fixture>(stream, options) ?? throw new InvalidDataException("Invalid private source fixture");
-        Require(part.Items.SequenceEqual(expected.Items), "complete copied preimage/producer/label/incoming schema changed");
-        Require(part.Tables.Count == expected.Tables.Count && expected.Tables.All(k => part.Tables.TryGetValue(k.Key, out var v) && v.SequenceEqual(k.Value)), "complete copied native table/target namespace changed");
+        // The copied part (636 items and 3 tables) is known by its hash only: the editor carries none of its words.
+        Require(part.Items.Count == 636 && part.Tables.Count == 3 && UniversalAsmSchema.Hash(part) == 0x7D5CA972F9A684CFUL,
+            "complete copied preimage/producer/label/incoming/native table/target schema changed");
     }
     internal static UniversalAsmPart Apply(UniversalAsmPart part, UniversalOverlay source, byte[] exe,UniversalMagicPairCertificate? certificate=null)
     {

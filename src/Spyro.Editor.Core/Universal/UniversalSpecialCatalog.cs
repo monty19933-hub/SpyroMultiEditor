@@ -13,13 +13,24 @@ public static class UniversalSpecialCatalog
     private const int EggModelBytes = 2056, SignModelBytes = 2664, EggCodeBytes = 0x150, SignCodeBytes = 0x1C0;
 
     public static bool IsSpecial(UniversalMobyVariant v) => v.SourceLevelKey is SourceKey or UniversalHighValueGems.SourceKey or UniversalCrashBoxes.SourceKey
-        or UniversalCrashEnemies.YotdSourceKey;
+        or UniversalCrashEnemies.YotdSourceKey or Objectives.ObjectiveCollectibles.SourceKey or Powers.Spyro1Powers.SourceKey;
 
-    public static bool RequiresJapaneseSource(string? id) => id != null && !UniversalHighValueGems.IsId(id) && !RequiresCrashSource(id) && !RequiresYearOfTheDragonSource(id);
+    public static bool RequiresJapaneseSource(string? id) => id != null && !UniversalHighValueGems.IsId(id) && !RequiresCrashSource(id) && !RequiresYearOfTheDragonSource(id)
+        && !Objectives.ObjectiveCollectibles.IsId(id) && !Powers.Spyro1Powers.IsId(id);
 
     public static bool RequiresCrashSource(string? id) => UniversalCrashBoxes.IsId(id) || UniversalCrashEnemies.IsCrashId(id) || UniversalCrashPlayer.IsId(id);
 
-    public static bool RequiresYearOfTheDragonSource(string? id) => UniversalCrashEnemies.IsYotdId(id);
+    public static bool RequiresYearOfTheDragonSource(string? id) => UniversalCrashEnemies.IsYotdId(id) || id == Objectives.ObjectiveCollectibles.EggId;
+
+    /// <summary>A Spyro 2 orb: its model comes from the Spyro 2 disc attached to the source library.</summary>
+    public static bool RequiresSpyro2Source(string? id) => id == Objectives.ObjectiveCollectibles.OrbId || Powers.Spyro1Powers.IsId(id);
+
+    /// <summary>Placements the inventory's extra column lists: dragonfly eggs, or the other games' objectives (Spyro 2 orbs,
+    /// Year of the Dragon eggs); dragonfly eggs and the objectives are not in one game.</summary>
+    public static bool InColumn(string? id) => UniversalDragonflyEggs.VariantIndex(id ?? "") >= 0 || Objectives.ObjectiveCollectibles.InColumn(id);
+
+    /// <summary>The column's colour byte of such a placement (a dragonfly egg's colour variant, or the orb's mark).</summary>
+    public static int ColumnColour(string id) => Objectives.ObjectiveCollectibles.InColumn(id) ? Objectives.ObjectiveCollectibles.ColumnMark(id) : UniversalDragonflyEggs.VariantIndex(id);
 
     public static bool NeedsRenderHook(string? id) => id == UniversalDragonflyEggs.SignId;
 
@@ -29,6 +40,8 @@ public static class UniversalSpecialCatalog
         : classId == UniversalDragonflyEggs.SignClass ? UniversalDragonflyEggs.SignId
         : UniversalCrashBoxes.IsPlaceableClass(classId) ? UniversalCrashBoxes.IdForClass(classId)
         : UniversalCrashEnemies.IsPlaceableClass(classId) ? UniversalCrashEnemies.IdForClass(classId)
+        : Objectives.ObjectiveCollectibles.IsClass(classId) ? Objectives.ObjectiveCollectibles.IdForClass(classId)
+        : Powers.Spyro1Powers.IsClass(classId) ? Powers.Spyro1Powers.IdForClass(classId)
         : UniversalDragonflyEggs.Variants.FirstOrDefault(v => v.Class == classId).Id;
 
     public static string DisplayName(int classId) =>
@@ -37,6 +50,8 @@ public static class UniversalSpecialCatalog
         : classId == UniversalDragonflyEggs.SignClass ? "Sign"
         : UniversalCrashBoxes.NameForClass(classId) is { } crashName ? crashName
         : UniversalCrashEnemies.NameForClass(classId) is { } enemyName ? enemyName
+        : Objectives.ObjectiveCollectibles.NameForClass(classId) is { } objectiveName ? objectiveName
+        : Powers.Spyro1Powers.NameForClass(classId) is { } powerName ? powerName
         : UniversalDragonflyEggs.Variants.FirstOrDefault(v => v.Class == classId).Name ?? $"Object 0x{classId:X3}";
 
     public static IReadOnlyList<UniversalMobyCatalogEntry> Entries(bool japaneseDiscAvailable, bool crashDiscAvailable = false, bool yotdDiscAvailable = false)

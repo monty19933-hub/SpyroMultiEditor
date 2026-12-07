@@ -12,6 +12,57 @@ static int Fail(string message) { Console.WriteLine("FAILED: " + message); retur
 
 if (args.Length == 1 && args[0] == "--source-free") return Free.Run();
 if (args.Length == 2 && args[0] == "--disc") return Disc.Run(args[1]);
+if (args.Length == 2 && args[0] == "--layout-stats")
+{
+    // --layout-stats SPYRO2.bin: each level's layout measured from its collision (editor units): floor area, the
+    // shares of it that are swimming water, sinking and burning ground; the floor's height span (2nd to 98th
+    // percentile, by area) and how many terraces it stands on (32-unit height bands holding 4% of the floor or more);
+    // walls against floor; how much of its outline's box the floor fills; the water's height against the middle floor.
+    var disc = new Spyro2Disc(args[1]);
+    Console.WriteLine("level              kind       floor(k) water% sink% hot%  span terraces walls/floor fill  waterBelowMid");
+    foreach (var level in Spyro2Levels.All)
+        try
+        {
+            var data = Spyro2LevelData.Read(disc, level);
+            double floor = 0, water = 0, sink = 0, hot = 0, walls = 0, wz = 0;
+            var heights = new List<(double Z, double A)>();
+            double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
+            foreach (var t in data.Collision)
+            {
+                double ux = t.B.X - t.A.X, uy = t.B.Y - t.A.Y, uz = t.B.Z - t.A.Z, vx = t.C.X - t.A.X, vy = t.C.Y - t.A.Y, vz = t.C.Z - t.A.Z;
+                double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                if (len <= 0) continue;
+                double area = len / 2, up = Math.Abs(nz) / len, z = (t.A.Z + t.B.Z + t.C.Z) / 3.0;
+                if (up < 0.3) { walls += area; continue; }
+                if (up < 0.75) continue;
+                if (t.Water) { water += area; wz += area * z; continue; }
+                int type = t.Kind >= 0 && t.Kind < data.GroundKinds.Count ? data.GroundKinds[t.Kind].Type : -1;
+                if (type == 0) sink += area; else if (type == 1) hot += area;
+                floor += area; heights.Add((z, area));
+                foreach (var p in new[] { t.A, t.B, t.C }) { x0 = Math.Min(x0, p.X); y0 = Math.Min(y0, p.Y); x1 = Math.Max(x1, p.X); y1 = Math.Max(y1, p.Y); }
+            }
+            heights.Sort((a, b) => a.Z.CompareTo(b.Z));
+            double At(double q) { double run = 0, total = heights.Sum(h => h.A); foreach (var h in heights) { run += h.A; if (run >= q * total) return h.Z; } return heights[^1].Z; }
+            double total = floor + water;
+            int terraces = heights.GroupBy(h => (int)Math.Floor(h.Z / 32)).Count(g => g.Sum(h => h.A) >= 0.04 * floor);
+            Console.WriteLine($"{level.Name,-18} {level.Kind,-10} {total / 1000,8:0} {100 * water / total,6:0.0} {100 * sink / total,5:0.0} {100 * hot / total,5:0.0} {At(0.98) - At(0.02),5:0} {terraces,8} {walls / Math.Max(1, floor),11:0.00} {total / ((x1 - x0) * (y1 - y0)),5:0.00} {(water > 0 ? At(0.5) - wz / water : 0),8:0}");
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException) { Console.WriteLine($"{level.Name}: {e.Message}"); }
+    return 0;
+}
+if (args.Length == 2 && args[0] == "--grounds")
+{
+    // --grounds SPYRO2.bin: each level's ground kinds and its swimming water's area (which levels Spyro swims in).
+    var disc = new Spyro2Disc(args[1]);
+    foreach (var level in Spyro2Levels.All)
+        try
+        {
+            var map = Spyro2TerrainMap.Read(disc, level);
+            Console.WriteLine($"{level.Index,2} {level.Name,-18} {level.Kind,-10} {string.Join(",", map.Grounds)}");
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException) { Console.WriteLine($"{level.Index,2} {level.Name,-18} {e.Message}"); }
+    return 0;
+}
 if (args.Length is 4 or 5 && args[0] == "--build")
 {
     var edits = Spyro2Edits.Read(args[2]);

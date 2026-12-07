@@ -182,7 +182,7 @@ public sealed partial class MainWindow
         cancel.Click += (_, _) => dialog.Close(false);
         use.Click += (_, _) => dialog.Close(true);
         dialog.Closed += (_, _) => { revision++; shown?.Dispose(); };
-        _ = Refresh();
+        Refresh().Forget("drawing the sky preview");
         if (!await dialog.ShowDialog<bool>(this)) return null;
         return new SkyBuildOptions((int)detail.Value, turn.Value, mirror.IsChecked == true);
     }

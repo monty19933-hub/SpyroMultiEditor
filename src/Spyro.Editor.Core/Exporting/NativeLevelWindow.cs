@@ -303,7 +303,7 @@ public static class NativeLevelWindow
             Hook($"initializer {g.LevelId}", JumpTable + 4 * (uint)g.LevelId, DefaultCase, target);
         }
         // index 35's late music plays music slot 35 (the ID65 bridge; already there when an ID65 level was built)
-        foreach (var m in Id65BuiltInMusicSelectionCompiler.Bridge)
+        foreach (var m in Id65BuiltInMusicSelectionCompiler.Bridge(exe))
             patches.Add(new("late music " + m.Name, (uint)(m.FileOffset + ExeBase), Convert.FromHexString(m.AfterHex), Convert.FromHexString(m.BeforeHex), AlreadyAfterAllowed: true));
         return new(patches, labels);
     }

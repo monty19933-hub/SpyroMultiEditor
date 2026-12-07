@@ -51,11 +51,19 @@ public static class NativeExecutableCaves
         new(UniversalSpecialBehaviors.CaveStart, UniversalSpecialBehaviors.CaveEnd, nameof(UniversalSpecialBehaviors) + " (sign hook, egg data)"),
         new(UniversalSpecialBehaviors.EggModelCave, UniversalSpecialBehaviors.EggModelCaveEnd, nameof(UniversalSpecialBehaviors) + " (egg model)"),
         new(UniversalSpecialBehaviors.EggInventoryHost, UniversalSpecialBehaviors.EggInventoryHostEnd, nameof(UniversalSpecialBehaviors) + " (egg inventory, egg progress)"),
-        // Its two 152-byte slots; the rest of its area (the third wrapper, to 0x8005EA94) is the level window's.
+        new(NativeHatchView.Cave, NativeHatchView.CaveEnd, nameof(NativeHatchView)),
+        new(UniversalSpecialBehaviors.OrbPickupHud.Frame, UniversalSpecialBehaviors.OrbPickupHud.FrameEnd, nameof(UniversalSpecialBehaviors.OrbPickupHud)),
+        new(UniversalSpecialBehaviors.OrbPickupHud.Draw, UniversalSpecialBehaviors.OrbPickupHud.DrawEnd, nameof(UniversalSpecialBehaviors.OrbPickupHud)),
+        // Its two 152-byte slots; the rest of its area (the third wrapper, to 0x8005EA94) is the level window's. A third or
+        // later level made anew in a short place takes no cave: its own short initializer (entered only by its own jump-table
+        // entry) becomes its start-up and jumps to the last 0x48 bytes of the first slot in use, which no level changes.
         new(NativeClearedRetailBinding.RelocationAreaStart, NativeClearedRetailBinding.RelocationSlots[^1] + 0x98, nameof(NativeClearedRetailBinding) + " (short-initializer copies)"),
         new(0x8005D628, 0x8005D680, "8 MB mode scene check (feature/eight-mb-20261011)"),
         new(NativeDrawBufferGuard.DataCave, NativeDrawBufferGuard.DataCaveEnd, nameof(NativeDrawBufferGuard) + " (data)"),
         new(NativeDrawBufferGuard.Cave, NativeDrawBufferGuard.CaveEnd, nameof(NativeDrawBufferGuard)),
+        new(NativeSwimSurfaceMotion.Stub, NativeSwimSurfaceMotion.End, nameof(NativeSwimSurfaceMotion)),
+        new(NativeSwimBubbleDepth.Stub, NativeSwimBubbleDepth.End, nameof(NativeSwimBubbleDepth)),
+        new(NativeSwimPauseAudio.Stub, NativeSwimPauseAudio.End, nameof(NativeSwimPauseAudio)),
         new(NativeSubdivisionQueueGuard.Cave, NativeSubdivisionQueueGuard.Cave + 4 * 13 * 4, nameof(NativeSubdivisionQueueGuard)),
         new(UniversalCrashPlayer.SceneDrawHost, UniversalCrashPlayer.SceneDrawHost + 4 * (uint)UniversalCrashPlayer.SceneDrawHostWords, nameof(UniversalCrashPlayer) + " (scene draw)"),
         new(UniversalCrashPlayer.DrawHookHost, UniversalCrashPlayer.DrawHookHost + 4 * (uint)UniversalCrashPlayer.DrawHookHostWords, nameof(UniversalCrashPlayer) + " (draw hook)"),

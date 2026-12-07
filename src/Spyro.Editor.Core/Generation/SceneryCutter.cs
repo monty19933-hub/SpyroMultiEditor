@@ -11,13 +11,28 @@ internal sealed record CutFace(Vector3f[] Corners, int Picture, ColorRgba[] Pain
 internal sealed record CutPiece(List<CutFace> Faces, float Radius, float Height, float Trunk, Vector3f At, string Signature)
 {
     public int Copies { get; init; } = 1;
+    /// <summary>The way its front looks (towards the open floor round it in its level; null: open all round), and its
+    /// footprint's half width across that way and half depth along it.</summary>
+    public float? Front { get; init; }
+    public float HalfWidth { get; init; }
+    public float HalfDepth { get; init; }
+}
+
+/// <summary>What the cutter takes as a piece: how many faces, how wide, how tall, how much of it may be floor, how big its
+/// faces may be on average. <see cref="Small"/>: trees, rocks, lamps and the like (as before buildings came in);
+/// <see cref="Structures"/>: buildings (houses, huts, castles, temples, windmills, bridges), kept only where they are
+/// bigger than <see cref="Small"/> takes (smaller ones it has already cut).</summary>
+internal sealed record CutRules(int MinFaces, int MaxFaces, float MaxSpan, float MinHeight, double MaxFloor, double MaxMeanArea, bool OnlyBigger)
+{
+    public static readonly CutRules Small = new(SceneryCutter.MinFaces, SceneryCutter.MaxFaces, SceneryCutter.MaxSpan, SceneryCutter.MinHeight, 0.3, 200 * 200, false);
+    public static readonly CutRules Structures = new(12, 520, 1800, 150, 0.5, 300 * 300, true);
 }
 
 /// <summary>Cuts the free-standing pieces out of a level's faces (<see cref="LevelProps.Extract"/>'s way, for every level of
 /// both games): faces that are not floor, joined corner to corner, with the floor faces that lie wholly on them (a
 /// tower's top, a crown's top); a group that is small enough across, tall enough, not mostly floor and standing on the
 /// level's floor is a piece. Copies of one piece (same faces, pictures and size) are kept once.</summary>
-internal static class SceneryCutter
+internal static partial class SceneryCutter
 {
     public const int MinFaces = 6, MaxFaces = 160;
     public const float MaxSpan = 620, MinHeight = 60, MinSide = 30;
@@ -57,8 +72,9 @@ internal static class SceneryCutter
     /// <remarks>Most of a level's things are welded into its land (a tree's trunk shares corners with the bank it stands
     /// on), so the land's own faces join everything into one group. A group too big to be a thing is cut again without
     /// the level's land pictures: the ones that cover much of its floor or much of the level.</remarks>
-    public static List<CutPiece> Cut(IReadOnlyList<CutFace> faces, Func<int, bool> usable, int upSign = 1, Action<string>? why = null)
+    public static List<CutPiece> Cut(IReadOnlyList<CutFace> faces, Func<int, bool> usable, int upSign = 1, Action<string>? why = null, CutRules? rules = null)
     {
+        rules ??= CutRules.Small;
         int n = faces.Count;
         var up = new double[n];
         var area = new double[n];
@@ -138,7 +154,7 @@ internal static class SceneryCutter
         var candidates = new List<List<int>>();
         foreach (var group in Join(Enumerable.Range(0, n).Where(i => !floor[i])))
         {
-            if (group.Count <= MaxFaces) { candidates.Add(group); continue; }
+            if (group.Count <= rules.MaxFaces) { candidates.Add(group); continue; }
             // Too big to be a thing (the land with things welded into it): the same again without the land's own
             // pictures, joining faces of two pictures only where those belong together.
             candidates.AddRange(Join(group.Where(i => !Land(faces[i].Picture)), (i, j) => Together(faces[i].Picture, faces[j].Picture) >= JoinAffinity));
@@ -161,7 +177,7 @@ internal static class SceneryCutter
             }
             if (!whole || at < 0) continue;
             // A big group's floor of the land's own picture is the land, not the thing's top.
-            if (candidates[at].Count > MaxFaces || Land(faces[i].Picture) && candidates[at].Any(j => Land(faces[j].Picture)) == false && area[i] > 160 * 160) continue;
+            if (candidates[at].Count > rules.MaxFaces || Land(faces[i].Picture) && candidates[at].Any(j => Land(faces[j].Picture)) == false && area[i] > 160 * 160) continue;
             candidates[at].Add(i); onGroup.Add(i);
         }
         // A cap of upward faces closing a piece's top (a cone's tip, a dome): faces sharing an edge with a piece whose
@@ -172,7 +188,7 @@ internal static class SceneryCutter
         {
             if (!floor[i] || onGroup.Contains(i)) return null;
             var on = faces[i].Corners.Where(v => cornerOf.ContainsKey(Key(v))).Select(v => cornerOf[Key(v)]).ToList();
-            if (on.Count < 2 || on.Distinct().Count() != 1 || candidates[on[0]].Count > MaxFaces) return null;
+            if (on.Count < 2 || on.Distinct().Count() != 1 || candidates[on[0]].Count > rules.MaxFaces) return null;
             int free = faces[i].Corners.Count(v => !cornerOf.ContainsKey(Key(v)));
             return free is 1 or 2 ? on[0] : null;
         }
@@ -223,13 +239,15 @@ internal static class SceneryCutter
         {
             list.Sort();
             string Where() { var cs = list.SelectMany(i => faces[i].Corners).ToList(); return $"{list.Count} faces at {cs.Min(v => v.X):0},{cs.Min(v => v.Y):0},{cs.Min(v => v.Z):0} .. {cs.Max(v => v.X):0},{cs.Max(v => v.Y):0},{cs.Max(v => v.Z):0} pictures {string.Join(",", list.Select(i => faces[i].Picture).Distinct().Order())}"; }
-            if (list.Count < MinFaces || list.Count > MaxFaces) { if (list.Count >= MinFaces) why?.Invoke("too many faces: " + Where()); continue; }
-            if (list.Count(i => floor[i]) > 0.3 * list.Count) { why?.Invoke("mostly floor: " + Where()); continue; }
+            if (list.Count < rules.MinFaces || list.Count > rules.MaxFaces) { if (list.Count >= rules.MinFaces) why?.Invoke("too many faces: " + Where()); continue; }
+            if (list.Count(i => floor[i]) > rules.MaxFloor * list.Count) { why?.Invoke("mostly floor: " + Where()); continue; }
             if (!list.All(i => usable(faces[i].Picture))) { why?.Invoke("pictures: " + Where()); continue; }
             var corners = list.SelectMany(i => faces[i].Corners).ToList();
             float x0 = corners.Min(v => v.X), x1 = corners.Max(v => v.X), y0 = corners.Min(v => v.Y), y1 = corners.Max(v => v.Y), z0 = corners.Min(v => v.Z), z1 = corners.Max(v => v.Z);
             float h = z1 - z0;
-            if (Math.Max(x1 - x0, y1 - y0) > MaxSpan || h < MinHeight || Math.Min(x1 - x0, y1 - y0) < MinSide) { why?.Invoke("size: " + Where()); continue; }
+            if (Math.Max(x1 - x0, y1 - y0) > rules.MaxSpan || h < rules.MinHeight || Math.Min(x1 - x0, y1 - y0) < MinSide) { why?.Invoke("size: " + Where()); continue; }
+            // A building is kept only where it is bigger than the small pieces' cut takes (that cut has the rest).
+            if (rules.OnlyBigger && list.Count <= MaxFaces && Math.Max(x1 - x0, y1 - y0) <= MaxSpan) continue;
             // What stands on the ground: the corners in its lowest part; its middle is the piece's foot.
             var foot = corners.Where(v => v.Z <= z0 + Math.Max(12, 0.08 * h)).ToList();
             float fx = foot.Average(v => v.X), fy = foot.Average(v => v.Y);
@@ -239,7 +257,7 @@ internal static class SceneryCutter
             if (!stands) { why?.Invoke("not on the floor: " + Where()); continue; }
             // Mostly big faces: a stretch of the land's banks or walls, not a thing.
             double meanArea = list.Average(i => area[i]);
-            if (meanArea > 200 * 200) { why?.Invoke("big faces: " + Where()); continue; }
+            if (meanArea > rules.MaxMeanArea) { why?.Invoke("big faces: " + Where()); continue; }
             var lower = corners.Where(v => v.Z <= z0 + 0.15 * h).ToList();
             float trunk = lower.Max(v => MathF.Sqrt((v.X - fx) * (v.X - fx) + (v.Y - fy) * (v.Y - fy)));
             float radius = corners.Max(v => MathF.Sqrt((v.X - fx) * (v.X - fx) + (v.Y - fy) * (v.Y - fy)));
@@ -249,7 +267,23 @@ internal static class SceneryCutter
             // Copies are counted (a piece its level has many of is that level's own kind of tree or rock) and kept once.
             if (copies.TryGetValue(signature, out int c)) { copies[signature] = c + 1; continue; }
             copies[signature] = 1;
-            pieces.Add(new(moved, radius, h, trunk, new(fx, fy, z0), signature));
+            // Its front: the way the level's floor at its foot's height runs on from it (a house's door looks onto the
+            // square, its back to the bank); null where the floor runs on all round it about alike.
+            double sx = 0, sy = 0, total = 0;
+            for (int k = 0; k < 16; k++)
+            {
+                double angle = k * Math.PI / 8, ux = Math.Cos(angle), uy = Math.Sin(angle);
+                int open = 0;
+                foreach (double d in new[] { 40.0, 120, 200, 300, 420 })
+                    if (GroundAt(fx + ux * (radius + d), fy + uy * (radius + d), z0) is double g && Math.Abs(g - z0) <= 40) open++;
+                sx += ux * open; sy += uy * open; total += open;
+            }
+            float? front = total > 0 && Math.Sqrt(sx * sx + sy * sy) >= 0.15 * total ? (float)Math.Atan2(sy, sx) : null;
+            // Its footprint across and along that way (along x when it has none).
+            double fa = front ?? 0, cfa = Math.Cos(fa), sfa = Math.Sin(fa);
+            float depth = moved.SelectMany(f => f.Corners).Max(v => (float)Math.Abs(v.X * cfa + v.Y * sfa));
+            float width = moved.SelectMany(f => f.Corners).Max(v => (float)Math.Abs(-v.X * sfa + v.Y * cfa));
+            pieces.Add(new(moved, radius, h, trunk, new(fx, fy, z0), signature) { Front = front, HalfWidth = width, HalfDepth = depth });
         }
         return [.. pieces.Select(p => p with { Copies = copies[p.Signature] })];
     }
@@ -390,8 +424,13 @@ internal static class SceneryClassifier
         return SceneryKind.Other;
     }
 
+    /// <summary>What a building no one has looked at yet most likely is (for the lab's sheets): tall and narrow a tower,
+    /// open under its middle an arch, else a house.</summary>
+    public static SceneryKind BuildingKind(Measures m) => m.Hole ? SceneryKind.Arch : m.H >= 2.2f * m.R ? SceneryKind.Tower : m.R >= 500 ? SceneryKind.Castle : SceneryKind.House;
+
     /// <summary>The looks of the games' levels: what each suits.</summary>
-    public static SceneryLook LevelLook(SceneryGame game, string level) => (game == SceneryGame.SpyroTheDragon ? Spyro1Looks : Spyro2Looks).GetValueOrDefault(level, SceneryLook.None);
+    public static SceneryLook LevelLook(SceneryGame game, string level) =>
+        (game switch { SceneryGame.SpyroTheDragon => Spyro1Looks, SceneryGame.Spyro2 => Spyro2Looks, _ => YearOfTheDragonLooks }).GetValueOrDefault(level, SceneryLook.None);
 
     private const SceneryLook G = SceneryLook.Grassy, S = SceneryLook.Snowy, D = SceneryLook.Dark, De = SceneryLook.Desert, C = SceneryLook.Castle, Se = SceneryLook.Seaside, M = SceneryLook.Magical;
     private static readonly Dictionary<string, SceneryLook> Spyro1Looks = new(StringComparer.OrdinalIgnoreCase)
@@ -411,6 +450,15 @@ internal static class SceneryClassifier
         ["Magma Cone"] = D | De, ["Fracture Hills"] = G, ["Icy Speedway"] = S, ["Gulp's Overlook"] = G | C, ["Winter Tundra"] = S | C,
         ["Mystic Marsh"] = D | M, ["Cloud Temples"] = M | C, ["Canyon Speedway"] = De, ["Robotica Farms"] = D, ["Metropolis"] = D,
         ["Dragon Shores"] = Se | M, ["Ripto's Arena"] = C | M,
+    };
+    private static readonly Dictionary<string, SceneryLook> YearOfTheDragonLooks = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Sunrise Spring Home"] = G | C, ["Sunny Villa"] = G | Se, ["Cloud Spires"] = M | C, ["Molten Crater"] = De | D, ["Seashell Shore"] = Se,
+        ["Sheila's Alp"] = G, ["Crawdad Farm"] = D, ["Midday Garden Home"] = G | M, ["Icy Peak"] = S, ["Enchanted Towers"] = M | C,
+        ["Spooky Swamp"] = D, ["Bamboo Terrace"] = G, ["Sgt. Byrd's Base"] = G | C, ["Spider Town"] = D, ["Evening Lake Home"] = D | Se,
+        ["Frozen Altars"] = S | C, ["Lost Fleet"] = Se | D, ["Fireworks Factory"] = D | C, ["Charmed Ridge"] = G | C, ["Bentley's Outpost"] = S,
+        ["Starfish Reef"] = Se, ["Midnight Mountain Home"] = D | M, ["Crystal Islands"] = M, ["Desert Ruins"] = De, ["Haunted Tomb"] = D | De,
+        ["Dino Mines"] = De | D, ["Agent 9's Lab"] = D,
     };
 
     /// <summary>The looks a piece suits: its level's, and snowy when it is snow-covered.</summary>

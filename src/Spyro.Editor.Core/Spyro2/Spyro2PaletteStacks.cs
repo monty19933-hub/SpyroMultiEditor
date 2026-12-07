@@ -114,7 +114,7 @@ public sealed class Spyro2PaletteStacks
         for (int k = 0; k < Rows; k++)
             for (int i = 0; i < width; i++)
                 BinaryPrimitives.WriteUInt16LittleEndian(vram.AsSpan(((spot.Y + k) * Spyro2TextureSpace.Side + spot.X + i) * 2), stack[k, i]);
-        space.Mark(spot.X, spot.Y, spot.X + width - 1, spot.Y + Rows - 1);
+        space.Wrote(spot.X, spot.Y, width, Rows);
         added = true;
         return spot;
     }

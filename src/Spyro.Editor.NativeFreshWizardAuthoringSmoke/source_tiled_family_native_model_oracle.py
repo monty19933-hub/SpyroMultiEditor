@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 PARSER = "src/Spyro.Editor.NativeFreshWizardAuthoringSmoke/source_tiled_family_native_parser_oracle.py"
 BODY = "src/Spyro.Editor.NativeFreshWizardAuthoringSmoke/source_tiled_family_body_child_oracle.py"
-HELPERS = {PARSER: "34c598482dcb1e2798f92ab17a8105cec0b9f4058759c10c17408c7a37840a5e",
+HELPERS = {PARSER: "e1e9678f1a8a57e69bac872793bc5466bf648f4c2a4e74395127b227089f772e",
            BODY: "223a05de692ab0e4f9a660d62842f1805ac4d9bc13329653b147d6888a62b06a"}
 MODEL_SPANS = ("special-player-stream-loader", "complete-generic-model-loader", "registration-and-scene-base")
 PETE_SHA = "1703ac37e59e480909b6f66dc856d4e5f3ce80551f18cbc8c06129c3b54dd35d"

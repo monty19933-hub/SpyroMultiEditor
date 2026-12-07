@@ -32,7 +32,7 @@ CHILD = "src/Spyro.Editor.NativeFreshWizardAuthoringSmoke/source_tiled_family_da
 LOADER = "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_variable_native_loader_oracle.py"
 HELPERS = {
     CHILD: "4f0ddbd810ae40ee10bd96c58d92fd4c46e8af1e094a6c309bc43c6e5e6d7ede",
-    LOADER: "75f6762822c79520176bb3127e9b426822fb7b007b2ba6da931e4822cb43f283",
+    LOADER: "16d738191a1871d22cc9b79127192e85890d67922751dfb5f42a6e68f3d9aa63",
 }
 SPAN_NAMES = ("sound-pointer-initializer", "complete-data-parser", "actual-data-call-and-return-store")
 # Frozen after actual Original instructions executed the independent new input;

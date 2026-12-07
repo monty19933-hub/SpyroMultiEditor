@@ -21,9 +21,9 @@ HELPERS = {
     "scalar": ("src/Spyro.Editor.NativeMobyPersistentOwnerSmoke/source_owner_lifecycle_oracle.py",
                "4374150efed3d518ae5a6ae0aeae6b8fe05e03b940961049a480759c9f958429"),
     "rows": ("src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_reset_preconditions_oracle.py",
-             "8fda30564e5d1ad8f8262a77375dc6bbdc0b846be137ce842e5b90b4d4def6c8"),
+             "d3cd9dafd5dbf65b8ea5a3011ea748867c92110452fa86cc3202b41f3250239c"),
     "decode": ("src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_continuation_oracle.py",
-               "4f407c80de5ae78642f94bf727dd113384ba3ad5baa62da308e9b4407a946b8a"),
+               "d3f38ebfcf5b9b85261d2327a4bb682d133da408c403df9488751549f8ab3355"),
 }
 OWNERS = {
     "exe": (None, 53875 * 2048, 0x66000,

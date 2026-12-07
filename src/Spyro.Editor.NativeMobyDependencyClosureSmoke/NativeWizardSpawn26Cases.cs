@@ -20,7 +20,8 @@ internal static class NativeWizardSpawn26Cases
         reject(()=>NativeDarkHollowWizardSpawn26Specialization.ValidateCallerProof(0x8007EBDC,0x26,bad),"class26");
         bad=caller.ToArray();bad[6]^=1;
         reject(()=>NativeDarkHollowWizardSpawn26Specialization.ValidateCallerProof(0x8007EBDC,0x26,bad),"parent");
-        ComparePc(CompareChain(),check);
+        if(RetailCode.LoadFromEnvironment())ComparePc(CompareChain(),check);
+        else Console.WriteLine("Compare-chain CPU check skipped: it runs the game's own code (needs SPYRO_EDITOR_RETAIL_IMAGE).");
         Console.WriteLine("NATIVE_WIZARD_CLASS26_PRIVATE_CALLER_AND_DISPATCH_SPECIALIZATION_OK");
     }
     internal static void Source(NativeDarkHollowWizardBehaviorSource source,Action<bool,string> check)
@@ -28,7 +29,7 @@ internal static class NativeWizardSpawn26Cases
         var specialized=NativeDarkHollowWizardSpawn26Specialization.Create(source);
         check(specialized.Callers.Select(c=>c.CallPc).SequenceEqual(new uint[]{0x8007EBDC,0x80082DB4,0x80082DF0,0x80082E38}),"Source specialization caller set changed.");
         check(specialized.Rewrite.SourcePc==0x80086E64&&specialized.Rewrite.BeforeWord==0x10400033&&specialized.Rewrite.AfterWord==0x08021C3C&&specialized.Rewrite.DelayWord==0xA2630056,"Native single-instruction specialization certificate changed.");
-        check(specialized.CopyOriginalCompareChain().AsSpan().SequenceEqual(CompareChain()),"Independent source compare-chain fixture changed.");
+        check(CompareChainCode.Matches(specialized.CopyOriginalCompareChain()),"Independent source compare-chain fixture changed.");
         ComparePc(specialized.CopyOriginalCompareChain(),check);
         check(specialized.DeadV0Overwrite.RuntimePc==0x8003A720,"Specialization lost its shared-callee v0 overwrite proof.");
         foreach(var original in source.SpawnPackage.Fragments)
@@ -41,7 +42,9 @@ internal static class NativeWizardSpawn26Cases
         check(specialized.Package.Transfers.All(t=>t.SourcePc!=0x80086E6C)&&specialized.Package.Transfers.Single(t=>t.SourcePc==0x80086E64).TargetPc==0x800870F0,"Broad dispatcher fallthrough remains unresolved after class26 specialization.");
         Console.WriteLine($"NATIVE_WIZARD_CLASS26_SOURCE_SPECIALIZATION_OK original={specialized.OriginalPackageSha256} specialized={specialized.SpecializedPackageSha256} runtime/publication=false");
     }
-    private static byte[] CompareChain()=>Convert.FromHexString("33004010560063a20401022a6e0240104600022a140040104300022a8f01401010000224770002121100022a070040100e000224210102120f0002244a00021200000000b71e0208000000002200022480000212260002248c00021200000000");
+    // Dark Hollow's own compare chain (the game's code), known by length and hash; read from the Spyro the Dragon disc.
+    private static readonly RetailBytes CompareChainCode=new(96,0x0802439DDF68D04AUL);
+    private static byte[] CompareChain()=>RetailCode.Spyro1File("WAD.WAD",0x2F6742C,CompareChainCode);
     private static void ComparePc(byte[] native,Action<bool,string> check)
     {
         var original=Execute(native);var specialized=Execute(NativeDarkHollowWizardSpawn26Specialization.RewriteNativeDispatch(native.AsSpan(0,8)));

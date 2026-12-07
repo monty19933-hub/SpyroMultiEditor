@@ -22,8 +22,8 @@ REFERENCE = "src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_host
 CONTINUATION = "src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_continuation_oracle.py"
 READER = "src/Spyro.Editor.NativeWizardFamilyAssetSmoke/source_wizard_family_asset_oracle.py"
 PINS = {
-    REFERENCE: "9d96b3023ae27a6fdc1cb5d0bda07dd080142e71e192eedc07a66046e87bdb77",
-    CONTINUATION: "4f407c80de5ae78642f94bf727dd113384ba3ad5baa62da308e9b4407a946b8a",
+    REFERENCE: "a58e972dd445c24a9875f1cac1488874954e89d44e66c58652936541da7415dc",
+    CONTINUATION: "d3f38ebfcf5b9b85261d2327a4bb682d133da408c403df9488751549f8ab3355",
     READER: "e92cfc1a4c53611cfe11ccc87931dec71ce6b4c254c34a9d6a74bf56caef2a43",
 }
 SITES = ((0x80084304, 0x26100001), (0x8008431C, 0x02802821),

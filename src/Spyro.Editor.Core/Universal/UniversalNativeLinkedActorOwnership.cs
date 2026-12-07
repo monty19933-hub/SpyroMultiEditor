@@ -11,20 +11,11 @@ namespace Spyro.Editor.Core.Universal;
 internal static class UniversalNativeLinkedActorOwnership
 {
     internal const uint ParentRead = 0x800814E0, IndexedRead = 0x80081764, SharedParentRead = 0x800821B8, CfParentRead = 0x80081E14;
-    internal static readonly uint[] SharedParentConsumer = [0x8EC40004, 0, 0x10800C47, 0x2402009A,
-        0x84830036, 0, 0x14620C43, 0x24090002, 0x90820048, 0, 0x14490C3F, 0x24020001, 0x080214B4, 0xA0820049];
-    internal static readonly uint[] ParentConsumer = [0x8EC40004, 0, 0x1080000A, 0x2402009A,
-        0x84830036, 0, 0x14620006, 0x24090002, 0x90820048, 0, 0x14490002, 0x24020001, 0xA0820049];
-    internal static readonly uint[] ParentProducer = [0x8E700000, 0x0C00E9C8, 0x02602021,
-        0x2672000C, 0x02402021, 0x0C005DC0, 0x26A5000C, 0x02602021,
-        0x2402FFF4, 0x2411FFFF, 0xAE02000C, 0x240201CD, 0xAE150004, 0xA6000002, 0xAE110010];
-    internal static readonly uint[] IndexConsumer = [0x8EC30010, 0, 0x0460000C, 0x00031040,
-        0x00431021, 0x00021080, 0x00431023, 0x3C038007, 0x8C635828, 0x000210C0,
-        0x00431021, 0x84430036, 0x240200C9, 0x10620091, 0];
-    internal static readonly uint[] IndexProducer = [0x8E700000, 0x0C00E9C8, 0x02602021,
-        0x2672000C, 0x02402021, 0x0C005DC0, 0x26A5000C, 0x02602021,
-        0x2402FFF4, 0x2411FFFF, 0xAE02000C, 0x240201CD, 0xAE150004,
-        0xA6000002, 0xA6000014, 0xAE110010];
+    internal static readonly Spyro.Editor.Core.Exporting.RetailBytes SharedParentConsumer = new(56, 0xDC38658112764DF1UL);
+    internal static readonly Spyro.Editor.Core.Exporting.RetailBytes ParentConsumer = new(52, 0xAA423FAB54B8B5FAUL);
+    internal static readonly Spyro.Editor.Core.Exporting.RetailBytes ParentProducer = new(60, 0x631386E499EBE063UL);
+    internal static readonly Spyro.Editor.Core.Exporting.RetailBytes IndexConsumer = new(60, 0xA80A7DF2255AC4E5UL);
+    internal static readonly Spyro.Editor.Core.Exporting.RetailBytes IndexProducer = new(64, 0xB0231C2164E9F4E5UL);
 
     internal static IReadOnlyList<uint> Patch(UniversalAsmPart update, UniversalOverlay source,
         IReadOnlyDictionary<int, int> map, IReadOnlyDictionary<int, UniversalAsmPart> constructors)
@@ -36,6 +27,7 @@ internal static class UniversalNativeLinkedActorOwnership
             Convert.ToHexStringLower(SHA256.HashData(source.Bytes)) != UniversalIndexedRows.GnorcOverlaySha256) return [];
         List<uint> sites = [];
         foreach (var spec in new[] {
+            // The level's own packets are known by length and hash only (read back through UniversalOverlay.Expect).
             (Class: 0xCA, Read: ParentRead, Properties: 0x80081004u, Producer: 0x80085B84u, Words: ParentProducer, Consumer: 0x800814D0u, Uses: ParentConsumer),
             (Class: 0xCF, Read: IndexedRead, Properties: 0x800816E8u, Producer: 0x80085C04u, Words: IndexProducer, Consumer: 0x80081738u, Uses: IndexConsumer),
             (Class: 0xCF, Read: CfParentRead, Properties: 0x800816E8u, Producer: 0x80085C04u, Words: IndexProducer, Consumer: 0x80081E04u, Uses: ParentConsumer) })
@@ -56,12 +48,12 @@ internal static class UniversalNativeLinkedActorOwnership
                 foreach (int first in Enumerable.Range(0, update.Items.Count).Where(n =>
                              (update.Items[n].SourcePc ?? update.Items[n].Orig) == spec.Consumer))
                 {
-                    for (int n = 0; n < spec.Uses.Length; n++)
+                    for (int n = 0; n < spec.Uses.Length / 4; n++)
                         if (first + n >= update.Items.Count ||
                             (update.Items[first + n].SourcePc ?? update.Items[first + n].Orig) != spec.Consumer + (uint)n * 4)
                             throw new InvalidDataException("CF parent comparison has a partial or noncontiguous copied packet.");
                     UniversalNativePlayerDamageCalls.RequireCopiedEntries(update, spec.Consumer,
-                        spec.Consumer + (uint)(spec.Uses.Length - 1) * 4, first, first + spec.Uses.Length - 1);
+                        spec.Consumer + (uint)(spec.Uses.Length / 4 - 1) * 4, first, first + spec.Uses.Length / 4 - 1);
                 }
             }
             var instructions = update.Items.Where(i => i.Orig != null || i.SourcePc != null)
@@ -88,6 +80,9 @@ internal static class UniversalNativeLinkedActorOwnership
             UniversalClassRemapping.TranslateOwnedClassification(update, index, map, "linked_class");
         return sites;
     }
+
+    internal static void RequirePacket(UniversalAsmPart part, UniversalOverlay source, uint start, Spyro.Editor.Core.Exporting.RetailBytes code) =>
+        RequirePacket(part, source, start, source.Expect(start, code));
 
     internal static void RequirePacket(UniversalAsmPart part, UniversalOverlay source, uint start, uint[] words)
     {

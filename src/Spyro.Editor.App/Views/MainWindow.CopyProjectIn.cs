@@ -155,7 +155,7 @@ public sealed partial class MainWindow
         content.Children.Add(new TextBlock
         {
             Name = "CopyProjectInExplanation",
-            Text = $"{app} keeps its own projects ({destinationRoot}), apart from Spyro Editor's, so that this beta never changes a project Spyro Editor has to read. " +
+            Text = $"{app} keeps its own projects ({destinationRoot}), apart from Spyro Editor's, so that it never changes a project Spyro Editor has to read. " +
                    "Copying makes a new project here from one of Spyro Editor's. The Spyro Editor project is only read: it is not changed, moved or locked, and Spyro Editor goes on using it as before.",
             TextWrapping = TextWrapping.Wrap, LineHeight = 20, Foreground = new SolidColorBrush(ModernInk)
         });

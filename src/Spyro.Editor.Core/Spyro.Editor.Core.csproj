@@ -9,7 +9,12 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Spyro.Editor.UniversalParticleBoundarySmoke" />
     <InternalsVisibleTo Include="Spyro.Editor.Spyro2LevelSmoke" />
+    <InternalsVisibleTo Include="Spyro.Editor.YearOfTheDragonImportSmoke" />
+    <InternalsVisibleTo Include="Spyro.Editor.Spyro2CompilerSmoke" />
     <InternalsVisibleTo Include="Spyro.Editor.Spyro2FromSpyro1Smoke" />
+    <InternalsVisibleTo Include="Spyro.Editor.Spyro2ObjectivesSmoke" />
+    <InternalsVisibleTo Include="Spyro.Editor.ObjectivesSmoke" />
+    <InternalsVisibleTo Include="Spyro.Editor.FlyInSmoke" />
     <InternalsVisibleTo Include="Spyro.Editor.ExtendedRamSmoke" />
     <InternalsVisibleTo Include="Spyro.Editor.BalloonTravelSmoke" />
     <InternalsVisibleTo Include="Spyro.Editor.SkyImportSmoke" />
@@ -92,10 +97,7 @@
     <InternalsVisibleTo Include="Spyro.Editor.Id65AuthoringRewardStagingRuntimeCandidatePublisherSmoke" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Universal/PrivateMagicPathFollowingSource.json" LogicalName="Spyro.Editor.Core.Universal.PrivateMagicPathFollowingSource.json" />
     <InternalsVisibleTo Include="Spyro.Editor.MagicChainSmoke" />
-    <EmbeddedResource Include="Universal/PrivateMagicMovementSource.json" LogicalName="Spyro.Editor.Core.Universal.PrivateMagicMovementSource.json" />
-    <EmbeddedResource Include="Universal/PrivateMagicPairSourcePart.json" LogicalName="Spyro.Editor.Core.Universal.PrivateMagicPairSourcePart.json" />
     <EmbeddedResource Include="Universal/MagicPairArtisansAssetOwners.json" LogicalName="Spyro.Editor.Core.Universal.MagicPairArtisansAssetOwners.json" />
     <EmbeddedResource Include="Universal/MagicPairAssetOwners.json" LogicalName="Spyro.Editor.Core.Universal.MagicPairAssetOwners.json" />
     <EmbeddedResource Include="Universal/MagicPairAssemblyOwner.json" LogicalName="Spyro.Editor.Core.Universal.MagicPairAssemblyOwner.json" />
@@ -112,4 +114,7 @@
   <ItemGroup><InternalsVisibleTo Include="Spyro.Editor.GreenDruidNoTargetWorldSmoke" /></ItemGroup>
   <!-- Product identity tests (ProductIdentity.UseForTesting). -->
   <ItemGroup><InternalsVisibleTo Include="Spyro.Editor.ProductIdentitySmoke" /><InternalsVisibleTo Include="Spyro.Editor.UiSmoke" /></ItemGroup>
+  <!-- Progression maps (Logic/FORMAT.md): one per game, read by LogicMap.Load. -->
+  <ItemGroup><EmbeddedResource Include="Logic/Data/*.logic.json" LogicalName="Spyro.Editor.Core.Logic.Data.%(Filename)%(Extension)" /><InternalsVisibleTo Include="Spyro.Editor.LogicSmoke" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Grounding/Data/*.json" LogicalName="Spyro.Editor.Core.Grounding.Data.%(Filename)%(Extension)" /></ItemGroup>
 </Project>

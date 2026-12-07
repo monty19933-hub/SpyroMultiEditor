@@ -228,7 +228,7 @@ internal static partial class SpyroPlanner
         // The islet towards the far side, with treasure; the way out to it from the near shore.
         double ir = Math.Max(150, 0.38 * r);
         (double X, double Y) isle = (c.X + d.X * 0.1 * r, c.Y + d.Y * 0.1 * r);
-        var islet = plan.Add(new TerrainZone { Kind = "islet", Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority + 7, Blend = 0, Wobble = 10, WobbleScale = 200, Crisp = true, Floor = a.Zone.Floor });
+        var islet = plan.Add(new TerrainZone { Kind = "islet", Natural = true, Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority + 7, Blend = 0, Wobble = 10, WobbleScale = 200, Crisp = true, Floor = plan.Built && !TextureNature.RuleOff ? SurfaceRole.Ground : a.Zone.Floor });
         islet.Discs.Add((isle.X, isle.Y, ir));
         (double X, double Y) shore = (c.X - d.X * (r + 150), c.Y - d.Y * (r + 150));
         if (Tune.Deadly && rnd.Chance(0.6))
@@ -240,7 +240,7 @@ internal static partial class SpyroPlanner
             {
                 double f = (k + 1.0) / (stones + 1);
                 double x = shore.X + (isle.X - shore.X) * f, y = shore.Y + (isle.Y - shore.Y) * f;
-                var stone = plan.Add(new TerrainZone { Kind = "stone", Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority + 7, Blend = 0, Wobble = 6, WobbleScale = 150, Flat = true, Floor = SurfaceRole.Rock });
+                var stone = plan.Add(new TerrainZone { Kind = "stone", Natural = true, Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority + 7, Blend = 0, Wobble = 6, WobbleScale = 150, Flat = true, Floor = SurfaceRole.Rock });
                 stone.Discs.Add((x, y, rs));
             }
             L.Links.Add(new LevelLink(a.Id, a.Id, "hop", P(shore.X, shore.Y, a.Z), P(isle.X, isle.Y, a.Z)) { JumpAt = 110 });

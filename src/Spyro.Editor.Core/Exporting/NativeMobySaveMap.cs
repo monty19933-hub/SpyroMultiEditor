@@ -80,19 +80,66 @@ public static class NativeMobySaveMap
         return new(bytes,start,copy);
     }
 
+    // ---- The map's head, kept by code that takes over a level's update after the composer ----
+    // The gateway (MapRowAddress) finds a level's map through the level's update binding: the word 8 bytes past the update
+    // must be Tag and the next one the map's leaf. Code that later takes over the update (swimming, Spyro 2's Spyro's look)
+    // puts a head of its own in front of itself (j its entry; nop; Tag; the same leaf); without one, every collected bit of
+    // the level would land on its physical row instead of its saved row (the inventory's orb/egg column, which counts saved
+    // rows, then counts none of them).
+
+    /// <summary>Bytes of a save-map head (<see cref="Head"/>).</summary>
+    public const int HeadBytes=16;
+
+    /// <summary>The leaf of the map whose head a level's update points at (read as the gateway reads it), or null when the
+    /// level's rows are saved as they stand.</summary>
+    public static uint? Leaf(ReadOnlySpan<byte> overlay,uint update)
+    {
+        long at=(long)update-UniversalOverlay.Base;
+        if((update&3)!=0||at<0||at+HeadBytes>overlay.Length)return null;
+        return BinaryPrimitives.ReadUInt32LittleEndian(overlay[(int)(at+8)..])==Tag?BinaryPrimitives.ReadUInt32LittleEndian(overlay[(int)(at+12)..]):null;
+    }
+
+    /// <summary>A head at <paramref name="at"/> that goes on to <paramref name="next"/> and carries the map's <paramref name="leaf"/>.</summary>
+    public static byte[] Head(uint at,uint next,uint leaf)
+    {
+        var a=new Asm();a.J(next);a.N();a.Part.Emit(Tag);a.Part.Emit(leaf);
+        byte[] head=a.Bytes(at);
+        if(head.Length!=HeadBytes)throw new InvalidDataException("Save map head layout changed.");
+        return head;
+    }
+
+    /// <summary>Where a level's update goes on to past the map heads in front of it (the update itself when it has none).</summary>
+    public static uint Behind(ReadOnlySpan<byte> overlay,uint update)
+    {
+        for(int i=0;i<8&&Leaf(overlay,update)!=null;i++)
+        {
+            uint jump=BinaryPrimitives.ReadUInt32LittleEndian(overlay[(int)(update-UniversalOverlay.Base)..]);
+            if(UniversalMips.Op(jump)!=2)break;
+            update=UniversalMips.BranchTarget(jump,update);
+        }
+        return update;
+    }
+
+    /// <summary>The map the game uses for a level whose update is <paramref name="update"/> (found as the gateway finds it): the
+    /// saved row of each physical row (-1: saves nothing); null when the level's rows are saved as they stand.</summary>
+    public static short[]? Rows(ReadOnlySpan<byte> overlay,uint update)
+    {
+        if(Leaf(overlay,update) is not {} leaf)return null;
+        long at=(long)leaf-UniversalOverlay.Base;
+        if(at<0||at+20>overlay.Length)throw new InvalidDataException("A level's save map leaf is outside its code.");
+        uint first=BinaryPrimitives.ReadUInt32LittleEndian(overlay[(int)at..]),lui=BinaryPrimitives.ReadUInt32LittleEndian(overlay[(int)(at+12)..]),
+            addiu=BinaryPrimitives.ReadUInt32LittleEndian(overlay[(int)(at+16)..]);
+        if(UniversalMips.Op(first)!=11||UniversalMips.Op(lui)!=15||UniversalMips.Op(addiu)!=9)throw new InvalidDataException("A level's save map leaf is not the one Append writes.");
+        int count=UniversalMips.Imm(first);
+        long table=(long)(uint)((UniversalMips.Imm(lui)<<16)+UniversalMips.SImm(addiu))-UniversalOverlay.Base;
+        if(table<0||table+2L*count>overlay.Length)throw new InvalidDataException("A level's save map table is outside its code.");
+        var rows=new short[count];
+        for(int i=0;i<count;i++)rows[i]=BinaryPrimitives.ReadInt16LittleEndian(overlay[(int)(table+2*i)..]);
+        return rows;
+    }
+
     public static IReadOnlyList<NativeMobySaveMapWindow> Windows()=>
         [new(MarkAddress,MarkRoutine(),MarkSourceSha256),new(ReloadAddress,ReloadRoutine(),ReloadSourceSha256),new(DeleteAddress,DeleteRoutine(),DeleteSourceSha256),new(PreInitAddress,PreInitRoutine(),PreInitSourceSha256),new(CheckpointQueryAddress,CheckpointQueryRoutine(),CheckpointQuerySourceSha256),new(EmptyReloadBranchAddress,BitConverter.GetBytes(0x10620049u),EmptyReloadBranchSourceSha256)];
-
-    // Original USA bytes of every window, so native consumer proofs can look past an installed save map.
-    private static readonly (uint Address, string Original)[] OriginalWindows =
-    [
-        (0x8003B854, "e0ffbd271000b0af218080001400b1af2188a000160000121800bfaf1400228e00000000000342280300401400000000f355010c000000000780043c6459848c0780023c2074422480200400212082000780023c6058428c0000838c21105000211870000780013c605822ac000083ac0780033c2858638c000000002b10230221004014000000000780023c9058428c000000002b1022021b0040102320230240190400231864004019030021186400c010030021186200c013030023104300801002002110440023100200c3300200032202002128c0001f00c6300780023cb87842248020040021208200010003240418c3000000828c2130a0002510430058ee0008000082ac5600269200000000432106001f00c6300780033c08796324802004000780023c6459428c21282002401102002110430021208200010002240000838c0410c20025186200000083ac0780023cd461428c21380000000044909e56010c100006241800bf8f1400b18f1000b08f2000bd270800e00300000000"),
-        (0x800142C8, "433111001f0025320780033c087963240780023c6459428c8030060040110200211043002110c2000000428c0418b400241043002c004010000000000780013c210826009878228c000000002410430008004014212004023a0082907d0003247f0042301e00431000000000ec500008530093a00780023c2858428c00000000211002023a004290000000007f0045302000a228040040100410b40024104202de5000082b1002007e00a2380100422c07004010ff0003240780023c2858428c0000000021100202ec500008530043a00780043c2858848c00000000212090005a49010c000000000780043c2858848c58001026211004024800429000000000bfff531401003126218800000780023cb878422421184000e0ff64240000828c0400842401003126000062ac0800222afaff40140400632409001124"),
-        (0x8003B7C0, "0780033c2858638c000000002b1083001e004014000000000780023c9058428c000000002b108200180040102320830040110400231044004011020021104400c018020021104300c01b020023186200801803002118640023180300c3280300031a03001f00a5300780023cb87842248018030021186200010002240000648c0410a20025208200000064ac0800e00300000000"),
-        (0x8001417C, "212004023600828400000000801002000780013c210822007863228c000000000500410400000000aa49010c000000006f50000800000000734a010c000000000780053c2858a58c1000a4272128b000c05d000c0c00a5241000a4271800a28f0100053c000442247b35010c1800a2af0780043c2858848cf44c010c212090000780023c2858428c00000000211002023a004790000000007f00e2302000422c17004010433111001f002532802006000780013c210824009878228c0428b300241045000d0040100410f3000780023c6459428c0780033c087963244011020021104300211082000000428c0000000024104500020040140410f30025904202580010260780043c2858848c000000002110040248004390ff000224b8ff621401003126"),
-        (0x80038494, "212880000780043c2858848c000000002320a40040110400231044004011020021104400c018020021104300c01b020023186200801803002118640023180300c3200300031a03001f00843080180300010002240780013c210823009878238c041082002418620005006010213000005300a29000000000ff0042380100462c0800e0032110c000"),
-        (0x800142B4, "46006210")
-    ];
 
     /// <summary>A strict view for native consumer proofs while the save map is installed. A window holding exactly
     /// its canonical emitted code is shown as the original routine; any other change is left for the proof to refuse.</summary>
@@ -103,7 +150,8 @@ public static class NativeMobySaveMap
         {
             int at=checked((int)(w.Address-UniversalExeBindings.ExeBase));
             if(at<0||at+w.Code.Length>exe.Length||!exe.AsSpan(at,w.Code.Length).SequenceEqual(w.Code))continue;
-            byte[] original=Convert.FromHexString(OriginalWindows.Single(o=>o.Address==w.Address).Original);
+            // The original routine is the game's own: read from the user's Spyro the Dragon disc (RetailCode).
+            byte[] original=RetailCode.Spyro1(w.Address,w.Code.Length);
             if(original.Length!=w.Code.Length||Convert.ToHexStringLower(SHA256.HashData(original))!=w.SourceSha256)
                 throw new InvalidDataException($"Native save mapping original {w.Address:X8} does not match its source owner.");
             view??=exe.ToArray();

@@ -80,7 +80,6 @@ public sealed class UniversalMagicPairCertificate
         // State2 uses exact index1 from immutable selector2 minus1.
         return table with { Targets = table.Targets.Select((target,i)=>table.TableAddress==0x8007B544?(i==2?target:0x800889F4u):table.TableAddress==0x8007B574?(i==1?target:0x800889F4u):(i is 0 or 2 or 3 or 4 or 100?target:0x800889F4u)).ToArray() };
     }
-    private sealed record AssemblyOwner(IReadOnlyList<UniversalAsmItem> Items,IReadOnlyDictionary<string,IReadOnlyList<uint>> Tables,bool LenientTables);
     private sealed record AssetRegion(int Offset,int Length,string Role,string SHA256);
     private sealed record AssetOwners(int Length,int SceneOffset,int SceneLength,IReadOnlyList<AssetRegion> Owners);
     private static T Resource<T>(string name,string sha)
@@ -90,8 +89,8 @@ public sealed class UniversalMagicPairCertificate
     }
     private IReadOnlyList<UniversalAsmPart> ExpectedParts()
     {
-        var fixture=Resource<AssemblyOwner[]>("MagicPairAssemblyOwner.json","591667503a0274040c285f9def7314b7e504549f46d90ba1083255e117ddfc08");
-        var parts=fixture.Select(f=>{UniversalAsmPart p=new(){LenientTables=f.LenientTables};p.Items.AddRange(f.Items);foreach(var t in f.Tables)p.Tables.Add(t.Key,t.Value);return p;}).ToArray();
+        // Copied words are read from Magic Crafters' own overlay on the user's disc (UniversalAsmSchema).
+        var parts=UniversalAsmSchema.MagicPairOwner(_overlay);
         if(_hostKey=="artisans")
         {
             var wrappers=parts[1];int update=wrappers.Items.FindIndex(i=>i.Word==UniversalMips.EncodeJ(3,0x8007AE40));int init=wrappers.Items.FindIndex(i=>i.Word==UniversalMips.EncodeJ(2,0x80082960));

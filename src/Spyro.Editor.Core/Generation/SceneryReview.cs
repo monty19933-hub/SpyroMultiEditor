@@ -6,7 +6,7 @@ namespace Spyro.Editor.Core.Generation;
 /// games' own: the library is made from the user's discs and this only says which of its pieces are which. Pieces not
 /// listed keep the kind their shape and pictures give them (<see cref="SceneryClassifier"/>), and the generator leaves
 /// them out: most of the levels' free-standing things are parts of buildings, walls and machines.</summary>
-internal static class SceneryReview
+internal static partial class SceneryReview
 {
     private const SceneryGame S1 = SceneryGame.SpyroTheDragon, S2 = SceneryGame.Spyro2;
     private const SceneryKind Tree = SceneryKind.Tree, Palm = SceneryKind.Palm, Dead = SceneryKind.DeadTree, Rock = SceneryKind.Rock, Crystal = SceneryKind.Crystal;
@@ -58,9 +58,22 @@ internal static class SceneryReview
         (S1, "wildflight", 4211, 684, Crystal, SceneryLook.Magical | SceneryLook.Grassy), (S1, "wildflight", 1054, 2868, Crystal, SceneryLook.Magical | SceneryLook.Grassy),
     ];
 
-    /// <summary>The listed kind of a piece and the looks it adds (null: not listed).</summary>
-    public static (SceneryKind Kind, SceneryLook Look)? Find(SceneryGame game, string level, Primitives.Vector3f at)
+    /// <summary>The listed kind of a piece and the looks it adds (null: not listed). <paramref name="big"/>: the piece was
+    /// cut as a building (<see cref="CutRules.Structures"/>); <paramref name="faces"/>: its face count (for the few pieces
+    /// that share their foot with another).</summary>
+    public static (SceneryKind Kind, SceneryLook Look)? Find(SceneryGame game, string level, Primitives.Vector3f at, bool big = false, int faces = 0)
     {
+        foreach (var p in Buildings)
+            if (p.Big == big && p.Game == game && string.Equals(p.Level, level, StringComparison.OrdinalIgnoreCase) && Math.Abs(p.X - at.X) <= 2 && Math.Abs(p.Y - at.Y) <= 2
+                && (p.Faces == 0 || p.Faces == faces))
+                return (p.Kind, p.Look);
+        if (big)
+        {
+            foreach (var p in Bridges)
+                if (p.Game == game && string.Equals(p.Level, level, StringComparison.OrdinalIgnoreCase) && Math.Abs(p.X - at.X) <= 2 && Math.Abs(p.Y - at.Y) <= 2 && p.Faces == faces)
+                    return (SceneryKind.Bridge, SceneryLook.None);
+            return null;
+        }
         foreach (var p in Pieces)
             if (p.Game == game && string.Equals(p.Level, level, StringComparison.OrdinalIgnoreCase) && Math.Abs(p.X - at.X) <= 2 && Math.Abs(p.Y - at.Y) <= 2)
                 return (p.Kind, p.Look);

@@ -14,10 +14,10 @@ public partial class MainWindow
     private IReadOnlyDictionary<string, ColorRgba>? _spyro2OriginalSpyroColours;
     private CancellationTokenSource? _spyro2SkyLoading;
 
-    private Spyro2Level? CurrentSpyro2Level() => _spyro2Level == null ? null : Spyro2Levels.All[_spyro2Level.Index];
+    private Spyro2Level? CurrentSpyro2Level() => _spyro2Level == null ? null : Spyro2LevelOf(_spyro2Level.Index);
 
     /// <summary>The level's name as the game will show it (the project's if changed).</summary>
-    private string Spyro2NameOf(Spyro2LevelRow level) => Spyro2LookEditing.NameOf(_spyro2Edits, Spyro2Levels.All[level.Index]);
+    private string Spyro2NameOf(Spyro2LevelRow level) => Spyro2LevelOf(level.Index) is { } l ? Spyro2LookEditing.NameOf(_spyro2Edits, l) : level.Name;
 
     private void AddSpyro2LookControls(StackPanel panel)
     {
@@ -51,51 +51,11 @@ public partial class MainWindow
         StyleModernSecondaryButton(ownName);
         panel.Children.Add(name); panel.Children.Add(nameNote); panel.Children.Add(ownName);
 
-        // Song.
-        panel.Children.Add(ModernSectionHeading("Music"));
-        var songs = Spyro2Look.Songs;
-        var song = new ComboBox
-        {
-            Name = "Spyro2Song", HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = songs.Select(s => $"{s.Name}  ({s.Seconds / 60:0}:{s.Seconds % 60:00})").ToArray(),
-            SelectedIndex = songs.ToList().FindIndex(s => s.Number == Spyro2LookEditing.SongOf(_spyro2Edits, level)),
-        };
-        song.SelectionChanged += (_, _) =>
-        {
-            if (song.SelectedIndex < 0) return;
-            var chosen = songs[song.SelectedIndex];
-            if (chosen.Number == Spyro2LookEditing.SongOf(_spyro2Edits, level)) return;
-            try
-            {
-                Spyro2LookEditing.SetSong(_spyro2Edits, level, chosen.Number == Spyro.Editor.Core.Spyro2.Spyro2Music.ReleaseLevelSongs[level.Index] ? null : chosen.Number);
-                Spyro2Changed();
-                _spyro2Status.Text = $"{Spyro2NameOf(_spyro2Level!)} plays {chosen.Name} in your game.";
-            }
-            catch (InvalidDataException e) { _spyro2Status.Text = e.Message; }
-        };
-        panel.Children.Add(song);
-        panel.Children.Add(Spyro2Line("Any of Spyro 2's songs. (Songs from other games can't be added to Spyro 2 yet.)", true));
+        // Song: Spyro 2's own or Spyro the Dragon's (MainWindow.Spyro2Songs.cs).
+        AddSpyro2SongControls(panel, level);
 
-        // Sky.
-        panel.Children.Add(ModernSectionHeading("Sky"));
-        var skies = Spyro2Levels.All.ToList();
-        var sky = new ComboBox
-        {
-            Name = "Spyro2Sky", HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = skies.Select(l => l.Index == level.Index ? "Its own sky" : Spyro2LookWriter.Possessive(l.Name) + " sky").ToArray(),
-            SelectedIndex = Spyro2LookEditing.SkyOf(_spyro2Edits, level).Index,
-        };
-        sky.SelectionChanged += (_, _) =>
-        {
-            if (sky.SelectedIndex < 0 || sky.SelectedIndex == Spyro2LookEditing.SkyOf(_spyro2Edits, level).Index) return;
-            var from = skies[sky.SelectedIndex];
-            Spyro2LookEditing.SetSky(_spyro2Edits, level, from.Index == level.Index ? null : from);
-            Spyro2Changed();
-            ShowSpyro2Sky();
-            _spyro2Status.Text = from.Index == level.Index ? $"{level.Name} has its own sky again." : $"{level.Name} has {Spyro2LookWriter.Possessive(from.Name)} sky in your game (shown in the Game Camera view). Create BIN says if it does not fit the level's memory.";
-        };
-        panel.Children.Add(sky);
-        panel.Children.Add(Spyro2Line("Another Spyro 2 level's sky. The smallest are Shady Oasis's, Mystic Marsh's and Aquaria Towers'; a big sky may not fit a full level.", true));
+        // Sky: another Spyro 2 level's or a Year of the Dragon level's (MainWindow.Spyro2Skies.cs).
+        AddSpyro2SkyControls(panel, level);
 
         AddSpyro2ColourControls(panel, disc, level);
     }
@@ -107,11 +67,11 @@ public partial class MainWindow
         if (_spyro2Source?.Disc is not { } disc || CurrentSpyro2Level() is not { } level) { _spyro2Viewport.SetSkyPanorama(null); return; }
         var loading = _spyro2SkyLoading = new CancellationTokenSource();
         var edits = Spyro2Edits.FromJson(_spyro2Edits.ToJson());
-        _ = Task.Run(() => Spyro2Look.SkyPanorama(disc, edits, level, 1024)).ContinueWith(t =>
+        Task.Run(() => Spyro2Look.SkyPanorama(disc, edits, level, 1024)).ContinueWith(t =>
         {
             if (loading.IsCancellationRequested || t.IsFaulted) return;
             Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!loading.IsCancellationRequested) _spyro2Viewport.SetSkyPanorama(t.Result); });
-        }, TaskScheduler.Default);
+        }, TaskScheduler.Default).Forget("drawing the Spyro 2 sky");
     }
 
     private void AddSpyro2GameControls(StackPanel panel)

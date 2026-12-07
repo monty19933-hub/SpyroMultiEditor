@@ -36,7 +36,7 @@ BASE = "Spyro Editor 2.6"
 
 ABOUT = f"""## Spyro Multi-Editor and Spyro Editor
 
-{NAME} is a beta, and a separate app from Spyro Editor:
+{NAME} is a separate app from Spyro Editor:
 
 - **Its own app.** **Spyro Multi-Editor.app** on a Mac (bundle `local.spyro.multieditor`),
   **Launch Spyro Multi-Editor.bat** on Windows. It can be installed beside Spyro Editor;
@@ -56,28 +56,29 @@ ABOUT = f"""## Spyro Multi-Editor and Spyro Editor
   at the top of the window offers the same.
 - **Its own updates.** **Check for Updates** reads only the releases of
   `github.com/monty19933-hub/SpyroMultiEditor` ("Spyro Multi-Editor X.Y"). Spyro Editor never
-  offers this beta, and this beta never offers a Spyro Editor release.
+  offers the Multi-Editor, and the Multi-Editor never offers a Spyro Editor release.
 - **The discs it uses**, all your own and only read: *Spyro the Dragon* (USA), needed; *Spyro 2:
   Ripto's Rage!* (USA) for the Spyro 2 tab and everything that comes from Spyro 2; *Spyro: Year of
-  the Dragon* (USA) for New Level from Year of the Dragon; *Spyro the Dragon* (Japan) for
-  dragonfly eggs and signs; *Crash Bandicoot: Warped* (USA) for Crash's boxes and enemies and
-  Play as Crash.
+  the Dragon* (USA, Rev 1) for the Year of the Dragon tab and everything that comes from Year of
+  the Dragon; *Spyro the Dragon* (Japan) for dragonfly eggs and signs; *Crash Bandicoot: Warped*
+  (USA) for Crash's boxes and enemies and Play as Crash.
 
 Everything below is the same as in Spyro Editor (version numbers in it are Spyro Editor's:
 {NAME} has everything of {BASE}), except where it names the Multi-Editor's own app and folders.
 
 """
 
-GUIDE_INTRO = f"""# {NAME} (beta)
+GUIDE_INTRO = f"""# {NAME}
 
 Internal build: `{INTERNAL}`.
 
 Spyro Multi-Editor changes the levels of the original PlayStation games *Spyro the Dragon*
-(USA) and *Spyro 2: Ripto's Rage!* (USA) and builds new, playable copies of the games from
-your changes. It is the multi-game beta of Spyro Editor: everything {BASE} does, plus the
-Spyro 2 tab, levels and objects carried between the games, swimming, Spyro 2's Spyro and the
-games' own trees and rocks in random levels. It never writes to your own disc images, and it
-does not include any game.
+(USA), *Spyro 2: Ripto's Rage!* (USA) and *Spyro: Year of the Dragon* (USA) and builds new,
+playable copies of the games from your changes. It is Spyro Editor for all three games:
+everything {BASE} does, plus the Spyro 2 and Year of the Dragon tabs, objects, collectibles,
+songs, skies and levels carried between the three games, Random Game on every tab, swimming,
+Spyro 2's Spyro and the games' own buildings, trees and rocks in random levels. It never writes
+to your own disc images, and it does not include any game.
 
 """
 
@@ -88,18 +89,18 @@ GUIDE_REPLACEMENTS = [
      "`Documents/Spyro Multi-Editor`, apart from Spyro Editor's), so replacing the app with a newer one keeps your work."),
     ("On a Mac, macOS asks once whether Spyro Editor may use your Documents folder;",
      "On a Mac, macOS asks once whether Spyro Multi-Editor may use your Documents folder;"),
-    ("**Save Level**, **Open\n  Created Level…**,",
-     "**Save Level**, **Open\n  Created Level…**, **Copy a Spyro Editor Project In…**,"),
+    ("**Open Created\n  Level…**, **Start Blank",
+     "**Open Created\n  Level…**, **Copy a Spyro Editor Project In…**, **Start Blank"),
     ("(for the usual project: Documents › Spyro Editor › Old projects)",
      "(for the usual project: Documents › Spyro Multi-Editor › Old projects)"),
 ]
 
-LIMITATIONS_INTRO = f"""# {NAME} (beta) — supported scope and limitations
+LIMITATIONS_INTRO = f"""# {NAME} — supported scope and limitations
 
-- {NAME} is a beta made from Spyro Editor's code: it has everything of {BASE}, and what
-  it adds (the Spyro 2 tab, crossovers between the games, swimming, Spyro 2's Spyro, the
-  games' own trees and rocks) is newer and less played than the rest. Keep copies of work
-  you care about.
+- {NAME} is made from Spyro Editor's code: it has everything of {BASE}, and what
+  it adds (the Spyro 2 and Year of the Dragon tabs, crossovers between the three games,
+  Random Game on every tab, swimming, Spyro 2's Spyro, the games' own buildings, trees and
+  rocks) is newer and less played than the rest. Keep copies of work you care about.
 - It keeps its own projects (`Documents/Spyro Multi-Editor/Projects`) and settings, and never
   opens a project in Spyro Editor's folders. **☰ → Copy a Spyro Editor Project In…** copies one
   in; the copy leaves out Spyro Editor's own files in the project, the compiled stages Create

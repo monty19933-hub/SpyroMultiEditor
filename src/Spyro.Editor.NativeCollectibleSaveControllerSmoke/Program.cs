@@ -42,6 +42,14 @@ void VerifySuccess(ControllerFixture f,byte[]? newer=null)
     Check(Enumerable.Range(0,0x2000).All(i=>i is >=0x200 and <0x800 or >=0x1400 and <0x1483||f.Card[i]==f.OriginalCard[i]),"Every other slot/header/opaque suffix byte preserved");
     Check(f.Requests.Select(r=>(r.Op,r.Offset,r.Count)).SequenceEqual(new[]{(3u,0x1400,0x100),(4u,0x200,0x600),(3u,0x200,0x600),(4u,0x1400,0x100),(3u,0x1400,0x100)}),"Exact five-request source ABI sequence");
 }
+if(args.Length==2&&args[0]=="--source")RetailCode.Read(args[1]);
+if(!RetailCode.LoadFromEnvironment())
+{
+    // The CPU checks below run the game's own routines, read from a Spyro the Dragon disc; the editor carries none.
+    Console.WriteLine("Save controller CPU checks skipped: they run the game's own routines (needs SPYRO_EDITOR_RETAIL_IMAGE).");
+    Console.WriteLine($"NATIVE_COLLECTIBLE_SAVE_CONTROLLER_OK checks={checks+mergeMemoryChecks} game=false");
+    return;
+}
 var good=new ControllerFixture(k);good.Invoke(k.BeginPc);
 for(int step=0;step<5;step++)
 {
@@ -158,13 +166,9 @@ foreach(bool begin in new[]{true,false})
  Check(f.Cpu.Calls.Count==0&&f.Cpu.Writes.SequenceEqual(new[]{k.StateAddress+0x14,k.StateAddress+0x15,k.StateAddress+0x16,k.StateAddress+0x17,
      k.StateAddress+0x1C,k.StateAddress+0x1D,k.StateAddress+0x1E,k.StateAddress+0x1F,k.StateAddress,k.StateAddress+1,k.StateAddress+2,k.StateAddress+3}),
      "Unframed revoke intentionally writes only its three owned words, even if SP aliases state; no cancellation");}
-// Exact original queue helper: source-pinned words, no services/diagnostics run.
+// Exact original queue helper, read from the Spyro the Dragon disc: no services/diagnostics run.
 // The separate initializer explicitly sets the last-enqueued index to -1.
-uint[] queueWords=[0x3C028007,0x8C4251B0,0x27BDFFE8,0x24460001,0x28C20004,0x14400007,0xAFBF0010,
-    0x3C048001,0x248421C8,0x0C0189E7,0,0x0801A3ED,0,0x24050003,0x00061100,0x3C038007,
-    0x24635C14,0x00431821,0x00061080,0x3C018007,0xAC2651B0,0x3C018007,0x00220821,0xAC245C48,
-    0xAC600000,0x24A5FFFF,0x04A1FFFD,0x2463FFFC,0x8FBF0010,0x27BD0018,0x03E00008,0];
-byte[] queueCode=new byte[queueWords.Length*4];for(int i=0;i<queueWords.Length;i++)BinaryPrimitives.WriteUInt32LittleEndian(queueCode.AsSpan(i*4),queueWords[i]);
+byte[] queueCode=RetailCode.Spyro1(0x80068F44, new RetailBytes(128, 0x1455D6B27004B92FUL));
 Check(Convert.ToHexStringLower(SHA256.HashData(queueCode))=="7b25bd5394d6eb44fbe836882eb7bb866ec7c917813ebdd6e17b7037cc9e06ce","Exact original queue-body literal pin");
 foreach(uint index in new uint[]{0xFFFFFFFF,0,1,2,3})
 {

@@ -86,9 +86,18 @@ public static partial class UniversalHighValueGems
     /// retained particle dispatchers. Do not emit it into an edited/unproved owner.</summary>
     public static void RequireDestinationParticleOwner(UniversalOverlay overlay)
     {
+        if (!overlay.Bindings.ContainsKey(UniversalExeBindings.ParticleSpawnGlobal) ||
+            !overlay.Bindings.ContainsKey(UniversalExeBindings.ParticleUpdateGlobal))
+            throw new InvalidDataException("High-value gem effects require actual destination particle bindings.");
+        if (!HasDestinationParticleOwner(overlay))
+            throw new InvalidDataException("High-value gem type12 effects lack certified native destination spawn/update/table owners.");
+    }
+
+    internal static bool HasDestinationParticleOwner(UniversalOverlay overlay)
+    {
         if (!overlay.Bindings.TryGetValue(UniversalExeBindings.ParticleSpawnGlobal, out var spawn) ||
             !overlay.Bindings.TryGetValue(UniversalExeBindings.ParticleUpdateGlobal, out var update))
-            throw new InvalidDataException("High-value gem effects require actual destination particle bindings.");
+            return false;
         bool Exact(uint address, int length, string hash) => overlay.Contains(address) &&
             (ulong)address + (uint)length <= overlay.End &&
             Convert.ToHexStringLower(SHA256.HashData(overlay.Bytes.Slice((int)(address - UniversalOverlay.Base), length))) == hash;
@@ -97,7 +106,7 @@ public static partial class UniversalHighValueGems
                 Exact(owner.Update, owner.UpdateLength, owner.UpdateHash) &&
                 overlay.Contains(owner.SpawnTable + 12 * 4) && overlay.Contains(owner.UpdateTable + 12 * 4) &&
                 overlay.Word(owner.SpawnTable + 12 * 4) == owner.SpawnCase && overlay.Word(owner.UpdateTable + 12 * 4) == owner.UpdateCase)
-                return;
-        throw new InvalidDataException("High-value gem type12 effects lack certified native destination spawn/update/table owners.");
+                return true;
+        return false;
     }
 }

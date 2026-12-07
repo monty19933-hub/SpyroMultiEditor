@@ -241,6 +241,7 @@ public sealed partial class MainWindow
         RefreshMemoryModeSettings();
         RefreshHoverSettings();
         RefreshSpyroLookSettings();
+        RefreshEndGoalSettings();
         RefreshSpyroColourSettings();
         RefreshEggThiefColour();
         RefreshCreatureColours();

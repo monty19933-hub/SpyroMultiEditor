@@ -33,11 +33,11 @@ public static class UniversalLoftyWhirlwindGroups
     {
         _=UniversalWhirlwindIndexedRows.ProveSource("loftycastle",data,overlay);
         // Fairy+4 is a nullable leader actor integer, guarded before address formation.
-        RequirePacket(overlay,0x8007E6B0,[0x8E030004,0,0x04600020,0x00031040,0x00431021,0x00021080,0x00431023,0x000210C0,0x3C038007,0x8C635828,0x24090001,0x00431021,0x8E03001C,0x90440049,0x00691804,0x00832025,0xA0440049]);
+        RequirePacket(overlay,0x8007E6B0, overlay.Expect(0x8007E6B0, new(68, 0x713736A18FEA12CEUL)));
         // Fairy+0 selects its whirlwind, then changes that whirlwind's properties flags to0x10.
-        RequirePacket(overlay,0x8007E788,[0x24090010,0x8E030000,0,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0,0x00431021,0x8C430000,0x24020004,0xA2620048,0x24020020,0xAC690008]);
+        RequirePacket(overlay,0x8007E788, overlay.Expect(0x8007E788, new(64, 0xFC8B248EF147B9EBUL)));
         // Cage+0 selects its fairy actor; breaking the cage enters that actor's state1.
-        RequirePacket(overlay,0x8007CC2C,[0x8E230000,0x24100001,0xAE200004,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0,0x00431021,0xA0500048]);
+        RequirePacket(overlay,0x8007CC2C, overlay.Expect(0x8007CC2C, new(48, 0x3E01ABED38AF5FF7UL)));
         var scene=data.Scene();int before=scene.RowsOffset-UniversalLevelData.RowStride+0x36;
         if(before<0||BinaryPrimitives.ReadUInt16LittleEndian(data.Bytes.AsSpan(data.Subfiles()[3].Offset+before))!=0)
             throw new InvalidDataException("Original Lofty -1 comparison lacks its exact pre-array zero witness.");

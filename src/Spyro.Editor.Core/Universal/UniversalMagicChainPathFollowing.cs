@@ -19,11 +19,9 @@ internal static class UniversalMagicChainPathFollowing
     private static string PC(uint pc) => $"magic_chain_path_pc_{pc:X8}";
     private static Function Load()
     {
-        using var s = typeof(UniversalMagicChainPathFollowing).Assembly.GetManifestResourceStream("Spyro.Editor.Core.Universal.PrivateMagicPathFollowingSource.json")
-            ?? throw new InvalidDataException("Missing original native path schema");
-        using var b = new MemoryStream(); s.CopyTo(b); var bytes = b.ToArray();
-        Require(H(bytes) == "59e4c4b98b5e32e281d785e5e15a9e706ea5aa6256244fc3c06bcfceecb2f2d4", "complete immutable schema changed");
-        var f = JsonSerializer.Deserialize<Function>(bytes) ?? throw new InvalidDataException("Invalid native path schema");
+        // Spyro the Dragon's own path routine: read from the user's disc (RetailCode), checked by its SHA-256.
+        const string Sha256 = "87bf3554f489b3b84623027b279df666cc11c7d0b022f5dfc9fe3fde4c6c1f43";
+        var f = new Function(Entry, End, Sha256, Spyro.Editor.Core.Exporting.RetailCode.Spyro1Words(Entry, End));
         Require(f.Entry == Entry && f.End == End && f.Words.Count * 4 == End - Entry, "whole native function extent changed");
         byte[] packet = new byte[f.Words.Count * 4];
         for (int i = 0; i < f.Words.Count; i++) BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(i * 4), f.Words[i]);
@@ -39,11 +37,8 @@ internal static class UniversalMagicChainPathFollowing
             Require(BinaryPrimitives.ReadUInt32LittleEndian(executable.AsSpan(checked((int)(Entry - 0x8000F800)) + i * 4)) == f.Words[i], "native argument/branch/store/return producer changed");
         // Full overlay authentication includes callers, descriptors, jump tables and
         // cross-class producers. This packet additionally binds the actual O32 ABI.
-        uint[] packet = [0x8E220038,0,0x1440050C,0x02602021,0x24060100,0x24090010,0x24020080,
-            0xAFA20018,0x240200FF,0xAFA2001C,0x24020005,0xAFA00010,0xAFA90014,0xAFA20020,
-            0x8E250000,0x0C00E7A5,0x2407008C,0x24030100,0x144304FC,0x02602021,
-            0x8E22003C,0xAE3E0038,0xAC5E0000,0xAE200014];
-        for (int i = 0; i < packet.Length; i++) Require(source.Word(0x800875BC + (uint)i * 4) == packet[i], "placed selector1 path/flag/selector packet changed");
+        Require(new Spyro.Editor.Core.Exporting.RetailBytes(96, 0xCB6E46FAF41999EFUL).MatchesAt(source.Bytes, checked((int)(0x800875BC - UniversalOverlay.Base))),
+            "placed selector1 path/flag/selector packet changed");
     }
     internal static UniversalAsmPart Build()
     {

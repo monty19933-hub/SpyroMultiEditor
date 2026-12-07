@@ -11,6 +11,10 @@ public sealed record Spyro2LevelWriteResult(
     /// <summary>The level's code overlay when objects brought from other levels changed it (<see cref="Spyro2ObjectImport"/>).</summary>
     public byte[]? Overlay { get; init; }
     public Spyro2ImportReport? Imported { get; init; }
+    /// <summary>The dragons and eggs the level holds (<see cref="Spyro2Objectives"/>), with their object numbers.</summary>
+    public IReadOnlyList<Spyro2ObjectivePlaced> Objectives { get; init; } = [];
+    /// <summary>The classes Spyro the Dragon's gems were given in the level (<see cref="Spyro2Spyro1Import"/>).</summary>
+    public IReadOnlyList<int> Spyro1GemClasses { get; init; } = [];
 }
 
 /// <summary>Writes a Spyro 2 level's edits (<see cref="Spyro2LevelEdits"/>) into its WAD data entry, the way the game's
@@ -43,11 +47,37 @@ public static class Spyro2LevelWriter
     public const int RemovedDrop = 0x100000;
     /// <summary>Objects numbered at or above this cannot be gems or hold them (see the class summary).</summary>
     public const int MaxGemObjectIndex = 254;
+    /// <summary>Add Object's words for a level that already numbers <paramref name="objects"/> objects: past the 256 the
+    /// game keeps marks for (collected gems, defeated creatures) nothing that is collected or defeated can come in (null:
+    /// it has room). Summer Forest numbers 272 (2026-12-06: its lists of the other games' objects said only "can't come in").</summary>
+    public static string? FullNote(string levelName, int objects) => objects < 256 ? null :
+        $"{levelName} already has {objects} objects, and Spyro 2 remembers collected gems and defeated creatures only for a level's first 256, " +
+        "so nothing that holds gems, is collected or can be defeated can be added here: gems, chests, baskets, animals, enemies and people. " +
+        "Dragons, eggs and placed rewards (Collectibles › Objectives) and power-ups can, and other levels have room.";
     public const int GridCells = 32, GridCellUnits = 8192, WorldLimit = GridCells * GridCellUnits;
     /// <summary>Bytes kept free below the drawing buffers after growth.</summary>
     public const int MemoryMargin = 0x400;
 
     private const int PersistCollected = 125;
+
+    /// <summary>Keep a new ground's exit on a dry floor joined to its walk. The native exit actor, state and
+    /// conditions are unchanged. This only replaces a terrain-generated move that left it off the route.</summary>
+    private static IReadOnlyList<Spyro2ObjectChange> FitExit(Spyro2LevelData data, Vector3f start,
+        IReadOnlyList<Spyro2ObjectChange> changes)
+    {
+        var exit = data.Objects.First(o => o.Class == Spyro2RewardGround.ExitClass && !o.Removed);
+        var moving = changes.FirstOrDefault(c => c.Index == exit.Index);
+        if (moving is { Removed: true } or { Position: not null, PlacesFollow: not true }) return changes;
+        var at = moving?.Position ?? exit.Position;
+        var to = Spyro2TerrainCompiler.FitExitPosition(Spyro2ScatterFloor.From(data), start, at, data.Level.Name);
+        if (to == at) return changes;
+        var repaired = new Spyro2ObjectChange
+        {
+            Index = exit.Index, Position = to, Heading = moving?.Heading, GemValue = moving?.GemValue,
+            PlacesFollow = true,
+        };
+        return moving is null ? [.. changes, repaired] : [.. changes.Select(c => ReferenceEquals(c, moving) ? repaired : c)];
+    }
 
     private static int I32(ReadOnlySpan<byte> b, int at) => BinaryPrimitives.ReadInt32LittleEndian(b[at..]);
     private static void W32(Span<byte> b, int at, int v) => BinaryPrimitives.WriteInt32LittleEndian(b[at..], v);
@@ -76,12 +106,20 @@ public static class Spyro2LevelWriter
         int count = file.ObjectCount;
         var records = Enumerable.Range(0, count).Select(i => logic.AsSpan(objectsAt + 8 + i * Spyro2Object.RecordBytes, Spyro2Object.RecordBytes).ToArray()).ToList();
         int releaseGems = records.Sum(GemsOf);
-        if (edits is null || edits.IsEmpty || (edits.Start is null && edits.Added.Count == 0 && edits.Objects.All(o => o.IsEmpty)))
+        IReadOnlyList<Spyro2ObjectChange> placed = edits?.Objects ?? [];
+        if (edits?.NewGround is { IsEmpty: false } && edits.Start is { } newStart && !level.IsHomeworld &&
+            records.Any(r => Class(r) == Spyro2RewardGround.ExitClass && r[0x48] != RemovedState))
+        {
+            // The saved move was chosen by the terrain editor before it knew which floors connect to Spyro's start.
+            // Repair detached exits from older projects in preview and Create BIN as well as in new random games.
+            placed = FitExit(Spyro2LevelData.Parse(level, entry), newStart.Position, placed);
+        }
+        if (edits is null || edits.IsEmpty || (edits.Start is null && edits.Added.Count == 0 && placed.All(o => o.IsEmpty)))
             return new(level, entry, count, 0, 0, releaseGems, releaseGems, file.DynamicSlots, ground.MemoryGrowth, roomBefore ?? 0);
 
         int RecordAt(int i) => objectsAt + 8 + i * Spyro2Object.RecordBytes;
         // Placed objects: changes in place.
-        if (edits.Objects.Where(c => !c.IsEmpty).GroupBy(c => c.Index).FirstOrDefault(g => g.Count() > 1) is { } twice)
+        if (placed.Where(c => !c.IsEmpty).GroupBy(c => c.Index).FirstOrDefault(g => g.Count() > 1) is { } twice)
             throw new InvalidDataException($"The edits list object {twice.Key} in {name} twice.");
         int removed = 0;
         // Removing: gems, gem holders and whatever else the game remembers as collected are marked collected (state 0xFD) and
@@ -105,7 +143,7 @@ public static class Spyro2LevelWriter
             }
             return (park = Spyro2TerrainCompiler.Park(new(lx, ly, 0), new(hx, hy, 0))).Value;
         }
-        foreach (var change in edits.Objects.Where(c => !c.IsEmpty))
+        foreach (var change in placed.Where(c => !c.IsEmpty))
         {
             if (change.Index < 0 || change.Index >= count) throw new InvalidDataException($"{name} has no object {change.Index} (it places {count}).");
             byte[] r = records[change.Index];
@@ -208,7 +246,10 @@ public static class Spyro2LevelWriter
                 }
         }
         // An object moved with its places (Spyro2ObjectChange.PlacesFollow): its home and path move with it.
-        foreach (var (i, from, to) in followed) Spyro2ScatterPlaces.Shift(block9, ownAt, starts, file.Fixups, I32(records[i], 0), from, to);
+        foreach (var (i, from, to) in followed)
+            Spyro2ScatterPlaces.Shift(level, Class(records[i]), block9, ownAt, starts, fixups, I32(records[i], 0), from, to);
+        if (Spyro2GlimmerHunt.Active(level, edits) is { } hunt)
+            Spyro2GlimmerHunt.WriteEscort(hunt, block9, ownAt, I32(records[Spyro2GlimmerHunt.Guide], 0), starts, fixups);
         var blocks = file.Blocks.Select(x => (byte[])x.Clone()).ToList();
         blocks[Spyro2LogicFile.ObjectBlock] = block8;
         blocks[Spyro2LogicFile.OwnDataBlock] = block9;
@@ -283,7 +324,7 @@ public static class Spyro2LevelWriter
     /// the copy reads the same (its pointers into that stretch point into the copy). This costs memory, which the
     /// memory check weighs.</item>
     /// </list></summary>
-    private static int OwnDataEnd(List<byte[]> records, int cls, int own, int ownEnd, List<int> starts, IReadOnlyCollection<int> fixups, Func<int, int> fixupValue)
+    internal static int OwnDataEnd(List<byte[]> records, int cls, int own, int ownEnd, List<int> starts, IReadOnlyCollection<int> fixups, Func<int, int> fixupValue)
     {
         int Next(int at) => starts.First(o => o > at);
         var mine = records.Where(r => Class(r) == cls).Select(r => I32(r, 0)).Where(o => o < ownEnd && starts.Contains(o)).Distinct().Order().ToList();

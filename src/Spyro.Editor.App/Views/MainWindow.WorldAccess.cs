@@ -116,6 +116,75 @@ public sealed partial class MainWindow
         return await PlaceWorldBalloonistHereAsync();
     }
 
+    /// <summary>Fix It For Me (<see cref="ExportRepair.PlaceBalloon"/>): opens the level built in <paramref name="levelKey"/>'s
+    /// place (or that level of your world), places every balloonist who stands without his balloon again where he stood
+    /// (his balloon comes with him), and in a homeworld with no balloon at all stands the place's own balloonist with his
+    /// balloon on open floor near where Spyro arrives (Artisans' in your world's homeworld); the level is saved.</summary>
+    private async Task<(bool Done, string Message)> PlaceBalloonForMeAsync(string levelKey)
+    {
+        int home;
+        if (NewWorldDocument.IsWorldKey(levelKey, out int worldId))
+        {
+            if (_freshSceneDocument is not { TargetBinding: null } || _freshSceneDocument.WorldLevelId != worldId) await OpenWorldLevelAsync(worldId);
+            if (_freshSceneDocument is not { TargetBinding: null } || _freshSceneDocument.WorldLevelId != worldId) return (false, "That level of your world could not be opened: " + _statusText.Text);
+            home = worldId == NewWorldDocument.Homeworld ? NewWorldDocument.Homeworld : -1;
+        }
+        else
+        {
+            if (_retailCatalog.FindByKey(levelKey) is not { } level) return (false, $"The editor does not know the level {levelKey}.");
+            if (_freshSceneDocument?.TargetBinding?.LevelId != level.LevelId) await OpenLevelForRandomGameAsync(level);
+            if (_freshSceneDocument?.TargetBinding?.LevelId != level.LevelId) return (false, $"The level you built in {level.DisplayName}'s place could not be opened: " + _statusText.Text);
+            home = level.LevelId is 10 or 20 or 30 or 40 or 50 or 60 ? level.LevelId : -1;
+        }
+        if (_currentGeometry == null) return (false, "The level is still opening; press Fix It For Me again.");
+        string disc = ResolveUniversalSourceDisc();
+        if (string.IsNullOrEmpty(disc) || !File.Exists(disc))
+            return (false, "Choose your original Spyro the Dragon (USA) disc first (Open Game…), then press Create BIN again.");
+        UniversalSourceLibrary lib; IReadOnlyList<UniversalMobyCatalogEntry> entries;
+        try { (_, lib, entries) = await EnsureUniversalCatalogAsync(); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        { return (false, "The balloonist is copied from your original Spyro the Dragon (USA) disc: " + e.Message); }
+        string name = CaptureFreshScene().Name;
+        bool IsBalloon(Spyro.Editor.Core.Scene.Moby m) => !m.IsRemoved && m.ClassId == UniversalBalloonistRows.BalloonClass;
+        bool Alone(Spyro.Editor.Core.Scene.Moby m) => WorldAccess.IsBalloonist(m) &&
+            (string.IsNullOrEmpty(m.UniversalLinkGroupId) || !_currentMobys.Any(b => IsBalloon(b) && b.UniversalLinkGroupId == m.UniversalLinkGroupId));
+        int again = 0;
+        foreach (var lone in _currentMobys.Where(Alone).ToList())
+        {
+            var copy = entries.SelectMany(e => e.Variants.Select(v => (Entry: e, Variant: v))).FirstOrDefault(p => p.Entry.Placeable && p.Variant.RestrictionReason == null &&
+                string.Equals(p.Variant.SourceLevelKey, lone.CrossLevelSourceLevelKey, StringComparison.OrdinalIgnoreCase) && p.Variant.SourceRow == lone.CrossLevelSourceTrueIndex);
+            if (copy.Entry == null) return (false, $"{lone.DisplayLabel} in {name} could not be copied again with his balloon. Delete him, then Add Object… › Balloonist.");
+            var at = lone.Position; int yaw = lone.YawByte < 0 ? 0 : lone.YawByte;
+            _selectedMoby = lone;
+            RemoveSelectedMoby();
+            if (_currentMobys.Contains(lone) && !lone.IsRemoved) return (false, $"{lone.DisplayLabel} in {name} could not be taken out: " + _statusText.Text);
+            var added = await AddUniversalMobyAtAsync(lib, copy.Entry, copy.Variant, at, yaw);
+            if (!added.Any(IsBalloon)) return (false, $"{lone.DisplayLabel} in {name} could not be placed again with his balloon: " + _statusText.Text);
+            again++;
+        }
+        bool stood = false;
+        if (home > 0 && !_currentMobys.Any(IsBalloon))
+        {
+            // The place's own balloonist, as Random objects stands him ("The way out"); your world's is Artisans'.
+            int cls = home == NewWorldDocument.Homeworld ? UniversalBalloonistRows.BalloonistClass : UniversalBalloonistRows.BalloonistClass + home / 10 - 1;
+            string from = home == NewWorldDocument.Homeworld ? NativeNewWorldExport.TemplateKey : _retailCatalog.Levels.First(l => l.LevelId == home).Key;
+            var pilot = entries.FirstOrDefault(e => e.ClassId == cls && e.Placeable);
+            var his = pilot?.Variants.FirstOrDefault(v => v.RestrictionReason == null && string.Equals(v.SourceLevelKey, from, StringComparison.OrdinalIgnoreCase));
+            if (pilot == null || his == null) return (false, $"The balloonist could not be copied. Add him yourself in {name}: Add Object… › Balloonist.");
+            if (WorldAccess.BalloonistSpot(CaptureFreshScene()) is not { } spot)
+                return (false, $"The editor found no open floor near where Spyro arrives in {name} for a balloonist and his balloon. Place him yourself: " +
+                               "Objects › Random objects (\"The way out\"), or Add Object… › Balloonist.");
+            var added = await AddUniversalMobyAtAsync(lib, pilot, his, spot.Position, spot.Yaw);
+            if (!added.Any(IsBalloon)) return (false, "The balloonist could not be added with his balloon: " + _statusText.Text);
+            stood = true;
+        }
+        if (again == 0 && !stood) return (true, "");
+        if (!await SaveFreshSceneAsync()) return (false, "The balloon was added, but the level could not be saved: " + _statusText.Text);
+        Spyro.Editor.Core.Diagnostics.EditorDiagnostics.RecordAction("Balloon placed", $"{name}: {again} balloonist(s) placed again with the balloon, stood one: {stood}");
+        return (true, (again > 0 ? $"Placed {Owned(name)} {(again == 1 ? "balloonist" : $"{again} balloonists")} again with {(again == 1 ? "his balloon" : "their balloons")}, where {(again == 1 ? "he" : "they")} stood. " : "") +
+                      (stood ? $"Stood a balloonist with his balloon in {name} near where Spyro arrives, for the balloon ride that lands there (move them with the Objects tab if you like). " : ""));
+    }
+
     /// <summary>The name the world's balloonist has in the game (World's Balloon Route…).</summary>
     private string WorldBalloonistName()
     {

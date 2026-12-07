@@ -19,11 +19,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SIZE, SECTORS = 661547040, 281270
 SOURCE_SHA = "fc866b2a02e010a6658f8af2de28bb3001eb33513e5924af014e35643c6dee37"
 HELPERS = {
-    "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_oracle.py": "f93780c582df180f378a4121a824d01dec6f13e3c5da68a61af571772e732608",
-    "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "e69619f391814c270c9c28bc588f432f79f8a6cd3f61301e3a1c483a8645ad07",
+    "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_oracle.py": "e5e6e2b020467c6681442457cf90f125b838a0df89f12ab8ad311d9eb2bd7903",
+    "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "872ab6176bfeb91d65aa588d6ad10c1bc14803a6e568f94a18a17231c04055ec",
     "src/Spyro.Editor.NativeId65NormalResourceSmoke/source_resource_oracle.py": "280087ec3b80e005872b6ec2fe793c9bbbbd69bde70ea6c64de234afa37ad76d",
     "src/Spyro.Editor.NativeId65AuthoredSurfaceSmoke/source_surface_oracle.py": "bcaa7349277bc5150cd17cf3e8cebbc689b68a58e9dee21a2709841c899aa592",
-    "src/Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "674ac959cd1b451fc11c3945c1446059a2d09b505e03ddda27e6fbe3851594ec",
+    "src/Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "2dd78a99bdf61670d45dff15ee5af73cd90a0c21e4cf86f4f01121ac0be819bd",
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_tiled_surface_oracle.py": "4aa6bc207bed327c8fb2f9832b8bd1bc098b26b0f50a4817ba55183373be0ec3",
 }
 

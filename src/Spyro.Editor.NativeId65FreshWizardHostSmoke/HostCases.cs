@@ -11,10 +11,9 @@ internal static class HostCases
     private const uint OverlayBase=0x8007AA38;
     private const string OverlayGolden="ad6d952cbf70ab8b1eab53f7637ffd0235271b7b20696956c9406f36f714fa7e";
     private const string InitializerGolden="d7f0e7c9ed86467f0749db689b2bf1f1c4df27587eb357821ef8947d7f70466b";
-    private static readonly byte[] SourceInitializer=Convert.FromHexString(
-        "0980023ccc9e42240880013cd88522ac0880023ca47242240780013ccc5822ac0880023c54da42240780013c345722ac"+
-        "0980023c688f42240780013ce45822ac0880023c207e42240780013cbc5622ac0880023c2caf42240780013ca05722ac"+
-        "0880023c68b042240780013ca85822ac0880023cacb042240780013c4c5722ac0880023c4cd042240780013cd85822acb86d010800000000");
+    // The game's own level initializer (0x8005A898), read from the Spyro the Dragon disc (the editor carries none of the
+    // game's code); its SHA-256 is checked below.
+    private static byte[] SourceInitializer=>RetailCode.Spyro1(0x8005A898,0x98);
     private static readonly (string Id,int At,int Length,string Hash)[] Blocks=[
         ("main",0xF800,0x8B8,"e1de5faa759c53dd30930fcb8c3d0f0aa8f5c297455dabe16677dd4c5030c983"),
         ("spawn26",0x100B8,0x2FC,"a15689742b44c6e5d1e13386cb96e13b2bfc1dcb517b163c2b3d8bc7926c0f70"),
@@ -54,20 +53,25 @@ internal static class HostCases
         using(var cancel=new CancellationTokenSource())
         {cancel.Cancel();await Reject<OperationCanceledException>(()=>NativeId65FreshWizardResearchHostPlan.CaptureAsync(null!,null!,null!,cancel.Token));}
         await Reject<ArgumentNullException>(()=>NativeId65FreshWizardResearchHostPlan.CaptureAsync("not-opened.bin",null!,null!));
-        Check(SourceInitializer.Length==0x98&&Hash(SourceInitializer)=="fe4669229aedbbc8ff698d57a237327af36025aaeda0ff5cc2e1c806fd23e50b","Embedded exact native initializer, not guessed instruction fixture.");
-        byte[] original=SourceInitializer.ToArray();
-        byte[] result=NativeId65FreshWizardHostLayout.RewriteInitializer(original,0x11000);
-        Check(result.Length==0x98&&Hash(result)==InitializerGolden&&original.SequenceEqual(SourceInitializer),"Exact independent initializer golden and source nonmutation.");
-        for(int i=0;i<original.Length;i++)
-        {byte[] bad=original.ToArray();bad[i]^=1;Reject<InvalidDataException>(()=>NativeId65FreshWizardHostLayout.RewriteInitializer(bad,0x11000));}
-        foreach(int length in new[]{0,4,0x94,0x97,0x99,0xA0})
-            Reject<InvalidDataException>(()=>NativeId65FreshWizardHostLayout.RewriteInitializer(new byte[length],0x11000));
-        foreach(int length in new[]{int.MinValue,-1,0,0xF800,0x10DB4,0x10FFF,0x11001,0x11800,int.MaxValue})
-            Reject<InvalidDataException>(()=>NativeId65FreshWizardHostLayout.RewriteInitializer(original,length));
+        byte[] original=[];
+        if(!RetailCode.LoadFromEnvironment())Console.WriteLine("Initializer rewrite checks skipped: they need the game's own initializer (SPYRO_EDITOR_RETAIL_IMAGE).");
+        else
+        {
+            Check(SourceInitializer.Length==0x98&&Hash(SourceInitializer)=="fe4669229aedbbc8ff698d57a237327af36025aaeda0ff5cc2e1c806fd23e50b","Embedded exact native initializer, not guessed instruction fixture.");
+            original=SourceInitializer.ToArray();
+            byte[] result=NativeId65FreshWizardHostLayout.RewriteInitializer(original,0x11000);
+            Check(result.Length==0x98&&Hash(result)==InitializerGolden&&original.SequenceEqual(SourceInitializer),"Exact independent initializer golden and source nonmutation.");
+            for(int i=0;i<original.Length;i++)
+            {byte[] bad=original.ToArray();bad[i]^=1;Reject<InvalidDataException>(()=>NativeId65FreshWizardHostLayout.RewriteInitializer(bad,0x11000));}
+            foreach(int length in new[]{0,4,0x94,0x97,0x99,0xA0})
+                Reject<InvalidDataException>(()=>NativeId65FreshWizardHostLayout.RewriteInitializer(new byte[length],0x11000));
+            foreach(int length in new[]{int.MinValue,-1,0,0xF800,0x10DB4,0x10FFF,0x11001,0x11800,int.MaxValue})
+                Reject<InvalidDataException>(()=>NativeId65FreshWizardHostLayout.RewriteInitializer(original,length));
+        }
         Reject<InvalidDataException>(()=>NativeId65FreshWizardHostLayout.Compile([],[],[]));
         foreach(var lens in new[]{(0xF7FF,0x10000,0x66000),(0xF800,0xFFFF,0x66000),(0xF800,0x10000,0x65FFF)})
             Reject<InvalidDataException>(()=>NativeId65FreshWizardHostLayout.Compile(new byte[lens.Item1],new byte[lens.Item2],new byte[lens.Item3]));
-        Check(Hash(original)=="fe4669229aedbbc8ff698d57a237327af36025aaeda0ff5cc2e1c806fd23e50b","All neutral failures preserve source input.");
+        if(original.Length>0)Check(Hash(original)=="fe4669229aedbbc8ff698d57a237327af36025aaeda0ff5cc2e1c806fd23e50b","All neutral failures preserve source input.");
         Console.WriteLine($"FRESH_WIZARD_HOST_FREE_OK checks={checks} refusals={refusals} outputsWritten=0");
     }
 

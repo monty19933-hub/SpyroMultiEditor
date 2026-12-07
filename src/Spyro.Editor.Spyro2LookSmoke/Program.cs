@@ -8,6 +8,11 @@
 //   --build SPYRO2.bin edits.json out.bin  a playable image with the edits (for the emulator)
 //   --creature-colours SPYRO2.bin          This level's colours on the real game (Glimmer's kinds recoloured, checked)
 //   --creature-survey SPYRO2.bin           every level's kinds: how much colour of their own, palettes (study)
+//   --into-spyro1 USA.bin SPYRO2.bin workspace out-prefix level=song …
+//                                          Spyro 2 songs into a Spyro the Dragon image through Create BIN's music step, read back
+//   --read-spyro1 image.bin SPYRO2.bin workspace level=song …   the same read-back of an image the app made
+//   --from-spyro1 SPYRO2.bin USA.bin workspace out.bin Level=track …   Spyro the Dragon's songs into a Spyro 2 image (Create
+//                                          BIN, Spyro2Export.Build), read back
 using Spyro.Editor.Core.Spyro2;
 
 if (args.Length == 1 && args[0] == "--source-free") return LookFree.Run();
@@ -20,6 +25,11 @@ if (args.Length == 2 && args[0] == "--creature-survey")
     return 0;
 }
 if (args.Length == 2 && args[0] == "--creature-colours") return CreatureColoursDisc.Run(args[1]);
+if (args.Length >= 6 && args[0] == "--yotd-into-spyro1") return await YotdSongs.IntoSpyro1(args[1], args[2], args[3], args[4], args[5..]);
+if (args.Length >= 5 && args[0] == "--yotd-into-spyro2") return YotdSongs.IntoSpyro2(args[1], args[2], args[3], args[4..]);
+if (args.Length >= 6 && args[0] == "--into-spyro1") return await SongsAcross.IntoSpyro1(args[1], args[2], args[3], args[4], args[5..]);
+if (args.Length >= 6 && args[0] == "--from-spyro1") return SongsAcross.FromSpyro1(args[1], args[2], args[3], args[4], args[5..]);
+if (args.Length >= 5 && args[0] == "--read-spyro1") return await SongsAcross.IntoSpyro1("", args[2], args[3], args[1], args[4..], build: false);
 if (args.Length == 4 && args[0] == "--build")
 {
     var edits = Spyro2Edits.Read(args[2]);

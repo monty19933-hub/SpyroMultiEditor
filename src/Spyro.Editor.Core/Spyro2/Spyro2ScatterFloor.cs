@@ -41,15 +41,25 @@ public sealed class Spyro2ScatterFloor
     public static Spyro2ScatterFloor From(Spyro2LevelData data)
     {
         var kinds = data.GroundKinds;
-        return new(data.Collision.Select(t =>
-        {
-            var ground = t.Water ? Ground.Water : t.Kind >= 0 && t.Kind < kinds.Count ? kinds[t.Kind].Type switch
-            {
-                0 or 1 => Ground.Hazard, 6 => Ground.Doorway, _ => Ground.Plain,
-            } : Ground.Plain;
-            return (t.A, t.B, t.C, ground);
-        }));
+        return new(data.Collision.Select(t => (t.A, t.B, t.C,
+            Classify(t.Water, t.Kind >= 0 && t.Kind < kinds.Count ? kinds[t.Kind].Type : null))));
     }
+
+    internal static Spyro2ScatterFloor From(Spyro2Collision collision, IReadOnlyList<Spyro2GroundKindRecord> kinds) =>
+        new(Enumerable.Range(0, collision.Count).Select(i =>
+        {
+            var (a, b, c, water) = collision.Triangle(i);
+            int kind = collision.KindByte(i) & 0x3F;
+            return (a, b, c, Classify(water, kind < kinds.Count ? kinds[kind].Type : null));
+        }));
+
+    // Nothing stands on sinking or burning ground, or on the way down a supercharge track.
+    private static Ground Classify(bool water, int? kind) => water ? Ground.Water : kind switch
+    {
+        0 or 1 or SuperchargeGround.KindType => Ground.Hazard,
+        6 => Ground.Doorway,
+        _ => Ground.Plain,
+    };
 
     /// <summary>Floors and walls from triangles (editor units) and what ground each is.</summary>
     public Spyro2ScatterFloor(IEnumerable<(Vector3f A, Vector3f B, Vector3f C, Ground Ground)> triangles)
@@ -143,6 +153,18 @@ public sealed class Spyro2ScatterFloor
         return false;
     }
 
+    /// <summary>Pools' bottoms: level plain floor with Spyro 2's swimming water over it at least <paramref name="depth"/>
+    /// units (a dive: the game dives only in deep water), with that water's height.</summary>
+    public IEnumerable<(Place Bottom, float Water)> PoolBottoms(float depth)
+    {
+        foreach (var ((x, y), list) in _floors.OrderBy(p => p.Key.Item1).ThenBy(p => p.Key.Item2))
+            for (int i = 0; i + 1 < list.Count; i++)
+            {
+                if (list[i].Ground != Ground.Plain || list[i].Steep || list[i + 1].Ground != Ground.Water) continue;
+                if (list[i + 1].Z - list[i].Z >= depth && list[i + 1].Z - list[i].Z <= CoverReach) yield return (new Place(x, y, i), list[i + 1].Z);
+            }
+    }
+
     /// <summary>How far over a floor water makes it a pool's bottom.</summary>
     public const float CoverReach = 400;
     /// <summary>Whether a place is level enough to stand a thing on (20° or less).</summary>
@@ -223,9 +245,11 @@ public sealed class Spyro2ScatterFloor
     /// <param name="also">Further places to walk on from once the walk from the start has ended (the places of the
     /// game's own gems in a level's own ground: the game lets Spyro reach them, some only after he has paid Moneybags or
     /// learnt a move); what is reached only from them counts as farther along than anything reached from the start.</param>
-    public Dictionary<Place, int> Walk(Vector3f start, IEnumerable<Vector3f>? also = null)
+    /// <param name="requireReturn">Keep only places with a route back to the actual start, for placed objectives.</param>
+    public Dictionary<Place, int> Walk(Vector3f start, IEnumerable<Vector3f>? also = null, bool requireReturn = false)
     {
         Dictionary<Place, int> seen = [];
+        Dictionary<Place, List<Place>>? incoming = requireReturn ? [] : null;
         var queue = new Queue<Place>();
         Place? Seed(Vector3f p)
         {
@@ -235,12 +259,24 @@ public sealed class Spyro2ScatterFloor
                     if (at[i].Z <= p.Z + 16 && at[i].Z >= p.Z - 400 && at[i].Ground == Ground.Plain && !Covered(sx, sy, i)) return new(sx, sy, i);
             return null;
         }
-        if (Seed(start) is { } s) { seen[s] = 0; queue.Enqueue(s); Spread(); }
+        var first = Seed(start);
+        if (first is { } s) { seen[s] = 0; queue.Enqueue(s); Spread(); }
         if (also is not null)
         {
             int far = seen.Count == 0 ? 0 : seen.Values.Max();
             foreach (var p in also)
                 if (Seed(p) is { } more && !seen.ContainsKey(more)) { seen[more] = far + 1; queue.Enqueue(more); Spread(); }
+        }
+        if (incoming != null)
+        {
+            if (first is not { } origin) return [];
+            HashSet<Place> canReturn = [origin];
+            queue.Enqueue(origin);
+            while (queue.TryDequeue(out var current))
+                if (incoming.TryGetValue(current, out var previous))
+                    foreach (var next in previous)
+                        if (canReturn.Add(next)) queue.Enqueue(next);
+            foreach (var place in seen.Keys.Where(p => !canReturn.Contains(p)).ToArray()) seen.Remove(place);
         }
         return seen;
 
@@ -280,6 +316,11 @@ public sealed class Spyro2ScatterFloor
                             if (height < z - StepDown) break;
                         }
                         if (step == 0) continue;
+                    }
+                    if (incoming != null)
+                    {
+                        if (!incoming.TryGetValue(next, out var previous)) incoming[next] = previous = [];
+                        previous.Add(c);
                     }
                     if (seen.ContainsKey(next)) continue;
                     seen[next] = seen[c] + step;
@@ -340,7 +381,7 @@ public sealed class Spyro2ScatterFloor
     }
 
     /// <summary>Spyro's walk from <paramref name="start"/> with the kinds of place along it (<see cref="Spyro2ScatterSurvey"/>).</summary>
-    public Spyro2ScatterSurvey Survey(Vector3f start, IEnumerable<Vector3f>? also = null) => new(this, start, also);
+    public Spyro2ScatterSurvey Survey(Vector3f start, IEnumerable<Vector3f>? also = null, bool requireReturn = false) => new(this, start, also, requireReturn);
 }
 
 /// <summary>The kind of place a floor is, as <see cref="Spyro2ScatterStudy"/> sorts the game's objects and
@@ -368,10 +409,10 @@ public sealed class Spyro2ScatterSurvey
     private readonly Dictionary<Spyro2ScatterFloor.Place, int> _open = [];
     private readonly Dictionary<Spyro2ScatterFloor.Place, (Spyro2ScatterWhere, float, float, float, float, bool)> _spot = [];
 
-    internal Spyro2ScatterSurvey(Spyro2ScatterFloor floor, Vector3f start, IEnumerable<Vector3f>? also)
+    internal Spyro2ScatterSurvey(Spyro2ScatterFloor floor, Vector3f start, IEnumerable<Vector3f>? also, bool requireReturn)
     {
         Floor = floor; Start = start;
-        _walk = floor.Walk(start, also);
+        _walk = floor.Walk(start, also, requireReturn);
         Order = [.. _walk.Keys.Where(p => floor.IsPlain(p) && floor.IsLevel(p)).OrderBy(c => c.X).ThenBy(c => c.Y).ThenBy(c => c.Layer)];
         Far = _walk.Count == 0 ? 0 : _walk.Values.Max();
         // Raised: half a jump or more over the middle height of the floor within about six hundred units (by squares of

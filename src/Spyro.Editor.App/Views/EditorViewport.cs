@@ -614,13 +614,20 @@ public sealed partial class EditorViewport : Control
         _authoredTerrainTextureImages.Clear();
         if(files != null) foreach(var (face,path) in files)
             if(AuthoredTerrainPicture(path) is { } picture) _authoredTerrainTextureImages[face] = picture;
+        MarkTerrainSheetStale();
         InvalidateVisual();
     }
 
     /// <summary>Shows one face with another picture (painting), keeping the others.</summary>
     public void SetAuthoredTerrainTextureFile(string face, string path)
     {
-        if(AuthoredTerrainPicture(path) is { } picture) { _authoredTerrainTextureImages[face] = picture; InvalidateVisual(); }
+        bool known = _authoredTerrainPictures.ContainsKey(path);
+        if(AuthoredTerrainPicture(path) is { } picture)
+        {
+            _authoredTerrainTextureImages[face] = picture;
+            if(!known) MarkTerrainSheetStale();
+            InvalidateVisual();
+        }
     }
 
     private Bitmap? AuthoredTerrainPicture(string path)
@@ -2994,6 +3001,7 @@ public sealed partial class EditorViewport : Control
                 .Concat(orderedTerrainFaces.Where(face => foregroundSectors.Contains(face.Polygon.SectorIndex)))
                 .ToArray();
         }
+        TerrainBatch? flyBatch = usedNativeBoundedCompositor ? null : BeginTerrainBatch();
         foreach (ProjectedTerrainFace face in orderedTerrainFaces)
         {
             if (!face.IsAddCopySourcePreview)
@@ -3001,6 +3009,7 @@ public sealed partial class EditorViewport : Control
             Color color = TerrainDisplayColor(face.Polygon, geometry);
             if (face.IsAddCopySourcePreview)
             {
+                FlushTerrainBatch(context, flyBatch);
                 DrawAddCopySourcePreview(context, face.Points, color, flyView: true);
                 continue;
             }
@@ -3041,8 +3050,16 @@ public sealed partial class EditorViewport : Control
                     DrawPolygon(context, face.Points, new SolidColorBrush(overlay), pen);
                 }
             }
+            else if (flyBatch != null && !selected && !subduedBroadUnderlay &&
+                TryBatchTerrainFace(flyBatch, face.Points, face.Polygon, fillColor, flyView: true, emphasis: edited ? 0.22 : 0, face.CameraDepths,
+                    suppressGameViewFog: !useFlyGameViewVisibility || forcedGameViewSectors.Contains(face.Polygon.SectorIndex), out NativeTerrainFaceRenderKind batchedKind))
+            {
+                _flyHighDetailRenderKinds[face.Index] = batchedKind;
+            }
             else
             {
+                FlushTerrainBatch(context, flyBatch);
+                CountSeparateTerrainFace(flyBatch);
                 if (subduedBroadUnderlay)
                 {
                     using (context.PushOpacity(0.42))
@@ -3077,6 +3094,7 @@ public sealed partial class EditorViewport : Control
                 }
             }
         }
+        FlushTerrainBatch(context, flyBatch);
 
         // Game Camera is the source-faithful material view. Repainting every
         // terrain edge after the opaque fills lets outlines from occluded far
@@ -3510,12 +3528,14 @@ public sealed partial class EditorViewport : Control
         int auditedBroadUnderlayFaceCount = 0;
         int subduedBroadUnderlayFaceCount = 0;
         int offCameraSourceOutlineFaceCount = 0;
+        TerrainBatch? batch = BeginTerrainBatch();
         foreach (ProjectedTerrainFace face in orderedFaces)
         {
             TerrainPolygon polygon = face.Polygon;
             Color surfaceColor = TerrainDisplayColor(polygon, geometry);
             if (face.IsAddCopySourcePreview)
             {
+                FlushTerrainBatch(context, batch);
                 DrawAddCopySourcePreview(context, face.Points, surfaceColor, flyView: false);
                 continue;
             }
@@ -3528,23 +3548,34 @@ public sealed partial class EditorViewport : Control
                 : edited
                     ? BlendColor(surfaceColor, TerrainPatchSafetyColor(safety), 0.32)
                     : TerrainMapFillColor(surfaceColor, polygon);
-            Pen? pen = selected
-                ? new Pen(new SolidColorBrush(Color.FromRgb(255, 236, 127)), 2.4)
-                : edited
-                    ? new Pen(new SolidColorBrush(TerrainPatchSafetyPenColor(safety)), 1.9)
-                    : RequiresGuardedNativeTerrainBlendFallback(polygon)
-                        ? CreateTerrainUnderlayPen(polygon.Surface)
-                        : CreateTerrainFaceDetailPen(flyView: false);
-            NativeTerrainFaceRenderKind nativeRenderKind = DrawTerrainFace(
-                context,
-                face.Points,
-                polygon,
-                fillColor,
-                pen,
-                flyView: false,
-                emphasis: selected ? 0.48 : edited ? 0.22 : 0,
-                cameraDepths: null,
-                simplifyInteractiveMaterial: false);
+            NativeTerrainFaceRenderKind nativeRenderKind;
+            if (batch != null && !selected &&
+                TryBatchTerrainFace(batch, face.Points, polygon, fillColor, flyView: false, emphasis: edited ? 0.22 : 0, cameraDepths: null, suppressGameViewFog: true, out nativeRenderKind))
+            {
+                // Batched: drawn with the faces around it.
+            }
+            else
+            {
+                FlushTerrainBatch(context, batch);
+                CountSeparateTerrainFace(batch);
+                Pen? pen = selected
+                    ? new Pen(new SolidColorBrush(Color.FromRgb(255, 236, 127)), 2.4)
+                    : edited
+                        ? new Pen(new SolidColorBrush(TerrainPatchSafetyPenColor(safety)), 1.9)
+                        : RequiresGuardedNativeTerrainBlendFallback(polygon)
+                            ? CreateTerrainUnderlayPen(polygon.Surface)
+                            : CreateTerrainFaceDetailPen(flyView: false);
+                nativeRenderKind = DrawTerrainFace(
+                    context,
+                    face.Points,
+                    polygon,
+                    fillColor,
+                    pen,
+                    flyView: false,
+                    emphasis: selected ? 0.48 : edited ? 0.22 : 0,
+                    cameraDepths: null,
+                    simplifyInteractiveMaterial: false);
+            }
             if (polygon.HasNativeHighPolyMaterialPayload)
             {
                 nativeMaterialCandidateFaceCount++;
@@ -3572,6 +3603,7 @@ public sealed partial class EditorViewport : Control
             if (!face.IsAddCopySourcePreview)
                 _screenTerrainFaces.Add(new ScreenTerrainFace(face.Index, face.Points, face.Depth, face.Polygon.AvgZ));
         }
+        FlushTerrainBatch(context, batch);
 
         _nativeTerrainMapMaterialSnapshot = new NativeTerrainMapMaterialSnapshot(
             NativeTerrainMapMaterialContract,
@@ -4339,6 +4371,8 @@ public sealed partial class EditorViewport : Control
                 continue;
 
             Point point = transform.Project(moby.Position.X, moby.Position.Y, moby.Position.Z);
+            if (MobyIconSource != null && i != _selectedMobyIndex && !bounds.Inflate(80).Contains(point))
+                continue;
             double size = MapMobyMarkerSize(moby);
             Point anchorPoint = point;
             Point markerPoint = AdjustMobyMarkerPoint(moby, anchorPoint, size);
@@ -4396,16 +4430,18 @@ public sealed partial class EditorViewport : Control
             || _selectedTerrainIndex >= 0;
     }
 
-    private static void DrawMobyWithOpacity(DrawingContext context, Point point, Moby moby, bool selected, bool linked, double size, double opacity)
+    private void DrawMobyWithOpacity(DrawingContext context, Point point, Moby moby, bool selected, bool linked, double size, double opacity)
     {
+        // A view with pictures of its own objects (Spyro 2's, drawn from the game) shows them; the others as before.
+        Bitmap? ownIcon = MobyIconSource?.Invoke(moby);
         if (opacity >= 0.995)
         {
-            DrawMoby(context, point, moby, selected, linked, size);
+            DrawMoby(context, point, moby, selected, linked, size, ownIcon);
             return;
         }
 
         using (context.PushOpacity(opacity))
-            DrawMoby(context, point, moby, selected, linked, size);
+            DrawMoby(context, point, moby, selected, linked, size, ownIcon);
     }
 
     private HashSet<int> BuildLinkedTrueIndexSet(IReadOnlyList<Moby> mobys)
@@ -4698,8 +4734,19 @@ public sealed partial class EditorViewport : Control
         context.DrawText(text, point);
     }
 
-    private static void DrawMoby(DrawingContext context, Point point, Moby moby, bool selected, bool linked, double size)
+    private static void DrawMoby(DrawingContext context, Point point, Moby moby, bool selected, bool linked, double size, Bitmap? ownIcon = null)
     {
+        if (ownIcon != null)
+        {
+            Pen ownRim = selected
+                ? new Pen(new SolidColorBrush(Color.FromRgb(255, 236, 127)), 3)
+                : linked ? new Pen(new SolidColorBrush(Color.FromRgb(255, 236, 127)), 2.2) : new Pen(new SolidColorBrush(Color.FromArgb(220, 255, 255, 255)), 1.5);
+            if (linked && !selected)
+                context.DrawEllipse(new SolidColorBrush(Color.FromArgb(80, 255, 236, 127)), null, point, size + 6, size + 6);
+            DrawMarkerBitmap(context, point, size, ownRim, ownIcon);
+            return;
+        }
+
         Color color = Color.FromArgb(moby.Color.A, moby.Color.R, moby.Color.G, moby.Color.B);
         IBrush fill = new SolidColorBrush(color);
         string markerText = GetMobyMarkerText(moby);
@@ -10355,6 +10402,17 @@ public sealed partial class EditorViewport : Control
 
     private void DrawTerrainPriorityOutlines(DrawingContext context, IReadOnlyList<ProjectedTerrainFace> faces, bool flyView)
     {
+        if (BatchAuthoredTerrain)
+        {
+            // One command per outline colour (a level's ground kinds are many edited faces of one kind of edit).
+            foreach (var group in faces
+                .Where(face => !face.IsAddCopySourcePreview && (IsTerrainFaceSelected(face.Index) || face.Polygon.IsTerrainEdited))
+                .GroupBy(face => IsTerrainFaceSelected(face.Index)
+                    ? (Colour: Color.FromRgb(255, 236, 127), Width: flyView ? 2.2 : 2.4)
+                    : (Colour: TerrainPatchSafetyPenColor(TerrainPatchSafetyFor(face.Polygon)), Width: 1.9)))
+                DrawOutlinesTogether(context, group.Select(face => face.Points), new Pen(new SolidColorBrush(group.Key.Colour), group.Key.Width), sharedEdges: false);
+            return;
+        }
         foreach (ProjectedTerrainFace face in faces)
         {
             if (face.IsAddCopySourcePreview)
@@ -10418,17 +10476,17 @@ public sealed partial class EditorViewport : Control
             return;
 
         Pen pen = CreateMapForegroundTerrainEdgePen();
-        foreach (ProjectedTerrainFace face in faces)
+        IEnumerable<ProjectedTerrainFace> edged = faces.Where(face =>
+            !face.IsAddCopySourcePreview &&
+            face.Index != _selectedTerrainIndex && !face.Polygon.IsTerrainEdited && !face.Polygon.IsTerrainRemoved &&
+            !RequiresGuardedNativeTerrainBlendFallback(face.Polygon));
+        if (BatchAuthoredTerrain)
         {
-            if (face.IsAddCopySourcePreview)
-                continue;
-            if (face.Index == _selectedTerrainIndex || face.Polygon.IsTerrainEdited || face.Polygon.IsTerrainRemoved)
-                continue;
-            if (RequiresGuardedNativeTerrainBlendFallback(face.Polygon))
-                continue;
-
-            DrawPolygon(context, face.Points, null, pen);
+            DrawOutlinesTogether(context, edged.Select(face => face.Points), pen);
+            return;
         }
+        foreach (ProjectedTerrainFace face in edged)
+            DrawPolygon(context, face.Points, null, pen);
     }
 
     private void DrawFlyForegroundTerrainEdges(
@@ -10439,28 +10497,19 @@ public sealed partial class EditorViewport : Control
         IReadOnlySet<int> forcedGameViewSectors)
     {
         Pen pen = CreateFlyForegroundTerrainEdgePen();
-        foreach (ProjectedTerrainFace face in faces)
+        IEnumerable<ProjectedTerrainFace> edged = faces.Where(face =>
+            !face.IsAddCopySourcePreview &&
+            (interactiveFullMaterialFaces == null || interactiveFullMaterialFaces.Contains(face.Index)) &&
+            face.Index != _selectedTerrainIndex && !face.Polygon.IsTerrainEdited && !face.Polygon.IsTerrainRemoved &&
+            !(useFlyGameViewVisibility && !forcedGameViewSectors.Contains(face.Polygon.SectorIndex) && face.Depth >= FlyGameViewFogNearDistance) &&
+            !RequiresGuardedNativeTerrainBlendFallback(face.Polygon));
+        if (BatchAuthoredTerrain)
         {
-            if (face.IsAddCopySourcePreview)
-                continue;
-            if (interactiveFullMaterialFaces != null &&
-                !interactiveFullMaterialFaces.Contains(face.Index))
-            {
-                continue;
-            }
-            if (face.Index == _selectedTerrainIndex || face.Polygon.IsTerrainEdited || face.Polygon.IsTerrainRemoved)
-                continue;
-            if (useFlyGameViewVisibility &&
-                !forcedGameViewSectors.Contains(face.Polygon.SectorIndex) &&
-                face.Depth >= FlyGameViewFogNearDistance)
-            {
-                continue;
-            }
-            if (RequiresGuardedNativeTerrainBlendFallback(face.Polygon))
-                continue;
-
-            DrawPolygon(context, face.Points, null, pen);
+            DrawOutlinesTogether(context, edged.Select(face => face.Points), pen);
+            return;
         }
+        foreach (ProjectedTerrainFace face in edged)
+            DrawPolygon(context, face.Points, null, pen);
     }
 
     private Pen CreateMapForegroundTerrainEdgePen()
@@ -10662,6 +10711,18 @@ public sealed partial class EditorViewport : Control
         IReadOnlyList<double>? cameraDepths,
         bool suppressed)
     {
+        if (TryFlyGameViewFogColor(points, cameraDepths, suppressed, out Color fog))
+            DrawPolygon(context, points, new SolidColorBrush(fog), null);
+    }
+
+    /// <summary>The Game Camera's distance fog over a face (false: none).</summary>
+    private bool TryFlyGameViewFogColor(
+        IReadOnlyList<Point> points,
+        IReadOnlyList<double>? cameraDepths,
+        bool suppressed,
+        out Color fogColor)
+    {
+        fogColor = default;
         if (suppressed ||
             !_flyGameViewCameraLocal ||
             !_flipMapY ||
@@ -10671,7 +10732,7 @@ public sealed partial class EditorViewport : Control
             cameraDepths == null ||
             cameraDepths.Count == 0)
         {
-            return;
+            return false;
         }
 
         double averageDepth = cameraDepths.Average();
@@ -10681,18 +10742,15 @@ public sealed partial class EditorViewport : Control
             0,
             1);
         if (linear <= 0)
-            return;
+            return false;
 
         double smooth = linear * linear * (3 - (2 * linear));
         byte alpha = (byte)Math.Clamp(Math.Round(255 * smooth), 0, 255);
         double averageY = points.Average(point => point.Y);
         double normalizedY = Bounds.Height <= 0 ? 0.52 : averageY / Bounds.Height;
         Color fog = FlyBackgroundColor(normalizedY);
-        DrawPolygon(
-            context,
-            points,
-            new SolidColorBrush(Color.FromArgb(alpha, fog.R, fog.G, fog.B)),
-            null);
+        fogColor = Color.FromArgb(alpha, fog.R, fog.G, fog.B);
+        return true;
     }
 
     private NativeTerrainFaceRenderKind TryDrawNativeTerrainFace(

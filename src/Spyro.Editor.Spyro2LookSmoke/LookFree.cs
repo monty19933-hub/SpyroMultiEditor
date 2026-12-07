@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Spyro.Editor.Core.Music;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Spyro2;
 
@@ -27,6 +28,7 @@ internal static class LookFree
         {
             Names();
             Music();
+            SongsFromSpyro1();
             Skies();
             Edits();
             Colours();
@@ -130,6 +132,77 @@ internal static class LookFree
         Check(Refusal(() => Spyro2Music.Read(moved)).Contains("song table differs", StringComparison.Ordinal), "music: a song table not the release's is refused");
     }
 
+    /// <summary>Spyro the Dragon's songs in Spyro 2: the edit, its song place in the table, the stretch after the image's
+    /// end it is copied to (interleave position, channel, loop length), and the refusals.</summary>
+    private static void SongsFromSpyro1()
+    {
+        var all = Spyro2Levels.All;
+        Spyro2Level Lv(string name) => all.Single(l => l.Name == name);
+        var edits = new Spyro2Edits();
+        Check(Spyro2SongsFromSpyro1.Plan(edits) == (null, null), "Spyro 1 songs: none chosen, nothing planned");
+        Spyro2LookEditing.SetSpyro1Song(edits, Lv("Glimmer"), 2);
+        Spyro2LookEditing.SetSpyro1Song(edits, Lv("Summer Forest"), 2);
+        Spyro2LookEditing.SetSpyro1Song(edits, Lv("Crush's Dungeon"), 9);
+        Check(Spyro2LookEditing.Spyro1SongOf(edits, Lv("Glimmer")) == 2 && Spyro2Look.Of(edits, Lv("Glimmer")) is { Spyro1Song: 2, SongChanged: true } &&
+            edits.Find(Lv("Glimmer").Index)!.Look!.Song == null, "Spyro 1 songs: Glimmer plays Stone Hill's (track 2)");
+        var (plan, problem) = Spyro2SongsFromSpyro1.Plan(edits);
+        Check(problem == null && plan != null && plan.RegionLba == Spyro2SongsFromSpyro1.ReleaseImageSectors && plan.Songs.Count == 2, "Spyro 1 songs: two songs (one shared by two levels) after the image's end");
+        var stone = plan!.Songs.Single(s => s.Track == 2); var beast = plan.Songs.Single(s => s.Track == 9);
+        // Song places: 17 never played; Glimmer's 1 is the title's (kept); Summer Forest's 0 and Crush's own free once theirs change.
+        int crush = Spyro2Music.ReleaseLevelSongs[Lv("Crush's Dungeon").Index];
+        Check(new[] { stone.Entry, beast.Entry }.Order().SequenceEqual(new[] { 0, crush, 17 }.Order().Take(2)) && stone.Levels.Order().SequenceEqual([Lv("Summer Forest").Index, Lv("Glimmer").Index]),
+            $"Spyro 1 songs: they play from free song places (entries {stone.Entry} and {beast.Entry}), never the title's");
+        Check(stone.Sectors == Spyro1Music.Sectors(2) && beast.Sectors == Spyro1Music.Sectors(9) && stone.Position != beast.Position && stone.Channel != beast.Channel &&
+            beast.Lba == plan.RegionLba + beast.Position && stone.Lba == plan.RegionLba + stone.Position && plan.RegionSectors == 8 * Math.Max(stone.Sectors, beast.Sectors) + Spyro2SongsFromSpyro1.TailSectors,
+            "Spyro 1 songs: each on its own interleave position and channel, the stretch as long as the longest");
+        Check(stone.StartSector == stone.Lba - 90000 && stone.TableSectors == 8 * stone.Sectors + 12, "Spyro 1 songs: the table's start from SPEECH.STR and a length that loops right after the song");
+        byte[] exe = SyntheticExecutable();
+        byte[] written = Spyro2LookWriter.Executable(exe, edits);
+        int table = Spyro2Names.Offset(Spyro2Music.SongTableAddress), level = Spyro2Names.Offset(Spyro2Music.LevelSongsAddress);
+        Check(BinaryPrimitives.ReadInt32LittleEndian(written.AsSpan(table + 8 * stone.Entry)) == stone.StartSector && BinaryPrimitives.ReadUInt16LittleEndian(written.AsSpan(table + 8 * stone.Entry + 4)) == stone.TableSectors &&
+            BinaryPrimitives.ReadUInt16LittleEndian(written.AsSpan(table + 8 * stone.Entry + 6)) == stone.Channel && written[level + Lv("Glimmer").Index] == stone.Entry &&
+            written[level + Lv("Summer Forest").Index] == stone.Entry && written[level + Lv("Crush's Dungeon").Index] == beast.Entry, "Spyro 1 songs: the executable's song table and level bytes");
+        Check(Enumerable.Range(0, exe.Length).Where(i => exe[i] != written[i]).All(i => i >= table && i < table + 8 * 38 || i >= level && i < level + 29), "Spyro 1 songs: only the song table and level bytes change");
+        // Kept in the project file, and through Find (as the game-wide colours link the look in).
+        var round = Spyro2Edits.FromJson(edits.ToJson());
+        Check(Spyro2LookEditing.Spyro1SongOf(round, Lv("Glimmer")) == 2 && round.ToJson().Contains("\"spyro1Song\": 2", StringComparison.Ordinal), "Spyro 1 songs: kept in spyro2-edits.json");
+        Spyro2SpyroColours.Set(round, Spyro2SpyroColours.Parts[0].Key, new ColorRgba(10, 200, 30));
+        Check(Spyro2LookWriter.Find(round, Lv("Glimmer"))?.Look?.Spyro1Song == 2, "Spyro 1 songs: carried through Find with Spyro's colours");
+        // Back to a Spyro 2 song, and back to its own.
+        Spyro2LookEditing.SetSong(edits, Lv("Summer Forest"), 20);
+        Check(Spyro2LookEditing.Spyro1SongOf(edits, Lv("Summer Forest")) == null && Spyro2LookEditing.SongOf(edits, Lv("Summer Forest")) == 20, "Spyro 1 songs: a Spyro 2 song chosen replaces it");
+        Spyro2LookEditing.SetSpyro1Song(edits, Lv("Crush's Dungeon"), null);
+        Check(Spyro2LookEditing.Spyro1SongOf(edits, Lv("Crush's Dungeon")) == null && edits.Find(Lv("Crush's Dungeon").Index) == null, "Spyro 1 songs: none again leaves no edit");
+        // Refusals: the disc too full (29 levels, 29 different tracks: a choice past 74 minutes is refused, saying why, and not
+        // kept); no song place left (only 28 places: Glimmer's song is the title's).
+        var many = new Spyro2Edits();
+        string full = "";
+        foreach (var (l, i) in all.Select((l, i) => (l, i)))
+        {
+            try { Spyro2LookEditing.SetSpyro1Song(many, l, i); }
+            catch (InvalidDataException e) { full = e.Message; }
+        }
+        Check(full.Contains("74-minute CD-R", StringComparison.Ordinal) && Spyro2SongsFromSpyro1.Plan(many).Problem == null, "Spyro 1 songs: a song that would make the disc too long is refused, saying why, and not kept: " + full);
+        var direct = new Spyro2Edits();
+        foreach (var (l, i) in all.Select((l, i) => (l, i))) direct.For(l).EnsureLook().Spyro1Song = i;
+        Check(Spyro2SongsFromSpyro1.Plan(direct, 1000).Problem is { } noRoom && noRoom.Contains("room for 28 songs", StringComparison.Ordinal),
+            "Spyro 1 songs: refused when the song list has no place left");
+        Check(Refusal(() => Spyro2LookEditing.SetSpyro1Song(edits, Lv("Glimmer"), 48)).Contains("no track 48", StringComparison.Ordinal), "Spyro 1 songs: tracks 0-47 only");
+        // Year of the Dragon's songs come in the same way (copied from its disc, after the image's end).
+        var third = new Spyro2Edits();
+        var villa = YearOfTheDragonDisc.SongOf(YearOfTheDragonDisc.TrackBase + 17)!;
+        Spyro2LookEditing.SetSpyro1Song(third, Lv("Glimmer"), villa.TrackId);
+        Spyro2LookEditing.SetSpyro1Song(third, Lv("Summer Forest"), 2);
+        var (yplan, yproblem) = Spyro2SongsFromSpyro1.Plan(third);
+        Check(yproblem == null && yplan!.Songs.Count == 2 && yplan.Songs.Single(s => s.Track == villa.TrackId) is { } ys && ys.Sectors == villa.Sectors && ys.Sectors == 3793
+            && yplan.Songs.Single(s => s.Track == 2).Sectors == Spyro1Music.Sectors(2) && Spyro2SongsFromSpyro1.IsYotd(villa.TrackId) && !Spyro2SongsFromSpyro1.IsYotd(2),
+            "Year of the Dragon songs: Sunny Villa's plays in Glimmer beside Stone Hill's in Summer Forest, each its own length, after the image's end");
+        Check(Spyro2SongsFromSpyro1.SongName(villa.TrackId) == "Sunny Villa (Year of the Dragon)" && Spyro2SongsFromSpyro1.SongName(2) == "Stone Hill (Spyro the Dragon)"
+            && Refusal(() => Spyro2LookEditing.SetSpyro1Song(third, Lv("Glimmer"), YearOfTheDragonDisc.TrackBase + 12)).Contains("no track", StringComparison.Ordinal),
+            "Year of the Dragon songs: named with their game; its unused jingles are not songs a level can play");
+        Check(Spyro1Music.Name(30).StartsWith("Unused song A", StringComparison.Ordinal) && Spyro1Music.Name(2) == "Stone Hill" && Spyro2Look.Spyro1Songs.Count == 48, "Spyro 1 songs: all 48 listed, the two the game never plays named so");
+    }
+
     private sealed class Writer
     {
         private readonly MemoryStream _s = new();
@@ -178,7 +251,7 @@ internal static class LookFree
 
     /// <summary>A level data entry laid out as the game's (as the reader's own synthetic level, with a real sky and two
     /// blocks after it, as the release has).</summary>
-    internal static byte[] SyntheticEntry(byte[] sky, int terrainRoom = 0x800)
+    internal static byte[] SyntheticEntry(byte[] sky, int terrainRoom = 0x800, byte[]? skyParts = null)
     {
         var textures = new Writer().W(1);
         for (int k = 0; k < 6; k++) textures.B(0, 0, 0, 0, 31, 31, 0x08, 0);
@@ -191,7 +264,7 @@ internal static class LookFree
         var coll = new Writer().W(1, 1, 0, 0x24, 0x28, 0x2C, 0x38);
         coll.Pad(0x24 - 0x1C + 4).Pad(4);
         coll.W(200 * 1 | 0, 100, 50).B(0x00).Pad(3);
-        var terrain = new Writer().B(Block(textures.Bytes)).B(Block(sectors.Bytes)).W(4).W(4).B(Block(kinds.Bytes)).W(4)
+        var terrain = new Writer().B(Block(textures.Bytes)).B(Block(sectors.Bytes)).W(4).B(skyParts is { } parts ? Block(parts) : new Writer().W(4).Bytes).B(Block(kinds.Bytes)).W(4)
             .W(0x100, 0x100, 0x500).B(Block(coll.Bytes)).B(sky).B(Block(new Writer().W(7, 8, 9).Bytes)).B(Block(new Writer().W(0x55AA).Bytes));
         byte[] terrainBytes = terrain.Bytes;
         Array.Resize(ref terrainBytes, (terrainBytes.Length + terrainRoom + 0x7FF) & ~0x7FF);
@@ -272,6 +345,24 @@ internal static class LookFree
         byte[] roomyLarger = Spyro2Sky.Replace(level, roomy, skyB);
         Check(Spyro2LevelData.Subfile(roomyLarger, level.Name)[1].Size == rs[1].Size && roomyLarger.Length == roomy.Length, "sky: a larger sky that fits the terrain file's zero room keeps the entry's size");
         Check(Refusal(() => Spyro2Sky.Replace(level, entry, [1, 2, 3, 4])).Contains("not a Spyro 2 sky", StringComparison.Ordinal), "sky: only a sky block replaces a sky");
+
+        // A level that lists which sky parts it draws from where (block 3: a tree of cells, each listing parts hidden, 0xFF, parts
+        // drawn): another sky's parts are all drawn from everywhere, the block keeping its length (what follows stays put).
+        byte[] own = [6, 0, 1, 0xFF, 0, 2, .. new byte[90]];                  // the root: part 1 hidden, parts 0 and 2 drawn
+        byte[] listing = SyntheticEntry(skyA, skyParts: own);
+        var (at3, length3) = Spyro2Sky.SkyPartsBlock(listing.AsSpan(subs[1].Offset, subs[1].Size).ToArray(), level.Name);
+        Check(length3 == 4 + own.Length && listing.AsSpan(subs[1].Offset + at3 + 4, own.Length).SequenceEqual(own), "sky: block 3 (the sky parts drawn from where) is found after the drawing tree");
+        byte[] given = Spyro2Sky.Replace(level, listing, skyB);
+        var gs = Spyro2LevelData.Subfile(given, level.Name);
+        byte[] givenTerrain = given.AsSpan(gs[1].Offset, gs[1].Size).ToArray();
+        var (gAt, gLength) = Spyro2Sky.SkyPartsBlock(givenTerrain, level.Name);
+        byte[] drawn = [67, 0, 0xFF, .. Enumerable.Range(0, 64).Select(i => (byte)i)];
+        Check(gAt == at3 && gLength == length3 && givenTerrain.AsSpan(gAt + 4, drawn.Length).SequenceEqual(drawn) && givenTerrain.AsSpan(gAt + 4 + drawn.Length, gLength - 4 - drawn.Length).IndexOfAnyExcept((byte)0) < 0,
+            "sky: with another sky, block 3 draws all 64 parts from everywhere (one root with no children), at its own length");
+        Check(Spyro2Sky.Read(level, given).Block.AsSpan().SequenceEqual(skyB) && Spyro2Sky.Locate(givenTerrain, level.Name).At == Spyro2Sky.Locate(listing.AsSpan(subs[1].Offset, subs[1].Size).ToArray(), level.Name).At,
+            "sky: the new sky lies where the old one did");
+        Check(ReferenceEquals(Spyro2Sky.Replace(level, listing, skyA), listing), "sky: the level's own sky again keeps its own list");
+        Check(Spyro2Sky.SkyPartsBlock(newTerrain, level.Name).Length == 4, "sky: a level with no list (draws every part) is left without one");
     }
 
     private static void Colours()

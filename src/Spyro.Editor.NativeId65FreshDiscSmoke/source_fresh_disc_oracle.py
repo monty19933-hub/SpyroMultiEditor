@@ -75,7 +75,8 @@ def compose_exe(original, track):
         (0x6007C, "64550780", "e4010180"),
         (0x1C57C, "00000000", "0780083c"),
         (0x1C584, "00000000", "6459098d"),
-        (0x1C594, "0780033c6459638c0780043c5cf08424402803002128a300802805002128a400",
+        # The game's own eight instructions here are known by length and SHA-256 only (2026-12-06).
+        (0x1C594, (32, "d8929a8fca03bfbef58ab067a47893529fa288a16aab100cb0b7749d0bf54c87"),
          "2300262d2118260150f00425402803002128a300802805002128a4000100c638"),
         (0x1C5D8, "0780033cc858638c", "21104600c858038d"),
         (0x5F828, "13000000", struct.pack("<I", track).hex()),
@@ -83,7 +84,9 @@ def compose_exe(original, track):
         (0x65D64, "41000000", "4c414200"),
     ]
     for index, (offset, old, new) in enumerate(stages):
-        before, after = bytes.fromhex(old), bytes.fromhex(new)
+        after = bytes.fromhex(new)
+        before = bytes(out[offset:offset + old[0]]) if isinstance(old, tuple) else bytes.fromhex(old)
+        assert not isinstance(old, tuple) or hashlib.sha256(before).hexdigest() == old[1]
         assert len(before) == len(after) and out[offset:offset + len(before)] == before
         out[offset:offset + len(after)] = after
         if index == 3:
@@ -92,7 +95,8 @@ def compose_exe(original, track):
             assert sha(out) == "fa5fc7981188b78fa7d7b78facca64c1f79dadb107515e9146ad178ade39d442"
     inverse = out.copy()
     for offset, old, new in reversed(stages):
-        before, after = bytes.fromhex(new), bytes.fromhex(old)
+        before = bytes.fromhex(new)
+        after = bytes(original[offset:offset + old[0]]) if isinstance(old, tuple) else bytes.fromhex(old)
         assert inverse[offset:offset + len(before)] == before
         inverse[offset:offset + len(after)] = after
     assert inverse == original

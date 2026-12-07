@@ -1,16 +1,19 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using Spyro.Editor.Core.Exporting;
 
 internal static class NativeScalarCases
 {
     private const uint ChoicePc = 0x80027244, PacketPc = 0x80027508;
+    // The game's loader, texture choice and packet routines are read from the Spyro the Dragon disc (RetailCode; the editor
+    // carries none of the game's code); without one (SPYRO_EDITOR_RETAIL_IMAGE) the checks that run them are skipped.
     private const uint NativeClip = 0x8000;
     private const string ClipInitializationHex = "008002340780013c605720ac0880013ccc8522ac";
-    private const string LoaderHex = "b0ffbd27213080004800b0af2180c0000400c6244c00bfaf0000c38c0400c6240880043cc88584240880013cc08526ac001103002130c200000083ac0880013cc48526ac0000028e0000000021300202";
+    private static string LoaderHex => Convert.ToHexString(RetailCode.Spyro1(0x80012D58, new RetailBytes(80, 0xB9118482472CDC6AUL)));
     private const string BaseHex = "0880013ca88521242400358c1800338c";
     private const string FadePreparationHex = "0100a5310200a010826815000020ad21";
-    private const string ChoiceHex = "2050220020504301205043012258aa0247fe601900e04b212c0061058000ab312a00601dc0fe2b2015006005c0fe4b2013006005c0fe6b20110060054000ab312200601d01002b330400601d010039378258190000008baf04009c23f0ff2b22024909002058690102006b3500008baf04009c2302000b20dd9a0008ffffcba22bfe40114000ab31efff601d01002b3302002b330400601d02003937825819000000abaf0400bd23f0ff2b22024909002058690102006b350000abaf0400bd2304000b20dd9a0008ffffcba2f4ff2c8ec2510a003800ab31";
-    private const string PacketHex = "40410a0022400d0100100821f8ff2c8e00006d220300001d02420800000008200800ad2101000220ffffc2a27f008a3100510a0020504d01000e0c00090021040009053c360002200700c2a3030e010001002220320040107f0021300051010020504d010000418d0400428d00038c3180450800200828000600801d00ff8c21001f23200c00c1af1800c2af7d9d00082400c3af0700801d00ff8c211f0023200c00c3af001f42201800c2af7d9d00082400c1af0700801d000000001f1f21200c00c1afe11e43201800c3af7d9d00082400c2af001f23200c00c3afe1ff42201800c2af1f1f21202400c1af0000c5af205874010000618d00007ead0500201002141e0000003ea4020022a0dd9a00082800de2304007eaddd9a00082800de231400c18f2000c28f1000c38f1c00c48f1000c1af1800c2af0c00c3af1400c4af300001200700c1a30006013c0000c1af205874010000618d00007ead0500201002141e0000003ea4020022a0dd9a00081c00de2304007eaddd9a00081c00de23";
+    private static string ChoiceHex => Convert.ToHexString(RetailCode.Spyro1(0x80027244, new RetailBytes(216, 0xD4D0AE154129AF76UL)));
+    private static string PacketHex => Convert.ToHexString(RetailCode.Spyro1(0x80027508, new RetailBytes(384, 0xB20C159E720BC363UL)));
     private const uint Table = 0x300000, Face = 0x310000, Packet = 0x200000, Ordering = 0x210000, State = 0x220000;
 
     internal static void Run(Action<bool, string> check, Action<Action, string> reject)
@@ -26,6 +29,11 @@ internal static class NativeScalarCases
         check(branch.Registers[2] == 7 && branch.Registers[3] == 11, "Scalar oracle executes the taken-branch delay, skips only the intervening word.");
         reject(() => new Machine().Execute(0x1000, Words(0xFFFFFFFF), 0x1004), "Unknown scalar instruction refuses rather than inventing GTE behavior.");
 
+        if (!RetailCode.LoadFromEnvironment())
+        {
+            Console.WriteLine("Static terrain texture scalar checks skipped: they run the game's own code (needs SPYRO_EDITOR_RETAIL_IMAGE).");
+            return;
+        }
         var initialization = new Machine();
         initialization.Execute(0x80012CB4, Convert.FromHexString(ClipInitializationHex), 0x80012CC8);
         check(initialization.Get(0x800785CC) == NativeClip,

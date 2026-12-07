@@ -43,5 +43,8 @@ public sealed class LevelRandom
     }
     /// <summary>An independent stream for one part of the level, so changing one part does not reshuffle the others.</summary>
     public LevelRandom Fork(string part) => new((long)(Next64() ^ (ulong)StableHash(part)));
+    /// <summary>A stream for one part of the level taken aside, without drawing on this one: what is made from it
+    /// leaves everything drawn from this stream afterwards as it was.</summary>
+    public LevelRandom Aside(string part) => new((long)(_state ^ (ulong)StableHash(part)));
     private static long StableHash(string s) { ulong h = 1469598103934665603UL; foreach (char c in s) { h ^= c; h *= 1099511628211UL; } return (long)h; }
 }

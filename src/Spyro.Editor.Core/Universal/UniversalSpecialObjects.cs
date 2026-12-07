@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 
 namespace Spyro.Editor.Core.Universal;
 
-public enum UniversalSpecialBehavior { DragonflyEgg, Sign, HighValueGem, CrashBox, CrashEnemy, CrashPlayer }
+public enum UniversalSpecialBehavior { DragonflyEgg, Sign, HighValueGem, CrashBox, CrashEnemy, CrashPlayer, Objective, Power }
+
+internal sealed record UniversalModelAlternative(Func<byte[]> Build, bool UsesFewerTextures);
 
 /// <summary>A placeable object recovered from the Japanese release (not present in the USA game).</summary>
 public sealed record UniversalSpecialAsset(string Id, string Name, int ClassId, UniversalSpecialBehavior Behavior,
@@ -12,6 +14,11 @@ public sealed record UniversalSpecialAsset(string Id, string Name, int ClassId, 
     /// <summary>Further classes the object switches to at run time (a TNT crate's 3-2-1 faces); their models are
     /// added with it.</summary>
     public IReadOnlyList<UniversalSpecialAsset> Companions { get; init; } = [];
+    /// <summary>Models in descending detail, sharing the asset's behavior and sound slots.</summary>
+    internal IReadOnlyList<UniversalModelAlternative> Alternatives { get; init; } = [];
+    internal UniversalSpecialAsset? PreferredModel { get; init; }
+    /// <summary>An optional cue admitted after the required level data.</summary>
+    internal (int Slot, byte Source, string Name)? OptionalSound { get; init; }
 }
 
 /// <summary>Dragonfly egg colour variants. Native is the Japanese model's own palette; the others are

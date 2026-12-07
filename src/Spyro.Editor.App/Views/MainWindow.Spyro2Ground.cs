@@ -31,7 +31,7 @@ public partial class MainWindow
         if (_spyro2Source?.Disc is not { } disc || CurrentSpyro2Level() is not { } level || _spyro2Shown is not { } shown) return;
         if (CurrentSpyro2Edits()?.NewGround != null) return;   // the release's map doesn't fit a new ground
         var scene = shown.Scene;
-        _ = Task.Run(() => Spyro2TerrainMap.Read(disc, level)).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        Task.Run(() => Spyro2TerrainMap.Read(disc, level)).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (t.IsFaulted || !ReferenceEquals(_spyro2Shown?.Scene, scene)) return;
             var map = t.Result;
@@ -39,7 +39,7 @@ public partial class MainWindow
             _spyro2SurfaceCorners = [.. scene.Surfaces.Select(s => map.Contains(s.Id) ? map.Corners(s.Id).ToArray() : null)];
             UpdateSpyro2GroundView(paints: true);
             RefreshSpyro2Panels();
-        }), TaskScheduler.Default);
+        }), TaskScheduler.Default).Forget("reading the Spyro 2 level's ground");
     }
 
     private Spyro2TerrainEdits Spyro2Terrain() => EditCurrentSpyro2Level().Terrain ??= new Spyro2TerrainEdits();

@@ -26,7 +26,8 @@ internal static class Spyro2Spyro1Convert
     public static readonly (byte R, byte G, byte B)[] GemColours = [(232, 28, 36), (40, 210, 52), (44, 92, 240), (250, 196, 36), (196, 40, 224)];
 
     public static Spyro2ModelSpec Spec(Spyro1Model m, byte[] sourceVram, Spyro2TextureSpace space, byte[] destVram, Spyro2PaletteStacks fade,
-        Spyro2Spyro1Kind kind, byte[]? hostModel, uint[] steps, string what, string dest, out List<int> map, out int texels, out int palettes)
+        Spyro2Spyro1Kind kind, byte[]? hostModel, uint[] steps, string what, string dest, out List<int> map, out int texels, out int palettes,
+        int shrink = 1, bool directColour = false)
     {
         var anim0 = m.Animations[0];
         int vertices = anim0.VertexCount;
@@ -34,7 +35,7 @@ internal static class Spyro2Spyro1Convert
         var usable = Enumerable.Range(0, m.Animations.Count).Where(a => m.Animations[a].VertexCount == vertices).ToList();
 
         // Pictures, then the faces.
-        var textures = PlacePictures(anim0.Faces, sourceVram, space, destVram, fade, what, dest, out texels, out palettes);
+        var textures = PlacePictures(anim0.Faces, sourceVram, space, destVram, fade, what, dest, out texels, out palettes, shrink, directColour);
         List<Spyro2ModelFace> faces = [];
         List<(byte, byte, byte)> farColours = [];
         bool lit = m.Still && anim0.Faces.All(f => !f.Textured && f.Corners.All(c => c.R == 128 && c.G == 128 && c.B == 128));
@@ -58,7 +59,7 @@ internal static class Spyro2Spyro1Convert
                     tex = new(t.Page, t.Flags, t.Clut, [.. order.Select(i => t.Uv[i])]);
                     average = t.Average;
                 }
-                faces.Add(new([.. corners.Select(c => c.Vertex)], colours, f.TwoSided, tex));
+                faces.Add(new([.. corners.Select(c => c.Vertex)], colours, f.TwoSided, tex) { SkipFar = f.SemiTransparent });
                 foreach (var c in colours) farColours.Add(f.Textured ? Modulate(average, c) : c);
             }
         }
@@ -66,7 +67,9 @@ internal static class Spyro2Spyro1Convert
         var all = faces.SelectMany(f => f.Colours).Concat(farColours).Distinct().ToList();
         if (all.Count > Spyro2ModelWriter.MaxColours)
         {
-            var reduce = Reducer(all);
+            // A zero additive colour is transparent. Keep its complete gradient out of the body palette reduction.
+            var emissive = faces.Where(f => f.SkipFar).SelectMany(f => f.Colours).ToHashSet();
+            var reduce = Reducer(all, emissive);
             faces = [.. faces.Select(f => f with { Colours = [.. f.Colours.Select(reduce)] })];
             farColours = [.. farColours.Select(reduce)];
         }
@@ -75,12 +78,18 @@ internal static class Spyro2Spyro1Convert
         map = [];
         List<Spyro2ModelAnimation> anims = [];
         var still = new Spyro2ModelAnimation([rest], [1], [-1]);
+        (int X, int Y, int Z)[]? gemFrame = null;
         if (kind.Role == Spyro2Spyro1Role.Gem)
         {
+            // Each colour at the host's own gem of that value (the owner, 2026-11-24: "resized to match", so every gem of a
+            // level looks alike): the same mean of height and width as the host's gem draws.
+            var sizes = HostGemSizes(hostModel);
             for (int c = 0; c < GemColours.Length; c++)
             {
                 var gem = GemColours[c];
-                anims.Add(still with { Recolour = s => ((byte)Math.Min(255, gem.R * s.R / 128), (byte)Math.Min(255, gem.G * s.G / 128), (byte)Math.Min(255, gem.B * s.B / 128)) });
+                var frame = GemFrame(rest, sizes[c]);
+                if (gemFrame is null || Spyro2ToSpyro1.Spyro2ToSpyro1Model.Extent(frame).H > Spyro2ToSpyro1.Spyro2ToSpyro1Model.Extent(gemFrame).H) gemFrame = frame;
+                anims.Add(new Spyro2ModelAnimation([frame], [1], [-1]) { Recolour = s => ((byte)Math.Min(255, gem.R * s.R / 128), (byte)Math.Min(255, gem.G * s.G / 128), (byte)Math.Min(255, gem.B * s.B / 128)) });
                 map.Add(-1);
             }
         }
@@ -97,6 +106,12 @@ internal static class Spyro2Spyro1Convert
                 anims.Add(new(frames, h.Durations, h.Sounds));
                 map.Add(s);
             }
+        }
+        else if (kind.Role == Spyro2Spyro1Role.Objective)
+        {
+            // A dragon or an egg stands as it is (the editor's code turns an egg): one pose, its rest (a crowded level has the
+            // memory for a still model, not for every frame of its own game's).
+            anims.Add(still); map.Add(-1);
         }
         else if (hostModel is not null)
         {
@@ -117,7 +132,7 @@ internal static class Spyro2Spyro1Convert
         }
         // Solid like its own model in Spyro the Dragon (props without a capsule stay walk-through); creatures and
         // containers always get one (Spyro's flame, charge and touch test it).
-        (int, int, int)? capsule = m.Capsule ?? (kind.Role == Spyro2Spyro1Role.Prop ? null : Capsule(rest));
+        (int, int, int)? capsule = kind.Role == Spyro2Spyro1Role.Objective ? null : gemFrame is { } g ? Capsule(g) : m.Capsule ?? (kind.Role == Spyro2Spyro1Role.Prop ? null : Capsule(rest));
         byte[] slots = new byte[16];
         slots.AsSpan().Fill(0xFF);
         if (hostModel is not null && BinaryPrimitives.ReadInt32LittleEndian(hostModel) > 0) hostModel.AsSpan(4, 16).CopyTo(slots);
@@ -227,6 +242,35 @@ internal static class Spyro2Spyro1Convert
     private static IReadOnlyList<(int, int, int)[]> Resample(IReadOnlyList<(int X, int Y, int Z)[]> frames, int count) =>
         [.. Enumerable.Range(0, count).Select(j => frames[Math.Min(frames.Count - 1, (int)Math.Floor(j * (double)frames.Count / count))])];
 
+    /// <summary>Spyro 2's (and Year of the Dragon's: the same model, byte for byte) gems by value, red 1 to pink 25, as the
+    /// game draws them (height, width; world units: its still gem parts at twice their stored size, measured from Glimmer's).</summary>
+    public static readonly (int H, int W)[] Spyro2GemSizes = [(248, 312), (208, 336), (240, 448), (184, 234), (224, 408)];
+
+    /// <summary>The host's gems by value as it draws them: from its own gem model when it is the still gem of five parts (at
+    /// twice their stored size), else <see cref="Spyro2GemSizes"/>.</summary>
+    internal static (int H, int W)[] HostGemSizes(byte[]? hostModel)
+    {
+        if (hostModel is { Length: >= 0x20 } && BinaryPrimitives.ReadInt32LittleEndian(hostModel) <= -GemColours.Length)
+        {
+            try
+            {
+                var parts = Spyro2ToSpyro1.Spyro2StaticModels.Read(hostModel);
+                if (parts.Count >= GemColours.Length)
+                    return [.. parts.Take(GemColours.Length).Select(p => Spyro2ToSpyro1.Spyro2ToSpyro1Model.Extent([.. p.Vertices.Select(v => (v.X * 2, v.Y * 2, v.Z * 2))]))];
+            }
+            catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException) { }
+        }
+        return [.. Spyro2GemSizes];
+    }
+
+    /// <summary>A gem's pose scaled to the mean of height and width of <paramref name="size"/> (world units).</summary>
+    internal static (int X, int Y, int Z)[] GemFrame((int X, int Y, int Z)[] rest, (int H, int W) size)
+    {
+        var own = Spyro2ToSpyro1.Spyro2ToSpyro1Model.Extent(rest);
+        double k = Math.Sqrt((double)size.H * size.W) / Math.Sqrt(Math.Max(1.0, (double)own.H * own.W));
+        return [.. rest.Select(v => ((int)Math.Round(v.X * k), (int)Math.Round(v.Y * k), (int)Math.Round(v.Z * k)))];
+    }
+
     /// <summary>The capsule the game's creatures carry, around the model's first pose: the radius its body typically
     /// reaches sideways, from its feet to its top (world units, up from the origin).</summary>
     private static (int Radius, int Low, int High) Capsule((int X, int Y, int Z)[] rest)
@@ -261,15 +305,17 @@ internal static class Spyro2Spyro1Convert
         ((byte)Math.Min(255, t.R * c.R / 128), (byte)Math.Min(255, t.G * c.G / 128), (byte)Math.Min(255, t.B * c.B / 128));
 
     /// <summary>Fewer shades: each channel kept to fewer bits until 128 colours are left (the centre of each step).</summary>
-    private static Func<(byte, byte, byte), (byte, byte, byte)> Reducer(List<(byte R, byte G, byte B)> colours)
+    private static Func<(byte, byte, byte), (byte, byte, byte)> Reducer(List<(byte R, byte G, byte B)> colours,
+        HashSet<(byte R, byte G, byte B)> fixedColours)
     {
         for (int bits = 7; bits >= 1; bits--)
         {
             int step = 1 << (8 - bits);
-            (byte, byte, byte) Q((byte R, byte G, byte B) c) => ((byte)Math.Min(255, c.R / step * step + step / 2), (byte)Math.Min(255, c.G / step * step + step / 2), (byte)Math.Min(255, c.B / step * step + step / 2));
+            (byte, byte, byte) Q((byte R, byte G, byte B) c) => fixedColours.Contains(c) ? c
+                : ((byte)Math.Min(255, c.R / step * step + step / 2), (byte)Math.Min(255, c.G / step * step + step / 2), (byte)Math.Min(255, c.B / step * step + step / 2));
             if (colours.Select(Q).Distinct().Count() <= Spyro2ModelWriter.MaxColours) return c => Q(c);
         }
-        return _ => (128, 128, 128);
+        return c => fixedColours.Contains(c) ? c : ((byte)128, (byte)128, (byte)128);
     }
 
     /// <summary>A placed picture of a face: page and flags bytes, palette word, each corner's place and the picture's
@@ -278,8 +324,10 @@ internal static class Spyro2Spyro1Convert
 
     /// <summary>Copies the textured faces' pictures and palettes into the level's empty texture memory (groups of
     /// overlapping texels on a page copied as one block, equal palettes shared), by face index.</summary>
+    /// <para><paramref name="shrink"/> 2: each picture at half its size (every other texel across and down; for a level whose
+    /// texture memory has no room left for them at their own size).</para>
     private static Dictionary<int, Placed> PlacePictures(IReadOnlyList<Spyro1Face> faces, byte[] source, Spyro2TextureSpace space, byte[] destVram, Spyro2PaletteStacks fade,
-        string what, string dest, out int texels, out int palettes)
+        string what, string dest, out int texels, out int palettes, int shrink, bool directColour)
     {
         texels = 0; palettes = 0;
         Dictionary<int, Placed> result = [];
@@ -292,41 +340,61 @@ internal static class Spyro2Spyro1Convert
             byte[] u = [c[0].U, c[1].U, c[2].U, c.Length > 3 ? c[3].U : c[2].U], v = [c[0].V, c[1].V, c[2].V, c.Length > 3 ? c[3].V : c[2].V];
             int depth = f.Page >> 7 & 3;
             if (depth > 2) throw new InvalidDataException($"{what} uses a picture of a kind the editor does not copy.");
-            fields.Add(new(k, f.Page & 0xFF, f.Page >> 8 & 1, f.Clut, u, v));
+            int flags = (f.Page >> 8 & 1) | (f.SemiTransparent ? 0x80 : 0);
+            fields.Add(new(k, f.Page & 0xFF, flags, f.Clut, u, v));
         }
-        var moved = fields.ToDictionary(f => f.Offset, f => (Page: f.Page, U: (byte[])f.U.Clone(), V: (byte[])f.V.Clone(), Clut: f.Clut));
+        var moved = fields.ToDictionary(f => f.Offset, f => (f.Page, f.Flags, U: (byte[])f.U.Clone(), V: (byte[])f.V.Clone(), f.Clut));
         // Each group of a page's overlapping texels is copied as one block; when no room that size is left, each face's own
         // texels are copied on their own (equal ones once), which fits the gaps a crowded level leaves.
-        Dictionary<(int, int, int, int, int, int), (int X, int Y)> pieces = [];
-        foreach (var cluster in Spyro2ObjectImport.Clusters(fields))
+        Dictionary<(int, int, int, int, int, int, int), (int X, int Y)> pieces = [];
+        var clusters = directColour
+            ? fields.GroupBy(f => f.Clut).SelectMany(group => Spyro2ObjectImport.Clusters(group.ToList()))
+            : Spyro2ObjectImport.Clusters(fields);
+        foreach (var cluster in clusters)
         {
-            if (cluster[0].PageX < 0) throw new InvalidDataException($"{what} can't come into {dest}: its pictures lie in the half of texture memory Spyro the Dragon shares between its levels, which the editor does not copy.");
+            var first = cluster[0];
+            if (first.PageX < 0) throw new InvalidDataException($"{what} can't come into {dest}: its pictures lie in the half of texture memory Spyro the Dragon shares between its levels, which the editor does not copy.");
+            bool expand = directColour && first.Depth != 16;
+            if (expand && first.ClutX < 0)
+                throw new InvalidDataException($"{what} can't come into {dest}: its colours lie in the half of texture memory Spyro the Dragon shares between its levels.");
             Block(cluster, out int w0, out int h0);
-            List<List<Spyro2TextureField>> groups = space.Find(w0, h0, Span(cluster[0].Depth), 1) is null ? [.. cluster.Select(f => new List<Spyro2TextureField> { f })] : [cluster];
+            int depth = first.Depth, div = first.TexelsPerHalfword;
+            int outputDiv = expand ? 1 : div;
+            int pageSpan = Span(expand ? 16 : depth);
+            List<List<Spyro2TextureField>> groups = space.Find(Shrunk(w0 * div, shrink, outputDiv), (h0 + shrink - 1) / shrink, pageSpan, 1) is null
+                ? [.. cluster.Select(f => new List<Spyro2TextureField> { f })] : [cluster];
             foreach (var group in groups)
             {
-                var (px, py, depth) = (group[0].PageX, group[0].PageY, group[0].Depth);
-                int div = group[0].TexelsPerHalfword;
+                var picture = group[0];
+                var (px, py) = (first.PageX, first.PageY);
                 var (sx, sy) = Block(group, out int w, out int h);
                 int umin = (sx - px) * div, vmin = sy - py;
-                var key = (group[0].Page, group[0].Flags, sx, sy, w, h);
+                var key = (picture.Page, picture.Flags, sx, sy, w, h, expand ? picture.Clut : 0);
+                int sw = Shrunk(w * div, shrink, outputDiv), sh = (h + shrink - 1) / shrink;
                 if (!pieces.TryGetValue(key, out var spot))
                 {
-                    spot = space.Find(w, h, Span(depth), 1)
-                        ?? throw new InvalidDataException($"{what} can't come into {dest}: {dest}'s texture memory has no room left for its pictures ({w} x {h} needed). Bring fewer kinds of objects, or ones that look simpler.");
-                    space.Copy(source, sx, sy, spot.X, spot.Y, w, h);
-                    texels += w * h;
+                    spot = space.Find(sw, sh, pageSpan, 1)
+                        ?? throw new InvalidDataException($"{what} can't come into {dest}: {dest}'s texture memory has no room left for its pictures ({sw} x {sh} needed). Bring fewer kinds of objects, or ones that look simpler.");
+                    if (shrink == 1 && !expand) space.Copy(source, sx, sy, spot.X, spot.Y, w, h);
+                    else space.Copy(Shrink(source, px, py, umin, vmin, w * div, h, depth, shrink, spot,
+                        expand ? (first.ClutX, first.ClutY) : null), spot.X, spot.Y, spot.X, spot.Y, sw, sh);
+                    texels += sw * sh;
                     pieces[key] = spot;
                 }
                 int newPageX = spot.X / 64 * 64, newPageY = spot.Y / 256 * 256;
-                int du = (spot.X - newPageX) * div - umin, dv = spot.Y - newPageY - vmin;
+                int du = (spot.X - newPageX) * outputDiv, dv = spot.Y - newPageY;
                 foreach (var f in group)
                 {
                     var e = moved[f.Offset];
-                    e.Page = (f.Page & 0xE0) | ((newPageX + 512) / 64 & 15) | (newPageY / 256 << 4);
+                    e.Page = (f.Page & (expand ? 0x60 : 0xE0)) | ((newPageX + 512) / 64 & 15) | (newPageY / 256 << 4);
+                    if (expand)
+                    {
+                        e.Flags |= 1;
+                        e.Clut = 0;
+                    }
                     for (int k = 0; k < 4; k++)
                     {
-                        int nu = f.U[k] + du, nv = f.V[k] + dv;
+                        int nu = du + (f.U[k] - umin) / shrink, nv = dv + (f.V[k] - vmin) / shrink;
                         if (nu is < 0 or > 255 || nv is < 0 or > 255) throw new InvalidDataException($"{what} can't come into {dest}: its pictures could not be placed in {dest}'s texture memory.");
                         e.U[k] = (byte)nu; e.V[k] = (byte)nv;
                     }
@@ -334,7 +402,7 @@ internal static class Spyro2Spyro1Convert
                 }
             }
         }
-        foreach (var group in fields.Where(f => f.Depth != 16).GroupBy(f => f.Clut))
+        foreach (var group in fields.Where(f => !directColour && f.Depth != 16).GroupBy(f => f.Clut))
         {
             var f0 = group.First();
             if (f0.ClutX < 0) throw new InvalidDataException($"{what} can't come into {dest}: its colours lie in the half of texture memory Spyro the Dragon shares between its levels.");
@@ -351,12 +419,127 @@ internal static class Spyro2Spyro1Convert
         foreach (var f in fields)
         {
             var e = moved[f.Offset];
-            result[f.Offset] = new((byte)e.Page, (byte)f.Flags, (ushort)e.Clut, [.. Enumerable.Range(0, 4).Select(k => (e.U[k], e.V[k]))], Average(source, f));
+            result[f.Offset] = new((byte)e.Page, (byte)e.Flags, (ushort)e.Clut, [.. Enumerable.Range(0, 4).Select(k => (e.U[k], e.V[k]))], Average(source, f));
         }
         return result;
     }
 
     private static int Span(int depth) => depth switch { 4 => 64, 8 => 128, _ => 256 };
+
+    /// <summary>Reduces a model's triangles by merging nearby vertices. Animated models only merge vertices that stay close
+    /// throughout the clip, so an overlapping limb in a closed pose can unfold without stretching the mesh.
+    /// Surviving faces keep their material and texture coordinates. A focus region can use smaller clusters.</summary>
+    internal static Spyro1Model Simpler(Spyro1Model m, int maxTriangles, bool keepMotion = false,
+        Func<(int X, int Y, int Z), bool>? focus = null, int maxVertices = int.MaxValue,
+        (int X, int Y, int Z)[]? referencePose = null)
+    {
+        var anim = m.Animations[0];
+        var rest = referencePose ?? (keepMotion ? anim.Frames[^1] : anim.Frames[0]);
+        var detailed = focus is null ? null : rest.Select(focus).ToArray();
+        List<(Spyro1Corner A, Spyro1Corner B, Spyro1Corner C, Spyro1Face Face)> triangles = [];
+        foreach (var f in anim.Faces)
+        {
+            var c = f.Corners;
+            if (c.Length == 3)
+            {
+                triangles.Add((c[0], c[1], c[2], f));
+                continue;
+            }
+            // Quads are stored as a strip. Keep both halves and use the source triangle winding.
+            triangles.Add((c[0], c[2], c[1], f));
+            triangles.Add((c[1], c[2], c[3], f));
+        }
+        int minX = rest.Min(v => v.X), maxX = rest.Max(v => v.X), minY = rest.Min(v => v.Y), maxY = rest.Max(v => v.Y), minZ = rest.Min(v => v.Z), maxZ = rest.Max(v => v.Z);
+        double size = Math.Max(1, Math.Max(maxX - minX, Math.Max(maxY - minY, maxZ - minZ)));
+        for (int cells = 64; cells >= 2; cells--)
+        {
+            double step = size / cells;
+            Dictionary<(bool, int, int, int), List<int>> slots = [];
+            bool CloseThroughout(int a, int b, double maxDistanceSquared)
+            {
+                foreach (var frame in anim.Frames)
+                {
+                    var x = frame[a];
+                    var y = frame[b];
+                    int dx = x.X - y.X, dy = x.Y - y.Y, dz = x.Z - y.Z;
+                    if ((double)dx * dx + (double)dy * dy + (double)dz * dz > maxDistanceSquared) return false;
+                }
+                return true;
+            }
+            List<List<int>> members = [];
+            int[] map = new int[rest.Length];
+            for (int i = 0; i < rest.Length; i++)
+            {
+                bool detail = detailed?[i] == true;
+                double cell = detail ? 0.43 * step : step;
+                double maxDistanceSquared = 3 * cell * cell;
+                var key = (detail, (int)Math.Floor((rest[i].X - minX) / cell), (int)Math.Floor((rest[i].Y - minY) / cell), (int)Math.Floor((rest[i].Z - minZ) / cell));
+                if (!slots.TryGetValue(key, out var candidates)) slots[key] = candidates = [];
+                int group = candidates.FirstOrDefault(s => !keepMotion || members[s].All(j => CloseThroughout(i, j, maxDistanceSquared)), -1);
+                if (group < 0)
+                {
+                    group = members.Count;
+                    candidates.Add(group);
+                    members.Add([]);
+                }
+                members[group].Add(i);
+                map[i] = group;
+            }
+            if (members.Count > maxVertices) continue;
+            HashSet<(int, int, int)> seen = [];
+            List<Spyro1Face> faces = [];
+            foreach (var (a, b, c, face) in triangles)
+            {
+                int va = map[a.Vertex], vb = map[b.Vertex], vc = map[c.Vertex];
+                if (va == vb || vb == vc || va == vc) continue;
+                int[] sorted = [va, vb, vc];
+                Array.Sort(sorted);
+                if (!seen.Add((sorted[0], sorted[1], sorted[2]))) continue;
+                Spyro1Corner Corner(Spyro1Corner corner, int vertex)
+                {
+                    if (face.Textured) return corner with { Vertex = vertex };
+                    // Keep the gradients that distinguish features of an animated face.
+                    static byte Shade(int v) => (byte)Math.Min(255, (v + 8) / 16 * 16);
+                    if (keepMotion) return corner with { Vertex = vertex, R = Shade(corner.R), G = Shade(corner.G), B = Shade(corner.B) };
+                    static byte Flat(int v) => (byte)Math.Min(255, v / 32 * 32 + 16);
+                    return corner with { Vertex = vertex, R = Flat((a.R + b.R + c.R) / 3), G = Flat((a.G + b.G + c.G) / 3), B = Flat((a.B + b.B + c.B) / 3) };
+                }
+                faces.Add(face with { Corners = [Corner(a, va), Corner(b, vb), Corner(c, vc)] });
+            }
+            if (faces.Count > maxTriangles && cells > 2) continue;
+            (int X, int Y, int Z)[] Reduce((int X, int Y, int Z)[] frame) => members.Select(g =>
+                ((int)Math.Round(g.Average(i => frame[i].X)), (int)Math.Round(g.Average(i => frame[i].Y)), (int)Math.Round(g.Average(i => frame[i].Z)))).ToArray();
+            var frames = keepMotion ? anim.Frames.Select(Reduce).ToArray() : [Reduce(rest)];
+            return m with { Animations = [anim with { Frames = frames, FrameSounds = Enumerable.Repeat(-1, frames.Length).ToArray(), Faces = faces }] };
+        }
+        return m;
+    }
+
+    /// <summary>Halfwords across a block of <paramref name="texels"/> texels shrunk by <paramref name="shrink"/>.</summary>
+    internal static int Shrunk(int texels, int shrink, int div) => ((texels + shrink - 1) / shrink + div - 1) / div;
+
+    /// <summary>Resamples a texture at <paramref name="at"/>. With a source palette, store its 16-bit colours.
+    /// Otherwise keep the source texel format.</summary>
+    internal static byte[] Shrink(byte[] source, int px, int py, int umin, int vmin, int texelsWide, int rows, int depth,
+        int shrink, (int X, int Y) at, (int X, int Y)? clut = null)
+    {
+        int div = depth switch { 4 => 4, 8 => 2, _ => 1 }, bits = 16 / div, mask = (1 << bits) - 1;
+        ushort Half(int x, int y) => BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan((y * Spyro2TextureSpace.Side + x) * 2));
+        int Texel(int u, int v) => Half(px + u / div, py + v) >> (u % div * bits) & mask;
+        int outputDiv = clut.HasValue ? 1 : div;
+        byte[] result = new byte[Spyro2TextureSpace.Side * Spyro2TextureSpace.Side * 2];
+        int sw = (texelsWide + shrink - 1) / shrink, sh = (rows + shrink - 1) / shrink;
+        for (int j = 0; j < sh; j++)
+            for (int i = 0; i < sw; i++)
+            {
+                int t = Texel(umin + i * shrink, vmin + j * shrink);
+                if (clut is { } palette) t = Half(palette.X + t, palette.Y);
+                int x = at.X + i / outputDiv, y = at.Y + j, o = (y * Spyro2TextureSpace.Side + x) * 2;
+                ushort h = BinaryPrimitives.ReadUInt16LittleEndian(result.AsSpan(o));
+                BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(o), (ushort)(h | t << (i % outputDiv * bits)));
+            }
+        return result;
+    }
 
     /// <summary>The block of texture memory (the level's half) a group of a page's texture fields reads: its top-left
     /// halfword and size.</summary>

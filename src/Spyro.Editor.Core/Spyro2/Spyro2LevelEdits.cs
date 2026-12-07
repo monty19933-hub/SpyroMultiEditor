@@ -143,8 +143,10 @@ public sealed class Spyro2Edits
     public List<Spyro2LevelEdits> Levels { get; set; } = [];
     /// <summary>Changes to the whole game (the Game tab; <see cref="Spyro2GameEdits"/>).</summary>
     public Spyro2GameEdits? WholeGame { get; set; }
+    /// <summary>The extra homeworld and its two levels (<see cref="Spyro2NewWorld"/>), or null.</summary>
+    public Spyro2NewWorldPlan? NewWorld { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => Levels.All(l => l.IsEmpty) && (WholeGame is null || WholeGame.IsEmpty);
+    [JsonIgnore] public bool IsEmpty => Levels.All(l => l.IsEmpty) && (WholeGame is null || WholeGame.IsEmpty) && NewWorld is null;
 
     /// <summary>The edits of a level (created when missing).</summary>
     public Spyro2LevelEdits For(Spyro2Level level)
@@ -156,6 +158,9 @@ public sealed class Spyro2Edits
 
     /// <summary>The edits of a level, or null when it has none.</summary>
     public Spyro2LevelEdits? Find(int level) => Levels.FirstOrDefault(l => l.Level == level && !l.IsEmpty);
+
+    /// <summary>The level of that index: one of the game's 29, or a place of the extra homeworld (<see cref="NewWorld"/>).</summary>
+    public Spyro2Level LevelOf(int index) => Spyro2NewWorld.LevelOf(index, NewWorld);
 
     /// <summary>Reads the edits file (an empty set when the file does not exist). Throws <see cref="InvalidDataException"/>
     /// when it cannot be read as Spyro 2 edits.</summary>
@@ -169,9 +174,10 @@ public sealed class Spyro2Edits
         if (edits.Version > CurrentVersion) throw new InvalidDataException($"The Spyro 2 edits file {Path.GetFileName(path)} was saved by a newer editor.");
         foreach (var level in edits.Levels)
         {
-            if (level.Level is < 0 or >= Spyro2Levels.Count) throw new InvalidDataException($"The Spyro 2 edits file names level {level.Level}, which the game does not have.");
+            // (29-31: the extra homeworld's places, Spyro2NewWorld.)
+            if (level.Level is < 0 || level.Level >= Spyro2Levels.Count && !Spyro2NewWorld.IsPlace(level.Level)) throw new InvalidDataException($"The Spyro 2 edits file names level {level.Level}, which the game does not have.");
             level.Objects ??= []; level.Added ??= [];
-            if (string.IsNullOrEmpty(level.LevelName)) level.LevelName = Spyro2Levels.All[level.Level].Name;
+            if (string.IsNullOrEmpty(level.LevelName)) level.LevelName = Spyro2NewWorld.FindLevel(level.Level, edits.NewWorld)?.Name ?? $"Level {level.Level}";
         }
         if (edits.Levels.GroupBy(l => l.Level).Any(g => g.Count() > 1)) throw new InvalidDataException($"The Spyro 2 edits file lists a level twice.");
         return edits;

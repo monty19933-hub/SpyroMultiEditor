@@ -9,15 +9,15 @@ public sealed partial class MainWindow
     private sealed record UniversalCompanionTemplate(AddMobyTemplate Template, Vector3f Offset);
     private sealed record UniversalCompanionClipboard(MobyClipboard Clipboard, Vector3f Offset);
 
-    private IEnumerable<Moby> GetUniversalLinkGroupMembers(Moby member) =>
-        string.IsNullOrWhiteSpace(member.UniversalLinkGroupId) || IsLooseUniversalGroupMember(member) ? [] : _currentMobys.Where(m =>
+    private IEnumerable<Moby> GetUniversalLinkGroupMembers(Moby member, IEnumerable<Moby>? mobys = null) =>
+        string.IsNullOrWhiteSpace(member.UniversalLinkGroupId) || IsLooseUniversalGroupMember(member) ? [] : (mobys ?? _currentMobys).Where(m =>
             !m.IsRemoved && m.UniversalLinkGroupId == member.UniversalLinkGroupId && !IsLooseUniversalGroupMember(m));
 
     /// <summary>The members that move with <paramref name="member"/>. A locked chest and its key are one group (they are
     /// copied and removed together, and Create BIN makes the chest name its key's row), but each is moved on its own:
     /// the key belongs somewhere else in the level.</summary>
-    private IEnumerable<Moby> GetUniversalMoveGroupMembers(Moby member) =>
-        IsLockedChestPairMember(member) ? [] : GetUniversalLinkGroupMembers(member).Where(m => !IsLockedChestPairMember(m) || ReferenceEquals(m, member));
+    private IEnumerable<Moby> GetUniversalMoveGroupMembers(Moby member, IEnumerable<Moby>? mobys = null) =>
+        IsLockedChestPairMember(member) ? [] : GetUniversalLinkGroupMembers(member, mobys).Where(m => !IsLockedChestPairMember(m) || ReferenceEquals(m, member));
 
     /// <summary>An added locked chest (class 0xAE) or key (class 0xAD).</summary>
     private static bool IsLockedChestPairMember(Moby m) =>

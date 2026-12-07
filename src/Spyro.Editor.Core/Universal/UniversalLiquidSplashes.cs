@@ -15,9 +15,11 @@ public static class UniversalLiquidSplashes
     /// <summary>Retail levels that carry each liquid's models and behaviour (Artisans, Dry Canyon, Toasty).</summary>
     public static readonly IReadOnlyList<string> Donors = ["artisans", "drycanyon", "toasty"];
 
-    /// <summary>The liquids (0..2) a set of surface kinds uses.</summary>
+    /// <summary>The liquids (0..2) a set of surface kinds uses. Swim water (the swim floor's record, type 3, only in a level
+    /// that swims) is water: its swim controller splashes Spyro into and out of it with the water's splash.</summary>
     public static IReadOnlyList<int> Liquids(IEnumerable<AuthoredSurfaceKind?> kinds) =>
-        [.. kinds.OfType<AuthoredSurfaceKind>().Where(k => k.Type == 0 && k.Param2 is >= 0 and <= 2).Select(k => k.Param2).Distinct().Order()];
+        [.. kinds.OfType<AuthoredSurfaceKind>().Where(k => k.Type == 0 && k.Param2 is >= 0 and <= 2 || k.Type == 3)
+            .Select(k => k.Type == 3 ? 0 : k.Param2).Distinct().Order()];
 
     /// <summary>The liquids (0..2) the tiles of one of the game's own levels are given in its saved terrain edits (Tile
     /// Type…, the Ground card, or a texture that brought its donor's kind): the level needs their splash models too.</summary>

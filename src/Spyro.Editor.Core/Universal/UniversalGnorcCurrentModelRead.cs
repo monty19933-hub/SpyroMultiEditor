@@ -10,10 +10,8 @@ namespace Spyro.Editor.Core.Universal;
 internal static class UniversalGnorcCurrentModelRead
 {
     internal const uint Read = 0x80080E34, Start = 0x80080E24;
-    internal static readonly uint[] Packet = [
-        0x3C098007, 0x25296378, 0xAC620010, 0xAE220000, 0x86620036,
-        0x2403000B, 0xA2630048, 0xA2600040, 0x00021080, 0x00491021,
-        0x8C420000, 0];
+    /// <summary>The level's own twelve words from <see cref="Start"/>, known by length and hash only.</summary>
+    internal static readonly Spyro.Editor.Core.Exporting.RetailBytes PacketCode = new(48, 0xE5147D9A7691D7C7UL);
 
     internal static IReadOnlyList<uint> MarkOwned(UniversalAsmPart part, UniversalOverlay source)
     {
@@ -28,6 +26,7 @@ internal static class UniversalGnorcCurrentModelRead
         if (UniversalMips.Op(dispatch) is not (33 or 37) || UniversalMips.Rs(dispatch) != 19 || UniversalMips.SImm(dispatch) != 0x36)
             throw new InvalidDataException("Gnorc current model lookup lost its source dispatch actor.");
         var (code, tables) = UniversalDispatchAnalysis.Closure(source, sw.Function, [sw.Function], new HashSet<uint>());
+        uint[] Packet = source.Expect(Start, PacketCode);
         var predecessors = UniversalDestinationGemCollectionAdapter.Predecessors(source, code, tables);
         for (int n = 0; n < Packet.Length; n++)
         {

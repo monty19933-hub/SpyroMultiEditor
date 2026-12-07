@@ -234,8 +234,7 @@ public static class UniversalDreamWeaversCannonRows
 
         var cannon = Handler(Cannon);
         // lw s5,0(s3); move a0,s3; lw v1,4(s5); the 0x58-stride row address of the gunner into s0, then its state.
-        Packet(cannon.Trace, 0x8007F550, 0x8E750000, 0x02602021, 0x8EA30004, 0x24050004, 0x00031040, 0x00431021,
-            0x00021080, 0x00431023, 0x3C038007, 0x8C635828, 0x000210C0);
+        Packet(cannon.Trace, 0x8007F550, overlay.Expect(0x8007F550, new(44, 0xB73215436C744907UL)));
         Packet(cannon.Owned, 0x8007F57C, 0x0C014A79, 0x00628021);
         Packet(cannon.Owned, 0x8007F66C, 0x92020048, 0, 0x2C42007F);
         Packet(cannon.Owned, 0x8007F6C0, 0x92020048, 0, 0x2C420080);

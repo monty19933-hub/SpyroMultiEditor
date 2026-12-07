@@ -25,52 +25,69 @@ public sealed partial class MainWindow
     private Button? _toolbarCreateMenu;
     private Control? _terrainGroundCard, _terrainTilesCard, _terrainDoorwaysCard, _terrainWorldEntranceCard, _terrainBrushCard, _terrainTexturesCard;
 
-    /// <summary>Create ▾: everything that makes something new.</summary>
-    private ToolbarAction[] CreateActions() =>
-    [
-        new("New Level…", NewMainLevelAsync),
-        new("Random Level…", RandomLevelAsync),
-        new("Random Homeworld…", RandomHomeworldAsync),
-        new("New World…", NewWorldAsync),
-        new("New Level from Spyro: Year of the Dragon…", NewLevelFromYearOfTheDragonAsync),
-        new("New Level from Spyro 2: Ripto's Rage!…", NewLevelFromSpyro2Async),
-    ];
-
-    /// <summary>☰: the project and the editor: open, save, start over or restore, checks, updates, help.</summary>
-    private ToolbarAction[] ProjectActions()
+    /// <summary>Create ▾: everything that makes something new (the three tabs' shared list, <see cref="ShellMenuWords.Create"/>).</summary>
+    private ToolbarAction[] CreateActions() => ShellMenu(ShellMenuWords.Create, label => label switch
     {
-        List<ToolbarAction> actions =
-        [
-            new("Open Game…", ChooseSourceDiscImageAsync),
-            new("Save Level", SaveFromToolbarAsync),
-            new("Open Created Level…", OpenMainFreshLevelAsync),
-            MenuSeparator,
-            new("Start Blank in Current Level…", StartBlankCurrentLevelAsync),
-            new("Fill In What the Level Needs…", FillInLevelAsync),
-            MenuSeparator,
-            new("Restore Before Clear…", RestoreBeforeClearAsync),
-            new("Free Deleted Objects' Save Rows…", FreeRetiredSaveRowsAsync),
-            new("Check for Export Issues…", ShowBuildSafetyInspectorAsync),
-            new("Left Out of the Game…", ShowLeftOutAsync),
-            MenuSeparator,
-            new(ClearProjectCommand, ClearEntireProjectAsync),
-            MenuSeparator,
-            new("Project Data", ShowProjectDataAsync),
-            new("Check for Updates", ShowUpdatesAsync),
-            new("Help", ShowHelpAsync),
-        ];
-        if (!_releaseMode) actions.Insert(actions.Count - 1, new ToolbarAction("Diagnostics", ShowDiagnosticsAsync));
-        // Spyro Multi-Editor only: its projects are its own, and this brings one of Spyro Editor's over (a copy).
-        if (OffersCopyProjectIn) actions.Insert(3, new ToolbarAction(CopyProjectInCommand, CopyProjectInAsync));
-        return [.. actions];
+        ShellMenuWords.NewLevel => (Func<Task>)NewMainLevelAsync,
+        ShellMenuWords.RandomLevel => (Func<Task>)RandomLevelAsync,
+        ShellMenuWords.RandomHomeworld => (Func<Task>)RandomHomeworldAsync,
+        ShellMenuWords.RandomGame => (Func<Task>)RandomGameAsync,
+        ShellMenuWords.RandomObjects => (Func<Task>)ShowRandomObjectsCardAsync,
+        ShellMenuWords.NewWorld => (Func<Task>)NewWorldAsync,
+        ShellMenuWords.FromSpyro1 => ShellEntry.Greyed(ShellMenuWords.OwnLevels("Spyro the Dragon")),
+        ShellMenuWords.FromSpyro2 => (Func<Task>)NewLevelFromSpyro2Async,
+        ShellMenuWords.FromYotd => (Func<Task>)NewLevelFromYearOfTheDragonAsync,
+        _ => throw new InvalidOperationException("Spyro the Dragon's Create has no entry " + label),
+    });
+
+    /// <summary>☰: the project and the editor: open, save, start over or restore, checks, updates, help (the three tabs'
+    /// shared list, <see cref="ShellMenuWords.Project"/>).</summary>
+    private ToolbarAction[] ProjectActions() => ShellMenu(ShellMenuWords.Project, label => label switch
+    {
+        ShellMenuWords.OpenGame => (Func<Task>)ChooseSourceDiscImageAsync,
+        ShellMenuWords.SaveLevel => (Func<Task>)SaveFromToolbarAsync,
+        ShellMenuWords.UndoLastChange => (Func<Task>)(() => { UndoFromKeyboard(); return Task.CompletedTask; }),
+        ShellMenuWords.OpenCreatedLevel => (Func<Task>)OpenMainFreshLevelAsync,
+        ShellMenuWords.CopyProjectIn => (Func<Task>)CopyProjectInAsync,
+        ShellMenuWords.StartBlank => (Func<Task>)StartBlankCurrentLevelAsync,
+        ShellMenuWords.FillIn => (Func<Task>)FillInLevelAsync,
+        ShellMenuWords.RestoreBeforeClear => (Func<Task>)RestoreBeforeClearAsync,
+        ShellMenuWords.FreeSaveRows => (Func<Task>)FreeRetiredSaveRowsAsync,
+        ShellMenuWords.CheckExport => (Func<Task>)ShowBuildSafetyInspectorAsync,
+        ShellMenuWords.LeftOut => (Func<Task>)ShowLeftOutAsync,
+        ShellMenuWords.CrossoverHatchling => (Func<Task>)ChooseCrossoverHatchlingAsync,
+        ShellMenuWords.ShowGameFile => (Func<Task>)(() => { ShowExportedGame(); return Task.CompletedTask; }),
+        ShellMenuWords.ClearProject => (Func<Task>)ClearEntireProjectAsync,
+        ShellMenuWords.ProjectData => (Func<Task>)ShowProjectDataAsync,
+        ShellMenuWords.CheckUpdates => (Func<Task>)ShowUpdatesAsync,
+        ShellMenuWords.Diagnostics => (Func<Task>)ShowDiagnosticsAsync,
+        ShellMenuWords.Help => (Func<Task>)ShowHelpAsync,
+        _ => throw new InvalidOperationException("Spyro the Dragon's ☰ has no entry " + label),
+    });
+
+    /// <summary>Create › Random Objects… on Spyro the Dragon's tab: the Objects tab's Random objects card (it fills a level
+    /// you built).</summary>
+    private Task ShowRandomObjectsCardAsync()
+    {
+        if (_freshSceneDocument == null || _randomObjectsCard == null)
+        {
+            _statusText.Text = "Random objects fills a level you built (New Level…, Start Blank in Current Level…, Random Level…, a level from another game): open one first, then Objects › Random objects.";
+            return Task.CompletedTask;
+        }
+        SelectEditorToolTab(_modernObjectWorkspaceTab);
+        var card = _randomObjectsCard;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => card.BringIntoView(), Avalonia.Threading.DispatcherPriority.Background);
+        _statusText.Text = "Objects › Random objects: choose what goes in, then Randomize.";
+        return Task.CompletedTask;
     }
 
     /// <summary>What the search finds: every menu command, every card of every tab, and (when typed) every level.</summary>
     private void RegisterEditorCommands()
     {
         _editorCommands.Clear();
-        foreach (var a in CreateActions()) AddEditorCommand(a.Label, "Create", a.Execute);
-        foreach (var a in ProjectActions().Where(a => !ReferenceEquals(a, MenuSeparator))) AddEditorCommand(a.Label, "☰ menu", a.Execute);
+        // (What this tab can't do says why, as the other tabs' searches do.)
+        foreach (var c in ShellMenuCommands(CreateActions(), "Create", (what, why) => { _statusText.Text = why; return Task.CompletedTask; })) _editorCommands.Add(c);
+        foreach (var c in ShellMenuCommands(ProjectActions(), "☰ menu", (what, why) => { _statusText.Text = why; return Task.CompletedTask; })) _editorCommands.Add(c);
         AddEditorCommand("Create BIN", "Top bar · play the game you made", CreateObjectTestBinAsync);
         AddEditorCommand("Level Links…", "Links tab · every doorway and Return Home", LevelLinksAsync);
         AddEditorCommand("World's Balloon Route…", "Links tab · balloonists", BalloonRouteAsync);
@@ -106,7 +123,7 @@ public sealed partial class MainWindow
     private Control BuildGameNavigator()
     {
         _gameNavigatorRows = new StackPanel { Name = "GameNavigatorRows", Spacing = 1 };
-        _gameNavigatorFilter = new TextBox { Name = "GameNavigatorFilter", PlaceholderText = "Find a level", MinHeight = 30, FontSize = 12 };
+        _gameNavigatorFilter = ShellNavigatorFilter("GameNavigatorFilter");
         _gameNavigatorFilter.TextChanged += (_, _) => RefreshGameNavigator();
         _levelJumpBox.PropertyChanged += (_, e) =>
         {
@@ -117,28 +134,10 @@ public sealed partial class MainWindow
             if (e.Property == InputElement.IsEnabledProperty && _gameNavigatorRows != null)
                 _gameNavigatorRows.IsEnabled = _levelJumpBox.IsEnabled;
         };
-        Grid layout = new()
-        {
-            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) },
-            RowSpacing = 8
-        };
-        layout.Children.Add(new TextBlock { Text = "Your game", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(ModernInk) });
-        Grid.SetRow(_gameNavigatorFilter, 1);
-        layout.Children.Add(_gameNavigatorFilter);
-        var scroll = new ScrollViewer { Content = _gameNavigatorRows, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        Grid.SetRow(scroll, 2);
-        layout.Children.Add(scroll);
+        var frame = ShellNavigatorFrame("GameNavigator", _gameNavigatorFilter, _gameNavigatorRows);
         RefreshGameNavigator();
         _gameNavigatorRows.IsEnabled = _levelJumpBox.IsEnabled;
-        return new Border
-        {
-            Name = "GameNavigator",
-            Background = new SolidColorBrush(ModernPanel),
-            BorderBrush = new SolidColorBrush(ModernLine),
-            BorderThickness = new Thickness(0, 0, 1, 0),
-            Padding = new Thickness(10, 12, 8, 10),
-            Child = layout
-        };
+        return frame;
     }
 
     private void RefreshGameNavigator()
@@ -170,25 +169,12 @@ public sealed partial class MainWindow
             if (shown.Count == 0) shown = members;
             bool holdsCurrent = members.Any(l => ReferenceEquals(l, _currentLevel) || l.Key == _currentLevel?.Key);
             bool open = filter.Length > 0 || (_gameNavigatorOpen.TryGetValue(world.Key, out bool o) ? o : holdsCurrent || yours);
-            StackPanel rows = new() { Spacing = 1, Margin = new Thickness(10, 2, 0, 4) };
+            StackPanel rows = ShellNavigatorWorldRows();
             foreach (var level in shown)
                 rows.Children.Add(GameNavigatorRow(level, level.LevelId % 10 == 0 ? (yours ? "your world's homeworld" : "homeworld") : null));
             // A world: a header that opens and closes it, its levels under it.
             rows.IsVisible = open;
-            var header = new Button
-            {
-                Name = "GameNavigatorWorld" + world.Key,
-                Content = new TextBlock
-                {
-                    Text = (open ? "▾  " : "▸  ") + (yours ? title + "  (your world)" : title),
-                    FontSize = 12, FontWeight = FontWeight.SemiBold,
-                    Foreground = new SolidColorBrush(yours ? ModernTeal : ModernInk)
-                },
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(4, 4), MinHeight = 26,
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0)
-            };
+            var header = ShellNavigatorWorld("GameNavigatorWorld" + world.Key, yours ? title + "  (your world)" : title, open, accent: yours);
             int key = world.Key;
             header.Click += (_, _) =>
             {
@@ -215,31 +201,8 @@ public sealed partial class MainWindow
             if (_workspace != null && File.Exists(SceneDocumentStore.PathForTarget(_workspace.RootPath, level.Key))) built = "built";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
-        var text = new TextBlock { Text = level.ToString(), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        var tag = new TextBlock
-        {
-            Text = string.Join(" · ", new[] { built, note }.Where(s => s != null)), FontSize = 10,
-            Foreground = new SolidColorBrush(current ? ModernBlue : ModernMutedInk), VerticalAlignment = VerticalAlignment.Center
-        };
-        var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 6 };
-        row.Children.Add(text);
-        Grid.SetColumn(tag, 1);
-        row.Children.Add(tag);
-        var button = new Button
-        {
-            Name = "GameNavigatorLevel_" + level.Key,
-            Content = row,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(6, 3),
-            MinHeight = 24,
-            Background = current ? new SolidColorBrush(Color.FromRgb(222, 234, 248)) : Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(4),
-            Foreground = new SolidColorBrush(current ? ModernBlue : ModernInk),
-            FontWeight = current ? FontWeight.SemiBold : FontWeight.Normal
-        };
-        ToolTip.SetTip(button, current ? $"{level} is open." : $"Open {level}.");
+        var button = ShellNavigatorRow("GameNavigatorLevel_" + level.Key, level.ToString(), string.Join(" · ", new[] { built, note }.Where(s => s != null)),
+            current, current ? $"{level} is open." : $"Open {level}.");
         button.Click += (_, _) =>
         {
             if (level.Key != _currentLevel?.Key) _levelJumpBox.SelectedItem = level;
@@ -275,78 +238,17 @@ public sealed partial class MainWindow
         }));
     }
 
+    private ShellCommandSearch? _commandSearch;
+
     private Control BuildCommandSearch()
     {
-        _commandSearchBox = new TextBox
-        {
-            Name = "CommandSearchBox",
-            PlaceholderText = OperatingSystem.IsMacOS() ? "Find any command  ⌘K" : "Find any command  Ctrl+K",
-            MinWidth = 220, MaxWidth = 340, MinHeight = 34, FontSize = 13,
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
-        _commandList = new ListBox
-        {
-            Name = "CommandSearchResults",
-            MaxHeight = 380, MinWidth = 340,
-            ItemTemplate = new FuncDataTemplate<EditorCommand>((command, _) => new StackPanel
-            {
-                Spacing = 1,
-                Children =
-                {
-                    new TextBlock { Text = command?.Title, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(ModernInk) },
-                    new TextBlock { Text = command?.Where, FontSize = 11, Foreground = new SolidColorBrush(ModernMutedInk) }
-                }
-            })
-        };
-        _commandPopup = new Popup
-        {
-            PlacementTarget = _commandSearchBox,
-            Placement = PlacementMode.BottomEdgeAlignedLeft,
-            IsLightDismissEnabled = true,
-            Child = new Border
-            {
-                Background = Brushes.White, BorderBrush = new SolidColorBrush(ModernLine), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = _commandList
-            }
-        };
-        _commandSearchBox.TextChanged += (_, _) => RefreshCommandResults();
-        _commandSearchBox.GotFocus += (_, _) => RefreshCommandResults();
-        _commandSearchBox.LostFocus += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            if (_commandSearchBox?.IsFocused != true && _commandList?.IsKeyboardFocusWithin != true && _commandPopup != null)
-                _commandPopup.IsOpen = false;
-        }, Avalonia.Threading.DispatcherPriority.Background);
-        _commandSearchBox.KeyDown += async (_, e) =>
-        {
-            if (_commandList == null) return;
-            switch (e.Key)
-            {
-                case Key.Down:
-                    if (_commandList.ItemCount > 0) _commandList.SelectedIndex = Math.Min(_commandList.ItemCount - 1, _commandList.SelectedIndex + 1);
-                    e.Handled = true; break;
-                case Key.Up:
-                    if (_commandList.ItemCount > 0) _commandList.SelectedIndex = Math.Max(0, _commandList.SelectedIndex - 1);
-                    e.Handled = true; break;
-                case Key.Enter:
-                    e.Handled = true;
-                    await RunEditorCommandAsync(_commandList.SelectedItem as EditorCommand ?? _commandList.Items.OfType<EditorCommand>().FirstOrDefault());
-                    break;
-                case Key.Escape:
-                    CloseCommandSearch(); e.Handled = true; break;
-            }
-        };
-        _commandList.Tapped += async (_, _) => await RunEditorCommandAsync(_commandList.SelectedItem as EditorCommand);
-        AddHandler(KeyDownEvent, (_, e) =>
-        {
-            if (_editorGame == EditorGame.Spyro1 && e.Key == Key.K && (e.KeyModifiers == KeyModifiers.Meta || e.KeyModifiers == KeyModifiers.Control))
-            {
-                _commandSearchBox?.Focus();
-                _commandSearchBox?.SelectAll();
-                e.Handled = true;
-            }
-        }, RoutingStrategies.Tunnel);
-        ToolTip.SetTip(_commandSearchBox, "Type what you want to do (a doorway, the music, a random level, Stone Hill…) and press Enter.");
-        return new Panel { VerticalAlignment = VerticalAlignment.Center, Children = { _commandSearchBox, _commandPopup } };
+        Control search = BuildShellCommandSearch("CommandSearchBox", "CommandSearchResults", MatchEditorCommands,
+            (command, _) => RunEditorCommandAsync(command), () => _editorGame == EditorGame.Spyro1, out var parts);
+        _commandSearch = parts;
+        _commandSearchBox = parts.Box;
+        _commandPopup = parts.Popup;
+        _commandList = parts.List;
+        return search;
     }
 
     /// <summary>The commands whose name or place holds every word typed, the closest first; levels to open too.</summary>
@@ -354,37 +256,23 @@ public sealed partial class MainWindow
 
     private List<EditorCommand> MatchEditorCommands(string text)
     {
-        string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var all = new List<EditorCommand>(_editorCommands);
         foreach (var level in (_levelJumpBox.ItemsSource as IEnumerable<LevelDefinition>) ?? [])
         {
             var l = level;
             all.Add(new("Open " + level, "Your game", () => { if (l.Key != _currentLevel?.Key) _levelJumpBox.SelectedItem = l; return Task.CompletedTask; }));
         }
-        if (words.Length == 0)
-            return [.. all.Take(14)];
-        static string Fold(string s) => s.Replace("…", "").Replace("'", "").Replace("’", "");
-        return [.. all
-            .Where(c => words.All(w => Fold(c.Title + " " + c.Where).Contains(Fold(w), StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(c => c.Title.StartsWith(words[0], StringComparison.OrdinalIgnoreCase) ? 0 : c.Title.Contains(words[0], StringComparison.OrdinalIgnoreCase) ? 1 : 2)
-            .ThenBy(c => c.Title.Length)
-            .Take(14)];
+        return MatchShellCommands(all, text);
     }
 
     private void RefreshCommandResults()
     {
-        if (_commandList == null || _commandPopup == null || _commandSearchBox == null)
-            return;
-        var found = MatchEditorCommands(_commandSearchBox.Text ?? "");
-        _commandList.ItemsSource = found;
-        _commandList.SelectedIndex = found.Count > 0 ? 0 : -1;
-        _commandPopup.IsOpen = _commandSearchBox.IsFocused && found.Count > 0;
+        if (_commandSearch != null) RefreshShellCommandResults(_commandSearch);
     }
 
     private void CloseCommandSearch()
     {
-        if (_commandPopup != null) _commandPopup.IsOpen = false;
-        if (_commandSearchBox != null) _commandSearchBox.Text = "";
+        if (_commandSearch != null) CloseShellCommandSearch(_commandSearch);
     }
 
     private async Task RunEditorCommandAsync(EditorCommand? command)
@@ -430,21 +318,10 @@ public sealed partial class MainWindow
         };
         // Its heading folds it away (to give the tabs the room) and back.
         var body = new StackPanel { Spacing = 8, Children = { summary, objectActions, _selectedElsewhere, BuildSelectedPiecePanel() } };
-        var label = new Button
-        {
-            Name = "SelectedBoxFold",
-            Content = new TextBlock { Text = "▾  Selected", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(ModernMutedInk) },
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), MinHeight = 18
-        };
-        ToolTip.SetTip(label, "Fold what is selected away, or show it again.");
-        label.Click += (_, _) =>
-        {
-            body.IsVisible = !body.IsVisible;
-            ((TextBlock)label.Content!).Text = (body.IsVisible ? "▾  " : "▸  ") + "Selected" + (body.IsVisible ? "" : ": " + _selectionTitle.Text);
-        };
+        _selectedBox = ShellSelectedFrame("SelectedBox", "SelectedBoxFold", body, () => _selectionTitle.Text ?? "", out var refreshFolded);
         _selectionTitle.PropertyChanged += (_, e) =>
         {
-            if (e.Property == TextBlock.TextProperty && !body.IsVisible) ((TextBlock)label.Content!).Text = "▸  Selected: " + _selectionTitle.Text;
+            if (e.Property == TextBlock.TextProperty) refreshFolded();
         };
         // The details in two lines (the rest when pointed at); the title a little smaller than in a card.
         _selectionTitle.FontSize = 15;
@@ -453,20 +330,6 @@ public sealed partial class MainWindow
         _selectionDetails.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty) ToolTip.SetTip(_selectionDetails, string.IsNullOrWhiteSpace(_selectionDetails.Text) ? null : _selectionDetails.Text);
-        };
-        var content = new StackPanel { Spacing = 6, Children = { label, body } };
-        _selectedBox = new Border
-        {
-            Name = "SelectedBox",
-            Background = new SolidColorBrush(Color.FromRgb(246, 249, 252)),
-            BorderBrush = new SolidColorBrush(ModernLine),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(14, 10),
-            Child = new ScrollViewer
-            {
-                Content = content, MaxHeight = 300,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            }
         };
         // After the window has taken the selection in (ShowSelection).
         _viewport.SelectionChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(RefreshSelectedBox);
@@ -556,6 +419,11 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(ModernMutedInk)
         });
         panel.Children.Add(BuildSpyroColourSection());
+        // Random Game, as on the Spyro 2 and Year of the Dragon tabs' Game tab (and Create ▾ › Random Game… on every tab).
+        var randomGame = new StackPanel { Spacing = 8 };
+        randomGame.Children.Add(TerrainNote().With("Every level of the game made anew from one seed: new levels in the game's own places, objects, looks and music, with the treasure, dragons and eggs each needs, checked so the game can still be finished. Its window also adds orbs and Year of the Dragon's eggs, and can make the homeworlds too."));
+        randomGame.Children.Add(ShellCardButton(NewAsyncButton("Random Game…", RandomGameAsync), "GameRandomGame", "Make every level of Spyro the Dragon anew from one seed."));
+        panel.Children.Add(ShellDisclosure("Random Game", randomGame, false, "GameCardRandomGame"));
         panel.Children.Add(BuildEggThiefColourSection());
         panel.Children.Add(BuildHoverSection());
         panel.Children.Add(BuildSpyroLookSection());
@@ -565,6 +433,7 @@ public sealed partial class MainWindow
         var crash = BuildModernDisclosure("Play as Crash", BuildCrashPlayerSettingsPanel(), false);
         crash.Name = "PlayAsCrashSection";
         panel.Children.Add(crash);
+        panel.Children.Add(BuildEndGoalSection());
         panel.Children.Add(BuildMemoryModeSection());
         var before = ModernSectionHeading("Before you play");
         before.Margin = new Thickness(0, 12, 0, 0);
@@ -578,16 +447,11 @@ public sealed partial class MainWindow
     /// <summary>The top bar's badge: the export check in a few words, opening the full check.</summary>
     private Control BuildExportCheckBadge()
     {
-        var text = new TextBlock { Name = "ExportCheckBadgeText", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 170, TextTrimming = TextTrimming.CharacterEllipsis };
-        var badge = new Button
-        {
-            Name = "ExportCheckBadge", Content = text, MinHeight = 34, Padding = new Thickness(10, 4),
-            Background = new SolidColorBrush(Color.FromRgb(240, 244, 247)), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(5)
-        };
+        var badge = ShellCheckBadge("ExportCheckBadge", "ExportCheckBadgeText", out var text);
         void Refresh()
         {
             string full = _buildSafetySummaryText.Text ?? "";
-            int stop = full.IndexOfAny(['.', ':', '\n']);
+            int stop = PlainSentences.End(full, 0, ':', '\n');
             text.Text = full.Length == 0 ? "Export check" : stop > 0 ? full[..stop] : full;
             text.Foreground = _buildSafetySummaryText.Foreground ?? new SolidColorBrush(ModernInk);
             ToolTip.SetTip(badge, full.Length == 0 ? "Check the level for anything that would stop Create BIN." : full + "\nClick for the full check.");

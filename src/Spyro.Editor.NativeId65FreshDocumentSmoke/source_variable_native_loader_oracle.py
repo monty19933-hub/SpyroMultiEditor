@@ -20,10 +20,10 @@ ROOT = Path(__file__).resolve().parents[2]
 COPY, PETE, RETURN, STACK = 0x80089ECC, 0x801C63B8, 0xDEADBEE0, 0x801FF800
 HELPERS = {
     "src/Spyro.Editor.NativeMobyPersistentOwnerSmoke/source_owner_lifecycle_oracle.py": "4374150efed3d518ae5a6ae0aeae6b8fe05e03b940961049a480759c9f958429",
-    "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "e69619f391814c270c9c28bc588f432f79f8a6cd3f61301e3a1c483a8645ad07",
+    "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "872ab6176bfeb91d65aa588d6ad10c1bc14803a6e568f94a18a17231c04055ec",
     "src/Spyro.Editor.NativeId65NormalResourceSmoke/source_resource_oracle.py": "280087ec3b80e005872b6ec2fe793c9bbbbd69bde70ea6c64de234afa37ad76d",
     "src/Spyro.Editor.NativeId65AuthoredSurfaceSmoke/source_surface_oracle.py": "bcaa7349277bc5150cd17cf3e8cebbc689b68a58e9dee21a2709841c899aa592",
-    "src/Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "674ac959cd1b451fc11c3945c1446059a2d09b505e03ddda27e6fbe3851594ec",
+    "src/Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "2dd78a99bdf61670d45dff15ee5af73cd90a0c21e4cf86f4f01121ac0be819bd",
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_tiled_surface_oracle.py": "4aa6bc207bed327c8fb2f9832b8bd1bc098b26b0f50a4817ba55183373be0ec3",
 }
 SPANS = (

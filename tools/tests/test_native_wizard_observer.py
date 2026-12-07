@@ -7,6 +7,9 @@ import struct
 import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import spyro_retail_code as retail  # noqa: E402
+
 SPEC = importlib.util.spec_from_file_location("wizard_observer", Path(__file__).resolve().parents[1] / "Observe-SpyroNativeWizard.py")
 OBSERVER = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = OBSERVER
@@ -81,12 +84,12 @@ class ObserverTests(unittest.TestCase):
     def test_player_animation_byte_matches_exact_native_source_window(self):
         # Retail EXE SHA a533d75c...b998; PC8003CC30..8003CC50, file+2D430.
         # This is an exact instruction fixture, not native CPU execution.
-        window = bytes.fromhex("0880053cd08aa58c0780023c70c442242130a2000000c2900880013c718a22a0")
-        self.assertEqual("2b99e9cee5b15975753d57b867d14096d518ce125e7bd22fdc1f65ec9b716411",
-                         hashlib.sha256(window).hexdigest())
+        # The eight instructions are read from the user's disc (SPYRO_EDITOR_RETAIL_IMAGE), checked by SHA-256.
+        window = retail.spyro1(0x8003CC30, 32, sha256="2b99e9cee5b15975753d57b867d14096d518ce125e7bd22fdc1f65ec9b716411")
+        if window is None:
+            self.skipTest(retail.NEEDS_DISC)
         words = struct.unpack("<8I", window)
-        self.assertEqual((0x3C058008, 0x8CA58AD0, 0x3C028007, 0x2442C470,
-                          0x00A23021, 0x90C20000, 0x3C018008, 0xA0228A71), words)
+        self.assertEqual((0x3C058008, 0x8CA58AD0), words[:2])  # LUI / LW of the player state.
         signed_low = lambda word: struct.unpack("<h", struct.pack("<H", word & 0xFFFF))[0]
         self.assertEqual(OBSERVER.FIELDS["player_state"][0], ((words[0] & 0xFFFF) << 16) + signed_low(words[1]))
         self.assertEqual(0x8006C470, ((words[2] & 0xFFFF) << 16) + signed_low(words[3]))
@@ -125,11 +128,12 @@ class ObserverTests(unittest.TestCase):
                 self.assertTrue(reason)
 
     def test_camera_control_binding_matches_source_instruction_fixture(self):
-        window = bytes.fromhex("0400628c0780033c206e6384c31202001e0042300780013c21082200d0c522840880013c248b22ac2110430043f50008ff0f4230")
-        self.assertEqual("d7774168e1a050f09bbf3f06effbaa916c0f95686ec34991ccf3143e369aa5d1", hashlib.sha256(window).hexdigest())
-        words = struct.unpack("<13I", window)
-        self.assertEqual((0x3C038007, 0x84636E20), words[1:3])  # LUI / signed LH.
-        self.assertEqual((0x00431021, 0x0800F543, 0x30420FFF), words[10:13])
+        # The game's own 13 instructions are read from the user's disc (SPYRO_EDITOR_RETAIL_IMAGE), checked by SHA-256.
+        window = retail.spyro1(0x8003D4BC, 52, sha256="d7774168e1a050f09bbf3f06effbaa916c0f95686ec34991ccf3143e369aa5d1")
+        if window is not None:
+            words = struct.unpack("<13I", window)
+            self.assertEqual((0x3C038007, 0x84636E20), words[1:3])  # LUI / signed LH.
+            self.assertEqual((0x00431021, 0x0800F543, 0x30420FFF), words[10:13])
         self.assertEqual((0x80076E20, "<h"), OBSERVER.FIELDS["camera_control_angle_s16"])
         store = bytes.fromhex("0880013c248b22ac")
         self.assertEqual("438bf2e51ba07bfc2d44cf02c84a6645b3228b7c14f7ae7bb2f30f25b9fe8987", hashlib.sha256(store).hexdigest())

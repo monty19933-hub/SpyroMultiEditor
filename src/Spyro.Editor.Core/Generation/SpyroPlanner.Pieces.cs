@@ -16,28 +16,40 @@ internal static partial class SpyroPlanner
         _rivers = 0;
         foreach (string piece in new[] { "lookout", "mound", "mount", "pond", "ledges", "dell", "terrace", "river" })
             lean[piece] = rnd.Pick<double>([(0.35, 1.0), (1.0, 2.0), (2.4, 1.0)]);
+        // (A swamp is laced with marshes, pools and rivers: measured, Spooky Swamp's floor is 39% water.)
+        if (_kind == LevelStyle.Swamp) { lean["pond"] *= 2.5; lean["river"] *= 1.5; }
+        // Swimming: a lake or two in the biggest rooms (the swimming's own random numbers).
+        // (A lagoon kind has its lagoon: no more lakes, so its water stays the measured 8 to 11% of its floor.)
+        var lakes = _swim != null && _kind != LevelStyle.Lagoon ? LakeRooms(L, _swim) : [];
         foreach (var a in L.Areas)
         {
-            // A room holding a part of one of the game's levels has that and the floor round it.
-            if (a.Want == "cut") continue;
+            // A room holding a part of one of the game's levels has that and the floor round it; a side branch is a nook.
+            if (a.Want == "cut" || IsBranch(a)) continue;
+            if (lakes.Contains(a.Id) && Enumerable.Range(0, 6).Any(_ => Lake(L, a, _swim!))) { EdgeThings(a, 0.5, dry: true); continue; }
             bool door = L.Doors.Any(d => d.Area == a.Id), first = a.Id == 0;
             bool big = a.R >= 600, grand = a.R >= 780;
             // What the layout asked for in this room.
             if (a.Want is "mount" or "mount+" && Mount(L, a, rnd, a.Want == "mount+", castle) > 0) continue;
             if (a.Want is "mount" or "mount+" or "mound" && Mound(L, a, rnd, features)) { EdgeThings(a, 0.5); continue; }
             if (a.Want == "lake" && Moat(L, a, rnd)) { EdgeThings(a, 0.5); continue; }
+            // A lagoon kind's middle: its lagoon, swum in (without swimming, a moat round an island).
+            if (a.Want == "lagoon" && (_swim != null ? Lagoon(L, a, _swim) : Moat(L, a, rnd))) { EdgeThings(a, 0.5, dry: true); continue; }
             // One big thing to a room, by its size and the level's leanings.
             var options = new List<(string, double)> { ("none", 1.3) };
             if (features.Glides && big) options.Add(("lookout", 2.4 * Tune.LookoutChance * lean["lookout"]));
             if (big && !door && !first) options.Add(("mound", 1.2 * lean["mound"]));
-            if (grand && !door && !first) options.Add(("mount", 3.0 * lean["mount"]));
-            if (a.R >= 500) options.Add(("terrace", 1.6 * lean["terrace"]));
+            if (grand && !door && !first) options.Add(("mount", 3.0 * lean["mount"] * (_kind is LevelStyle.TempleTown or LevelStyle.Mountain ? 2 : 1)));
+            // (A temple town stands on terraces: measured, Glimmer, Colossus and Zephyr on 9 or 10 of them.)
+            double terraced = _kind == LevelStyle.TempleTown ? 3 : 1;
+            if (a.R >= 500) options.Add(("terrace", 1.6 * lean["terrace"] * terraced));
             string choice = rnd.Pick<string>(options);
             bool built = choice switch
             {
                 "lookout" => Lookout(L, a, rnd) || Lookout(L, a, rnd) || Lookout(L, a, rnd),
                 "mound" => Mound(L, a, rnd, features),
-                "mount" => Mount(L, a, rnd, false, castle) > 0,
+                // (A temple town's hill climbs as high as its room holds: measured, Glimmer's and Colossus' floors span
+                // 830 to 900 units, Cloud Temples' 1,530.)
+                "mount" => Mount(L, a, rnd, _kind is LevelStyle.TempleTown or LevelStyle.Mountain, castle) > 0,
                 "terrace" => Terrace(L, a, rnd, features) || Terrace(L, a, rnd, features),
                 _ => false,
             };
@@ -46,21 +58,29 @@ internal static partial class SpyroPlanner
         }
 
         // Round a room's edge: ledges to jump up, a hollow, a pool.
-        void EdgeThings(PlannedArea a, double share)
+        // (<paramref name="dry"/>: the room has its water already, a lake.)
+        void EdgeThings(PlannedArea a, double share, bool dry = false)
         {
             // A river first (it crosses the room from bank to bank; the ledges keep off it).
-            bool water = false;
-            if (features.Rivers && _rivers < 2 && a.R >= 480 && rnd.Chance(Math.Min(0.95, 0.9 * lean["river"])) && River(L, a, rnd)) { _rivers++; water = true; }
+            bool water = dry;
+            // (A swamp: rivers in more of its rooms, and a marsh beside a river too.)
+            bool swamp = _kind == LevelStyle.Swamp;
+            if (!water && features.Rivers && _rivers < (swamp ? 5 : 2) && a.R >= 480 && rnd.Chance(Math.Min(0.95, 0.9 * lean["river"])) && River(L, a, rnd)) { _rivers++; water = !swamp; }
             // Or a marsh at its side with a way out to an islet (before the ledges, which keep off it).
             if (!water && features.Hazards && a.R >= MarshRoom && rnd.Chance(Math.Min(0.92, 0.75 * lean["pond"])))
                 for (int k = 0; k < 5 && !water; k++) water = Marsh(L, a, rnd);
             int ledges = (int)Math.Round(rnd.Next(Tune.LedgesFrom, Tune.LedgesTo) * Math.Min(1.6, lean["ledges"]) * share + (a.R >= 880 ? 1 : 0));
+            // (Badlands: many low steps, measured on 8 to 11 terraces within a few hundred units.)
+            if (_kind == LevelStyle.Badlands) ledges++;
             if (a.R < 420) ledges = Math.Min(ledges, 1);
             for (int k = 0; k < ledges; k++) Ledges(L, a, rnd, rnd.Chance(0.4) ? 2 : 1);
             if (a.R >= 430 && rnd.Chance(0.3 * lean["dell"])) Dell(L, a, rnd);
             // Or a pool.
-            if (!water && features.Hazards && a.R >= 600 && rnd.Chance(Math.Min(0.95, Tune.PoolChance * lean["pond"]))) Pond(L, a, rnd);
+            if (!water && features.Hazards && a.R >= (swamp ? 440 : 600) && rnd.Chance(Math.Min(0.95, Tune.PoolChance * lean["pond"]))) Pond(L, a, rnd);
         }
+        // A level with swimming has a lake at least (or its sea to swim in, with treasure on its bed).
+        if (_swim != null && L.Plan.SeaDepth > 0) SeaSpots(L, _swim);
+        else if (_swim != null) AnyLake(L, _swim);
         // A level with pools and marshes has a marsh at least: the biggest rooms try again, every way round.
         if (features.Hazards && !L.Counts.Keys.Any(k => k.StartsWith("marsh", StringComparison.Ordinal)))
             foreach (var a in L.Areas.Where(a => a.R >= MarshRoom && a.Kind != "overlook" && a.Want != "cut").OrderByDescending(a => a.R))
@@ -70,9 +90,22 @@ internal static partial class SpyroPlanner
         if (features.Walls) Ramparts(L, style, rnd);
     }
 
-    private static TerrainZone Step(PlannedLevel L, PlannedArea a, double x, double y, double r, double z, int priority, string kind = "ledge")
+    /// <summary>The floor of a natural landform in a room (a hill's terraces, a mound's steps, a hollow, an islet): the room's
+    /// own, but the ground in a castle, whose yards are paved (the hill is earth and grass, not stonework).</summary>
+    private static SurfaceRole HillFloor(PlannedLevel L, PlannedArea a) => L.Plan.Built && !TextureNature.RuleOff ? SurfaceRole.Ground : a.Zone.Floor;
+
+    /// <summary>The ramp up a hill of terraces: a trodden path (a paved road where the level's ways are paved), or the hill's
+    /// ground; in a castle too (not its yards' paving).</summary>
+    private static SurfaceRole HillWay(bool castle, PlannedArea a) => !castle || TextureNature.RuleOff ? JoinFloor(castle, a) : _route switch
     {
-        var zone = L.Plan.Add(new TerrainZone { Kind = kind, Z = z, Z1 = z, Area = a.Id, Priority = priority, Blend = 0, Wobble = 14, WobbleScale = 240, Crisp = true, Floor = a.Zone.Floor });
+        RouteStyle.Trodden => SurfaceRole.Path, RouteStyle.Paved => SurfaceRole.Paving, _ => SurfaceRole.Ground,
+    };
+
+    /// <param name="natural">A natural landform's step (a mound's, a hill's summit, a hollow): its sides are rock and its
+    /// floor the ground even in a castle (<see cref="TerrainZone.Natural"/>).</param>
+    private static TerrainZone Step(PlannedLevel L, PlannedArea a, double x, double y, double r, double z, int priority, string kind = "ledge", bool natural = false)
+    {
+        var zone = L.Plan.Add(new TerrainZone { Kind = kind, Natural = natural, Z = z, Z1 = z, Area = a.Id, Priority = priority, Blend = 0, Wobble = 14, WobbleScale = 240, Crisp = true, Floor = natural ? HillFloor(L, a) : a.Zone.Floor });
         zone.Discs.Add((x, y, r));
         return zone;
     }
@@ -215,7 +248,7 @@ internal static partial class SpyroPlanner
         {
             // An islet: a jump from the shore, with something on it worth the jump.
             pond.Wobble = 12;
-            var islet = L.Plan.Add(new TerrainZone { Kind = "islet", Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority + 7, Blend = 0, Wobble = 5, WobbleScale = 200, Crisp = true, Floor = SurfaceRole.Rock });
+            var islet = L.Plan.Add(new TerrainZone { Kind = "islet", Natural = true, Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority + 7, Blend = 0, Wobble = 5, WobbleScale = 200, Crisp = true, Floor = SurfaceRole.Rock });
             islet.Discs.Add((a.X + d.X * off, a.Y + d.Y * off, r - 96));
             L.Gems.Add((a.X + d.X * off, a.Y + d.Y * off, islet.Id));
             L.Links.Add(new LevelLink(a.Id, a.Id, "hop", P(a.X + d.X * (off - r - 130), a.Y + d.Y * (off - r - 130), a.Z), P(a.X + d.X * off, a.Y + d.Y * off, a.Z)) { JumpAt = 110 });
@@ -233,7 +266,7 @@ internal static partial class SpyroPlanner
         if (!Free(L, a, x, y, r) || !OffJoins(L, a, x, y, r)) return false;
         if (L.Plan.Zones.Any(z => z.Area == a.Id && z.Kind != "room" && z.Kind != "path" && z.Sdf(x, y, L.Plan.Noise) < r + 90)) return false;
         a.Taken.Add(d);
-        var dell = Step(L, a, x, y, r, a.Z - SpyroMoves.DesignLedge, a.Priority + 1, "dell");
+        var dell = Step(L, a, x, y, r, a.Z - SpyroMoves.DesignLedge, a.Priority + 1, "dell", natural: true);
         L.Gems.Add((x, y, dell.Id));
         L.Links.Add(new LevelLink(a.Id, a.Id, "ledge", P(x + d.X * (r - 90), y + d.Y * (r - 90), a.Z - SpyroMoves.DesignLedge), P(x + d.X * (r + 110), y + d.Y * (r + 110), a.Z)) { JumpAt = 60 });
         L.Count("hollow");
@@ -321,7 +354,7 @@ internal static partial class SpyroPlanner
         for (int k = 1; k <= tiers; k++)
         {
             double r = foot - tread * (k - 1);
-            summit = Step(L, a, c.X, c.Y, r, a.Z + step * k, a.Priority + k, k == tiers ? "mound top" : "mound");
+            summit = Step(L, a, c.X, c.Y, r, a.Z + step * k, a.Priority + k, k == tiers ? "mound top" : "mound", natural: true);
             L.Links.Add(new LevelLink(a.Id, a.Id, "ledge", P(c.X + f.X * (r + 90), c.Y + f.Y * (r + 90), a.Z + step * (k - 1)), P(c.X + f.X * (r - 75), c.Y + f.Y * (r - 75), a.Z + step * k)) { JumpAt = 60 });
         }
         L.Gems.Add((c.X, c.Y, summit!.Id));
@@ -356,7 +389,7 @@ internal static partial class SpyroPlanner
             Floor = L.Plan.LiquidRole, Liquid = L.Plan.LiquidKind,
         });
         moat.Discs.Add((c.X, c.Y, water));
-        var land = L.Plan.Add(new TerrainZone { Kind = "islet", Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority + 7, Blend = 0, Wobble = 5, WobbleScale = 200, Crisp = true, Floor = a.Zone.Floor });
+        var land = L.Plan.Add(new TerrainZone { Kind = "islet", Natural = true, Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority + 7, Blend = 0, Wobble = 5, WobbleScale = 200, Crisp = true, Floor = HillFloor(L, a) });
         land.Discs.Add((c.X, c.Y, island));
         (double X, double Y) f = a.Id == 0 && L.StartAt is { } s ? Unit(s.X - c.X, s.Y - c.Y) : a.Taken.Count > 0 ? a.Taken[0] : Dir(Range(rnd, 0, 6.2832));
         L.Links.Add(new LevelLink(a.Id, a.Id, "hop", P(c.X + f.X * (water + 130), c.Y + f.Y * (water + 130), a.Z), P(c.X + f.X * (island - 110), c.Y + f.Y * (island - 110), a.Z)) { JumpAt = 110 });
@@ -420,12 +453,12 @@ internal static partial class SpyroPlanner
                 // Clear of the floors already planned in the room: the paths that come into it, the steps of a flight,
                 // a ledge (the ramp and the terrace would bury them).
                 if (!fits || spine.Any(p => Overlaps(L, zones0, p.X, p.Y, half + 40, half + 10)) || Overlaps(L, zones0, ck.X, ck.Y, rk + 40, rk + 10)) continue;
-                var terrace = plan.Add(new TerrainZone { Kind = "terrace", Z = z + h, Z1 = z + h, Area = a.Id, Priority = priority + 2, Blend = 0, Wobble = 12, WobbleScale = 260, Crisp = true, Floor = a.Zone.Floor });
+                var terrace = plan.Add(new TerrainZone { Kind = "terrace", Natural = true, Z = z + h, Z1 = z + h, Area = a.Id, Priority = priority + 2, Blend = 0, Wobble = 12, WobbleScale = 260, Crisp = true, Floor = HillFloor(L, a) });
                 terrace.Discs.Add((ck.X, ck.Y, rk));
                 var ramp = plan.Add(new TerrainZone
                 {
-                    Kind = "rise", Z = z, Z1 = z + h, Area = a.Id, Priority = priority + 1, HalfWidth = half, Wobble = 0, Crisp = true,
-                    Floor = castle ? SurfaceRole.Paving : SurfaceRole.Path,
+                    Kind = "rise", Natural = true, Z = z, Z1 = z + h, Area = a.Id, Priority = priority + 1, HalfWidth = half, Wobble = 0, Crisp = true,
+                    Floor = HillWay(castle, a),
                 });
                 ramp.Spine.AddRange(spine);
                 double total = ramp.Length;
@@ -467,7 +500,7 @@ internal static partial class SpyroPlanner
         {
             double rc = summitR - 170 * k - (k == 1 ? 20 : 0);
             if (rc < 150) break;
-            summit = Step(L, a, c.X, c.Y, rc, z + step * k, priority + k, "summit");
+            summit = Step(L, a, c.X, c.Y, rc, z + step * k, priority + k, "summit", natural: true);
             L.Links.Add(new LevelLink(a.Id, a.Id, "ledge", P(c.X + f.X * (rc + 90), c.Y + f.Y * (rc + 90), z + step * (k - 1)), P(c.X + f.X * (rc - 75), c.Y + f.Y * (rc - 75), z + step * k)) { JumpAt = 60 });
             summitR = rc;
         }

@@ -10,7 +10,8 @@ internal static partial class SpyroStructures
     /// <summary>Most battlements a level gets along its castle walls' tops (each four faces).</summary>
     private const int MostMerlons = 70;
 
-    private static List<TerrainPiece> Buildings(PlannedLevel L, LevelStyle style, LevelRandom rnd, FeatureSet? features, List<(double X, double Y, double R)> placed, ref int towers)
+    private static List<TerrainPiece> Buildings(PlannedLevel L, LevelStyle style, LevelRandom rnd, FeatureSet? features, List<(double X, double Y, double R)> placed, ref int towers,
+        SceneryPalette? real = null, Func<string, string>? name = null)
     {
         var plan = L.Plan; var pieces = new List<TerrainPiece>();
         int merlons = 0;
@@ -19,8 +20,25 @@ internal static partial class SpyroStructures
             if (z.Kind == "house" && z.Boxes.Count > 0)
             {
                 var b = z.Boxes[0];
+                if (real != null && L.RealBuildings.TryGetValue(z.Id, out var stood) && real.BuildingFacesUsed + stood.Piece.Faces.Count <= real.BuildingFaceBudget)
+                {
+                    // One of the games' own buildings, on its block laid flat at the room's floor.
+                    pieces.AddRange(PlaceReal(stood.Piece, b.X, b.Y, z.Z, stood.Angle, 6, name!("house")));
+                    real.Used[stood.Piece.Id] = real.Used.GetValueOrDefault(stood.Piece.Id) + 1;
+                    real.BuildingFacesUsed += stood.Piece.Faces.Count;
+                    placed.Add((b.X, b.Y, Math.Max(stood.Piece.Radius, Math.Sqrt(b.HalfX * b.HalfX + b.HalfY * b.HalfY)) + 40));
+                    continue;
+                }
                 double floor = L.Areas[z.Area].Z;
-                pieces.AddRange(House(b.X, b.Y, b.HalfX, b.HalfY, b.Cos, b.Sin, floor, z.Z, rnd));
+                if (L.RealBuildings.ContainsKey(z.Id))
+                {
+                    // Its block was laid flat for one of the games' buildings, but the level has no faces left for it: a
+                    // made house's walls and roof on the flat block.
+                    real?.MadeOne("house", "no faces left");
+                    pieces.AddRange(MadeWalls(b.X, b.Y, b.HalfX - 24, b.HalfY - 24, b.Cos, b.Sin, z.Z, z.Z + Range(rnd, 160, 230)));
+                    pieces.AddRange(House(b.X, b.Y, b.HalfX - 24, b.HalfY - 24, b.Cos, b.Sin, z.Z, z.Z + 190, rnd));
+                }
+                else pieces.AddRange(House(b.X, b.Y, b.HalfX, b.HalfY, b.Cos, b.Sin, floor, z.Z, rnd));
                 placed.Add((b.X, b.Y, Math.Sqrt(b.HalfX * b.HalfX + b.HalfY * b.HalfY) + 40));
             }
             else if (z.Kind == "rampart" && z.Spine.Count >= 2)
@@ -36,6 +54,20 @@ internal static partial class SpyroStructures
                 for (double t = 0; t <= len; t += 120) placed.Add((p.X + u.X * t, p.Y + u.Y * t, z.HalfWidth + 30));
                 foreach (var e in new[] { p, q })
                 {
+                    // One of the games' towers at the wall's end where one is chosen and stands there (as wide as the wall,
+                    // or wider), else a round tower made here.
+                    var tower = real?.Towers.FirstOrDefault(t => t.Radius >= z.HalfWidth && t.Radius <= z.HalfWidth + 200 && t.Height >= z.Z - a.Z + 60)
+                        ?? real?.Towers.FirstOrDefault(t => t.Radius >= 0.7 * z.HalfWidth && t.Radius <= z.HalfWidth + 260 && t.Height >= z.Z - a.Z + 40);
+                    if (tower != null && real!.BuildingFacesUsed + tower.Faces.Count <= real.BuildingFaceBudget)
+                    {
+                        pieces.AddRange(PlaceReal(tower, e.X, e.Y, a.Z, Math.Atan2(u.Y, u.X), 30, name!("tower")));
+                        real.Used[tower.Id] = real.Used.GetValueOrDefault(tower.Id) + 1;
+                        real.BuildingFacesUsed += tower.Faces.Count;
+                        placed.Add((e.X, e.Y, Math.Max(tower.Radius, z.HalfWidth) + 30));
+                        towers++;
+                        continue;
+                    }
+                    real?.MadeOne("tower", real.Towers.Count == 0 ? "no building of the look" : tower == null ? "none the wall's size" : "no faces left");
                     pieces.AddRange(Tower(e.X, e.Y, a.Z - 30, z.Z + Range(rnd, 110, 170), z.HalfWidth + 30, style == LevelStyle.Castle ? 150 : 190));
                     placed.Add((e.X, e.Y, z.HalfWidth + 60));
                     towers++;
@@ -47,6 +79,25 @@ internal static partial class SpyroStructures
             pieces.AddRange(RimMerlons(L, ref merlons));
         if (merlons > 0) L.Count("battlement", merlons);
         return pieces;
+    }
+
+    /// <summary>A house's walls on a flat block (its four sides, from a little under the floor to <paramref name="top"/>),
+    /// for a house whose block was laid flat for one of the games' buildings that then found no faces left.</summary>
+    private static IEnumerable<TerrainPiece> MadeWalls(double x, double y, double hl, double hw, double cos, double sin, double floor, double top)
+    {
+        (double X, double Y) u = (cos, sin), v = (-sin, cos);
+        Vector3f Q(double a, double b, double z) => new((float)Math.Round(x + u.X * a + v.X * b), (float)Math.Round(y + u.Y * a + v.Y * b), (float)Math.Round(z));
+        // The footprint anticlockwise from above; each side [next top, this top, this foot, next foot].
+        var foot = new (double A, double B)[] { (-hl, -hw), (hl, -hw), (hl, hw), (-hl, hw) };
+        for (int k = 0; k < 4; k++)
+        {
+            var p = foot[k]; var q = foot[(k + 1) % 4];
+            double light = k switch { 0 => 0.62, 2 => 0.86, _ => 0.72 };
+            if (TerrainMesher.Clean([Q(q.A, q.B, top), Q(p.A, p.B, top), Q(p.A, p.B, floor - 8), Q(q.A, q.B, floor - 8)], SurfaceRole.Brick, [light, light, light * 0.8, light * 0.8], null, TerrainPlan.None, true) is { } side)
+                yield return side;
+        }
+        if (TerrainMesher.Clean([Q(-hl, -hw, top), Q(hl, -hw, top), Q(hl, hw, top), Q(-hl, hw, top)], SurfaceRole.Roof, [0.9, 0.9, 0.9, 0.9], null, TerrainPlan.None, false) is { } cap)
+            yield return cap;
     }
 
     /// <summary>A house's roof (two slopes and the gables under them, a little over the walls), a door in the middle

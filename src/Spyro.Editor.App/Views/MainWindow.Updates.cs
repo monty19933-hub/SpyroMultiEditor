@@ -201,7 +201,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        _statusText.Text = "Checking GitHub Releases for the next Spyro Editor beta...";
+        _statusText.Text = $"Checking GitHub Releases for the next {AppReleaseIdentity.Product.DisplayName} release...";
         EditorUpdateInfo? update;
         try
         {
@@ -223,7 +223,7 @@ public sealed partial class MainWindow
         }
         catch (Exception exception)
         {
-            EditorDiagnostics.RecordWarning("Could not check for a Spyro Editor update", exception.Message);
+            EditorDiagnostics.RecordWarning($"Could not check for a {AppReleaseIdentity.Product.DisplayName} update", exception.Message);
             await ShowUpdateResultDialogAsync(null, $"Could not check GitHub Releases: {exception.Message}");
             return;
         }

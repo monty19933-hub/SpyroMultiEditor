@@ -170,6 +170,7 @@ public sealed partial class MainWindow
         Try(() => { if (PortalRouteStore.Capture(root).Document.HasEdits) Add(new(ExportParts.Doorways, "the doorways you sent to other levels", ["portal", "Portal", "doorway"])); });
         Try(() => { if (CrashPlayerSettings.Load(root).Count > 0) Add(new(ExportParts.PlayAsCrash, "Play as Crash", ["Crash"])); });
         Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) Add(new(ExportParts.SpyroLook, "Spyro's look (Game tab)", ["Spyro's look", "Spyro 2's Spyro"])); });
+        Try(() => { if (Spyro.Editor.Core.Objectives.ObjectiveEndGoal.Load(root).Kind != Spyro.Editor.Core.Objectives.ObjectiveGoalKind.Everything) Add(new(ExportParts.EndGoal, "the Gnasty's Loot doorway (Game tab)", ["Gnasty's Loot doorway", "end goal"])); });
         return parts;
     }
 

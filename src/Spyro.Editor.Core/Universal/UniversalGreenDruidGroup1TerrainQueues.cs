@@ -19,9 +19,8 @@ internal sealed class UniversalGreenDruidGroup1TerrainQueues
  {
   Require(key=="alpineridge"&&Hash(data.Bytes)=="507c7b327bdfe9e4c230bef7d93da5d8c935a9a9f033ad99de22a5af8dfd0ddf"&&Hash(exe)=="a533d75cab8afaae6107ec35a02a9a5fe979a92c7c955f9cf1ee50f693a1b998","complete immutable original USA data and EXE");
   // Authenticate the exact recursive subdivision grammar used by the finite bound.
-  uint[] tri=[0x00103000,0x10304000,0x10204000,0x30405000,0x00201001,0x20504001,0x50003001];
-  uint[] quad=[0x00103000,0x10304000,0x10204000,0x20405000,0x30406000,0x40607000,0x40507000,0x50708000,0x00201001,0x20805001,0x80607001,0x60003001];
-  Require(tri.Select((v,n)=>U(exe,(int)(0x8006D5C8-UniversalExeBindings.ExeBase)+4*n)==v).All(v=>v)&&quad.Select((v,n)=>U(exe,(int)(0x8006D5E4-UniversalExeBindings.ExeBase)+4*n)==v).All(v=>v),"native four/eight-child recursive tables and span-exempt seams");
+  // The game's own triangle and quad subdivision tables (7 and 12 words, one after the other), known by length and hash only.
+  Require(new Spyro.Editor.Core.Exporting.RetailBytes(76,0xC9CE4AD9E3FF02E4UL).MatchesAt(exe,(int)(0x8006D5C8-UniversalExeBindings.ExeBase)),"native four/eight-child recursive tables and span-exempt seams");
   return new(exe);
  }
  internal void RequireNativeOwners(byte[] exe,bool entryPatched=false)

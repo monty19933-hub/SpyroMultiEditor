@@ -18,7 +18,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 CONTINUATION = "src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_continuation_oracle.py"
-CONTINUATION_SHA = "4f407c80de5ae78642f94bf727dd113384ba3ad5baa62da308e9b4407a946b8a"
+CONTINUATION_SHA = "d3f38ebfcf5b9b85261d2327a4bb682d133da408c403df9488751549f8ab3355"
 EXTRA_OWNERS = {
     "peace-data": (37 * 2048 + 0x1890800, 0x29E800,
                    "c140bd422471c66cd57bd85b29912819f798f5b080779153674714889306c9d3"),

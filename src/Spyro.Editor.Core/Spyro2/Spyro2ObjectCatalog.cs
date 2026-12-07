@@ -26,7 +26,7 @@ public static class Spyro2ObjectCatalog
     public static IReadOnlyList<Spyro2TravelClass> ForLevel(Spyro2Disc disc, Spyro2Level level)
     {
         var levels = Spyro2Levels.Read(disc).Select(l => Spyro2SourceLevel.From(l, Spyro2Levels.ReadEntry(disc, l), Spyro2Levels.ReadOverlay(disc, l))).ToList();
-        return [.. ForLevel(levels[level.Index], levels)];
+        return [.. ForLevel(levels[level.TemplateIndex], levels)];
     }
 
     internal static IEnumerable<Spyro2TravelClass> ForLevel(Spyro2SourceLevel a, IReadOnlyList<Spyro2SourceLevel> all)

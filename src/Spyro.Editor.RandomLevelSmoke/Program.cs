@@ -4,12 +4,27 @@ using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Universal;
 
-if (args.Length == 5 && args[0] == "--fingerprint")
+if (args.Length == 2 && args[0] == "--grounding-cases")
+{
+    // Objects always stand on the floor (GroundingCases; also in the default run).
+    int count = 0, failed = 0;
+    GroundingCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } });
+    Console.WriteLine(failed == 0 ? $"GROUNDING_CASES_OK checks={count}" : $"GROUNDING_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length is 5 or 6 or 7 && args[0] == "--fingerprint")
 {
     // A level's fingerprint in a process of its own (the gate compares it with the one made in the gate's process).
+    // A sixth argument names the look ("-": left to the seed); a seventh, a Spyro 2 level, makes it as the Spyro 2 tab's
+    // Random Level Here makes it for that level (not compiled for Spyro the Dragon).
     var catalog = LevelCatalog.Load(args[4]);
+    bool spyro2 = args.Length == 7;
     var r = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(new Spyro.Editor.Core.Generation.RandomLevelOptions
-    { Seed = long.Parse(args[1]), Style = Enum.Parse<Spyro.Editor.Core.Generation.LevelStyle>(args[2]), Size = Enum.Parse<Spyro.Editor.Core.Generation.LevelSize>(args[3]) }, catalog, source: RandomLevelCases.LookSource(), scenery: RandomLevelCases.Scenery());
+    {
+        Seed = long.Parse(args[1]), Style = Enum.Parse<Spyro.Editor.Core.Generation.LevelStyle>(args[2]), Size = Enum.Parse<Spyro.Editor.Core.Generation.LevelSize>(args[3]),
+        Theme = args.Length >= 6 && args[5] != "-" ? args[5] : null,
+        ForGame = spyro2 ? Spyro.Editor.Core.Generation.SceneryGame.Spyro2 : Spyro.Editor.Core.Generation.SceneryGame.SpyroTheDragon, HostLevel = spyro2 ? args[6] : null,
+    }, catalog, compile: !spyro2, source: RandomLevelCases.LookSource(), scenery: RandomLevelCases.Scenery());
     Console.WriteLine("FINGERPRINT " + r.Scene.Fingerprint());
     return 0;
 }
@@ -29,6 +44,8 @@ if (args.Length >= 6 && args[0] == "--dump")
         Houses = Environment.GetEnvironmentVariable("RANDOM_BUILT") == "1" ? true : null, Walls = Environment.GetEnvironmentVariable("RANDOM_BUILT") == "1" ? true : null,
         Rivers = Environment.GetEnvironmentVariable("RANDOM_BUILT") == "1" ? true : null,
         Liquid = Enum.TryParse<Spyro.Editor.Core.Generation.SurfaceRole>(Environment.GetEnvironmentVariable("RANDOM_LIQUID"), out var liquid) ? liquid : null,
+        // RANDOM_SWIM=1: lakes to swim in.
+        Swimming = Environment.GetEnvironmentVariable("RANDOM_SWIM") == "1",
     };
     // RANDOM_CUT=<name> (study only, with SPYRO_RANDOM_CUTS=1): of the cuts, only the one of that name can be chosen.
     if (Environment.GetEnvironmentVariable("RANDOM_CUT") is { Length: > 0 } onlyCut)
@@ -38,14 +55,27 @@ if (args.Length >= 6 && args[0] == "--dump")
     var watch = System.Diagnostics.Stopwatch.StartNew();
     var source = RandomLevelCases.LookSource();
     options = options with { SceneryFrom = RandomLevelCases.SceneryFromEnvironment() };
+    options = RandomLevelCases.TextureAndPathChoices(options);
     // RANDOM_DISC=<original disc>: texture slots for Spyro 2's pictures (the dump writes no pictures).
     Spyro.Editor.Core.Generation.PictureCarriers? dumpCarriers = Environment.GetEnvironmentVariable("RANDOM_DISC") is { Length: > 0 } dumpDisc
         ? new([.. Spyro.Editor.Core.Crash.CrashLevelPictures.Carriers(new UniversalSourceLibrary(dumpDisc, catalog), catalog, catalog.Levels.Select(l => l.Key), dumpDisc).Select(c => (c.Wad, c.Id))], Path.Combine(Path.GetTempPath(), "random-dump-pictures"))
         : null;
-    var r = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, dumpCarriers, compile: Environment.GetEnvironmentVariable("RANDOM_NO_COMPILE") != "1", source: source, scenery: RandomLevelCases.Scenery());
+    // RANDOM_LOOKS / RANDOM_YOTD_LOOKS / RANDOM_LOOK_CACHE and RANDOM_LOOK_GAMES: the other games' looks, as --export-random takes them.
+    options = options with { Looks = RandomLevelCases.LookGamesFromEnvironment() };
+    // NATURAL_RULE=off: the level as it was made before 2026-11-24 (TextureNature.RuleOff: hills in the walls' stonework).
+    Spyro.Editor.Core.Generation.TextureNature.RuleOff = Environment.GetEnvironmentVariable("NATURAL_RULE") == "off";
+    // LIQUID_RULE=off: as test build 21 made it (TextureNature.LiquidRuleOff: liquids whatever their look's measure gave them).
+    Spyro.Editor.Core.Generation.TextureNature.LiquidRuleOff = Environment.GetEnvironmentVariable("LIQUID_RULE") == "off";
+    var r = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, dumpCarriers, compile: Environment.GetEnvironmentVariable("RANDOM_NO_COMPILE") != "1", source: source, scenery: RandomLevelCases.Scenery(), looks: RandomLevelCases.Looks());
     Console.WriteLine($"{watch.ElapsedMilliseconds} ms: {r.Report.Summary}");
     Console.WriteLine("draw: " + r.Report.DrawPlan);
     foreach (var note in r.Report.Notes) Console.WriteLine("note: " + note);
+    Console.WriteLine($"scenery: real {string.Join(", ", r.Report.RealScenery.Select(x => $"{x.Key}={x.Value}"))}; made {string.Join(", ", r.Report.MadeScenery.Select(x => $"{x.Key}={x.Value}"))}; why {string.Join(", ", r.Report.MadeWhy.Select(x => $"{x.Key}={x.Value}"))}");
+    // RANDOM_DISC and RANDOM_VRAM=1: whether its textures fit the built level's texture memory (as the editor checks).
+    if (Environment.GetEnvironmentVariable("RANDOM_DISC") is { Length: > 0 } vramDisc && Environment.GetEnvironmentVariable("RANDOM_VRAM") == "1")
+        Console.WriteLine($"vram: {r.Materials.Count} textures: {await Spyro.Editor.Core.Generation.RandomLevelTextureCheck.CheckAsync(vramDisc, catalog, r.Materials, null) ?? "fit"}");
+    if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "lake")
+        Console.WriteLine("lake misses: " + string.Join(", ", Spyro.Editor.Core.Generation.SpyroPlanner.LakeMisses.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}")));
     if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "marsh")
         Console.WriteLine("marsh misses: " + string.Join(", ", Spyro.Editor.Core.Generation.SpyroPlanner.MarshMisses.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}")));
     var keyOf = catalog.Levels.GroupBy(l => l.SourceWadEntry).ToDictionary(g => g.Key, g => g.First().Key);
@@ -56,16 +86,24 @@ if (args.Length >= 6 && args[0] == "--dump")
         var (built, added, problems) = SceneDoorways.AddAll(r.Scene with { WorldLevelId = NewWorldDocument.Homeworld }, r.Doorways, destinations,
             Spyro.Editor.Core.Generation.LevelThemes.DoorwayShape(r.Report.Theme), r.DoorwayMaterial!);
         Console.WriteLine($"doorways: {string.Join(", ", built.Portals!.Select(d => $"{d.DestinationLevelId} {d.Shape} x{d.SizeScale:0.00}"))} {string.Join(" ", problems)}");
+        Console.WriteLine($"doorway frames: {string.Join("; ", r.Doorways.Select(d => d.Arch ?? "made"))}");
         r = r with { Scene = built };
     }
     // Doorway frames are added after the level's own faces: the play-floor marks cover the level's own.
     var faces = r.Scene.Surfaces.Select((s, index) => new
     {
         w = index < r.PlayFloor.Count && r.PlayFloor[index] ? 1 : 0,
+        r = index < r.Faces.Count ? r.Faces[index].Role.ToString() : "Doorway",
+        u = index < r.Faces.Count && r.Faces[index].Wall ? 1 : 0,
+        z = index < r.Faces.Count ? r.Faces[index].Zone : "doorway", g = index < r.Faces.Count ? r.Faces[index].Group : null,
         p = s.Vertices.Select(v => new[] { v.X, v.Y, v.Z }).ToArray(),
         c = (s.NearColors ?? []).Select(c => new[] { (int)c.R, c.G, c.B }).ToArray(),
         t = s.Material == null ? null : $"{keyOf.GetValueOrDefault(s.Material.SourceWadEntry, "?")}:{s.Material.TextureId}",
         k = s.Kind?.Type,
+        // (The look's texture the face shows, "yotd:charmedridge:54", and its liquid wanted and shown.)
+        x = index < r.FaceTextures.Count ? r.FaceTextures[index].Texture : null,
+        lw = index < r.FaceLiquids.Count ? r.FaceLiquids[index].Wanted?.ToString() : null,
+        ls = index < r.FaceLiquids.Count ? r.FaceLiquids[index].Shown?.ToString() : null,
     });
     // RANDOM_SCATTER=<treasure>: Random objects on it too (dragons, a thief, the way out, every kind of chest), for
     // study/objects2.py.
@@ -223,7 +261,7 @@ if (args.Length >= 2 && args[0] == "--variety")
     return failed == 0 ? 0 : 1;
 }
 // Gate (no disc): [repo root] [--maps <folder>] [--seeds N]
-if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--capture-probe" or "--prop-faces" or "--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts" or "--scenery-library" or "--scenery-sheet" or "--scenery-why" or "--scenery-why2" or "--scenery-cases" or "--spyro2-random" or "--scenery-still"))
+if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--capture-probe" or "--prop-faces" or "--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts" or "--scenery-library" or "--scenery-sheet" or "--scenery-why" or "--scenery-why2" or "--scenery-cases" or "--spyro2-random" or "--scenery-still" or "--spyro2-looks" or "--yotd-looks" or "--swim-cases" or "--scatter-scene" or "--kind-cases" or "--yotd-look-cases" or "--path-cases" or "--insomniac-s2-real" or "--insomniac-s2-ours" or "--insomniac-placer" or "--insomniac-cases" or "--branch-cases" or "--supercharge-cases" or "--arch-fits" or "--repin" or "--coherence-real" or "--coherence" or "--route-study" or "--texture-path-cases" or "--look-roles" or "--three-shares" or "--natural-rate" or "--yotd-layout-stats" or "--three-cases" or "--replay-looks" or "--cross-game-cases" or "--liquid-rate" or "--liquid-cases" or "--true-cases" or "--feel-cases" or "--texture-study" or "--role-rate" or "--role-cases"))
 {
     string repo = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : Directory.GetCurrentDirectory();
     string? maps = args.SkipWhile(a => a != "--maps").Skip(1).FirstOrDefault();
@@ -231,8 +269,225 @@ if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--capture-probe" or
     string? only = args.SkipWhile(a => a != "--style").Skip(1).FirstOrDefault();
     return await RandomLevelCases.Run(repo, maps, seeds, only);
 }
+if (args.Length == 2 && args[0] == "--look-roles") return ThreeGamesLab.LookRoles(args[1]);
+if (args.Length == 2 && args[0] == "--texture-study") return TextureRoleLab.Study(args[1]);
+if (args.Length == 2 && args[0] == "--role-cases")
+{
+    int count = 0, failed = 0;
+    string temp = Path.Combine(Path.GetTempPath(), "spyro-texture-roles-" + Guid.NewGuid().ToString("N"));
+    try { TextureRoleCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) failed++; Console.WriteLine((ok ? "ok   " : "FAIL ") + what); }, temp); }
+    finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    Console.WriteLine(failed == 0 ? $"ROLE_CASES_OK checks={count}" : $"ROLE_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length >= 5 && args[0] == "--role-rate") return TextureRoleLab.Rate(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : null);
+if (args.Length == 3 && args[0] == "--three-shares") return ThreeGamesLab.Shares(args[1], int.Parse(args[2]));
+if (args.Length >= 5 && args[0] == "--liquid-rate") return LiquidLab.Rate(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : null);
+if (args.Length >= 5 && args[0] == "--natural-rate") return ThreeGamesLab.NaturalRate(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : null);
+if (args.Length == 2 && args[0] == "--feel-cases")
+{
+    // --feel-cases <repo>: only the checks of the gaps to the games' own closed on 2026-11-30 (LevelFeelCases).
+    int count = 0, failed = 0;
+    LevelFeelCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } else Console.WriteLine("ok   " + what); });
+    Console.WriteLine(failed == 0 ? $"LEVEL_FEEL_CASES_OK checks={count}" : $"LEVEL_FEEL_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--true-cases")
+{
+    // --true-cases <repo>: only the checks of random levels read as the games' own (TrueSpyroCases, 2026-11-28).
+    int count = 0, failed = 0;
+    TrueSpyroCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } else Console.WriteLine("ok   " + what); });
+    Console.WriteLine(failed == 0 ? $"TRUE_SPYRO_CASES_OK checks={count}" : $"TRUE_SPYRO_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--liquid-cases")
+{
+    // --liquid-cases <repo>: only the liquids' checks the gate runs (LiquidCases).
+    int count = 0, failed = 0;
+    string temp = Path.Combine(Path.GetTempPath(), "spyro-liquids-" + Guid.NewGuid().ToString("N"));
+    try { LiquidCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } else Console.WriteLine("ok   " + what); }, temp); }
+    finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    Console.WriteLine(failed == 0 ? $"LIQUID_CASES_OK checks={count}" : $"LIQUID_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--three-cases")
+{
+    // --three-cases <repo>: only the three games' choices' and natural hills' checks the gate runs (ThreeGamesCases).
+    int count = 0, failed = 0;
+    ThreeGamesCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } else Console.WriteLine("ok   " + what); });
+    Console.WriteLine(failed == 0 ? $"THREE_GAMES_CASES_OK checks={count}" : $"THREE_GAMES_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--cross-game-cases")
+{
+    // --cross-game-cases <repo>: only the other games' looks' checks the gate runs, pins included (CrossGameCases).
+    int count = 0, failed = 0;
+    CrossGameCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } }, pinned: true);
+    Console.WriteLine(failed == 0 ? $"CROSS_GAME_CASES_OK checks={count}" : $"CROSS_GAME_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length >= 2 && args[0] == "--replay-looks") return ThreeGamesLab.Replay(args[1..]);
+if (args.Length == 2 && args[0] == "--yotd-layout-stats") return ThreeGamesLab.YotdLayoutStats(args[1]);
+if (args.Length == 6 && args[0] == "--route-study")
+    return RouteLab.Run(args[1], args[2], args[3], args[4], args[5]);
+if (args.Length == 4 && args[0] == "--coherence-real")
+    return CoherenceLab.Real(args[1], args[2], args[3]);
+if (args.Length >= 7 && args[0] == "--coherence")
+    return CoherenceLab.Ours(args[1], args[2], args[3], args[4], long.Parse(args[5]), int.Parse(args[6]), args.Length > 7 ? args[7] : null);
+if (args.Length >= 3 && args[0] == "--insomniac-placer")
+    return InsomniacLab.Placer(args[1], args.Skip(2));
+if (args.Length == 3 && args[0] == "--insomniac-s2-real")
+    return InsomniacLab.Real(args[1], args[2]);
+if (args.Length >= 9 && args[0] == "--insomniac-s2-ours")
+    return InsomniacLab.Ours(args[1], args[2], args[3], args[4], args[5], long.Parse(args[6]), args[7], args[8], args.Length > 9 ? args[9] : "Medium");
+if (args.Length == 3 && args[0] == "--scatter-scene")
+{
+    // --scatter-scene <scene.json> <treasure>: Random objects' plan for a saved level (where its gems go), for study.
+    var scene = SceneDocument.Read(args[1]);
+    var plan = RandomLevelCases.Scatter(scene, 101, int.Parse(args[2]), Spyro.Editor.Core.Generation.LevelDifficulty.Medium);
+    Console.WriteLine($"design underwater {scene.Design?.Count(d => d.Kind == "underwater") ?? 0}, swimming {scene.Swimming}; {plan.Gems.Count} gems: {string.Join(" ", plan.Gems.Take(8).Select(g => $"{g.Value}@{g.Position.X:0},{g.Position.Y:0},{g.Position.Z:0}"))}");
+    foreach (var n in plan.Notes) Console.WriteLine("note: " + n);
+    return 0;
+}
+if (args.Length == 2 && args[0] == "--yotd-look-cases")
+{
+    // --yotd-look-cases <repo>: only Year of the Dragon's looks' checks the gate runs (YotdLookCases).
+    int count = 0, failed = 0;
+    YotdLookCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } else Console.WriteLine("ok   " + what); });
+    Console.WriteLine($"yotd look cases: {count - failed} of {count} passed");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--kind-cases")
+{
+    // --kind-cases <repo>: only the Spyro 2 kinds' checks the gate runs (KindCases).
+    int count = 0, failed = 0;
+    KindCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } });
+    Console.WriteLine($"kind cases: {count - failed} of {count} passed");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--repin") return BranchCases.Repin(LevelCatalog.Load(args[1]));
+if (args.Length == 2 && args[0] == "--arch-fits")
+{
+    // --arch-fits <scenery library folder>: every reviewed arch, and the doorway opening it holds (RealArches).
+    var library = Spyro.Editor.Core.Generation.SceneryLibrary.Load(args[1]) ?? throw new InvalidDataException("No scenery library there.");
+    foreach (var piece in library.Pieces.Where(p => p.Kind == Spyro.Editor.Core.Generation.SceneryKind.Arch && p.Reviewed).OrderBy(p => p.Id, StringComparer.Ordinal))
+    {
+        var fit = Spyro.Editor.Core.Generation.RealArches.Measure(piece);
+        Console.WriteLine($"{piece.Id} {piece.LevelName} ({Spyro.Editor.Core.Generation.SceneryLibrary.GameName(piece.Game)}) {piece.Faces.Count} faces r {piece.Radius:0} h {piece.Height:0}: " +
+            (fit == null ? "no doorway" : $"{fit.Shape.Id} x{fit.Scale:0.00} ({fit.Shape.Width * fit.Scale:0} wide, {fit.Shape.Height * fit.Scale:0} high), way through {fit.Axis * 180 / Math.PI:0} deg"));
+    }
+    return 0;
+}
+if (args.Length == 2 && args[0] == "--supercharge-cases")
+{
+    // --supercharge-cases <repo>: only the supercharge tracks' and metal chests' checks (SuperchargeCases).
+    int count = 0, failed = 0;
+    SuperchargeCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } });
+    Console.WriteLine(failed == 0 ? $"SUPERCHARGE_CASES_OK checks={count}" : $"SUPERCHARGE_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--branch-cases")
+{
+    // --branch-cases <repo>: only the side branches' and arches' checks (BranchCases).
+    int count = 0, failed = 0;
+    string temp = Path.Combine(Path.GetTempPath(), "spyro-branches-" + Guid.NewGuid().ToString("N"));
+    try { BranchCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } }, temp); }
+    finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    Console.WriteLine(failed == 0 ? $"BRANCH_CASES_OK checks={count}" : $"BRANCH_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--texture-path-cases")
+{
+    // --texture-path-cases <repo>: only the matching textures' and paths' checks (TexturePathCases).
+    int count = 0, failed = 0;
+    string temp = Path.Combine(Path.GetTempPath(), "spyro-textures-paths-" + Guid.NewGuid().ToString("N"));
+    try { TexturePathCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } }, temp); }
+    finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    Console.WriteLine(failed == 0 ? $"TEXTURE_PATH_CASES_OK checks={count}" : $"TEXTURE_PATH_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--insomniac-cases")
+{
+    // --insomniac-cases <repo>: only the checks against Insomniac's own levels the gate runs (InsomniacCases).
+    int count = 0, failed = 0;
+    InsomniacCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } });
+    Console.WriteLine($"insomniac cases: {count - failed} of {count} passed");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--path-cases")
+{
+    // --path-cases <repo>: only the paths' checks the gate runs (PathCases).
+    int count = 0, failed = 0;
+    PathCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } });
+    Console.WriteLine($"path cases: {count - failed} of {count} passed");
+    return failed == 0 ? 0 : 1;
+}
+if (args.Length == 2 && args[0] == "--swim-cases")
+{
+    // --swim-cases <repo>: only the swimming checks the gate runs (SwimCases).
+    int count = 0, failed = 0;
+    SwimCases.Run(LevelCatalog.Load(args[1]), (ok, what) => { count++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } });
+    Console.WriteLine($"swim cases: {count - failed} of {count} passed");
+    return failed == 0 ? 0 : 1;
+}
 if (args.Length >= 6 && args[0] == "--scenery-library")
-    return SceneryLab.Library(args[1], args[2] == "-" ? null : args[2], args[3] == "-" ? null : args[3], args[4], args[5]);
+    return SceneryLab.Library(args[1], args[2] == "-" ? null : args[2], args[3] == "-" ? null : args[3], args[4], args[5], args.Length > 6 && args[6] != "-" ? args[6] : null);
+if (args.Length >= 3 && args[0] == "--spyro2-looks")
+{
+    // (ROLE_RULE=off: the looks measured as before 2026-11-29, each job the biggest texture whatever it is.)
+    Spyro.Editor.Core.Generation.TextureRoles.RuleOff = Environment.GetEnvironmentVariable("ROLE_RULE") == "off";
+    // --spyro2-looks <spyro2 disc> <out folder>: Spyro 2's levels' looks measured from the disc (pictures, skies, the table),
+    // as the editor keeps them in a project's editor-cache, and what each texture is used for.
+    var disc = new Spyro.Editor.Core.Spyro2.Spyro2Disc(args[1]);
+    var made = Spyro.Editor.Core.Generation.Spyro2Looks.Build(disc, args[2], new Progress<string>(Console.WriteLine));
+    made.Save(args[2]);
+    var themes = Spyro.Editor.Core.Generation.RandomLevelLooks.From(Spyro.Editor.Core.Generation.Spyro2Looks.Load(args[2]));
+    foreach (var level in made.Levels)
+    {
+        var theme = themes.Find(Spyro.Editor.Core.Generation.RandomLevelLooks.KeyFor(level.Name))!;
+        Console.WriteLine($"{level.Name} (entry {level.Entry}): liquid {level.Liquid}, sky {level.SkyBackground} top {level.SkyTop} horizon {level.SkyHorizon}, partner {theme.Partner}, " +
+            $"sky block {(theme.Sky?.Length ?? 0):N0} bytes");
+        foreach (var (role, id) in level.Roles.OrderBy(r => r.Key))
+        {
+            var t = level.Texture(id)!;
+            Console.WriteLine($"    {role,-10} texture {id,3}: average {t.Average.R},{t.Average.G},{t.Average.B} floor {t.Floor} wall {t.Wall} ceiling {t.Ceiling} water {t.Water} hot {t.Hot} sink {t.Sink}{(t.SeeThrough ? " see-through" : "")}; instead {theme.Textures[role].Instead?.Level}:{theme.Textures[role].Instead?.Id}");
+        }
+    }
+    Console.WriteLine($"SPYRO2_LOOKS {made.Levels.Count} levels");
+    return 0;
+}
+if (args.Length >= 3 && args[0] == "--yotd-looks")
+{
+    Spyro.Editor.Core.Generation.TextureRoles.RuleOff = Environment.GetEnvironmentVariable("ROLE_RULE") == "off";
+    // --yotd-looks <yotd disc> <out folder>: Year of the Dragon's levels' looks measured from the disc (pictures, skies, the
+    // table), as the editor keeps them in a project's editor-cache, and what each texture is used for.
+    var disc = new Spyro.Editor.Core.Music.YearOfTheDragonDisc(args[1]);
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    var made = Spyro.Editor.Core.Generation.YearOfTheDragonLooks.Build(disc, args[2], new Progress<string>(Console.WriteLine));
+    made.Save(args[2]);
+    Console.WriteLine($"measured in {watch.Elapsed.TotalSeconds:0.0} s");
+    var themes = Spyro.Editor.Core.Generation.RandomLevelLooks.From(null, Spyro.Editor.Core.Generation.YearOfTheDragonLooks.Load(args[2]));
+    foreach (var level in made.Levels)
+    {
+        var theme = themes.Find(Spyro.Editor.Core.Generation.RandomLevelLooks.YotdKeyFor(level.Name))!;
+        Console.WriteLine($"{level.Name} (entry {level.Entry}): key {theme.Key}, liquid {level.Liquid}, sky {level.SkyBackground} top {level.SkyTop} horizon {level.SkyHorizon}, partner {theme.Partner}, " +
+            $"sky block {(theme.Sky?.Length ?? 0):N0} bytes, own sky {(theme.NativeSky != null ? new FileInfo(theme.NativeSky).Length : 0):N0} bytes");
+        if (theme.NativeSky != null)
+        {
+            // The level's own sky as a 360° picture (for the evidence sheets).
+            var image = Spyro.Editor.Core.Spyro2.Spyro2Sky.Render(Spyro.Editor.Core.Spyro2.Spyro2Sky.Decode(File.ReadAllBytes(theme.NativeSky)), 512);
+            Directory.CreateDirectory(Path.Combine(args[2], "panoramas"));
+            Spyro.Editor.Core.Editing.TerrainTexturePngWriter.WriteRgbaAsync(Path.Combine(args[2], "panoramas", $"s3-{level.Index:00}.png"), image.Width, image.Height, image.Pixels).GetAwaiter().GetResult();
+        }
+        foreach (var (role, id) in level.Roles.OrderBy(r => r.Key))
+        {
+            var t = level.Texture(id)!;
+            Console.WriteLine($"    {role,-10} texture {id,3}: average {t.Average.R},{t.Average.G},{t.Average.B} floor {t.Floor} wall {t.Wall} ceiling {t.Ceiling} water {t.Water} hot {t.Hot} sink {t.Sink}{(t.SeeThrough ? " see-through" : "")}; instead {theme.Textures[role].Instead?.Level}:{theme.Textures[role].Instead?.Id}");
+        }
+    }
+    Console.WriteLine($"YOTD_LOOKS {made.Levels.Count} levels");
+    return 0;
+}
 if (args.Length >= 9 && args[0] == "--spyro2-random")
     return SceneryOnSpyro2.Run(args[1], args[2], args[3], args[4], long.Parse(args[5]), args[6], args[7], args[8], args.Length > 9 ? args[9] : null);
 if (args.Length >= 4 && args[0] == "--scenery-still")
@@ -316,14 +571,24 @@ if (args.Length >= 7 && args[0] == "--export-random")
         Rivers = Environment.GetEnvironmentVariable("RANDOM_BUILT") == "1" ? true : null,
         Liquid = Enum.TryParse<Spyro.Editor.Core.Generation.SurfaceRole>(Environment.GetEnvironmentVariable("RANDOM_LIQUID"), out var wet) ? wet : null,
         Textures = args.Length > 8 && args[8] == "pictures" ? Spyro.Editor.Core.Generation.LevelTextureMode.GeneratedPictures : Spyro.Editor.Core.Generation.LevelTextureMode.GameTextures,
+        // RANDOM_DIFFICULTY and RANDOM_SWIM (1: lakes to swim in, 0: none) as --dump takes them, so a level dumped for study
+        // and the one built to play are the same level.
+        Difficulty = Enum.TryParse<Spyro.Editor.Core.Generation.LevelDifficulty>(Environment.GetEnvironmentVariable("RANDOM_DIFFICULTY"), out var hard) ? hard : Spyro.Editor.Core.Generation.LevelDifficulty.Medium,
+        Swimming = Environment.GetEnvironmentVariable("RANDOM_SWIM") switch { "1" => true, "0" => false, _ => null },
     };
     string output = Path.GetFullPath(args[6]);
     Spyro.Editor.Core.Generation.PictureCarriers? carriers = null;
     // RANDOM_SCENERY / RANDOM_LOOK_CACHE: the games' own trees and rocks (Spyro 2's need texture slots for their pictures).
     var scenery = RandomLevelCases.Scenery();
     options = options with { SceneryFrom = RandomLevelCases.SceneryFromEnvironment() };
-    bool spyro2Scenery = scenery != null && options.SceneryFrom != Spyro.Editor.Core.Generation.SceneryFrom.ThisGame && scenery.Of(Spyro.Editor.Core.Generation.SceneryGame.Spyro2).Any();
-    if (options.Textures == Spyro.Editor.Core.Generation.LevelTextureMode.GeneratedPictures || spyro2Scenery)
+    options = RandomLevelCases.TextureAndPathChoices(options);
+    bool spyro2Scenery = scenery != null && options.SceneryFrom != Spyro.Editor.Core.Generation.SceneryFrom.ThisGame && scenery.Pieces.Any(p => p.Game != Spyro.Editor.Core.Generation.SceneryGame.SpyroTheDragon);
+    // RANDOM_LOOKS / RANDOM_LOOK_GAMES: Spyro 2's looks (a look "spyro2:<level>" or "mix:<a>+<b>" as the theme argument);
+    // their pictures ride in carrier slots.
+    var looks = RandomLevelCases.Looks();
+    options = options with { Looks = RandomLevelCases.LookGamesFromEnvironment() };
+    bool spyro2Look = (looks is { Spyro2.Count: > 0 } || looks is { Yotd.Count: > 0 }) && (options.Looks is not (null or Spyro.Editor.Core.Generation.LookGames.SpyroTheDragon) || Spyro.Editor.Core.Generation.RandomLevelLooks.IsCrossKey(options.Theme));
+    if (options.Textures == Spyro.Editor.Core.Generation.LevelTextureMode.GeneratedPictures || spyro2Scenery || spyro2Look)
     {
         var lib = new UniversalSourceLibrary(args[4], catalog);
         var slots = Spyro.Editor.Core.Crash.CrashLevelPictures.Carriers(lib, catalog, catalog.Levels.Select(l => l.Key), args[4]);
@@ -331,7 +596,9 @@ if (args.Length >= 7 && args[0] == "--export-random")
         Directory.CreateDirectory(carriers.Folder);
     }
     var source = RandomLevelCases.LookSource();
-    var result = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, carriers, source: source, scenery: scenery);
+    // (ROLE_RULE=off: as levels were made before the texture role rule, TextureRoles.RuleOff.)
+    Spyro.Editor.Core.Generation.TextureRoles.RuleOff = Environment.GetEnvironmentVariable("ROLE_RULE") == "off";
+    var result = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, carriers, source: source, scenery: scenery, looks: looks);
     // Fewer textures while they do not fit the built level's texture memory (as the editor's Random Level does).
     for (int budget = result.Materials.Count; ; )
     {
@@ -341,13 +608,25 @@ if (args.Length >= 7 && args[0] == "--export-random")
         if (problem == null) break;
         budget = Math.Min(budget, result.Materials.Count) - 3;
         if (budget < 5) throw new InvalidDataException(problem);
-        result = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, carriers, budget, source: source, scenery: scenery);
+        Spyro.Editor.Core.Generation.TextureRoles.RuleOff = Environment.GetEnvironmentVariable("ROLE_RULE") == "off";
+        result = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, carriers, budget, source: source, scenery: scenery, looks: looks);
     }
     foreach (var note in result.Report.Notes) Console.WriteLine("note: " + note);
     Console.WriteLine(result.Report.Summary);
     await result.Scene.SaveAsync(Path.ChangeExtension(output, ".scene.json"));
     await File.WriteAllTextAsync(Path.ChangeExtension(output, ".report.json"), System.Text.Json.JsonSerializer.Serialize(result.Report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     await TerrainTexturePngWriter.WriteRgbaAsync(Path.ChangeExtension(output, ".map.png"), result.MapWidth, result.MapHeight, result.Map);
+    // RANDOM_PLACE=<level key>: in that Spyro the Dragon level's place (New Game starts there), as Random Level in the
+    // editor puts it; a level with lakes to swim in needs one (the new level slot cannot swim).
+    if (Environment.GetEnvironmentVariable("RANDOM_PLACE") is { Length: > 0 } place)
+    {
+        var target = catalog.FindByKey(place) ?? throw new ArgumentException("Unknown level " + place);
+        int prefix = new UniversalLevelData(UniversalDiscImage.Read(args[4]).EntryBytes(target.SourceWadEntry)).Scene().RowCount;
+        var placed = result.Scene with { TargetBinding = new(target.Key, target.LevelId, target.SourceWadEntry, target.SourceWadEntry - 1, UniversalSourceLibrary.OriginalUsaSha256, prefix) };
+        await placed.SaveAsync(Path.ChangeExtension(output, ".scene.json"));
+        await Export(placed, args[4], catalog, output, target.LevelId);
+        return 0;
+    }
     await Export(result.Scene, args[4], catalog, output);
     return 0;
 }
@@ -719,7 +998,7 @@ if (args.Length >= 3 && args[0] == "--chest-facts")
 Console.Error.WriteLine("usage: --calibration <disc> <repo> <out.bin> | --export <scene.json> <disc> <repo> <out.bin>");
 return 2;
 
-static async Task Export(SceneDocument scene, string disc, LevelCatalog catalog, string output)
+static async Task Export(SceneDocument scene, string disc, LevelCatalog catalog, string output, int start = 65)
 {
     var materials = scene.Surfaces.Select(s => s.Material).OfType<AuthoredMaterial>().Distinct().ToList();
     byte[] bundle = NativeAuthoredMesh.Compile(scene, materials);
@@ -728,6 +1007,6 @@ static async Task Export(SceneDocument scene, string disc, LevelCatalog catalog,
     string work = Path.Combine(Path.GetDirectoryName(output)!, "export-work");
     Directory.CreateDirectory(work);
     var donors = new UniversalSourceLibrary(disc, catalog);
-    string hash = await NativeAuthoredProjectExporter.ExportAsync(donors, catalog, [new(scene, [])], null, output, work, 65);
+    string hash = await NativeAuthoredProjectExporter.ExportAsync(donors, catalog, [new(scene, [])], null, output, work, start);
     Console.WriteLine($"exported {output} sha256 {hash}");
 }

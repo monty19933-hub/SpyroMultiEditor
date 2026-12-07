@@ -63,6 +63,10 @@ public static class UniversalExeBindings
     {
         if (binding.LuiAddress == 0 || binding.AddiuAddress == 0)
             throw new InvalidDataException("A compact per-level callback requires its source-owned fresh initializer rebinding operation.");
+        // Start-ups of levels made anew in short places share one copy's last setters: never one level's to change.
+        if (Spyro.Editor.Core.Exporting.NativeClearedRetailBinding.InSharedTail(exe, binding.LuiAddress) ||
+            Spyro.Editor.Core.Exporting.NativeClearedRetailBinding.InSharedTail(exe, binding.AddiuAddress))
+            throw new InvalidDataException($"EXE binding for 0x{binding.Global:X8} is shared by the start-ups of levels made anew; it cannot change for one level.");
         int o1 = (int)(binding.LuiAddress - ExeBase), o2 = (int)(binding.AddiuAddress - ExeBase);
         uint w1 = BinaryPrimitives.ReadUInt32LittleEndian(exe.AsSpan(o1));
         uint w2 = BinaryPrimitives.ReadUInt32LittleEndian(exe.AsSpan(o2));
@@ -111,6 +115,17 @@ public sealed class UniversalOverlay
     public uint End => Base + (uint)_bytes.Length;
     public ReadOnlySpan<byte> Bytes => _bytes;
     public bool Contains(uint a) => a >= Base && a < End;
+
+    /// <summary>The words from <paramref name="start"/>, which must be the level's own <paramref name="code"/> (the editor
+    /// knows the game's code by length and hash only, and checks it here).</summary>
+    internal uint[] Expect(uint start, Spyro.Editor.Core.Exporting.RetailBytes code)
+    {
+        if (!Contains(start) || !code.MatchesAt(_bytes, checked((int)(start - Base))))
+            throw new InvalidDataException($"The level's own code at 0x{start:X8} is not the one the editor knows.");
+        var words = new uint[code.Length / 4];
+        for (int i = 0; i < words.Length; i++) words[i] = BinaryPrimitives.ReadUInt32LittleEndian(_bytes.AsSpan(checked((int)(start - Base) + i * 4)));
+        return words;
+    }
 
     public uint Word(uint a)
     {

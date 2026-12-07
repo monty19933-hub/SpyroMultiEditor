@@ -4,10 +4,10 @@ namespace Spyro.Editor.Core.Product;
 
 /// <summary>
 /// Which app this build is. One codebase makes two apps: <b>Spyro Editor</b> (the stable Spyro the Dragon editor, the
-/// default) and <b>Spyro Multi-Editor</b> (the multi-game beta, built with <c>-p:SpyroProduct=MultiEditor</c>).
+/// default) and <b>Spyro Multi-Editor</b> (the three-game editor, built with <c>-p:SpyroProduct=MultiEditor</c>).
 /// Everything that names the app, where it keeps its settings, logs and projects, its Mac bundle and Windows launcher,
 /// and the GitHub repository its updater reads comes from here, so the two install side by side and never share state
-/// (and the beta can never change a project into something Spyro Editor cannot read).
+/// (and the Multi-Editor can never change a project into something Spyro Editor cannot read).
 /// <para>The build writes the choice into Spyro.Editor.Core and Spyro.Editor.App as
 /// <c>[AssemblyMetadata("SpyroEditorProduct", "SpyroEditor" | "MultiEditor")]</c> (Directory.Build.props). An assembly
 /// without that attribute (every build before the switch existed) is Spyro Editor.</para>
@@ -37,7 +37,8 @@ public sealed class ProductIdentity
     public static readonly ProductIdentity MultiEditor = new(
         id: "MultiEditor",
         displayName: "Spyro Multi-Editor",
-        isBeta: true,
+        // A beta from 0.1; out of beta from 1.0.
+        isBeta: false,
         folderName: "Spyro Multi-Editor",
         unixFolderName: "spyro-multi-editor",
         packagePrefix: "SpyroMultiEditor",
@@ -114,7 +115,7 @@ public sealed class ProductIdentity
     /// <summary>" (beta)" for a beta app, nothing otherwise.</summary>
     public string TitleSuffix => IsBeta ? " (beta)" : "";
 
-    /// <summary>The window title for a release, e.g. "Spyro Multi-Editor 0.1 (beta)".</summary>
+    /// <summary>The window title for a release, e.g. "Spyro Multi-Editor 1.0" (a beta app's ends " (beta)").</summary>
     public string WindowTitle(string releaseDisplayName) =>
         (string.IsNullOrWhiteSpace(releaseDisplayName) ? DisplayName : releaseDisplayName.Trim()) + TitleSuffix;
 

@@ -35,9 +35,7 @@ var inactive=src.Data.CaptureRow("magiccrafters",11);Refuse(()=>UniversalMagicPa
 
 
 {
-    using var resource=typeof(UniversalMobyComposer).Assembly.GetManifestResourceStream("Spyro.Editor.Core.Universal.MagicPairAssemblyOwner.json")!;
-    var fixtures=JsonSerializer.Deserialize<PartFixture[]>(resource)!;
-    List<UniversalAsmPart> Parts()=>fixtures.Select(f=>{var p=new UniversalAsmPart{LenientTables=f.LenientTables};p.Items.AddRange(f.Items);foreach(var t in f.Tables)p.Tables.Add(t.Key,t.Value);return p;}).ToList();
+    List<UniversalAsmPart> Parts()=>UniversalAsmSchema.MagicPairOwner(src.Overlay).ToList();
     var originalParts=Parts();cert.RequireCompiled(code,proof.Base,originalParts);checks++;
     foreach(int part in Enumerable.Range(0,originalParts.Count))
     {

@@ -70,7 +70,8 @@ public static class Spyro2ToSpyro1Model
 
     /// <param name="pick">For each of the donor's animations, the shape's animation it plays (frames resampled to the
     /// donor's count, so the donor's code sees the frame numbers it expects).</param>
-    /// <param name="size">Scale on the Spyro 2 model (1 = its own size: both games use the same world units).</param>
+    /// <param name="size">Scale on the shape's coordinates into Spyro the Dragon's world units (an animated Spyro 2 model's
+    /// are world units already: 1; a static one's are half world units: <see cref="Spyro2IntoSpyro1.Spyro2DrawScale"/>).</param>
     /// <param name="litColour">The colour of faces the game lights from their normal (a gem's value colour).</param>
     /// <param name="maxFrames">The most frames of a Spyro 2 animation kept (evenly spaced, each shown for its share of the
     /// donor's frames): the game's level memory is small.</param>
@@ -78,9 +79,10 @@ public static class Spyro2ToSpyro1Model
     /// on the ground.</param>
     /// <param name="donorCollision">Keep the donor's own collision block (a creature's hit and contact shapes) instead of
     /// one capsule round the model (a container: Spyro stands on its top and breaks it where it is drawn).</param>
+    /// <param name="hidesParts">Donor animations whose shape animation hides a part on purpose (<see cref="CrashSpyroModel.Animation.HidesParts"/>).</param>
     public static CrashSpyroModel.Result Build(Spyro2Shape shape, Donor donor, IReadOnlyList<int> pick, Spyro2PictureSheet sheet,
         double size = 1, (byte R, byte G, byte B)? litColour = null, bool collision = true, bool donorCollision = false, int maxFrames = 255,
-        bool keepOrigin = false)
+        bool keepOrigin = false, IReadOnlyList<int>? hidesParts = null, bool packStaticQuads = false)
     {
         if (pick.Count != donor.FrameCounts.Count || pick.Any(i => i < 0 || i >= shape.Animations.Count))
             throw new ArgumentException("One shape animation per donor animation.");
@@ -125,13 +127,13 @@ public static class Spyro2ToSpyro1Model
                 triangles.Add(new([.. k.Select(i => face.Vertices[i])], [.. k.Select(i => colours[i])], face.TwoSided, field, average));
             }
         }
-        var meta = pick.Select((s, a) => new CrashSpyroModel.Animation($"{shape.Name} {s}", donor.Speeds[a] <= 32)).ToArray();
+        var meta = pick.Select((s, a) => new CrashSpyroModel.Animation($"{shape.Name} {s}", donor.Speeds[a] <= 32, HidesParts: hidesParts?.Contains(a) == true)).ToArray();
         bool own = donorCollision && donor.Collision != null;
         CrashSpyroModel.Result result;
         // Within +-512 stored units like the Year of the Dragon creatures; a taller model (a lamp post) within the +-1000
         // the game's own models and the Crash enemies keep (its animation's depth range is widened to hold it).
-        try { result = CrashSpyroModel.Package(shape.Name, meta, world, triangles, collision && !own, [.. donor.SoundSlots], sheet.Vram, StoredLimit, shareFrames: true); }
-        catch (InvalidDataException) { result = CrashSpyroModel.Package(shape.Name, meta, world, triangles, collision && !own, [.. donor.SoundSlots], sheet.Vram, LargeStoredLimit, shareFrames: true); }
+        try { result = CrashSpyroModel.Package(shape.Name, meta, world, triangles, collision && !own, [.. donor.SoundSlots], sheet.Vram, StoredLimit, shareFrames: true, packStaticQuads: packStaticQuads); }
+        catch (InvalidDataException) { result = CrashSpyroModel.Package(shape.Name, meta, world, triangles, collision && !own, [.. donor.SoundSlots], sheet.Vram, LargeStoredLimit, shareFrames: true, packStaticQuads: packStaticQuads); }
         byte[] p = result.Package;
         if (own)
         {
@@ -149,6 +151,32 @@ public static class Spyro2ToSpyro1Model
 
     private static byte Clamp(double v) => (byte)Math.Clamp(Math.Round(v), 0, 255);
 
+    /// <summary>Spyro the Dragon's own gem as the game draws it (height, width; world units), used when the donor's gem
+    /// model can't be read: its five shared gem models (0x53-0x57) are the one shape, 128 high and 182 across.</summary>
+    public static readonly (int H, int W) Spyro1GemSize = (128, 182);
+
+    /// <summary>The size a gem of another game is drawn at in Spyro the Dragon: the host's own gem's (the owner, 2026-11-24:
+    /// "resized to match", so every gem of a level looks alike). <paramref name="part"/>: the other game's gem cut (stored
+    /// half world units, as Spyro 2 and Year of the Dragon keep and draw them at twice); <paramref name="donorPackage"/>: the
+    /// Spyro the Dragon gem whose row it takes (its shared still model). Returns the <see cref="ShineGem"/> size (world
+    /// units per stored unit) at which the cut is as big as that gem: the same mean of height and width.</summary>
+    public static double HostGemSize(Spyro2StaticPart part, byte[]? donorPackage)
+    {
+        (int H, int W) host = Spyro1GemSize;
+        if (donorPackage is not null)
+        {
+            try { host = Extent(Spyro2.Spyro1Models.Read(donorPackage).Animations[0].Frames[0]); }
+            catch (InvalidDataException) { }
+        }
+        // As the shine model keeps it: the part's lower half is flattened to its middle (ShineGem), at twice its stored size.
+        var own = Extent([.. part.Vertices.Select(p => (p.X * 2, p.Y * 2, Math.Min(p.Z, 0) * 2))]);
+        return Spyro2IntoSpyro1.Spyro2DrawScale * Math.Sqrt((double)host.H * host.W) / Math.Sqrt(Math.Max(1.0, (double)own.H * own.W));
+    }
+
+    /// <summary>A model frame's height (z) and width (the larger of x and y), world units.</summary>
+    public static (int H, int W) Extent(IReadOnlyCollection<(int X, int Y, int Z)> frame) =>
+        frame.Count == 0 ? (0, 0) : (frame.Max(v => v.Z) - frame.Min(v => v.Z), Math.Max(frame.Max(v => v.X) - frame.Min(v => v.X), frame.Max(v => v.Y) - frame.Min(v => v.Y)));
+
     /// <summary>A Spyro 2 gem cut as a Spyro the Dragon gem model: the game's simple model with shine faces, the form of
     /// its own five gems (USA shared models 0x53-0x57: a negative header word, byte 0 the vertex count, byte 1 the face
     /// count, byte 2 the reach around the middle of the gem; +4 the vertices, three signed bytes each, x, y, z down, at half
@@ -156,10 +184,13 @@ public static class Spyro2ToSpyro1Model
     /// 23, 16, 9 and 2 (a triangle repeats its third) with mode 3 in bits 0-1, and the face's outward normal as signed
     /// bytes at bits 24, 16 and 8). The renderer lights each face from its normal in the colour the gem's row names (+0x4F,
     /// the colour of its value) and glints, so a Spyro 2 gem of a value shines as the Spyro the Dragon gem of that value
-    /// does. Corners run the other way round from Spyro 2's (the game's own gems' faces turn so).</summary>
-    public static byte[] ShineGem(Spyro2StaticPart part)
+    /// does. Corners run the other way round from Spyro 2's (the game's own gems' faces turn so).
+    /// <paramref name="size"/>: world units per stored unit of the part (Spyro 2 draws its static models at
+    /// <see cref="Spyro2IntoSpyro1.Spyro2DrawScale"/>, so a Spyro 2 gem's stored half world units are the simple model's own).</summary>
+    public static byte[] ShineGem(Spyro2StaticPart part, double size = Spyro2IntoSpyro1.Spyro2DrawScale)
     {
-        var v = part.Vertices.Select(p => (X: (int)Math.Round(p.X / 2.0), Y: (int)Math.Round(p.Y / 2.0), Z: (int)Math.Round(Math.Min(p.Z, 0) / 2.0))).ToArray();
+        double k = size / 2;   // the simple model's vertices are half world units
+        var v = part.Vertices.Select(p => (X: (int)Math.Round(p.X * k), Y: (int)Math.Round(p.Y * k), Z: (int)Math.Round(Math.Min(p.Z, 0) * k))).ToArray();
         if (v.Length is < 3 or > 127) throw new InvalidDataException("A gem model has 3 to 127 vertices.");
         if (v.Any(p => Math.Abs(p.X) > 127 || Math.Abs(p.Y) > 127 || Math.Abs(p.Z) > 127)) throw new InvalidDataException("The gem is too large for the game's gem model.");
         List<(int A, int B, int C, int Nx, int Ny, int Nz)> faces = [];

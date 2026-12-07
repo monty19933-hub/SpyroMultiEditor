@@ -145,6 +145,33 @@ internal static class MemoryModeUiCases
                 "a damaged look choice shows neither, is left as it was, and stops Create BIN");
             Check(!NativeSpyroLook.Enabled, "no export is running, so no look scope is left open");
             File.Delete(lookFile);
+
+            // The Gnasty's Loot doorway (the end goal), the card after Play as Crash: the game's own rule by default with
+            // nothing saved; a whole-game total and a percentage saved at once; the game's own rule removes the file; a
+            // damaged choice stops Create BIN before the game is touched.
+            var gw = Measure();
+            string goalFile = Spyro.Editor.Core.Objectives.ObjectiveEndGoal.PathFor(root);
+            RadioButton everything = Find<RadioButton>(gw, "EndGoalEverything"), total = Find<RadioButton>(gw, "EndGoalTotal"), percent = Find<RadioButton>(gw, "EndGoalPercent");
+            Check(Find<Control>(gw, "EndGoalSection").Parent == Find<Control>(gw, "PlayAsCrashSection").Parent && everything.IsChecked == true && !File.Exists(goalFile),
+                "the Gnasty's Loot doorway is a card on the Game tab, the game's own rule by default with nothing saved");
+            Find<NumericUpDown>(gw, "EndGoalTotalValue").Value = 90; total.IsChecked = true; Pump();
+            Check(Spyro.Editor.Core.Objectives.ObjectiveEndGoal.Load(root) == Spyro.Editor.Core.Objectives.ObjectiveEndGoal.Total(90) && Status(gw).Contains("90 dragons, eggs and orbs"),
+                "a whole-game total is saved at once: " + Status(gw));
+            Find<NumericUpDown>(gw, "EndGoalPercentValue").Value = 105; percent.IsChecked = true; Pump();
+            Check(Spyro.Editor.Core.Objectives.ObjectiveEndGoal.Load(root) == Spyro.Editor.Core.Objectives.ObjectiveEndGoal.Percent(105) &&
+                  Find<RadioButton>(Measure(), "EndGoalPercent").IsChecked == true, "a percentage is saved, and a reopened editor shows it");
+            everything.IsChecked = true; Pump();
+            Check(!File.Exists(goalFile), "the game's own rule removes the file");
+            File.WriteAllText(goalFile, "{ not json");
+            var gd = Measure();
+            var applyGoal = typeof(MainWindow).GetMethod("ApplyProjectEndGoalAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            string missingBin = Path.Combine(parent, "no-such-game.bin");
+            bool goalStops = false;
+            try { ((Task<string>)applyGoal.Invoke(gd, [missingBin])!).GetAwaiter().GetResult(); }
+            catch (InvalidDataException d) when (d.Message.Contains("Gnasty's Loot doorway (Game tab) could not be read")) { goalStops = true; }
+            Check(goalStops && Find<RadioButton>(gd, "EndGoalEverything").IsChecked == false && File.ReadAllText(goalFile) == "{ not json" && !File.Exists(missingBin),
+                "a damaged end goal shows no choice, is left as it was, and stops Create BIN before the game is touched");
+            File.Delete(goalFile);
             Check(File.ReadAllText(Path.Combine(root, "unrelated-project-notes.txt")) == "protected" &&
                 !Directory.EnumerateFiles(parent, "*.bin", SearchOption.AllDirectories).Any(), "no other file is touched and no game is written");
             Console.WriteLine($"MEMORY_MODE_UI_OK checks={_checks}");

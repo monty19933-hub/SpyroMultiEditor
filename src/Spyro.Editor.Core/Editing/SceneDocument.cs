@@ -27,6 +27,12 @@ public sealed record AuthoredMaterial(int SourceWadEntry, int TextureId)
     /// <summary>The blends <see cref="SeeThrough"/> takes (the GPU's ABR field): half background + half picture, background +
     /// picture, background − picture, background + a quarter of the picture.</summary>
     public static IReadOnlyList<string> SeeThroughBlends { get; } = ["half and half", "added", "taken away", "a quarter added"];
+    /// <summary>Every texel the picture draws blends with what lies behind it, whatever its alpha (0x0000 stays never drawn):
+    /// the swim water Create BIN draws see-through (<see cref="Exporting.NativeSwimming.ClearWater"/>), a game texture or a
+    /// solid picture, so a lake's bed and Spyro show through it. Its palettes' colours get the PlayStation's
+    /// semi-transparency bit. With <see cref="SeeThrough"/> (its blend), with or without an <see cref="Image"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BlendAll { get; init; }
 }
 public sealed record AuthoredSurface(string Id, Vector3f[] Vertices, ColorRgba Color, AuthoredMaterial? Material,
     ColorRgba[]? NearColors = null, ColorRgba[]? FarColors = null)
@@ -34,6 +40,9 @@ public sealed record AuthoredSurface(string Id, Vector3f[] Vertices, ColorRgba C
     /// <summary>What Spyro finds on this face (water, lava, supercharge…); null is solid ground.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public AuthoredSurfaceKind? Kind { get; init; }
+    /// <summary>Liquid lighting assigned during export, independently of this face's collision.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal byte LiquidLight { get; init; }
     /// <summary>Faces sharing a number are drawn as one sector, as in the level they were imported from (null: the
     /// compiler groups the face itself).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -68,6 +77,15 @@ public sealed record AuthoredSurface(string Id, Vector3f[] Vertices, ColorRgba C
     /// near-tier table, which modulates the textured face up close, so colours meant for the untextured copy belong here.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ColorRgba[]? DistantColors { get; init; }
+    /// <summary>A random level's face: the job its texture does (ground, path, rock, wall, roof, planks…), so a level of
+    /// another game that matches the texture with one of its own takes one for that job (<see cref="Generation.TextureRoles"/>).
+    /// Null: any face else (an imported level's, a piece of scenery's). Not written into the game.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Generation.SurfaceRole? Job { get; init; }
+    /// <summary>With <see cref="Job"/>: the face is a natural landform's (a bank, a cliff, a hill, a hollow), which takes
+    /// natural ground or rock only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NaturalJob { get; init; }
 }
 
 /// <summary>A sector's own distant (low-detail) mesh, drawn in place of the compiler's simplified copy when the sector's
@@ -229,6 +247,11 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
     /// (<see cref="LevelFill.FloorGrid"/>).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceGame { get; init; }
+    /// <summary>Spyro swims in this level's swim water (<see cref="AuthoredSurfaceKind.SwimWater"/>) although it is a level of
+    /// this game: a random level made with swimming (the owner's choice, 2026-11-16: random levels may swim in Spyro the
+    /// Dragon too; the game's own levels never do). False: the level keeps <see cref="SourceGame"/>'s rule.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Swimming { get; init; }
     /// <summary>The ground kinds the level's drawn and collision-only faces use (null: solid ground).</summary>
     public IEnumerable<AuthoredSurfaceKind?> GroundKinds() => Surfaces.Select(s => s.Kind).Concat(CollisionFaces?.Select(c => c.Kind) ?? []);
     public LevelDefinition ResolveTarget(LevelCatalog catalog) => TargetBinding == null
@@ -336,7 +359,7 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
         // An object's identity is its save row's (a scene read from its file has it only there).
         var ids = live.Select(o => o.Identity).Distinct(StringComparer.Ordinal)
             .OrderBy(id => order.TryGetValue(id, out int slot) ? slot : int.MaxValue).ToArray();
-        var ledger = new UniversalPlacementLedger(1, ids.Select((id, i) => new UniversalPlacementIdentity(id, i)).ToArray());
+        var ledger = Ledger with { Entries = ids.Select((id, i) => new UniversalPlacementIdentity(id, i)).ToArray() };
         ledger.Validate();
         // The rows Randomize kept for its next objects go back too (they are no longer the level's).
         var scene = this with { Objects = live, Ledger = ledger, RandomObjectRows = null };
@@ -364,7 +387,7 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
             .OrderBy(x => x.Object.Value.TreasureValue).ThenBy(x => x.Index).Take(over).Select(x => x.Object).ToList();
         if (gems.Count == 0) return new(scene, freed, 0, 0, over);
         var gone = gems.Select(g => g.Identity).ToHashSet(StringComparer.Ordinal);
-        var ledger = new UniversalPlacementLedger(1, scene.Ledger.Entries.Where(e => !gone.Contains(e.Id)).Select((e, i) => new UniversalPlacementIdentity(e.Id, i)).ToArray());
+        var ledger = scene.Ledger with { Entries = scene.Ledger.Entries.Where(e => !gone.Contains(e.Id)).Select((e, i) => new UniversalPlacementIdentity(e.Id, i)).ToArray() };
         ledger.Validate();
         var placed = scene.RandomObjects?.Where(id => !gone.Contains(id)).ToArray();
         var fitted = scene with { Objects = [.. scene.Objects.Where(o => !gone.Contains(o.Identity))], Ledger = ledger,
@@ -382,7 +405,7 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
                 throw new InvalidDataException("Fresh scene objects must carry an exact game-wide source template.");
             if (!rows.Any(r => r.Id == m.UniversalPlacementId)) rows.Add(new(m.UniversalPlacementId, rows.Count));
         }
-        var ledger = new UniversalPlacementLedger(1, rows); ledger.Validate(); return ledger;
+        var ledger = Ledger with { Entries = rows }; ledger.Validate(); return ledger;
     }
 
     /// <summary>Authored faces in one scene (the compiled level holds at most 5,000 drawn faces).</summary>
@@ -407,9 +430,10 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
             throw new InvalidDataException("A new world level is levels 70-74 and replaces no retail level.");
         if (SkySourceWadEntry is int sky && (sky is < 10 or > 78 || sky % 2 != 0))
             throw new InvalidDataException("The scene's sky source is not a retail level.");
-        if ((TargetBinding?.NativePrefixRows ?? 0) + Ledger.Entries.Count > 256)
+        int saveCapacity = Ledger.SaveCapacity(TargetBinding?.NativePrefixRows ?? 0);
+        if (Ledger.Entries.Count > saveCapacity)
             throw new InvalidDataException($"{Name} has {Ledger.Entries.Count} objects (deleted ones still count until ☰ › Free Deleted Objects' Save Rows…), " +
-                $"but its place in the game remembers {256 - (TargetBinding?.NativePrefixRows ?? 0)}. Take {(TargetBinding?.NativePrefixRows ?? 0) + Ledger.Entries.Count - 256} out.");
+                $"but its place in the game remembers {saveCapacity}. Take {Ledger.Entries.Count - saveCapacity} out.");
         if (Surfaces.Select(s => s.Id).Distinct().Count() != Surfaces.Count || Objects.Select(o => o.Identity).Distinct().Count() != Objects.Count)
             throw new InvalidDataException("Fresh surfaces and objects require unique identities.");
         foreach (var s in Surfaces)
@@ -422,7 +446,7 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
             foreach (var v in s.Vertices) RequireCoordinate(v);
             if (s.Kind is { IsSupported: false })
                 throw new InvalidDataException("An authored face has a ground kind the editor does not support.");
-            if (s.Material is { SeeThrough: int blend } seeThrough && (blend is < 0 or > 3 || string.IsNullOrEmpty(seeThrough.Image)))
+            if (s.Material is { SeeThrough: int blend } seeThrough && (blend is < 0 or > 3 || string.IsNullOrEmpty(seeThrough.Image) && !seeThrough.BlendAll))
                 throw new InvalidDataException("A see-through face needs a picture of its own and a blend from 0 to 3.");
         }
         if (CustomSky is { } custom && (!Spyro.Editor.Core.Exporting.Spyro1SkyBlockAnalyzer.IsValidStandaloneSkyBlock(custom) ||

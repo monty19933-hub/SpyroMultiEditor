@@ -5,6 +5,8 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Scene;
+using Spyro.Editor.Core.Diagnostics;
+using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Spyro2;
 
 namespace Spyro.Editor.App.Views;
@@ -59,6 +61,7 @@ public partial class MainWindow
     private void Spyro2Changed(bool dragging = false)
     {
         _spyro2Unsaved = true;
+        SetSpyro2Check(null);
         RefreshSpyro2GemLine();
         if (!dragging) { SaveSpyro2Edits(); return; }
         _spyro2SaveTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (_, _) => SaveSpyro2Edits());
@@ -98,13 +101,17 @@ public partial class MainWindow
         foreach (var o in _spyro2Base)
         {
             var change = edits?.Find(o.Index);
-            rows.Add(change == null ? o : o with
+            var row = change == null ? o : o with
             {
                 Position = change.Position ?? o.Position,
                 Heading = change.Heading ?? o.Heading,
                 Gems = change.Removed ? 0 : change.GemValue ?? o.Gems,
                 Removed = change.Removed,
-            });
+            };
+            if (_spyro2Shown?.TerrainExit is { } exit && row.Index == exit.Index && !row.Removed && row.Position == exit.Saved &&
+                change is not { Position: not null, PlacesFollow: not true })
+                row = row with { Position = exit.Resolved };
+            rows.Add(row);
         }
         foreach (var added in edits?.Added ?? [])
         {
@@ -125,6 +132,7 @@ public partial class MainWindow
         _spyro2Rows = rows;
         _spyro2Markers = [.. rows.Select(Spyro2Marker)];
         _spyro2Viewport.Mobys = _spyro2Markers;
+        RefreshSpyro2Icons();
         _spyro2Viewport.InvalidateVisual();
     }
 
@@ -141,7 +149,7 @@ public partial class MainWindow
         _spyro2GemLine.Text = now == game
             ? $"Gems: {now} of the game's {game}."
             : $"Gems: {now}, {Math.Abs(now - game)} {(now < game ? "short of" : "over")} the game's {game}. The game counts {game} for this level, so Create BIN needs them to add up: change a gem's or a vase's value, or put one back.";
-        _spyro2GemLine.Foreground = new SolidColorBrush(now == game ? ModernMutedInk : Color.FromRgb(176, 96, 0));
+        _spyro2GemLine.Foreground = new SolidColorBrush(now == game ? ShellTreasureInk : Color.FromRgb(176, 96, 0));
     }
 
     private void RefreshSpyro2Actions()
@@ -151,7 +159,7 @@ public partial class MainWindow
             _spyro2SaveButton.IsEnabled = _spyro2Source != null && !_spyro2Building;
             ToolTip.SetTip(_spyro2SaveButton, _spyro2Unsaved ? "Save your Spyro 2 changes now (⌘S). They are also kept a moment after you make them." : "Your Spyro 2 changes are kept in the project as you make them.");
         }
-        if (_spyro2CreateBinButton != null) _spyro2CreateBinButton.IsEnabled = _spyro2Source != null && !_spyro2Building;
+        if (_spyro2CreateBinButton != null) _spyro2CreateBinButton.IsEnabled = _spyro2Source != null && !_spyro2Building && !_spyro2RandomGameBusy;
         if (_spyro2ShowGameButton != null) _spyro2ShowGameButton.IsVisible = _spyro2LastCue != null && File.Exists(_spyro2LastCue);
     }
 
@@ -169,6 +177,8 @@ public partial class MainWindow
             TerrainSnapper.TryFindZAt(geometry.Polygons, x, y, from.Z, out float groundTo))
             z = from.Z + (groundTo - groundFrom);
         var to = new Vector3f((float)Math.Round(x), (float)Math.Round(y), (float)Math.Round(z));
+        // One that stood on the floor stays at its own height over it (MainWindow.Grounding.cs).
+        if (Math.Abs(dz) < 0.001f && FollowSpyro2Floor(row, from, to) is float onFloor) to = to with { Z = MathF.Round(onFloor) };
         marker.Position = to;
         var edits = EditCurrentSpyro2Level();
         if (row.Index == Spyro2StartMarker) edits.SetStart(to, marker.YawByte);
@@ -179,7 +189,8 @@ public partial class MainWindow
         {
             edits.Move(row.Index, to);
             // A creature keeps its home and path in its own data: they move with it, or it runs back to the old ones.
-            if (row.Kind is "enemy" or "fodder" or "character") edits.Change(row.Index).PlacesFollow = true;
+            if (row.Class == Spyro2RewardGround.ExitClass) edits.Change(row.Index).PlacesFollow = false;
+            else if (row.Kind is "enemy" or "fodder" or "character") edits.Change(row.Index).PlacesFollow = true;
         }
         int at = _spyro2Rows.IndexOf(row);
         _spyro2Rows[at] = row with { Position = to };
@@ -267,6 +278,7 @@ public partial class MainWindow
             TerrainSnapper.TryFindZAt(geometry.Polygons, place.X, place.Y, row.Position.Z, out float g1))
             place = place with { Z = row.Position.Z + (g1 - g0) };
         var added = EditCurrentSpyro2Level().Add(source, place, row.Heading, row.Gems > 0 && row.Gems != _spyro2Base.First(o => o.Index == source).Gems ? row.Gems : null);
+        if (CurrentSpyro2Level() is { } copiedIn) GroundSpyro2(copiedIn, id => id == $"added:{added.Id}");
         RebuildSpyro2Rows();
         Spyro2Changed();
         RefreshSpyro2Panels();
@@ -330,12 +342,12 @@ public partial class MainWindow
             if (changed) actions.Children.Add(Action("Put Back", "Spyro2PutBack", () => PutBackSpyro2Object(row)));
             _spyro2SelectedLines.Children.Add(Spyro2Line("Drag to move (it keeps its height above the ground), turn with its arrow, Delete removes, ⌘C ⌘V copies.", true));
         }
-        if (actions.Children.Count > 0) _spyro2SelectedLines.Children.Add(actions);
+        if (actions.Children.Count > 0) _spyro2SelectedLines.Children.Add(ShellActionGrid(actions));
 
         static Button Action(string text, string name, Action run)
         {
             var b = NewButton(text, run); b.Name = name;
-            StyleModernSecondaryButton(b);
+            StyleModernSecondaryButton(b, text is "Remove" or "Take Away" ? ModernRed : null);
             return b;
         }
     }
@@ -345,21 +357,44 @@ public partial class MainWindow
 
     internal async Task CreateSpyro2BinAsync()
     {
-        if (_spyro2Source == null || _spyro2Building) return;
-        SaveSpyro2Edits();
+        if (_spyro2Source == null || _spyro2Building || _spyro2RandomGameBusy || !SaveSpyro2Edits()) return;
         NoteSpyro2Spyro1Disc();
+        // Objects half in the ground, floating, or straddling a slope or an edge: said in plain words, with Fix It.
+        if (!await CheckSpyro2GroundingBeforeCreateAsync()) return;
         var source = _spyro2Source;
         _spyro2Building = true; RefreshSpyro2Actions();
         _spyro2Status.Text = "Checking your Spyro 2 changes…";
         try
         {
+            using var hatchling = UseProjectCrossoverHatchling();
             var edits = Spyro2Edits.FromJson(_spyro2Edits.ToJson());
-            var problems = await Task.Run(() => source.Check(edits));
+            // Levels left out of the game (☰ › Left Out of the Game…) are made as the game has them.
+            int leftOut = WithoutSpyro2LeftOut(edits);
+            // Measured as the Random Game measures the game it makes (MainWindow.RandomGame.Spyro2Fit.cs): every level's
+            // edits, the code every level carries, the disc space, and a Random Game made here must still be finishable
+            // (Spyro2GameLogic).
+            var tagged = await Task.Run(() => Spyro2CreateBinMeasure(source, edits, Spyro2RandomGameRefusal));
+            IReadOnlyList<string> problems = [.. tagged.Select(p => p.Message)];
+            SetSpyro2Check(problems);
             if (problems.Count > 0)
             {
                 _spyro2Status.Text = "Create BIN stopped: " + problems[0] + (problems.Count > 1 ? $" (and {problems.Count - 1} more)" : "");
+                // Whose own changes stop it: offered to be left out (as Spyro the Dragon's Fix It leaves out what stops it).
+                var blame = await Task.Run(() => Spyro2Blame(source, edits, tagged));
+                // A Random Game's levels Create BIN refuses (one made before the game was measured as Create BIN measures
+                // it): Fix It For Me makes them fit, as the Random Game now does.
+                bool fixIt = !_spyro2FixingIt && _spyro2Source?.Disc is not null && RandomGameRecord.Read(_workspace.RootPath, "spyro2") is not null && tagged.Any(p => p.Level is int);
                 _spyro2Building = false; RefreshSpyro2Actions();
-                await ShowSpyro2ProblemsAsync(problems);
+                switch (await ShowSpyro2ProblemsChoiceAsync(problems, blame, fixIt))
+                {
+                    case Spyro2ProblemsChoice.LeaveOut:
+                        LeaveOtherGameLevelsOut(Spyro2Folder, blame);
+                        await CreateSpyro2BinAsync();
+                        break;
+                    case Spyro2ProblemsChoice.FixIt:
+                        await FixSpyro2RandomGameForMeAsync();
+                        break;
+                }
                 return;
             }
             _spyro2Status.Text = "Making your Spyro 2 game…";
@@ -367,9 +402,10 @@ public partial class MainWindow
             string cue = await source.BuildAsync(edits, output, CancellationToken.None);
             _spyro2LastCue = cue;
             int levels = _spyro2Edits.Levels.Count(l => !l.IsEmpty);
-            _spyro2Status.Text = levels == 0
+            _spyro2Status.Text = (levels == 0
                 ? $"Made {Path.GetFileName(cue)}: no changes yet, so it is the game as it is. Open the CUE file in your emulator."
-                : $"Made {Path.GetFileName(cue)} with your changes to {levels} level{(levels == 1 ? "" : "s")}. Open the CUE file in your emulator.";
+                : $"Made {Path.GetFileName(cue)} with your changes to {levels} level{(levels == 1 ? "" : "s")}. Open the CUE file in your emulator.") +
+                (leftOut > 0 ? $" {leftOut} level{(leftOut == 1 ? " is" : "s are")} left out as the game has {(leftOut == 1 ? "it" : "them")} (☰ › Left Out of the Game…)." : "");
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -384,18 +420,85 @@ public partial class MainWindow
     /// <summary>Tests: receives what stops Create BIN instead of the window listing it.</summary>
     internal static Action<IReadOnlyList<string>>? Spyro2ProblemsForTesting;
 
-    private async Task ShowSpyro2ProblemsAsync(IReadOnlyList<string> problems)
+    /// <summary>What stops Create BIN; with <paramref name="blame"/>, the offer to leave those levels out (true: the user
+    /// chose to).</summary>
+    private async Task<bool> ShowSpyro2ProblemsAsync(IReadOnlyList<string> problems, IReadOnlyList<OtherGameLeftOut>? blame = null) =>
+        await ShowSpyro2ProblemsChoiceAsync(problems, blame, false) == Spyro2ProblemsChoice.LeaveOut;
+
+    private enum Spyro2ProblemsChoice { None, LeaveOut, FixIt }
+
+    /// <summary>Set while Fix It For Me remakes a Random Game (its own Create BIN does not offer it again).</summary>
+    private bool _spyro2FixingIt;
+
+    /// <summary>Fix It For Me on a Random Game Create BIN refuses: every level it would refuse made to fit (its power-up out,
+    /// its fly-in off, made again from its next seed, fewer dragons and eggs; MainWindow.RandomGame.Spyro2Fit.cs), then
+    /// Create BIN again.</summary>
+    private async Task FixSpyro2RandomGameForMeAsync()
     {
-        if (Spyro2ProblemsForTesting != null) { Spyro2ProblemsForTesting(problems); return; }
+        if (_spyro2Source?.Disc is not { } disc) return;
+        _spyro2FixingIt = true;
+        _spyro2Building = true; RefreshSpyro2Actions();
+        List<string> notes = [];
+        try
+        {
+            var left = await FitSpyro2RandomGameAsync(disc, true, notes);
+            EditorDiagnostics.RecordAction("Spyro 2 Fix It For Me", string.Join(" ", notes) + (left.Count > 0 ? " Still: " + left[0].Message : ""));
+            _spyro2Building = false; RefreshSpyro2Actions();
+            await CreateSpyro2BinAsync();
+            if (notes.Count > 0 && _spyro2Status.Text?.StartsWith("Made ", StringComparison.Ordinal) == true) _spyro2Status.Text += " Fixed first: " + string.Join("; ", notes) + ".";
+        }
+        finally { _spyro2FixingIt = false; _spyro2Building = false; RefreshSpyro2Actions(); }
+    }
+
+    /// <summary>What stops Create BIN, with the offers: leave <paramref name="blame"/> out; with <paramref name="fixIt"/>,
+    /// Fix It For Me (a Random Game's levels made to fit).</summary>
+    private async Task<Spyro2ProblemsChoice> ShowSpyro2ProblemsChoiceAsync(IReadOnlyList<string> problems, IReadOnlyList<OtherGameLeftOut>? blame, bool fixIt)
+    {
+        bool offer = blame is { Count: > 0 };
+        if (Spyro2ProblemsForTesting != null)
+        {
+            Spyro2ProblemsForTesting(problems);
+            if (fixIt && Spyro2FixItAnswerForTesting?.Invoke(problems) == true) return Spyro2ProblemsChoice.FixIt;
+            return offer && LeaveOutAnswerForTesting?.Invoke(LeaveOutWords(blame!)) == true ? Spyro2ProblemsChoice.LeaveOut : Spyro2ProblemsChoice.None;
+        }
         var content = new StackPanel { Margin = new Thickness(22), Spacing = 10 };
         content.Children.Add(new TextBlock { Text = "Create BIN needs a few changes first", FontSize = 18, FontWeight = FontWeight.SemiBold });
         foreach (var p in problems.Take(12)) content.Children.Add(new TextBlock { Text = "• " + p, TextWrapping = TextWrapping.Wrap });
         if (problems.Count > 12) content.Children.Add(new TextBlock { Text = $"…and {problems.Count - 12} more.", Foreground = new SolidColorBrush(ModernMutedInk) });
-        var ok = NewButton("OK"); StyleModernPrimaryButton(ok, ModernBlue, 100); ok.HorizontalAlignment = HorizontalAlignment.Right;
-        content.Children.Add(ok);
+        var choice = Spyro2ProblemsChoice.None;
+        Window? shown = null;
+        var ok = NewButton("OK"); StyleModernPrimaryButton(ok, ModernBlue, 100);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
+        if (fixIt)
+        {
+            content.Children.Add(new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(ModernMutedInk),
+                Text = "Fix It For Me makes your random game's levels fit: a level Create BIN refuses loses its power-up or its fly-in, or is made again from its next seed (its rewards, dragons and eggs placed again), and Create BIN goes on.",
+            });
+            var fix = NewButton("Fix It For Me"); fix.Name = "Spyro2FixItButton";
+            fix.Click += (_, _) => { choice = Spyro2ProblemsChoice.FixIt; shown?.Close(); };
+            buttons.Children.Add(fix);
+        }
+        if (offer)
+        {
+            string names = LeaveOutWords(blame!);
+            content.Children.Add(new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(ModernMutedInk),
+                Text = $"Or leave {names} out of this game: Create BIN then makes {(blame!.Count == 1 ? "it" : "them")} as the game has {(blame.Count == 1 ? "it" : "them")}. Your changes stay in your project; ☰ › Left Out of the Game… puts them back in.",
+            });
+            var leaveOut = NewButton("Leave Out and Create BIN"); leaveOut.Name = "Spyro2LeaveOutButton";
+            leaveOut.Click += (_, _) => { choice = Spyro2ProblemsChoice.LeaveOut; shown?.Close(); };
+            buttons.Children.Add(leaveOut);
+        }
+        buttons.Children.Add(ok);
+        content.Children.Add(buttons);
         var dialog = new Window { Name = "Spyro2ProblemsDialog", Title = "Spyro 2: Create BIN", Width = 560, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
+        shown = dialog;
         ok.Click += (_, _) => dialog.Close();
         await dialog.ShowDialog(this);
+        return choice;
     }
 
     private void ShowSpyro2Game()

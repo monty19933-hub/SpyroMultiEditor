@@ -14,6 +14,9 @@ import struct
 import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import spyro_retail_code as retail  # noqa: E402
+
 sys.dont_write_bytecode = True
 SOURCE = None
 EDITED_CANDIDATE = None
@@ -22,15 +25,15 @@ EXE_SHA = "a533d75cab8afaae6107ec35a02a9a5fe979a92c7c955f9cf1ee50f693a1b998"
 PACKAGE_SHA = "8e0d1cf58e8b164734f4aa3e91a60a1d04e78bb1f5e4cd5c4432b2e3e1e743f1"
 PINS = {
     "authored_spawn": (0x8001377C, "6b7d387efa46a06550a5784b4e9329337b763718e08e5440e05b87012ba01e66",
-        "0000028e0780033cd056638c0780013cd87822ac0400028e0780013cdc7822ac0800028e0780013ce07822ac0e0002920780013ce47822ac35006014"),
+        60),
     "registration": (0x80015ACC, "1c53991c914bb7205a9cbd9041be413c3b1248e2c035551d7a2ec6c10408008d",
-        "010010240780143c786394260780133c506c732602017226040071260000238e00000000100060180400312601001026c0ff648e0880023ce085428c23206400f84c000c2120440000004386000000008018030021187400000062ac4000022aeeff4014020052260880023ce085428cc4ff648eccff658ec8ff668e0780033c6458638c21104400010063240880013ce48522ac0880013c048625ac0880013c008626ac0780013c645823acef58000800000000"),
+        180),
     "generic_helper": (0x800133E0, "fede3c414aea2dce0372fce574549d961123cf6456a7a291acef48b9c4af8598",
-        "e8ffbd27214880000000228d000000000e00410421402001ff7f023cffff4234241022010400238d0c00248d21186900040023ad0800238d212089000c0024ad21186900904d0008080023ad21580000ff7f023cffff423424202201211820011400628c000000000200401021108200140062ac01006b2508006229f8ff4014040063243400028d215800000000038d2110220171006018340002ad1f000c3cffff8c35e0ff0d3c213800013800e38cffff02246400621000000000212023013800e4ac3400028d1400838c0000000021104300140082ac3800e48c3400028d1800838c0000000021104300180082ac3800e48c000000001c00838c000000000c006010000000003400028d00000000211043001c0082ac3800e48c3400028d2000838c0000000021104300200082ac3800e48c00000000040082900000000021004010000000003400028d1000838c0000000021104300100082ac3800e28c21300000000043840000000036006018240045242150e0000000a38c0000000024206d000000a4ac3400028d24186c00211062004310020024184c00212083000000a4ac3800428d0100c62400004284000000002a10c200efff40140400a5248a4d0008000000002400852400008284000000001c004018213000002120e0003400028d0000a38c24104c00211862000000a3ac0400a5240000a38c00000000ffff623009004010000000003400028d00000000231045000400422483100200ffff4230211062000000a2ac3800828c0100c62400004284000000002a10c200e7ff40140400a5240000028d01006b252a10620195ff40140400e724211020011800bd270800e00300000000"),
+        620),
     "pool_init": (0x8001441C, "0b54dc9bc7189e4b54bb874da4b2def42e3a3a4f26090f573b782dbe81c98881",
-        "0880023cf885428cff0003240780013c245822ac0780013c385722ac010043a00780033c2458638cffff0224da62010c002062ac0f00a012000000000780023c9056428c000000000a004014780004240780023ccc58428c0000000009f84000212800000780013c985822ac8051010c01000424"),
+        116),
     "callbacks": (0x8005A898, "fe4669229aedbbc8ff698d57a237327af36025aaeda0ff5cc2e1c806fd23e50b",
-        "0980023ccc9e42240880013cd88522ac0880023ca47242240780013ccc5822ac0880023c54da42240780013c345722ac0980023c688f42240780013ce45822ac0880023c207e42240780013cbc5622ac0880023c2caf42240780013ca05722ac0880023c68b042240780013ca85822ac0880023cacb042240780013c4c5722ac0880023c4cd042240780013cd85822acb86d010800000000"),
+        152),
 }
 CALLBACKS = {
     0x800758CC: 0x800872A4, 0x80075734: 0x8007DA54,
@@ -58,10 +61,11 @@ class NativeScalar:
         self.trace = []
         self.writes = []
         for name in names:
-            pc, sha, literal = PINS[name]
-            code = bytes.fromhex(literal)
-            if hashlib.sha256(code).hexdigest() != sha:
-                raise ValueError("Source instruction fixture changed.")
+            pc, sha, length = PINS[name]
+            # The game's own code is read from the user's disc (--source or SPYRO_EDITOR_RETAIL_IMAGE), not kept here.
+            code = retail.spyro1(pc, length, sha256=sha, path=SOURCE)
+            if code is None:
+                raise unittest.SkipTest(retail.NEEDS_DISC)
             for i in range(0, len(code), 4):
                 self.code[pc + i] = int.from_bytes(code[i:i + 4], "little")
 
@@ -174,10 +178,9 @@ class SourceFixtureTests(unittest.TestCase):
             self.assertEqual([(at, 4) for at in (0x800778D8, 0x800778DC, 0x800778E0, 0x800778E4)], machine.writes)
 
     def test_all_pins_have_complete_exact_sha_and_instruction_owners(self):
-        for pc, sha, literal in PINS.values():
-            code = bytes.fromhex(literal)
-            self.assertEqual(sha, hashlib.sha256(code).hexdigest())
-            self.assertEqual(0, len(code) % 4)
+        for pc, sha, length in PINS.values():
+            self.assertEqual(64, len(sha))
+            self.assertEqual(0, length % 4)
             self.assertGreaterEqual(pc, 0x80010000)
 
     def test_native_registration_zero_count_fixture_is_not_actual_companion(self):
@@ -232,9 +235,8 @@ class SourceFixtureTests(unittest.TestCase):
                 return bytes(result)
             exe = read(53875, 0, 0x66000)
             self.assertEqual(EXE_SHA, hashlib.sha256(exe).hexdigest())
-            for pc, sha, literal in PINS.values():
-                expected = bytes.fromhex(literal)
-                self.assertEqual(expected, exe[pc - 0x8000F800:pc - 0x8000F800 + len(expected)])
+            for pc, sha, length in PINS.values():
+                self.assertEqual(sha, hashlib.sha256(exe[pc - 0x8000F800:pc - 0x8000F800 + length]).hexdigest())
             package = read(37, 0x1367C7C, 0x2930)
             self.assertEqual(PACKAGE_SHA, hashlib.sha256(package).hexdigest())
             self.assertEqual(6, int.from_bytes(package[:4], "little"))
@@ -336,9 +338,8 @@ class SourceFixtureTests(unittest.TestCase):
             self.require_edited_body(actual)
             executable = read(54921 * 2048, 0x66000)
             self.assertEqual("2c1fd87e9fa8ce5c5f16be53e738405cec90c0bfc10ac9cb8cf1ce979b2e5c57", hashlib.sha256(executable).hexdigest())
-            for pc, _, literal in PINS.values():
-                data = bytes.fromhex(literal)
-                self.assertEqual(data, executable[pc - 0x8000F800:pc - 0x8000F800 + len(data)])
+            for pc, sha, length in PINS.values():
+                self.assertEqual(sha, hashlib.sha256(executable[pc - 0x8000F800:pc - 0x8000F800 + length]).hexdigest())
             stream.seek(0)
             self.assertEqual("ecc8f61cc16bf86a2f5117b327c49aede18f5c1e6a602c0e67f2ba58565aed16", hashlib.file_digest(stream, "sha256").hexdigest())
             self.assertEqual(b"", stream.read(1)); self.assertEqual(661547040, stream.tell())
@@ -354,10 +355,10 @@ class SourceFixtureTests(unittest.TestCase):
     def edited_body_from_original(self):
         root = Path(__file__).resolve().parents[2]
         helpers = {
-            "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "e69619f391814c270c9c28bc588f432f79f8a6cd3f61301e3a1c483a8645ad07",
+            "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "872ab6176bfeb91d65aa588d6ad10c1bc14803a6e568f94a18a17231c04055ec",
             "src/Spyro.Editor.NativeId65AuthoredSurfaceSmoke/source_surface_oracle.py": "bcaa7349277bc5150cd17cf3e8cebbc689b68a58e9dee21a2709841c899aa592",
             "src/Spyro.Editor.NativeId65NormalResourceSmoke/source_resource_oracle.py": "280087ec3b80e005872b6ec2fe793c9bbbbd69bde70ea6c64de234afa37ad76d",
-            "src/Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "674ac959cd1b451fc11c3945c1446059a2d09b505e03ddda27e6fbe3851594ec",
+            "src/Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "2dd78a99bdf61670d45dff15ee5af73cd90a0c21e4cf86f4f01121ac0be819bd",
         }
         for relative, digest in helpers.items(): self.assertEqual(digest, hashlib.sha256((root / relative).read_bytes()).hexdigest())
         def load(relative, name):

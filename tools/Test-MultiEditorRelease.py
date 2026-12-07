@@ -36,11 +36,11 @@ class MultiEditorRelease(unittest.TestCase):
         r = select(SPYRO_PRODUCT="MultiEditor")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = r.stdout.splitlines()
-        self.assertEqual(lines[:10], ["stable", "Spyro Multi-Editor 0.1", "SpyroMultiEditor-V0.1", "0.1.0", "[]", "stable:MultiEditor:0.1",
+        self.assertEqual(lines[:10], ["stable", "Spyro Multi-Editor 1.0", "SpyroMultiEditor-V1.0", "1.0.0", "[Spyro Multi-Editor 0.1]", "stable:MultiEditor:1.0",
                                       "Spyro Multi-Editor.app", "local.spyro.multieditor", "Launch Spyro Multi-Editor.bat",
                                       str(ROOT / "docs/multi-editor/CHANGELOG.md")])
         self.assertIn("-p:SpyroProduct=MultiEditor", lines[10])
-        self.assertIn("-p:StableReleaseVersion=0.1", lines[10])
+        self.assertIn("-p:StableReleaseVersion=1.0", lines[10])
 
     def test_multi_editor_has_no_beta_channel(self):
         r = select(SPYRO_PRODUCT="MultiEditor", SPYRO_EDITOR_RELEASE_CHANNEL="beta")
@@ -60,12 +60,25 @@ class MultiEditorRelease(unittest.TestCase):
 
     def test_changelog_contract(self):
         lines = (ROOT / "docs/multi-editor/CHANGELOG.md").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines[0], "# Spyro Multi-Editor 0.1")
+        self.assertEqual(lines[0], "# Spyro Multi-Editor 1.0")
         self.assertEqual(lines[1], "")
-        self.assertRegex(lines[2], r"^## What it has beyond Spyro Editor [1-9][0-9]*\.[0-9]+$")
+        self.assertEqual(lines[2], "## Changes since Spyro Multi-Editor 0.1")
         self.assertEqual(sum(l.startswith("# Spyro Multi-Editor ") for l in lines), 1)
         self.assertEqual(sum(l.startswith("# Spyro Editor ") for l in lines), 0)
         self.assertTrue(any(l.startswith("- ") for l in lines[3:]))
+
+    def test_release_notes_fit_github(self):
+        # The packaged changelog is the GitHub release's notes, which GitHub refuses over 125,000 characters; the
+        # root CHANGELOG.md's top section becomes the next release's notes.
+        self.assertLessEqual(len((ROOT / "docs/multi-editor/CHANGELOG.md").read_text(encoding="utf-8")), 125000)
+        root = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertTrue(root.startswith("# Spyro Multi-Editor "))
+        top = root[:root.find("\n# ", 1)] if "\n# " in root else root
+        self.assertLessEqual(len(top), 125000)
+        self.assertTrue(top.split("\n")[2].startswith("## Changes since Spyro Multi-Editor "))
+        # The packaged notes are the root's top section under the release's own heading.
+        packaged = (ROOT / "docs/multi-editor/CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertEqual(packaged.split("\n", 1)[1], top.split("\n", 1)[1].rstrip("\n") + "\n")
 
     def test_docs_current_and_named(self):
         r = subprocess.run(["python3", str(ROOT / "tools/Make-SpyroMultiEditorDocs.py"), "--check"], env=CLEAN, capture_output=True, text=True)
@@ -74,9 +87,9 @@ class MultiEditorRelease(unittest.TestCase):
         limits = (ROOT / "docs/multi-editor/known-limitations.md").read_text(encoding="utf-8")
         readme = (ROOT / ".github/README.md").read_text(encoding="utf-8")
         for text in (guide, limits, readme):
-            self.assertIn("Spyro Multi-Editor 0.1", text)
+            self.assertIn("Spyro Multi-Editor 1.0", text)
             self.assertNotRegex(text, r"/Users/|[A-Za-z]:\\Users\\")
-        self.assertIn("`0.1.0`", guide)
+        self.assertIn("`1.0.0`", guide)
         self.assertIn("Copy a Spyro Editor Project In", guide)
         self.assertNotIn("**Spyro Editor.app**", guide)
         self.assertIn("SpyroMultiEditor", readme)

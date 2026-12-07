@@ -1,24 +1,29 @@
 # Spyro Multi-Editor
 
-**Current release: Spyro Multi-Editor 0.1 (beta).** Download it from this repository's
-[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V0.1-osx-arm64.zip`
-for an Apple Silicon Mac, `SpyroMultiEditor-V0.1-win-x64.zip` for Windows x64.
+**Current release: Spyro Multi-Editor 1.0.** Download it from this repository's
+[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V1.0-osx-arm64.zip`
+for an Apple Silicon Mac, `SpyroMultiEditor-V1.0-win-x64.zip` for Windows x64. Spyro Multi-Editor 0.1 offers it under
+**Check for Updates**.
 
-Spyro Multi-Editor is the multi-game beta of [Spyro Editor](https://github.com/monty19933-hub/Spyro1Editor), the
-level editor for the PlayStation game *Spyro the Dragon*. It has everything Spyro Editor 2.6 has, and adds:
+Spyro Multi-Editor is [Spyro Editor](https://github.com/monty19933-hub/Spyro1Editor), the level editor for the
+PlayStation game *Spyro the Dragon*, for all three games. It has everything Spyro Editor 2.6 has, and adds:
 
-- a **Spyro 2: Ripto's Rage!** tab: open every level of your Spyro 2 disc, move, copy and remove its objects, change
-  its gems, ground, colours, names, music and skies, bring objects from one Spyro 2 level into another, place random
-  objects, give a level a new ground, and build a playable Spyro 2 game with **Create BIN**;
-- **crossovers** between the games: New Level from Spyro 2 in Spyro the Dragon, Spyro 2's objects in Spyro the
-  Dragon's levels and Spyro the Dragon's objects in Spyro 2's, Spyro the Dragon's ground in a Spyro 2 level;
-- **swimming** in levels brought from Spyro 2 and Year of the Dragon, with see-through water;
+- a **Spyro 2: Ripto's Rage!** tab and a **Spyro: Year of the Dragon** tab, laid out like Spyro the Dragon's: open
+  every level of your disc, move, copy and remove its objects, give a level a new ground, place random objects, and
+  build a playable game with **Create BIN**;
+- **crossovers** between all three games: each game's objects, collectibles (counted by the host's inventory,
+  Guidebook or Atlas), songs, skies and levels in the other two;
+- **Random Game** on every tab: one seed makes the whole game anew (with **Everything new**, entirely new levels and
+  homeworlds on Spyro 2 and Year of the Dragon), checked so it can be finished;
+- **swimming** in levels brought from Spyro 2 and Year of the Dragon and in random levels, with Spyro 2's own swims
+  and clear water;
 - **Spyro's look**: Spyro 2's own Spyro in the whole game, with Spyro 2's animations in step with every move
   (swimming, the hover and flying too);
-- the games' **own trees and rocks** in random levels.
+- the games' **own buildings, trees, rocks and bridges** in random levels;
+- supercharge tracks, power-ups, power shrines and fly-ins on every tab.
 
-The [CHANGELOG](https://github.com/monty19933-hub/SpyroMultiEditor/blob/main/docs/multi-editor/CHANGELOG.md) lists all of it. It is a beta: what it adds is newer and less played
-than the rest, so keep copies of work you care about.
+The [CHANGELOG](https://github.com/monty19933-hub/SpyroMultiEditor/blob/main/docs/multi-editor/CHANGELOG.md) lists all of it. What it adds is newer and less played than the rest,
+so keep copies of work you care about.
 
 ## A separate app from Spyro Editor
 
@@ -34,7 +39,7 @@ Spyro Multi-Editor installs beside Spyro Editor and shares nothing with it:
 | Logs (Mac) | `~/Library/Logs/Spyro Multi-Editor` | `~/Library/Logs/Spyro Editor` |
 | Updates from | this repository (`SpyroMultiEditor`) | `Spyro1Editor` |
 
-Spyro Multi-Editor keeps its own projects so that the beta can never change a project into something Spyro Editor
+Spyro Multi-Editor keeps its own projects so that it can never change a project into something Spyro Editor
 cannot read: it never opens a project kept in Spyro Editor's folders.
 
 ### Bringing a Spyro Editor project over
@@ -58,7 +63,7 @@ no game data):
 
 - *Spyro the Dragon* (USA): needed.
 - *Spyro 2: Ripto's Rage!* (USA): for the Spyro 2 tab and everything from Spyro 2 (choose it on the Spyro 2 tab).
-- *Spyro: Year of the Dragon* (USA): for New Level from Year of the Dragon.
+- *Spyro: Year of the Dragon* (USA, Rev 1): for the Year of the Dragon tab and everything from Year of the Dragon.
 - *Spyro the Dragon* (Japan): for dragonfly eggs and signs.
 - *Crash Bandicoot: Warped* (USA): for Crash's boxes and enemies and Play as Crash.
 
@@ -87,11 +92,11 @@ This repository is the same code as Spyro Editor; a build-time switch makes the 
 
 ```sh
 dotnet build src/Spyro.Editor.App/Spyro.Editor.App.csproj -c Release -p:SpyroProduct=MultiEditor
-SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V0.1
-SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V0.1
+SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0
+SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0
 ```
 
 Without `-p:SpyroProduct=MultiEditor` the same code builds Spyro Editor. Every name, folder and repository of each app
 is in `src/Spyro.Editor.Core/Product/ProductIdentity.cs` (and `tools/ReleaseProduct.sh` for the release scripts); the
 Multi-Editor's version is `MultiEditorReleaseVersion` in `src/Spyro.Editor.App/Spyro.Editor.App.csproj`.
-`python3 tools/Run-SpyroEditorRegression.py --build-all` runs the source-free regression gate.
+`python3 tools/Run-SpyroEditorRegression.py --build-all` (Python 3.11 or newer) runs the source-free regression gate.

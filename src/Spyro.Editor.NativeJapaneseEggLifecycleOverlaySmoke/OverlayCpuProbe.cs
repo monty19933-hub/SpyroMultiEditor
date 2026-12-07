@@ -11,9 +11,7 @@ internal static class OverlayCpuProbe
     private const uint OverlayBase = 0x8007AA38, ExeBase = 0x8000F800, Visual = 0x80088A38,
         Restore = 0x80088B14, PostEdge = 0x80088AE4, Continue = 0x80085780;
     private const uint DispatchSp = 0x801FFFF8 - 0x20 - 0x20 - 0x1C0, FrameSp = DispatchSp - 0x2B0;
-    private static readonly byte[] Retirement = F.Words(0x84850034,0x3C018007,0x24215778,0x04A0000C,0x8C210000,0x00052880,0x00A12820,
-        0x20A2FFFC,0x20450004,0x8CA20000,0,0x1444FFFC,0,0x8C820004,0,0xACA20000,0x3C018007,
-        0x24215890,0x8C210000,0,0x00240822,0x18200003,0x2002FFFD,0x03E00008,0xA0820048);
+    private static byte[] Retirement => RetailCode.Spyro1(0x80052568, new RetailBytes(100, 0xFC8F5E26C9BCA4ECUL));
     private static byte[] Snapshot(RenderProbeCpu cpu, uint at, int bytes) => Enumerable.Range(0, bytes).Select(i => (byte)cpu.Get(at + (uint)i, 1)).ToArray();
     private static uint Word(byte[] bytes, int at) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at));
 

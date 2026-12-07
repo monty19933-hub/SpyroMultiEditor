@@ -18,12 +18,121 @@ using Spyro.Editor.Core.YearOfTheDragon;
 //                                                   one import: out-dir/<target>.scene.json, pictures, report
 //   --disc-qa USA.bin workspace                     as --disc, the Year of the Dragon disc from YOTD_DISC or the workspace
 //   --survey YOTD.bin                               decode every level, one line each
+//   --areas-free                                    the Year of the Dragon tab's reader (main and sub-areas, scene, classes,
+//                                                   pictures) on a synthetic level entry (no disc)
+//   --write-free                                    the Year of the Dragon write side (edits file, object files, moves,
+//                                                   removals, copies from anywhere, refusals, entry layout, memory room,
+//                                                   Add Object's choices) on a synthetic level (no disc)
+//   --yotd-objects | --yotd-build | --yotd-room     write-side labs with a disc (WriteLab.cs)
+//   --random-free                                   random levels hosted in Year of the Dragon on a synthetic level (no disc)
+//   --homeworlds-free                               random homeworlds in Year of the Dragon: return places, fixed places (no disc)
+//   --logic-stage2-free                             randomizer logic stage 2: sub-area doorways, door code, the checker on made games (no disc)
+//   --allnew-free                                   "everything new": task eggs to pick up, groups kept whole, the chase, the checker to 100% (no disc)
+//   --yotd-terrain | --yotd-random                  random levels hosted in Year of the Dragon (RandomLab.cs)
+//   --random-game-free                              Year of the Dragon as a Random Game host, Random objects (no disc)
+//   --yotd-relay-all YOTD S1 catalog S2 [seed] [L,..] every ordinary level re-laid + other games mixed in (RandomGameLab.cs)
+//   --areas YOTD.bin [out]                          the Year of the Dragon tab's reader on every area (main and sub-areas);
+//                                                   with out: each class's picture and contact sheets (lab)
 //   --all YOTD.bin USA.bin workspace target         import every level for the target (pictures to a temporary folder)
 //   --vram USA.bin workspace target scene.json      texture memory left after a scene's materials and the rescue scenes
 static int Fail(string message) { Console.WriteLine("FAILED: " + message); return 1; }
 
+if (args.Length == 2 && args[0] == "--songs")
+{
+    // --songs <yotd disc>: every song of the song table, its length and the levels that play it.
+    var disc = new Spyro.Editor.Core.Music.YearOfTheDragonDisc(args[1]);
+    var levels = YearOfTheDragonLevels.All;
+    for (int n = 0; n < Spyro.Editor.Core.Music.YearOfTheDragonDisc.Songs; n++)
+    {
+        string length;
+        try { length = disc.Song(n).Length.ToString(); } catch (InvalidDataException e) { length = "unreadable: " + e.Message; }
+        var by = levels.Where(l => disc.SongOfLevel(l.Index) == n).Select(l => $"{l.Index}:{l.Name}");
+        Console.WriteLine($"song {n,2}: {length} sectors; levels {string.Join(", ", by)}");
+    }
+    return 0;
+}
+if (args.Length == 5 && args[0] == "--hurt-measure") return HurtWaterMeasure.Run(args[1], args[2], args[3], args[4]);
+if (args.Length == 4 && args[0] == "--host-water-survey") return HostWaterLab.Survey(args[1], args[2], args[3]);
+if (args.Length is 9 or 10 && args[0] == "--host-water") return HostWaterLab.Host(args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args.Length == 10 ? args[9] : null);
+if (args.Length is 4 or 5 && args[0] == "--host-upgrade") return HostWaterLab.Upgrade(args[1], args[2], args[3], args.Length == 5 ? args[4] : null);
+if (args.Length == 6 && args[0] == "--host-places") return HostWaterLab.Places(args[1], args[2], args[3], args[4], args[5]);
+if (args.Length >= 6 && args[0] == "--host-texture") return HostWaterLab.Texture(args[1], args[2], args[3], args[4], args.Skip(5).Select(int.Parse));
+if (args.Length == 3 && args[0] == "--host-liquids") return HostWaterLab.Liquids(args[1], args[2]);
+if (args.Length == 7 && args[0] == "--hurt-yotd") return HurtWaterLab.Run(args[1], args[2], args[3], args[4], args[5], args[6]);
+if (args.Length == 3 && args[0] == "--drown-levels") return DrownLevelsLab.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--area-models")
+{
+    // A level's main area models: class, size, still (parts) or animated; which classes its objects are.
+    var disc = new Spyro.Editor.Core.Music.YearOfTheDragonDisc(args[1]);
+    var level = YearOfTheDragonLevels.Find(args[2]);
+    byte[] entry = YearOfTheDragonLevels.ReadEntry(disc, level);
+    var data = YearOfTheDragonAreaData.Parse(YearOfTheDragonAreas.Read(level, entry)[0], entry);
+    foreach (var m in data.Models.Where(m => m.Slot > 0 && m.Class != 0 && m.Length >= 0x18))
+    {
+        byte[] b = data.ModelBytes(m);
+        string kind = BitConverter.ToInt32(b, 0) < 0 ? $"still, {Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2StaticModels.Read(b).Count} parts" : "animated";
+        Console.WriteLine($"class 0x{m.Class:X3}: {m.Length} bytes, {kind}");
+    }
+    return 0;
+}
+if (args.Length == 2 && args[0] == "--sound-tables")
+{
+    // Each level's sound table as Spyro 2's layout reads it (sub-file 1's end, the bank after the texture memory in sub-file 0).
+    var disc = new Spyro.Editor.Core.Music.YearOfTheDragonDisc(args[1]);
+    foreach (var level in YearOfTheDragonLevels.All)
+    {
+        byte[] entry = YearOfTheDragonLevels.ReadEntry(disc, level);
+        var subs = YearOfTheDragonAreaData.Subfiles(entry, level.Name);
+        byte[] sub0 = entry.AsSpan(subs[0].Offset, subs[0].Size).ToArray(), sub1 = entry.AsSpan(subs[1].Offset, subs[1].Size).ToArray();
+        try
+        {
+            var t = Spyro.Editor.Core.Spyro2.Spyro2SoundTable.Read(sub1, sub0, level.Name, YearOfTheDragonAreaData.VramBytes);
+            Console.WriteLine($"{level.Index,2} {level.Name,-20} table at {t.TableAt:X} of sub1 {sub1.Length:X}, {t.Count} sounds, bank used {t.BankUsed:N0} of {sub0.Length - YearOfTheDragonAreaData.VramBytes:N0}");
+        }
+        catch (Exception e) { Console.WriteLine($"{level.Index,2} {level.Name,-20} {e.Message}"); }
+    }
+    return 0;
+}
 if (args.Length == 1 && args[0] == "--source-free") return SourceFree.Run();
+if (args.Length == 1 && args[0] == "--areas-free") return AreasFree.Run();
+if (args.Length == 1 && args[0] == "--write-free") return WriteFree.Run();
+if (args.Length == 1 && args[0] == "--new-world-free") return NewWorldFree.Run();
+// Songs and skies from the other games (YearOfTheDragonSongs, YearOfTheDragonSkies, Spyro 2's skies of the other games).
+if (args.Length == 1 && args[0] == "--songs-skies-free") return SongsSkiesFree.Run();
+if (args.Length >= 5 && args[0] == "--sky-lab") return SkiesLab.Run(args[1], args[2], args[3], args[4], args[5..]);
+if (args.Length >= 5 && args[0] == "--songs-lab") return SongsSkiesLab.Songs(args[1], args[2], args[3], args[4], args[5..]);
+if (args.Length == 1 && args[0] == "--foreign-free") return ForeignFree.Run();
+if (args.Length == 1 && args[0] == "--objectives-free") return ObjectivesFree.Run();
+if (args.Length == 4 && args[0] == "--yotd-objectives-models") return ObjectivesLab.Models(args[1], args[2], args[3]);
+if (args.Length == 2 && args[0] == "--yotd-objectives-read") return ObjectivesLab.Read(args[1]);
+if (args.Length == 1 && args[0] == "--yotd-objectives-sizes") return ObjectivesLab.Sizes();
+if (args.Length == 6 && args[0] == "--yotd-objectives-spread") return ObjectivesLab.Spread(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]), long.Parse(args[5]));
+if (args.Length == 4 && args[0] == "--yotd-objects") return WriteLab.Objects(args[1], args[2], int.Parse(args[3]));
+if (args.Length == 4 && args[0] == "--yotd-build") return WriteLab.Build(args[1], args[2], args[3]);
+if (args.Length == 2 && args[0] == "--yotd-room") return WriteLab.Room(args[1]);
+if (args.Length == 6 && args[0] == "--yotd-foreign-choices") return ForeignLab.Choices(args[1], args[2], args[3], args[4], args[5]);
+if (args.Length == 7 && args[0] == "--yotd-foreign-build") return ForeignLab.Build(args[1], args[2], args[3], args[4], args[5], args[6]);
+if (args.Length == 5 && args[0] == "--yotd-foreign-all") return ForeignLab.All(args[1], args[2], args[3], args[4]);
+if (args.Length == 1 && args[0] == "--random-free") return RandomFree.Run();
+// Objects always stand on the floor (2026-11-28; no disc).
+if (args.Length == 1 && args[0] == "--grounding-free") return GroundingFree.Run();
+if (args.Length == 1 && args[0] == "--homeworlds-free") return HomeworldsFree.Run();
+if (args.Length == 1 && args[0] == "--logic-stage2-free") return LogicStageFree.Run();
+if (args.Length == 1 && args[0] == "--allnew-free") return AllNewFree.Run();
+if (args.Length == 1 && args[0] == "--arrival-talk-free") return ArrivalTalkFree.Run();
+if (args.Length is 2 or 3 && args[0] == "--yotd-arrival-talk") return ArrivalTalkLab.Run(args[1], args.Length > 2 ? args[2] : null);
+if (args.Length == 1 && args[0] == "--random-game-free") return RandomGameFree.Run();
+if (args.Length == 3 && args[0] == "--yotd-homeworld-facts") return HomeworldLab.Facts(args[1], int.Parse(args[2]));
+if (args.Length == 3 && args[0] == "--yotd-doorways") return RandomGameLab.Doorways(args[1], int.Parse(args[2]));
+if (args.Length is >= 5 and <= 7 && args[0] == "--yotd-relay-all") return RandomGameLab.RelayAll(args[1], args[2], args[3], args[4], args.Length > 5 ? long.Parse(args[5]) : 1, args.Length > 6 ? args[6] : null);
+if (args.Length == 2 && args[0] == "--yotd-terrain") return RandomLab.Terrain(args[1]);
+if (args.Length == 3 && args[0] == "--yotd-tree") return RandomLab.Tree(args[1], args[2]);
+if (args.Length is 3 or 4 && args[0] == "--yotd-reindex") return RandomLab.Reindex(args[1], args[2], args.Length > 3 ? args[3] : null);
+if (args.Length == 5 && args[0] == "--yotd-variant") return RandomLab.Variant(args[1], args[2], args[3], args[4]);
+if (args.Length is >= 6 and <= 8 && args[0] == "--yotd-random") return RandomLab.Random(args[1], args[2], long.Parse(args[3]), args[4], args[5], args.Length > 6 ? args[6] : null, args.Length > 7 ? args[7] : null);
+if (args.Length == 2 && args[0] == "--yotd-write-disc") return WriteDisc.Run(args[1]);
 if (args.Length == 1 && args[0] == "--level-fill") { LevelFillCases.Run(); return 0; }
+if (args.Length is 2 or 3 && args[0] == "--areas") return await AreaLab.Run(args[1], args.Length == 3 ? args[2] : null);
 if (args.Length == 2 && args[0] == "--survey")
 {
     var disc = new YearOfTheDragonDisc(args[1]);

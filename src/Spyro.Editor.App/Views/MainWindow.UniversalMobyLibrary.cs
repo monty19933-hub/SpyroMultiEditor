@@ -34,6 +34,7 @@ public sealed partial class MainWindow
         ("Collectibles", "Dragons"),
         ("Collectibles", "Dragonfly Eggs"),
         ("Collectibles", "Eggs"),
+        ("Collectibles", "Objectives"),
         ("Interactive", ""),
         ("Interactive", "Signs"),
         ("Interactive", "Chests & Containers"),
@@ -50,11 +51,13 @@ public sealed partial class MainWindow
     {
         if (UniversalSpecialCatalog.IsSpecial(variant)) return entry.Name;
         if (IsSpyro2Variant(variant)) return Spyro2KindName(variant);
+        if (IsYotdKindVariant(variant)) return YotdKindName(variant);
         // A teal or rainbow spring chest's versions are the game's spring chests: named without the gem they gave there.
         if (variant.RewardByte != null)
             return System.Text.RegularExpressions.Regex.Replace(UniversalSourceObjectName(entry, variant with { RewardByte = null }), @"\s*\([A-Za-z]+ reward\)$", "");
         if (variant.SourceLevelKey == "alpineridge" && variant.ClassId == 0x10F) return "Alpine Ridge source object (identity unverified)";
-        if (_universalSourceNames.TryGetValue((variant.SourceLevelKey, variant.SourceRow), out var identity)) return identity.Item1;
+        if (_universalSourceNames.TryGetValue((variant.SourceLevelKey, variant.SourceRow), out var identity))
+            return variant.ClassId == Spyro.Editor.Core.Generation.SuperchargeRules.Spyro1MetalChestClass ? MetalChestName(identity.Item1) : identity.Item1;
         if (variant.SourceLevelKey == "wizardpeak" && variant.ClassId == 0x11C) return "Armored Druid (Wizard Peak; roster identity)";
         if (variant.SourceLevelKey == "magiccrafters" && variant.ClassId == 0x10F) return "Armored Druid (Magic Crafters; roster identity)";
         return $"Source object 0x{variant.ClassId:X3}";
@@ -69,18 +72,25 @@ public sealed partial class MainWindow
         if (_universalCatalog is { } ready && PathsEqual(ready.Path, path))
             return Task.FromResult((ready.Path, ready.Library, ready.Entries));
         if (_universalCatalogLoad != null && !_universalCatalogLoad.IsFaulted && PathsEqual(_universalCatalogLoadPath ?? "", path)) return _universalCatalogLoad;
+        // No disc chosen yet: nothing is started (the caller hears why). The faulted task is observed here, so a caller
+        // that only waits for success never leaves an unobserved exception behind.
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            var none = Task.FromException<(string, UniversalSourceLibrary, IReadOnlyList<UniversalMobyCatalogEntry>)>(
+                new FileNotFoundException("Select your original Spyro the Dragon (USA) disc image first."));
+            _ = none.Exception;
+            return none;
+        }
         _universalCatalogLoadPath = path;
         LevelCatalog catalog = _retailCatalog;
         string workspace = _workspace.RootPath;
         _universalCatalogLoad = Task.Run(() =>
         {
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                throw new FileNotFoundException("Select your original Spyro the Dragon (USA) disc image first.");
             using (var fs = File.OpenRead(path))
                 if (Convert.ToHexStringLower(SHA256.HashData(fs)) != UniversalOriginalSha256)
                     throw new InvalidDataException("The universal Moby library reads objects from the unchanged original USA disc. The selected image is not that disc.");
             var lib = NewSourceLibrary(path, catalog);
-            var names = LoadUniversalNameIndex(workspace, catalog);
+            var names = LoadUniversalNameIndex(workspace, catalog, lib);
             _universalSourceNames = names;
             var entries = UniversalMobyCatalogBuilder.Build(lib, catalog,
                 (level, row) => names.TryGetValue((level, row), out var n) ? n : null);
@@ -89,26 +99,55 @@ public sealed partial class MainWindow
         _universalCatalogLoad.ContinueWith(t =>
         {
             if (t.IsCompletedSuccessfully) { _universalCatalog = t.Result; Avalonia.Threading.Dispatcher.UIThread.Post(() => { RefreshPlacedObjectRoutes(); RefreshRandomObjectsEnemyKinds(); }); }
+            // A failed read (another disc than the original, say) is observed here; callers that await it still see it.
+            else if (t.IsFaulted) Spyro.Editor.Core.Diagnostics.EditorDiagnostics.RecordAction("Universal object library not read", t.Exception?.GetBaseException().Message ?? "");
         }, TaskScheduler.Default);
         return _universalCatalogLoad;
     }
 
-    private static Dictionary<(string, int), (string, string)> LoadUniversalNameIndex(string workspaceRoot, LevelCatalog catalog)
+    private static Dictionary<(string, int), (string, string)> LoadUniversalNameIndex(string workspaceRoot, LevelCatalog catalog,
+        UniversalSourceLibrary library)
     {
         Dictionary<(string, int), (string, string)> index = [];
         var workspace = new Spyro.Editor.Core.Workspace.EditorWorkspace(workspaceRoot);
-        foreach (var level in catalog.Levels)
+        foreach (var level in catalog.Levels.Where(l => l.SourceWadEntry > 0))
         {
             string path = Path.Combine(workspaceRoot, "editor-cache", $"{level.Key}-mobys.json");
-            if (!File.Exists(path)) continue;
-            try
+            if (File.Exists(path))
             {
-                List<Moby> mobys = MobyLoader.LoadCached(path).ToList();
-                MobyMetadataEnricher.Apply(workspace, level.Key, mobys);
-                foreach (var m in mobys.Where(m => m.TrueIndex >= 0))
-                    index[(level.Key, m.TrueIndex)] = (m.DisplayLabel, m.CandidateKind);
+                try
+                {
+                    List<Moby> mobys = MobyLoader.LoadCached(path).ToList();
+                    MobyMetadataEnricher.Apply(workspace, level.Key, mobys);
+                    foreach (var m in mobys.Where(m => m.TrueIndex >= 0 && !string.IsNullOrWhiteSpace(m.Label)))
+                        index[(level.Key, m.TrueIndex)] = (m.DisplayLabel, m.CandidateKind);
+                }
+                catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException) { }
             }
-            catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException) { }
+
+            // Random Game reads every donor, including levels the editor has never opened. Classify their original
+            // rows with the same classifier used by the Objects tab, without creating an editor-cache file.
+            var source = library.Get(level.Key).Data;
+            int rowCount = source.Scene().RowCount;
+            for (int i = 0; i < rowCount; i++)
+            {
+                if (index.ContainsKey((level.Key, i))) continue;
+                byte[] row = source.Row(i);
+                var moby = new Moby
+                {
+                    TrueIndex = i,
+                    Position = new(BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(0x0C)) / 16f,
+                        BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(0x10)) / 16f,
+                        BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(0x14)) / 16f),
+                    PropertiesPointer = BinaryPrimitives.ReadUInt32LittleEndian(row),
+                    SpecialDataPointer = BinaryPrimitives.ReadUInt32LittleEndian(row.AsSpan(8)),
+                    SourceByte36 = row[0x36], SourceByte37 = row[0x37], SourceByte4F = row[0x4F],
+                    Type = row[0x50], State = row[0x51], Flag4A = row[0x52], Flag4B = row[0x53],
+                };
+                if (MobyIdentityClassifier.TryClassify(level.Key, moby, out var identity) &&
+                    !identity.Kind.Contains("candidate", StringComparison.OrdinalIgnoreCase))
+                    index[(level.Key, i)] = (identity.Label, identity.Kind);
+            }
         }
         return index;
     }
@@ -151,10 +190,10 @@ public sealed partial class MainWindow
         if (_currentLevel == null) return [];
         string path = Path.Combine(_workspace.RootPath, $"{_currentLevel.Key}-native-edits.json");
         var ledger = _freshSceneDocument?.ReconcileLedger(_currentMobys) ?? UniversalPlacementLedger.Reconcile(path, _currentMobys);
-        return PlacementsFor(ledger,_currentMobys);
+        return PlacementsFor(ledger,_currentMobys, native: _freshSceneDocument == null);
     }
 
-    private static List<UniversalMobyPlacement> PlacementsFor(UniversalPlacementLedger ledger,IReadOnlyList<Moby> mobys)
+    private static List<UniversalMobyPlacement> PlacementsFor(UniversalPlacementLedger ledger,IReadOnlyList<Moby> mobys,bool native=false)
     {
         var active = mobys.Where(m => m.IsAdded && !m.IsRemoved &&
                 m.CrossLevelRequiredExporterFeature == UniversalMobyExport.RequiredExporterFeature)
@@ -165,7 +204,11 @@ public sealed partial class MainWindow
                 Yaw:m.YawByte>=0?m.YawByte:null,
                 RowByteOverrides:RowOverrides(m),
                 EditorId: identity.Id, PersistentSlot: identity.Slot,
-                SpecialId: UniversalSpecialIdOf(m), Text: IsUniversalSign(m) ? UniversalPlacementReader.SplitSignText(m.SignText) : null) { LinkGroupId = m.UniversalLinkGroupId, DragonColor = m.DragonColor, PathNodes = m.UniversalPathNodes }
+                SpecialId: UniversalSpecialIdOf(m), Text: IsUniversalSign(m) ? UniversalPlacementReader.SplitSignText(m.SignText) : null)
+            {
+                LinkGroupId = m.UniversalLinkGroupId, DragonColor = m.DragonColor, PathNodes = m.UniversalPathNodes,
+                SpecialProperties = Spyro1PowerProps(m, mobys), SaveIdentity = native ? ledger.ReusedIdentity(identity.Slot) : null,
+            }
             : new UniversalMobyPlacement("", -1, 0, 0, 0, EditorId: identity.Id, PersistentSlot: identity.Slot, Retired: true)).ToList();
     }
 
@@ -270,14 +313,27 @@ public sealed partial class MainWindow
     /// <summary>A Spyro 2 kind (its Spyro 2 model and pictures on a Spyro the Dragon object's behaviour).</summary>
     private static bool IsSpyro2Variant(UniversalMobyVariant v) => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.IsKey(v.SourceLevelKey);
     private static string Spyro2KindName(UniversalMobyVariant v) => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.Find(v.SourceLevelKey, v.SourceRow)?.Name ?? "Spyro 2 object";
+    /// <summary>A Year of the Dragon kind (its model and pictures on a Spyro the Dragon object's behaviour; not the Lost Fleet
+    /// creatures, <see cref="IsYotdVariant"/>).</summary>
+    private static bool IsYotdKindVariant(UniversalMobyVariant v) => Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.IsKey(v.SourceLevelKey);
+    private static string YotdKindName(UniversalMobyVariant v) => Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.Find(v.SourceLevelKey, v.SourceRow)?.Name ?? "Year of the Dragon object";
+
+    /// <summary>Attaches the workspace's Spyro 2 and Year of the Dragon discs (when chosen) to a source library, so both
+    /// games' kinds resolve; problems are recorded, not shown.</summary>
+    private void AttachOtherGameDiscs(UniversalSourceLibrary library)
+    {
+        try { Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.AttachFrom(library, _workspace); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { Spyro.Editor.Core.Diagnostics.EditorDiagnostics.RecordException("Spyro 2 objects", e); }
+        try { Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.AttachFrom(library, _workspace); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { Spyro.Editor.Core.Diagnostics.EditorDiagnostics.RecordException("Year of the Dragon objects", e); }
+    }
 
     /// <summary>A source library of the Spyro the Dragon disc with the workspace's Spyro 2 disc attached (when there is one),
     /// so Spyro 2 kinds (source keys "spyro2:…") resolve in Add Object, its checks and previews, and Create BIN.</summary>
     private UniversalSourceLibrary NewSourceLibrary(string image, LevelCatalog catalog)
     {
         var library = new UniversalSourceLibrary(image, catalog);
-        try { Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.AttachFrom(library, _workspace); }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { Spyro.Editor.Core.Diagnostics.EditorDiagnostics.RecordException("Spyro 2 objects", e); }
+        AttachOtherGameDiscs(library);
         return library;
     }
 
@@ -715,7 +771,7 @@ public sealed partial class MainWindow
                 Children =
                 {
                     new TextBlock { Text = entry.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
-                    new TextBlock { Text = $"{FriendlyCategory(entry.Category)}{(entry.SubCategory.Length > 0 ? " › " + entry.SubCategory : "")} · {(entry.Default.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant" : IsCrashVariant(entry.Default) ? "Crash Bandicoot: Warped" : IsYotdVariant(entry.Default) ? "Spyro: Year of the Dragon (Lost Fleet)" : IsSpyro2Variant(entry.Default) ? "Spyro 2: Ripto's Rage!" : UniversalSpecialCatalog.IsSpecial(entry.Default) ? "Japanese version of the game" : "found in " + string.Join(", ", entry.SourceLevels.Take(3).Select(LevelName)) + (entry.SourceLevels.Count > 3 ? $" and {entry.SourceLevels.Count - 3} more" : ""))}",
+                    new TextBlock { Text = $"{FriendlyCategory(entry.Category)}{(entry.SubCategory.Length > 0 ? " › " + entry.SubCategory : "")} · {(entry.Default.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant" : IsCrashVariant(entry.Default) ? "Crash Bandicoot: Warped" : IsYotdVariant(entry.Default) ? "Spyro: Year of the Dragon (Lost Fleet)" : IsYotdKindVariant(entry.Default) ? "Spyro: Year of the Dragon" : IsSpyro2Variant(entry.Default) ? "Spyro 2: Ripto's Rage!" : UniversalSpecialCatalog.IsSpecial(entry.Default) ? "Japanese version of the game" : "found in " + string.Join(", ", entry.SourceLevels.Take(3).Select(LevelName)) + (entry.SourceLevels.Count > 3 ? $" and {entry.SourceLevels.Count - 3} more" : ""))}",
                         FontSize = 11, Foreground = new SolidColorBrush(ModernMutedInk), TextTrimming = TextTrimming.CharacterEllipsis },
                     new TextBlock { Text = status, FontSize = 11, Foreground = new SolidColorBrush(statusColor) }
                 }
@@ -736,7 +792,7 @@ public sealed partial class MainWindow
         variants.ItemTemplate = new FuncDataTemplate<UniversalMobyVariant>((v, _) =>
             v != null && UniversalDragonflyEggs.IsEggClass(v.ClassId)
                 ? BuildEggColourChoice(UniversalSpecialCatalog.SpecialIdForClass(v.ClassId)!, UniversalSpecialCatalog.DisplayName(v.ClassId))
-                : new TextBlock { Text = v == null ? "" : IsSpyro2Variant(v) ? Spyro2KindName(v) : v.SourceLevelKey == UniversalHighValueGems.SourceKey || IsCrashVariant(v) || IsYotdVariant(v) ? UniversalSpecialCatalog.DisplayName(v.ClassId) : UniversalSpecialCatalog.IsSpecial(v) ? "Japanese sign" : VersionName(v), TextWrapping = TextWrapping.Wrap });
+                : new TextBlock { Text = v == null ? "" : IsSpyro2Variant(v) ? Spyro2KindName(v) : IsYotdKindVariant(v) ? YotdKindName(v) : v.SourceLevelKey == UniversalHighValueGems.SourceKey || IsCrashVariant(v) || IsYotdVariant(v) ? UniversalSpecialCatalog.DisplayName(v.ClassId) : UniversalSpecialCatalog.IsSpecial(v) ? "Japanese sign" : VersionName(v), TextWrapping = TextWrapping.Wrap });
 
         string VersionName(UniversalMobyVariant v)
         {
@@ -750,7 +806,7 @@ public sealed partial class MainWindow
             .Replace("; roster identity", "", StringComparison.Ordinal)
             .Replace("(identity unverified)", "(name unknown)", StringComparison.Ordinal);
 
-        string LevelName(string key) => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.IsKey(key) ? "Spyro 2: Ripto's Rage! (on a Spyro the Dragon object's behaviour)" : key == UniversalHighValueGems.SourceKey ? "USA gem variants" : key == UniversalCrashBoxes.SourceKey ? "Crash Bandicoot: Warped" : key == UniversalCrashEnemies.YotdSourceKey ? "Spyro: Year of the Dragon" : key == UniversalSpecialCatalog.SourceKey ? "Spyro the Dragon (Japan)" : _retailCatalog.FindByKey(key)?.DisplayName ?? key;
+        string LevelName(string key) => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.IsKey(key) ? "Spyro 2: Ripto's Rage! (on a Spyro the Dragon object's behaviour)" : Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.IsKey(key) ? "Spyro: Year of the Dragon (on a Spyro the Dragon object's behaviour)" : key == UniversalHighValueGems.SourceKey ? "USA gem variants" : key == UniversalCrashBoxes.SourceKey ? "Crash Bandicoot: Warped" : key == UniversalCrashEnemies.YotdSourceKey ? "Spyro: Year of the Dragon" : key == UniversalSpecialCatalog.SourceKey ? "Spyro the Dragon (Japan)" : _retailCatalog.FindByKey(key)?.DisplayName ?? key;
 
         bool MatchesCategory(UniversalMobyCatalogEntry e)
         {
@@ -1129,6 +1185,8 @@ public sealed partial class MainWindow
         async Task AddAsync(bool clickToPlace)
         {
             if (lib == null || list.SelectedItem is not UniversalMobyCatalogEntry entry) return;
+            // Only what the level was checked to take (the buttons are off while the check runs and for what it refuses).
+            if (!(clickToPlace ? place : addHere).IsEnabled) return;
             var v = variants.SelectedItem as UniversalMobyVariant ?? entry.Default;
             dialog.Close();
             if (joinCannon.IsVisible && joinCannon.IsChecked == true && cannonGroup != null)
@@ -1209,7 +1267,7 @@ public sealed partial class MainWindow
                 japanese = await Task.Run(ResolveUniversalJapaneseSource);
                 special = UniversalSpecials(japanese, lib);
                 var specials = UniversalSpecialCatalog.Entries(japanese != null, crash != null, ResolveYearOfTheDragonDisc() != null);
-                entries = [.. entries.Where(e => !UniversalSpecialCatalog.IsSpecial(e.Default)), .. specials];
+                entries = [.. entries.Where(e => !UniversalSpecialCatalog.IsSpecial(e.Default)), .. specials, .. ObjectiveEntries(lib), .. PowerEntries(lib)];
                 dryRuns.Clear();
                 fitTasks.Clear();
                 foreach (var e in specials) listDry.TryRemove(e.Default, out _);
@@ -1244,7 +1302,7 @@ public sealed partial class MainWindow
                 crash = await Task.Run(ResolveUniversalCrashDisc);
                 special = UniversalSpecials(japanese, lib);
                 var specials = UniversalSpecialCatalog.Entries(japanese != null, crash != null, ResolveYearOfTheDragonDisc() != null);
-                entries = [.. entries.Where(e => !UniversalSpecialCatalog.IsSpecial(e.Default)), .. specials];
+                entries = [.. entries.Where(e => !UniversalSpecialCatalog.IsSpecial(e.Default)), .. specials, .. ObjectiveEntries(lib), .. PowerEntries(lib)];
                 dryRuns.Clear();
                 fitTasks.Clear();
                 foreach (var e in specials) listDry.TryRemove(e.Default, out _);
@@ -1268,14 +1326,14 @@ public sealed partial class MainWindow
             try
             {
                 var (_, l, usa) = await EnsureUniversalCatalogAsync();
-                // A Spyro 2 disc chosen since the library was read (on the Spyro 2 tab) is attached now.
-                try { await Task.Run(() => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.AttachFrom(l, _workspace)); }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { Spyro.Editor.Core.Diagnostics.EditorDiagnostics.RecordException("Spyro 2 objects", ex); }
+                // A Spyro 2 or Year of the Dragon disc chosen since the library was read is attached now.
+                await Task.Run(() => AttachOtherGameDiscs(l));
                 japanese = await Task.Run(ResolveUniversalJapaneseSource);
                 special = UniversalSpecials(japanese, l);
                 crash = await Task.Run(ResolveUniversalCrashDisc);
                 var es = entries = [.. usa, .. UniversalHighValueRewards.CatalogEntries(usa), .. UniversalSpecialCatalog.Entries(japanese != null, crash != null, ResolveYearOfTheDragonDisc() != null),
-                    .. Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Catalog.Entries(Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.DiscOf(l) != null, l)];
+                    .. Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Catalog.Entries(Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.DiscOf(l) != null, l),
+                    .. Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.Entries(Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.DiscOf(l) != null, l), .. ObjectiveEntries(l), .. PowerEntries(l)];
                 lib = l;
                 if (_freshSceneDocument != null) freshCompilation = await CaptureFreshNativeAsync();
                 else
@@ -1367,9 +1425,15 @@ public sealed partial class MainWindow
         UniversalSpecialAsset? asset = specialId != null ? UniversalSpecials(japanese, lib)?.Invoke(specialId) : null;
         if (specialId != null && asset == null && IsCrashVariant(v)) { _statusText.Text = "Choose your Crash Bandicoot: Warped disc first (Choose Crash disc… in the Add Object browser)."; return; }
         if (specialId != null && asset == null && IsYotdVariant(v)) { _statusText.Text = "Choose your Spyro: Year of the Dragon disc first (Look › Music → Year of the Dragon disc…)."; return; }
+        if (specialId != null && asset == null && Spyro.Editor.Core.Powers.Spyro1Powers.IsId(specialId)) { _statusText.Text = Spyro.Editor.Core.Powers.Spyro1Powers.NoSpyro2; return; }
         if (specialId != null && asset == null) { _statusText.Text = "Select the original Japanese disc first (Choose Japanese disc… in the Add Object browser)."; return; }
+        // A power-up's or shrine's settings, asked now and kept in its text (MainWindow.Spyro1Powers.cs).
+        string? powerText = Spyro.Editor.Core.Powers.Spyro1Powers.IsId(specialId) ? await Spyro1PowerTextAsync(specialId!) : null;
+        if (Spyro.Editor.Core.Powers.Spyro1Powers.IsId(specialId) && powerText == null) return;
         // A level of your new world takes one level's dragons, six at most (MainWindow.WorldDragons.cs).
         if (specialId == null && WorldDragonAddRefusal(lib, v) is { } noDragon) { _statusText.Text = noDragon; return; }
+        // A metal chest only where Spyro can be supercharged (MainWindow.Supercharge.cs).
+        if (specialId == null && MetalChestAddRefusal(v) is { } noSupercharge) { _statusText.Text = noSupercharge; return; }
         byte[] row = asset?.RowTemplate ?? lib.Get(v.SourceLevelKey).Data.Row(v.SourceRow);
         // A spring chest that gives a teal or rainbow gem: the copied chest's row with that reward (UniversalHighValueRewards).
         if (v.RewardByte is int reward && specialId == null)
@@ -1378,8 +1442,8 @@ public sealed partial class MainWindow
             { _statusText.Text = "Only a spring chest can give a Teal or Rainbow gem."; return; }
             row = row.ToArray(); row[UniversalRewardChoice.RowOffset] = checked((byte)reward);
         }
-        string sourceName = IsSpyro2Variant(v) ? "Spyro 2: Ripto's Rage!" : v.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant" : IsCrashVariant(v) ? "Crash Bandicoot: Warped" : IsYotdVariant(v) ? "Spyro: Year of the Dragon" : asset != null ? "Spyro the Dragon (Japan)" : _retailCatalog.FindByKey(v.SourceLevelKey)?.DisplayName ?? v.SourceLevelKey;
-        string name = asset?.Name ?? (v.RewardByte is int given && UniversalHighValueRewards.ChestNameFor(given) is { } chestName ? chestName : UniversalSourceObjectName(entry,v));
+        string sourceName = IsSpyro2Variant(v) ? "Spyro 2: Ripto's Rage!" : IsYotdKindVariant(v) ? "Spyro: Year of the Dragon" : v.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant" : IsCrashVariant(v) ? "Crash Bandicoot: Warped" : IsYotdVariant(v) ? "Spyro: Year of the Dragon" : asset != null ? "Spyro the Dragon (Japan)" : _retailCatalog.FindByKey(v.SourceLevelKey)?.DisplayName ?? v.SourceLevelKey;
+        string name = powerText != null ? Spyro.Editor.Core.Powers.Spyro1PowerSettings.Decode(powerText)!.Words() : asset?.Name ?? (v.RewardByte is int given && UniversalHighValueRewards.ChestNameFor(given) is { } chestName ? chestName : UniversalSourceObjectName(entry,v));
         var template = new AddMobyTemplate(
             Name: name,
             Type: row[0x50], State: row[0x51],
@@ -1403,7 +1467,7 @@ public sealed partial class MainWindow
             CurrentLevelReady: true,
             CurrentLevelPlaceable: true,
             YawByte: row[0x46],
-            SignText: specialId == UniversalDragonflyEggs.SignId ? "HELLO!" : "",
+            SignText: specialId == UniversalDragonflyEggs.SignId ? "HELLO!" : powerText ?? "",
             // A key floats above the floor as in its own level (on the floor it is half sunk in it and hard to find).
             TerrainGroundOffset: UniversalGroundOffsets.For(v.ClassId));
         Vector3f fallback = BuildAddMobyPlacementOptions()[0].Position;

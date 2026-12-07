@@ -229,7 +229,9 @@ public sealed class YearOfTheDragonLevelData
 
     private static YotdSector DecodeSector(byte[] b, int a, int end, int number, int textureCount, string name)
     {
-        int flags = U16(b, a + 4), originY = U16(b, a + 8), originX = U16(b, a + 10), originZ = U16(b, a + 14);
+        // The height origin is signed: a sector lower than its points' range starts below 0 (Charmed Ridge's first sub-area
+        // has four at -102 whose points stand 494-822 high); no main area of either game has one.
+        int flags = U16(b, a + 4), originY = U16(b, a + 8), originX = U16(b, a + 10), originZ = (short)U16(b, a + 14);
         int fv = b[a + 0x10], fc = b[a + 0x11], ff = b[a + 0x12], nv = b[a + 0x14], nc = b[a + 0x15], nf = b[a + 0x16], ns = b[a + 0x17];
         int farWords = fv + fc + 2 * ff;
         if (nf > 0 && ns != farWords) throw new InvalidDataException($"{name}'s sector {number} is not laid out as the game's.");

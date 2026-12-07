@@ -7,6 +7,7 @@ internal static class Program
     {
         if (args.Length != 0 && (args.Length != 2 || args[0] != "--source"))
             throw new ArgumentException("Usage: NativeId65StaticTerrainTextureSmoke [--source original.bin]");
+        if (args.Length == 2) Spyro.Editor.Core.Exporting.RetailCode.Read(args[1]);
         NativeScalarCases.Run(Check, Reject);
         StaticSourceCases.Free(Check, Reject);
         SourcePreviewCases.Free(Check, Reject);

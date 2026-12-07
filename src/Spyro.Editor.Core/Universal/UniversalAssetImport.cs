@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using Spyro.Editor.Core.Analysis;
 using Spyro.Editor.Core.Exporting;
+using Spyro.Editor.Core.Objectives;
 
 namespace Spyro.Editor.Core.Universal;
 
@@ -234,18 +236,22 @@ public static class UniversalAssetImport
     /// so small regions cannot fragment the space a larger region needs.</summary>
     public static IReadOnlyList<UniversalTextureReport> ImportTexturesBatch(IReadOnlyList<(byte[] Pkg, byte[] SourceVram, string Label)> items,
         Span<byte> destVram, UniversalVramAllocator alloc,
-        IReadOnlyDictionary<int, UniversalMetalModelCertificate>? metalCertificates = null)
+        IReadOnlyDictionary<int, UniversalMetalModelCertificate>? metalCertificates = null,
+        IReadOnlySet<int>? hatchTextures = null)
     {
         if (metalCertificates?.Keys.Any(i => i < 0 || i >= items.Count) == true)
             throw new InvalidDataException("Metal texture authority references an absent import package.");
         var groupCount = new int[items.Count]; var pixelBytes = new int[items.Count]; var cluts = new int[items.Count]; var reused = new int[items.Count];
         List<TexRequest> pending = [];
+        Dictionary<int, List<Spyro1HatchTextures.TextureWrite>>?[] animated =
+            new Dictionary<int, List<Spyro1HatchTextures.TextureWrite>>?[items.Count];
         for (int it = 0; it < items.Count; it++)
         {
             var (pkg, src, _) = items[it];
             Dictionary<(int Page, int Pal), List<int>> groups = [];
             var fields = metalCertificates != null && metalCertificates.TryGetValue(it, out var metal)
                 ? metal.TextureDescriptorOffsets(pkg) : TextureDescriptorOffsets(pkg);
+            if (hatchTextures?.Contains(it) == true) animated[it] = Spyro1HatchTextures.Read(pkg, fields);
             foreach (int f in fields)
             {
                 int pal = BinaryPrimitives.ReadUInt16LittleEndian(pkg.AsSpan(f + 2));
@@ -330,14 +336,33 @@ public static class UniversalAssetImport
             var p = items[r.Item].Pkg;
             foreach (int f in r.Refs)
             {
-                foreach (int k in new[] { 0, 4, 8, 10 })
+                Relocate(f, firstWord: 0, words: 3);
+                if (animated[r.Item]?.TryGetValue(f, out var replacements) == true)
+                    foreach (var replacement in replacements)
+                        Relocate(replacement.Source, replacement.FirstWord, replacement.Words);
+            }
+
+            void Relocate(int start, int firstWord, int words)
+            {
+                for (int i = 0; i < words; i++)
                 {
-                    p[f + k] = checked((byte)(p[f + k] + du));
-                    p[f + k + 1] = checked((byte)(p[f + k + 1] + dv));
+                    int word = firstWord + i, at = start + 4 * i;
+                    Coordinates(at);
+                    if (word == 0)
+                        BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(at + 2), (ushort)newPal);
+                    else if (word == 1)
+                    {
+                        int op = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(at + 2));
+                        BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(at + 2), (ushort)((op & ~0x1F) | newPage));
+                    }
+                    else Coordinates(at + 2);
                 }
-                BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(f + 2), (ushort)newPal);
-                int op = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(f + 6));
-                BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(f + 6), (ushort)((op & ~0x1F) | newPage));
+            }
+
+            void Coordinates(int at)
+            {
+                p[at] = checked((byte)(p[at] + du));
+                p[at + 1] = checked((byte)(p[at + 1] + dv));
             }
         }
         if (metalCertificates != null)
@@ -390,49 +415,65 @@ public static class UniversalAssetImport
             if (b == 0xFF) continue;
             if (b >= src.Sound.Descriptors.Count)
                 throw new InvalidDataException($"Model sound slot {slot} references missing source descriptor {b}; sound dependency cannot be imported.");
-            var d = src.Sound.Descriptors[b];
-            var dst = new NativeLevelSoundLayout(dest.Bytes);
-            byte[] want = d.CopyDescriptor();
-            int match = -1;
-            foreach (var e in dst.Sound.Descriptors)
-                if (e.Sample.Sha256 == d.Sample.Sha256 && e.CopyDescriptor().AsSpan(4).SequenceEqual(want.AsSpan(4))) { match = e.Index; break; }
-            if (match >= 0) { pkg[4 + slot] = (byte)match; reused++; bound++; continue; }
-            if (dst.Sound.Descriptors.Count >= 0xFE)
-                throw new InvalidDataException("The destination has no free sound descriptor slot; import would otherwise silence a required sound.");
-            int? sampleOffset = dst.Sound.Descriptors.Where(e => e.Sample.Sha256 == d.Sample.Sha256)
-                .Select(e => (int?)e.Sample.BankOffset).FirstOrDefault();
-            if (sampleOffset == null)
-            {
-                byte[] sample = d.Sample.CopyBytes();
-                int usedEnd = dst.Sound.Descriptors.Select(e => e.Sample.BankOffset + e.Sample.ByteLength).DefaultIfEmpty(0).Max();
-                ReadOnlySpan<byte> bank = dest.Bytes.AsSpan(dst.BankOffset, NativeSoundBankTail(dst));
-                usedEnd = UniversalLevelData.Align(Math.Max(usedEnd, bank.LastIndexOfAnyExcept((byte)0) + 1), 16);
-                int storage = NativeSoundBankTail(dst);
-                int growth = UniversalLevelData.Align(Math.Max(0, usedEnd + sample.Length - storage), 0x800);
-                bool certified = false;
-                if (usedEnd + sample.Length > Analysis.NativeSoundBankCodec.SpuUploadByteLength || storage + growth > Analysis.NativeSoundBankCodec.SpuUploadByteLength)
-                {
-                    if (nativeExecutable == null)
-                        throw new InvalidDataException("The destination sound bank cannot fit a required sample; import would otherwise silence it.");
-                    UniversalSoundBankStorage.RequireExecutable(nativeExecutable); certified = true;
-                    int previousEnd = usedEnd;
-                    usedEnd = UniversalSoundBankStorage.Compact(dest, dst);
-                    reclaimed += previousEnd - usedEnd;
-                    dst = new NativeLevelSoundLayout(dest.Bytes);
-                    growth = UniversalLevelData.Align(Math.Max(0, usedEnd + sample.Length - storage), 0x800);
-                }
-                int maximumStorage = certified ? UniversalSoundBankStorage.MaximumStorageBytes : Analysis.NativeSoundBankCodec.SpuUploadByteLength;
-                if (usedEnd + sample.Length > Analysis.NativeSoundBankCodec.SpuUploadByteLength || storage + growth > maximumStorage)
-                    throw new InvalidDataException("The destination sound bank cannot fit a required sample; import would otherwise silence it.");
-                if (growth > 0) { dest.GrowSubfile(0, growth); dst = new NativeLevelSoundLayout(dest.Bytes); }
-                sample.CopyTo(dest.Bytes, dst.BankOffset + usedEnd);
-                sampleOffset = usedEnd; sampleBytes += sample.Length;
-            }
-            BinaryPrimitives.WriteInt32LittleEndian(want, sampleOffset.Value);
-            int newIndex = AppendDescriptor(dest, want);
-            pkg[4 + slot] = (byte)newIndex; appended++; bound++;
+            var sound = ImportLocalSound(src.Sound.Descriptors[b], dest, nativeExecutable, descriptorLimit: 0xFE);
+            pkg[4 + slot] = (byte)sound.Index;
+            if (sound.Reused) reused++; else appended++;
+            bound++;
+            sampleBytes += sound.SampleBytes;
+            reclaimed += sound.ReclaimedBytes;
         }
         return new(bound, reused, appended, sampleBytes, silenced) { BankBytesReclaimed = reclaimed };
+    }
+
+    internal static (int Index, bool Reused, int SampleBytes, int ReclaimedBytes) ImportLocalSound(
+        NativeSoundDescriptor source, UniversalLevelData destination, byte[]? nativeExecutable, int descriptorLimit)
+    {
+        var target = new NativeLevelSoundLayout(destination.Bytes);
+        byte[] descriptor = source.CopyDescriptor();
+        foreach (var existing in target.Sound.Descriptors)
+            if (existing.Sample.Sha256 == source.Sample.Sha256 &&
+                existing.CopyDescriptor().AsSpan(4).SequenceEqual(descriptor.AsSpan(4)))
+                return (existing.Index, true, 0, 0);
+
+        if (target.Sound.Descriptors.Count >= descriptorLimit)
+            throw new InvalidDataException("The destination has no free sound descriptor slot; import would otherwise silence a required sound.");
+
+        int? sampleOffset = target.Sound.Descriptors.Where(d => d.Sample.Sha256 == source.Sample.Sha256)
+            .Select(d => (int?)d.Sample.BankOffset).FirstOrDefault();
+        int added = 0, reclaimed = 0;
+        if (sampleOffset == null)
+        {
+            byte[] sample = source.Sample.CopyBytes();
+            int usedEnd = target.Sound.Descriptors.Select(d => d.Sample.BankOffset + d.Sample.ByteLength).Max();
+            int storage = NativeSoundBankTail(target);
+            ReadOnlySpan<byte> bank = destination.Bytes.AsSpan(target.BankOffset, storage);
+            usedEnd = UniversalLevelData.Align(Math.Max(usedEnd, bank.LastIndexOfAnyExcept((byte)0) + 1), 16);
+            int growth = UniversalLevelData.Align(Math.Max(0, usedEnd + sample.Length - storage), 0x800);
+            int maximumStorage = NativeSoundBankCodec.SpuUploadByteLength;
+            if (usedEnd + sample.Length > NativeSoundBankCodec.SpuUploadByteLength || storage + growth > maximumStorage)
+            {
+                if (nativeExecutable == null)
+                    throw new InvalidDataException("The destination sound bank cannot fit a required sample; import would otherwise silence it.");
+                UniversalSoundBankStorage.RequireExecutable(nativeExecutable);
+                maximumStorage = UniversalSoundBankStorage.MaximumStorageBytes;
+                if (usedEnd + sample.Length > NativeSoundBankCodec.SpuUploadByteLength)
+                {
+                    int previousEnd = usedEnd;
+                    usedEnd = UniversalSoundBankStorage.Compact(destination, target);
+                    reclaimed = previousEnd - usedEnd;
+                    growth = UniversalLevelData.Align(Math.Max(0, usedEnd + sample.Length - storage), 0x800);
+                }
+            }
+            if (usedEnd + sample.Length > NativeSoundBankCodec.SpuUploadByteLength || storage + growth > maximumStorage)
+                throw new InvalidDataException("The destination sound bank cannot fit a required sample; import would otherwise silence it.");
+
+            if (growth > 0) destination.GrowSubfile(0, growth);
+            sample.CopyTo(destination.Bytes, target.BankOffset + usedEnd);
+            sampleOffset = usedEnd;
+            added = sample.Length;
+        }
+        BinaryPrimitives.WriteInt32LittleEndian(descriptor, sampleOffset.Value);
+        return (AppendDescriptor(destination, descriptor), false, added, reclaimed);
     }
 
     static int NativeSoundBankTail(NativeLevelSoundLayout l) => l.VramLength - 0x80000;

@@ -109,8 +109,13 @@ internal static class Id65BuiltInMusicSelectionCompiler
     private const int PeteXaOffset = 0x5FA00;
     /// <summary>The late-music bridge alone (index 35 plays music slot 35's song after its timer, not a PETEXA word);
     /// the level window (<see cref="NativeLevelWindow"/>) installs it for its levels when no ID65 level did.</summary>
-    internal static IReadOnlyList<Id65MusicFilePatch> Bridge => BridgePatches;
-    private static readonly Id65MusicFilePatch[] BridgePatches =
+    internal static IReadOnlyList<Id65MusicFilePatch> Bridge(byte[] exe) => BridgePatches(exe);
+    // The game's own row-select and timer-reload instructions under the bridge, known by length and hash only: their
+    // bytes come from the source executable being patched, else from the user's Spyro the Dragon disc.
+    private static readonly RetailBytes RowSelect = new(32, 0xAA8C342AEE627E53UL), TimerReload = new(8, 0x1C45BF591449D93AUL);
+    private static string Original(byte[]? source, int offset, RetailBytes code) => Convert.ToHexString(
+        source != null && code.MatchesAt(source, offset) ? source.AsSpan(offset, code.Length) : code.Spyro1At(RetailCode.Spyro1ExeBase + (uint)offset));
+    private static Id65MusicFilePatch[] BridgePatches(byte[]? source) =>
     [
         new("preload-scus-high-in-condition-branch-delay", 0x1C57C, 4,
             "00000000", "0780083C",
@@ -119,11 +124,11 @@ internal static class Id65BuiltInMusicSelectionCompiler
             "00000000", "6459098D",
             "The existing PRNG JAL delay slot loads t1=[0x80075964]; the exact PRNG callee does not write t0 or t1."),
         new("select-bounded-row-and-retain-id65-flag", 0x1C594, 32,
-            "0780033C6459638C0780043C5CF08424402803002128A300802805002128A400",
+            Original(source, 0x1C594, RowSelect),
             "2300262D2118260150F00425402803002128A300802805002128A4000100C638",
             "For retail, (index + 1) against base row -1 equals the original row; ID65 reads row 34, then retains an ID65-only +1 flag."),
         new("promote-row34-source-to-slot35-and-reload-timer", 0x1C5D8, 8,
-            "0780033CC858638C", "21104600C858038D",
+            Original(source, 0x1C5D8, TimerReload), "21104600C858038D",
             "Only ID65 adds one to row 34's source value 34, then the unchanged lookup resolves mapping slot 35; the timer reload uses pinned t0.")
     ];
 
@@ -145,7 +150,7 @@ internal static class Id65BuiltInMusicSelectionCompiler
 
         byte[] trackWord = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(trackWord, trackId);
-        Id65MusicFilePatch[] patches = BridgePatches.Append(new Id65MusicFilePatch(
+        Id65MusicFilePatch[] patches = BridgePatches(source).Append(new Id65MusicFilePatch(
             "author-independent-slot35-witness-track", Slot35Offset, 4,
             "13000000", Convert.ToHexString(trackWord),
             string.Create(CultureInfo.InvariantCulture,

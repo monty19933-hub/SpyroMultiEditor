@@ -4,6 +4,9 @@ using Spyro.Editor.Core.Analysis;
 using Spyro.Editor.Core.Exporting;
 using F=AttemptFixtures;
 
+// The checks run the game's own routines, read from the USA disc (the last argument) or SPYRO_EDITOR_RETAIL_IMAGE.
+if(args.Length>=3)RetailCode.Read(args[^1]);
+if(!RetailCode.LoadFromEnvironment()){Console.WriteLine("NATIVE_JAPANESE_EGG_WORKSPACE_LIFECYCLE_OK checks=0 skipped: the checks run the game's own code (needs SPYRO_EDITOR_RETAIL_IMAGE).");return;}
 int checks=0;
 void Check(bool value,string why){checks++;if(!value)throw new Exception(why);}
 void Refuse(Action action,string why)

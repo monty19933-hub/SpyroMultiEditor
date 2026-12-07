@@ -1858,7 +1858,8 @@ public sealed partial class MainWindow : Window
         _levelMusicDetails.Foreground = new SolidColorBrush(Color.FromRgb(72, 81, 92));
         _levelMusicDetails.LineHeight = 20;
 
-        _levelMusicTrackBox.ItemsSource = MusicTrackCatalog.PickerTracks;
+        _levelMusicTrackBox.ItemsSource = MusicTrackCatalog.GroupedPickerTracks;
+        ConfigureMusicPicker();
         _levelMusicTrackBox.MinHeight = 34;
         _levelMusicTrackBox.PlaceholderText = "Music track";
         _levelMusicTrackBox.SelectionChanged += (_, _) => RefreshLevelMusicDetails();
@@ -1879,11 +1880,16 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(yotdDisc, "Songs marked (Spyro: Year of the Dragon) are copied from your copy of that disc (USA, Rev 1). It is only read, never changed.");
         // Its own row: three buttons do not fit the side panel's width.
         yotdDisc.HorizontalAlignment = HorizontalAlignment.Left;
+        Button spyro2Disc = NewAsyncButton("Spyro 2 disc…", ChooseSpyro2MusicDiscAsync);
+        spyro2Disc.Name = "LevelMusicSpyro2Disc";
+        ToolTip.SetTip(spyro2Disc, "Songs marked (Spyro 2: Ripto's Rage!) are copied from your copy of that disc (USA). It is only read, never changed.");
+        spyro2Disc.HorizontalAlignment = HorizontalAlignment.Left;
 
         panel.Children.Add(_levelMusicTrackBox);
         panel.Children.Add(_levelMusicDetails);
         panel.Children.Add(buttons);
         panel.Children.Add(yotdDisc);
+        panel.Children.Add(spyro2Disc);
         return panel;
     }
 
@@ -11919,9 +11925,8 @@ public sealed partial class MainWindow : Window
             _levelMusicTrackBox.IsEnabled = true;
             if (_levelMusicSaveButton != null) _levelMusicSaveButton.IsEnabled = true;
             if (_levelMusicResetButton != null) _levelMusicResetButton.IsEnabled = true;
-            // The new level (no retail slot) plays only Spyro's own tracks; rebuilt levels can also take a Crash song.
-            var choices = authored.TargetBinding == null ? MusicTrackCatalog.SelectableTracks : MusicTrackCatalog.PickerTracks;
-            if (!ReferenceEquals(_levelMusicTrackBox.ItemsSource, choices)) _levelMusicTrackBox.ItemsSource = choices;
+            // The new level (no retail slot) plays only Spyro's own tracks; rebuilt levels can also take songs from other games.
+            _levelMusicTrackBox.ItemsSource = MusicChoices(ownOnly: authored.TargetBinding == null, authored.TargetBinding?.LevelKey);
             _levelMusicTrackBox.SelectedItem = MusicTrackCatalog.FindAny(authored.MusicTrack);
             RefreshLevelMusicDetails(); return;
         }
@@ -11947,7 +11952,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (!ReferenceEquals(_levelMusicTrackBox.ItemsSource, MusicTrackCatalog.PickerTracks)) _levelMusicTrackBox.ItemsSource = MusicTrackCatalog.PickerTracks;
+        _levelMusicTrackBox.ItemsSource = MusicChoices(ownOnly: false, level.Key);
         LevelMusicEditPlan? saved = LevelMusicEditStore.Load(_workspace.RootPath, level);
         int trackId = saved?.SelectedTrackId ?? MusicTrackCatalog.GetNativeTrackId(level);
         _levelMusicTrackBox.SelectedItem = MusicTrackCatalog.FindAny(trackId);
@@ -11991,13 +11996,17 @@ public sealed partial class MainWindow : Window
         _levelMusicDetails.Text = $"{current}\nSelected: {selected.DisplayName}\n{selection}" + CustomMusicNote(selected);
     }
 
-    /// <summary>For a song from another game: where its audio comes from.</summary>
-    private static string CustomMusicNote(MusicTrackEntry? track) => track?.CustomSlot == null ? ""
+    /// <summary>For a song from another game: where its audio comes from (and, greyed, why it can't come in).</summary>
+    private string CustomMusicNote(MusicTrackEntry? track) => track?.CustomSlot == null ? ""
+        : (_musicUnavailable.TryGetValue(track.TrackId, out string? why) ? "\nCan't come in. " + why : "") + (MusicTrackCatalog.Spyro2SongOf(track.TrackId) is { } spyro2Song
+        ? $"\nCreate BIN copies this song ({CustomMusicSlots.Length(track.SlotSectors ?? 0)}, {spyro2Song.Name}) from your Spyro 2: Ripto's Rage! disc (choose it with \"Spyro 2 disc…\" below) " +
+          "into one of the game's eight free song places, so the disc stays the same size. A game holds eight songs from other games " +
+          "(Spyro 2's, Crash's and Year of the Dragon's together); past the first two, a late-music song the game has twice plays its copy, which sounds the same."
         : MusicTrackCatalog.IsYearOfTheDragon(track.TrackId)
-        ? "\nCreate BIN copies this song from your Spyro: Year of the Dragon disc (choose it with \"Year of the Dragon disc…\" below) " +
-          "into one of the game's two unused music slots, so the disc stays the same size."
+        ? $"\nCreate BIN copies this song ({CustomMusicSlots.Length(YearOfTheDragonDisc.SongOf(track.TrackId)?.Sectors ?? 0)}) from your Spyro: Year of the Dragon disc (choose it with \"Year of the Dragon disc…\" below) " +
+          (track.AnySlot ? "into one of the game's eight free song places" : "into the game's unused music slot B") + ", so the disc stays the same size. A game holds eight songs from other games."
         : "\nCreate BIN plays this song from your Crash Bandicoot: Warped disc (choose it with \"Crash disc…\" in the Add Object browser) " +
-          "and stores it in one of the game's two unused music slots, so the disc stays the same size.";
+          "and stores it in the game's unused music slot A, so the disc stays the same size. A game holds eight songs from other games.");
 
     private (string Path, YearOfTheDragonDisc Disc)? _yearOfTheDragon;
 
@@ -13320,6 +13329,11 @@ public sealed partial class MainWindow : Window
 
     private async Task SaveLevelMusicPlanAsync()
     {
+        if (_levelMusicTrackBox.SelectedItem is MusicTrackEntry chosen && MusicChoiceProblem(chosen) is { } cannot)
+        {
+            _statusText.Text = $"{chosen.DisplayName} can't come in. {cannot}";
+            return;
+        }
         if (_freshSceneDocument != null && _levelMusicTrackBox.SelectedItem is MusicTrackEntry authoredTrack)
         {
             _freshSceneDocument = _freshSceneDocument with { MusicTrack = authoredTrack.TrackId };
@@ -13485,6 +13499,11 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
+        if (_randomGameBusy)
+        {
+            _statusText.Text = "Wait for Random Game to finish before creating a BIN.";
+            return;
+        }
         if (_createBinBusy)
         {
             _statusText.Text =
@@ -13589,6 +13608,8 @@ public sealed partial class MainWindow : Window
         using var hover = UseProjectHover();
         using var spyroColours = UseProjectSpyroColours();
         using var spyroLook = UseProjectSpyroLook();
+        using var swims = UseProjectSwimAnimations();
+        using var hatchling = UseProjectCrossoverHatchling();
         if (_releaseMode && TryGetCreateBinDiskSpaceBlockReason(out string diskSpaceReason))
         {
             _statusText.Text = diskSpaceReason;
@@ -13597,6 +13618,8 @@ public sealed partial class MainWindow : Window
         }
         // Lets a test make Create BIN stop (Fix It For Me's checks).
         CreateBinFaultForTesting?.Invoke();
+        // Objects half in the ground, floating, or straddling a slope or an edge: said in plain words, with Fix It.
+        if (!await CheckSpyro1GroundingBeforeCreateAsync()) return;
         // A project with built levels makes its game from all of them, whichever level is open: levels built in the
         // game's places, and a new world's levels (which were left out when one of the game's own levels was open).
         if (_freshSceneDocument != null || SceneDocumentStore.ReadAll(_workspace.RootPath,_retailCatalog).Count>0 || ProjectHasNewWorldLevels()) { await CreateFreshMainBinAsync(); return; }
@@ -13759,11 +13782,13 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        // The end goal (Game tab) goes in last, into the finished game, before it is published.
+        string objectivesNote = await ApplyProjectEndGoalAsync(result.OutputImagePath);
         // Publication is complete. Optional diagnostics and folder UI cannot
         // change that outcome or enter the prepublication failure handler.
         await CompleteCombinedExportPublicationAsync(
             sourceImage, outputDir, targets, result, targetSummary, currentBuildSafetyReport);
-        _statusText.Text += NativeEggTotals.DescribeGame(result.OutputImagePath) + NativeDragonTotals.DescribeGame(result.OutputImagePath) + MemoryModeExportNote(memory) + LeftOutNote();
+        _statusText.Text += NativeEggTotals.DescribeGame(result.OutputImagePath) + NativeDragonTotals.DescribeGame(result.OutputImagePath) + objectivesNote + MemoryModeExportNote(memory) + LeftOutNote();
         _createdGameCue = result.OutputCuePath;
         try
         {
@@ -14550,7 +14575,9 @@ public sealed partial class MainWindow : Window
                 ConsumeDisposableSourceImage:
                     IsDisposableCombinedBuildImage(currentImage, tempDir),
                 Crash: levelMusicEdits.Any(edit => MusicTrackCatalog.IsCustom(edit.TrackId)) ? ResolveUniversalCrashDisc() : null,
-                Yotd: levelMusicEdits.Any(edit => MusicTrackCatalog.IsYearOfTheDragon(edit.TrackId)) ? ResolveYearOfTheDragonDisc() : null));
+                Yotd: levelMusicEdits.Any(edit => MusicTrackCatalog.IsYearOfTheDragon(edit.TrackId)) ? ResolveYearOfTheDragonDisc() : null,
+                Spyro2: levelMusicEdits.Any(edit => MusicTrackCatalog.IsSpyro2(edit.TrackId)) ? ResolveSpyro2MusicDisc() : null,
+                ProjectSongs: _stageProjectSongs));
             if (musicResult.WroteImage)
                 musicLevelPatches += musicResult.Plan.EditedLevelCount;
             stepSummaries.Add(new
@@ -14697,6 +14724,9 @@ public sealed partial class MainWindow : Window
             {
                 UniversalSourceLibrary.RequireOriginal(donorImage);
                 var library = NewSourceLibrary(donorImage, _retailCatalog);
+                // Year of the Dragon's kinds come from its disc: said in plain words when it has not been chosen.
+                if (Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.DiscOf(library) == null && universalPlacements.Values.Any(list => list.Any(p => Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.IsKey(p.SourceLevelKey))))
+                    throw new InvalidDataException(Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.NoDisc);
                 UniversalJapaneseSource? japanese = null;
                 if (needsJapanese)
                 {
@@ -21097,7 +21127,9 @@ public sealed partial class MainWindow : Window
 
         if (BlockFlightGateReplacementEdit(_selectedMoby)) return;
         bool snapToTerrain = Math.Abs(dz) <= 0.001f && (Math.Abs(dx) > 0.001f || Math.Abs(dy) > 0.001f);
+        var nudgedFrom = _selectedMoby.Position;
         (List<Moby> moved, bool snapped) = MoveLinkedMobyGroup(_selectedMoby, dx, dy, dz, snapToTerrain);
+        if (snapToTerrain) FollowSpyro1Floor(_selectedMoby, nudgedFrom);
 
         _viewport.InvalidateVisual();
         ShowSelection(ViewportSelectionChangedEventArgs.ForMoby(_selectedMoby));
@@ -21117,7 +21149,9 @@ public sealed partial class MainWindow : Window
             return;
         }
         bool snapToTerrain = Math.Abs(e.Dz) <= 0.001f && (Math.Abs(e.Dx) > 0.001f || Math.Abs(e.Dy) > 0.001f);
+        var draggedFrom = e.Moby.Position;
         (List<Moby> moved, bool snapped) = MoveLinkedMobyGroup(e.Moby, e.Dx, e.Dy, e.Dz, snapToTerrain);
+        if (snapToTerrain) FollowSpyro1Floor(e.Moby, draggedFrom);
 
         _viewport.InvalidateVisual();
         ShowSelection(ViewportSelectionChangedEventArgs.ForMoby(e.Moby));
@@ -25654,6 +25688,8 @@ public sealed partial class MainWindow : Window
 
         AttachSpecialChestBundleMetadata(selectedTemplate, addedMobys, moby);
         _currentMobys.AddRange(addedMobys);
+        // Stood on the floor as the games stand theirs (MainWindow.Grounding.cs; Random objects stands its own at its end).
+        if (!_groundingDeferred) GroundSpyro1Mobys([moby]);
         InvalidateBuildSafetySummary();
         _viewport.Mobys = _currentMobys;
         RefreshMobyList(moby);
@@ -28328,6 +28364,14 @@ public sealed partial class MainWindow : Window
             "Create ▾ makes something new (a level, a random level or homeworld, a world, a level from Year of the Dragon). ☰ holds the project: Open Game…, Save, start over or restore, what was left out, updates and Help. The badge beside Create BIN is the export check: click it for the details."
         ]);
 
+        AddHelpSection(panel, "The three games", [
+            "The tabs at the very top switch between Spyro the Dragon, Spyro 2: Ripto's Rage! and Spyro: Year of the Dragon. Each game's editor is laid out the same way: Your game on the left, the view in the middle, the Selected box and the five tabs on the right, and the same top bar (Find any command, Create ▾, Save, Create BIN, the export check's badge and ☰).",
+            "Create ▾ and ☰ are the same on all three tabs: the same entries, in the same order, with the same words. Create ▾: New Level…, Random Level…, Random Homeworld…, Random Game…, Random Objects…, New World…, and a New Level from each game. ☰: Open Game… (that tab's disc), Save Level, Undo Last Change, Open Created Level…, Start Blank in Current Level…, Fill In What the Level Needs…, Restore Before Clear…, Free Deleted Objects' Save Rows…, Check for Export Issues…, Left Out of the Game…, Show Game File, Clear Entire Project to Base Game…, Project Data, Check for Updates and Help.",
+            "On Spyro 2 and Year of the Dragon: Start Blank gives the open level a blank ground (a flat field with a path, with its doorways) and places its own objects over it; Fill In places the level's own gems, holders, animals and enemies afresh; Restore Before Clear… puts the level's own ground back; Random Homeworld… is Random Level… in a homeworld's place; New World… is their Extra Homeworld…; Year of the Dragon's New Level from Spyro the Dragon… puts one of Spyro the Dragon's levels in a level's place. When Create BIN stops on a level's changes it offers to leave that level out; Left Out of the Game… lists what was left out, with Put Back.",
+            "Ground › New ground makes a level anew; Objects › Add to this level and Random objects; Look › the level's name, music, sky, colours and fly-in; Links › the level's portals or sub-areas; Game › Spyro's colours, Random Game… and Before you play (the export check). Random Game… is also a card on Spyro the Dragon's Game tab.",
+            "What a game can't do is greyed out in its menus and on its tabs; point at it to see why."
+        ]);
+
         AddHelpSection(panel, "Save and Create BIN", [
             $"Save ({mod}S) keeps the open level's changes in your project. It does not make a game.",
             "Create BIN saves first, then builds a new playable game — a BIN and a CUE — from everything saved in the project. The files go in the project's output folder; open the CUE in a PlayStation emulator (DuckStation, for example).",
@@ -29416,6 +29460,8 @@ public sealed partial class MainWindow : Window
 
     private static bool PathsEqual(string left, string right)
     {
+        // An empty path names no file: it equals only another empty one (GetFullPath throws on it).
+        if (string.IsNullOrEmpty(left) || string.IsNullOrEmpty(right)) return string.IsNullOrEmpty(left) && string.IsNullOrEmpty(right);
         return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal);
@@ -34410,6 +34456,9 @@ public sealed partial class MainWindow : Window
 
     private sealed record ToolbarAction(string Label, Func<Task> Execute)
     {
+        /// <summary>Why this game can't do it yet: the menu shows it greyed, saying so (null: it can).</summary>
+        public string? Unavailable { get; init; }
+
         public override string ToString()
         {
             return Label;

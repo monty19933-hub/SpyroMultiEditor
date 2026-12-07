@@ -9,6 +9,8 @@ namespace Spyro.Editor.Core.Exporting;
 /// poses. Collision remains exact.</summary>
 internal static class NativeAuthoredMeshRenderer
 {
+    private readonly record struct ColourSlot(ColorRgba Near, ColorRgba Far, ColorRgba Distant, byte Liquid, int Phase);
+
     /// <summary>A drawn face. <paramref name="Flags"/> is the face's subdivision byte: 0x40 keeps it out of the
     /// subdivision queues except within a few units of the camera (it then takes the normal 4-tile subdivision, not
     /// the 16-tile close one); otherwise it is drawn whole, textured. The face pass reads it at 0x80026D30/0x80026D74.</summary>
@@ -17,11 +19,23 @@ internal static class NativeAuthoredMeshRenderer
         /// <summary>Drawn see-through (<see cref="AuthoredMaterial.SeeThrough"/>): its material byte carries
         /// <see cref="SeeThroughMaterialBit"/>.</summary>
         internal bool SeeThrough{get;init;}
+        internal byte LiquidLight { get; init; }
         /// <summary>The colours of the face's untextured far-tier copy (<see cref="AuthoredSurface.DistantColors"/>).</summary>
         internal ColorRgba[] Lp=>Distant??Far;
         /// <summary>Per corner: its near colour (the second near-tier table), far colour (the first) and distant colour (the
         /// far tier), which share one colour index.</summary>
-        internal IEnumerable<(ColorRgba Near,ColorRgba Far,ColorRgba Distant)> Colours=>Near.Zip(Far,Lp);
+        internal IEnumerable<ColourSlot> Colours
+        {
+            get
+            {
+                for (int i = 0; i < Points.Length; i++)
+                {
+                    var point = Points[i];
+                    int phase = LiquidLight == 0 ? 0 : NativeSwimming.LightPhase(LiquidLight, (int)point.X, (int)point.Y);
+                    yield return new(Near[i], Far[i], Lp[i], LiquidLight, phase);
+                }
+            }
+        }
     }
     /// <summary>Imported levels were made for a game with deeper subdivision queues; their faces subdivide only up close.</summary>
     internal const int ImportedFaceFlags=0x40;
@@ -54,7 +68,7 @@ internal static class NativeAuthoredMeshRenderer
     {
         internal readonly List<Face> Faces=[];
         internal readonly List<Vector3f> Vertices=[];
-        internal readonly List<(ColorRgba Near,ColorRgba Far,ColorRgba Distant)> Colors=[];
+        internal readonly List<ColourSlot> Colors=[];
         internal FarMesh? Far;
         /// <summary>The scene sector an imported batch draws (a sector too big for one batch is split).</summary>
         internal int Group=-1;
@@ -261,11 +275,11 @@ internal static class NativeAuthoredMeshRenderer
         if(s.FrontReversed)flags|=FrontReversedFaceFlag;
         var distant=s.DistantColors??far;
         bool see=s.Material?.SeeThrough!=null;
-        if(s.Vertices.Length==4&&(group>=0?ConvexQuad(s.Vertices):CompatibleQuad(s.Vertices)))faces.Add(new(s.Vertices,near,far,material,group,flags,distant){SeeThrough=see});
+        if(s.Vertices.Length==4&&(group>=0?ConvexQuad(s.Vertices):CompatibleQuad(s.Vertices)))faces.Add(new(s.Vertices,near,far,material,group,flags,distant){SeeThrough=see,LiquidLight=s.LiquidLight});
         else
         {
-            faces.Add(new(s.Vertices[..3],near[..3],far[..3],material,group,flags,distant[..3]){SeeThrough=see});
-            if(s.Vertices.Length==4)faces.Add(new([s.Vertices[0],s.Vertices[2],s.Vertices[3]],[near[0],near[2],near[3]],[far[0],far[2],far[3]],material,group,flags,[distant[0],distant[2],distant[3]]){SeeThrough=see});
+            faces.Add(new(s.Vertices[..3],near[..3],far[..3],material,group,flags,distant[..3]){SeeThrough=see,LiquidLight=s.LiquidLight});
+            if(s.Vertices.Length==4)faces.Add(new([s.Vertices[0],s.Vertices[2],s.Vertices[3]],[near[0],near[2],near[3]],[far[0],far[2],far[3]],material,group,flags,[distant[0],distant[2],distant[3]]){SeeThrough=see,LiquidLight=s.LiquidLight});
         }
     }
     /// <summary>How many native sectors the textured faces of one imported sector need: the drawn faces <see cref="Compile"/>

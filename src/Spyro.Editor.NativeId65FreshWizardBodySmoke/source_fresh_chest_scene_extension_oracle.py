@@ -17,7 +17,7 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 P1 = "src/Spyro.Editor.NativeId65FreshWizardSceneSmoke/source_p1_scene_oracle.py"
-P1_SHA = "fd675a846b1fad4097ad7c3acb0cee06262a560e3e20105de492570431b35eca"
+P1_SHA = "c2563482136767638df2177b86fb333c3033c5cc715b8088cb49df36a937f417"
 MATRIX = "_local/research/dark-wizard-native-closure-20260906/authored-wizard-field-matrix-r01.okFf2x/source_field_matrix.py"
 MATRIX_SHA = "c094e48e9de88b5979370080e9f86a12c5543de14c01e19fbf34f0925086d8b1"
 MIXED = "_local/research/mixed-wizard-material-composition-r01.ZTFRMb/source_mixed_resource.py"

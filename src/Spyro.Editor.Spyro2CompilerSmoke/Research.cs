@@ -193,17 +193,38 @@ internal static class CompileCommands
                 {
                     Seed = long.Parse(a[1]), Style = Enum.Parse<LevelStyle>(a[2], true), Size = a.Length > 3 ? Enum.Parse<LevelSize>(a[3], true) : LevelSize.Medium,
                     Layout = a.Length > 4 ? a[4] : null, Hazards = false, Rivers = false,
+                    // RANDOM_SWIM=1: lakes Spyro swims in (the level must have Spyro 2's swimming water; with --swim).
+                    Swimming = Environment.GetEnvironmentVariable("RANDOM_SWIM") == "1" ? true : null,
                 };
                 var r = RandomLevelGenerator.Generate(options, catalog, compile: false);
                 Console.WriteLine($"random level: {r.Report.Summary} ({r.Scene.Surfaces.Count} faces, theme {r.Report.Theme}, layout {r.Report.Layout})");
                 return (r.Scene, Spyro2CrossoverScenes.Spyro1Colours(catalog), $"Random {r.Report.Style} {r.Report.Layout} (seed {a[1]})");
+            }
+            case "home":
+            {
+                // home:SEED[:STYLE[:SIZE]]: a random homeworld for the target level (its doorway places: Spyro2Homeworlds.Places).
+                var catalog = LevelCatalog.Load(repo);
+                var target = Spyro2Levels.Find(Environment.GetEnvironmentVariable("SPYRO2_HOME_LEVEL") ?? "Summer Forest");
+                var options = new RandomLevelOptions
+                {
+                    Seed = long.Parse(a[1]), Style = a.Length > 2 ? Enum.Parse<LevelStyle>(a[2], true) : null, Size = a.Length > 3 ? Enum.Parse<LevelSize>(a[3], true) : LevelSize.Medium,
+                    Hazards = false, Rivers = false, Doorways = Spyro2Homeworlds.Places(target), ForGame = SceneryGame.Spyro2, HostLevel = target.Name,
+                };
+                var r = RandomLevelGenerator.Generate(options, catalog, compile: false);
+                LastDoorways = Spyro2Homeworlds.PlacesFor(r, options.Doorways);
+                Console.WriteLine($"random homeworld: {r.Report.Summary} ({r.Scene.Surfaces.Count} faces, theme {r.Report.Theme}, layout {r.Report.Layout}); {r.Doorways.Count} doorway places of {options.Doorways} from the planner, {LastDoorways.Count} in all");
+                foreach (var d in LastDoorways) Console.WriteLine($"  place {d.Position.X:0},{d.Position.Y:0},{d.Position.Z:0} heading {d.Heading}{(d.Plaza ? " (plaza)" : "")}");
+                return (r.Scene, Spyro2CrossoverScenes.Spyro1Colours(catalog), $"Random homeworld {r.Report.Style} {r.Report.Layout} (seed {a[1]})");
             }
             case "spyro1":
             {
                 var catalog = LevelCatalog.Load(repo);
                 var level = catalog.FindByKey(a[1]) ?? throw new InvalidDataException("No Spyro the Dragon level " + a[1]);
                 var geometry = GeometryOverlayLoader.LoadFirstCandidate(Path.Combine(Cache, a[1] + "-runtime-scene-editor-overlay.json"));
-                var scene = Spyro2CrossoverScenes.FromSpyro1(geometry, level.DisplayName, level.SourceWadEntry);
+                // Its liquid ground (deadly as in Spyro the Dragon) from its disc (SPYRO1_IMAGE; HURT_WATER=off: none, as before).
+                var liquids = Environment.GetEnvironmentVariable("HURT_WATER") == "off" ? null : Spyro1Liquids.FromDisc(Environment.GetEnvironmentVariable("SPYRO1_IMAGE"), level.SourceWadEntry, level.DisplayName);
+                var scene = Spyro2CrossoverScenes.FromSpyro1(geometry, level.DisplayName, level.SourceWadEntry, liquids: liquids, levelKey: level.Key);
+                Console.WriteLine($"Spyro the Dragon's {level.DisplayName}: {scene.Surfaces.Count(f => f.Kind != null)} of {scene.Surfaces.Count} faces liquid, {scene.CollisionFaces?.Count ?? 0} liquid collision faces under see-through water");
                 return (scene, Spyro2CrossoverScenes.Spyro1Colours(catalog), $"Spyro the Dragon's {level.DisplayName}");
             }
             default: throw new ArgumentException("source: spyro2:LEVEL, random:SEED:STYLE[:SIZE[:LAYOUT]] or spyro1:KEY");
@@ -217,10 +238,14 @@ internal static class CompileCommands
         return entry.AsSpan(sub.Offset, sub.Size).ToArray();
     }
 
+    /// <summary>The doorway places of the last home: scene.</summary>
+    private static IReadOnlyList<DoorwaySpot>? LastDoorways;
+
     public static int Compile(string discPath, string target, string source, string repo, string outEdits, string[] flags)
     {
         var disc = new Spyro2Disc(discPath);
         var level = Spyro2Levels.Find(target);
+        Environment.SetEnvironmentVariable("SPYRO2_HOME_LEVEL", level.Name);
         var (scene, colours, name) = Scene(disc, source, repo, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outEdits))!, "pictures"));
         var options = new Spyro2TerrainCompileOptions
         {
@@ -231,6 +256,7 @@ internal static class CompileCommands
             Objects = flags.Contains("--clear-all") ? Spyro2ObjectsOnNewGround.ClearAll : Spyro2ObjectsOnNewGround.KeepStanding,
             // A Spyro 2 level keeps Spyro 2's rule; Spyro the Dragon's levels and random levels Spyro the Dragon's (--swim: Spyro 2's).
             Water = source.StartsWith("spyro2:", StringComparison.Ordinal) || flags.Contains("--swim") ? Spyro2WaterRule.Swim : Spyro2WaterRule.Sink,
+            Doorways = source.StartsWith("home:", StringComparison.Ordinal) ? LastDoorways : null,
         };
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = Spyro2TerrainCompiler.Compile(disc, level, scene, options);
@@ -239,8 +265,36 @@ internal static class CompileCommands
         Console.WriteLine($"  objects: {r.ObjectsKept} kept, {r.ObjectsMoved} moved, {r.ObjectsTakenOut} taken out; start {result.Start.X:0},{result.Start.Y:0},{result.Start.Z:0.#} heading {result.Heading}");
         Console.WriteLine("  textures: " + string.Join("; ", r.Textures.Select(t => $"{t.Material}->{t.Texture}")));
         foreach (var n in r.Notes) Console.WriteLine("  note: " + n);
+        foreach (var (wet, shore) in r.HoleSpots) Console.WriteLine($"  SPOT shore {shore.X:0},{shore.Y:0},{shore.Z:0} wet {wet.X:0},{wet.Y:0},{wet.Z:0}; fall height {(result.Ground.FallHeight is int fh ? fh / 16f : 0):0.#}");
+        foreach (var p in result.Ground.Portals ?? []) Console.WriteLine($"  doorway record {p[0]}: bottom {(p[1] + p[13]) / 32:0},{(p[2] + p[14]) / 32:0},{Math.Min(p[3], p[15]) / 16:0}");
+        foreach (var p in result.Ground.Returns ?? []) Console.WriteLine($"  {(p[0] == 0 ? "return place of " + Spyro2Levels.All[p[1]].Name : "load place " + p[1])}: {p[2] / 16:0},{p[3] / 16:0},{p[4] / 16:0} heading {p[5]}");
+        foreach (var (i, to) in result.Moved.Where(m => result.Turned.Any(t => t.Index == m.Index))) Console.WriteLine($"  pinned object {i} (class {Spyro2LevelData.Read(disc, level).Objects[i].Class}) -> {to.X:0},{to.Y:0},{to.Z:0}");
         // Probe points for the emulator: one per 96-unit cell of the compiled floors (the highest floor there).
-        var col = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Terrain(disc, level), level.Name), result.Ground), level.Name).Collision;
+        var built = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Terrain(disc, level), level.Name), result.Ground), level.Name);
+        var col = built.Collision;
+        // Deadly sinking ground (Spyro the Dragon's liquids) with flat plain floor beside it: where to walk in (the emulator).
+        var deadlyKinds = built.Kinds.Select((k, i) => (k, i)).Where(p => p.k.Type == 0 && p.k.Parameters.Count > 0 && p.k.Parameters[0] != 0).Select(p => p.i).ToHashSet();
+        if (deadlyKinds.Count > 0)
+        {
+            var dry = new List<Vector3f>(); var wet = new List<Vector3f>();
+            for (int i = 0; i < col.Count; i++)
+            {
+                var (a, b, c, w) = col.Triangle(i);
+                var n = Spyro2TerrainWriter.Cross(Spyro2TerrainWriter.Sub(b, a), Spyro2TerrainWriter.Sub(c, a));
+                float l = MathF.Sqrt(Spyro2TerrainWriter.Dot(n, n));
+                if (l == 0 || MathF.Abs(n.Z) / l < 0.95f) continue;
+                var m = new Vector3f((a.X + b.X + c.X) / 3, (a.Y + b.Y + c.Y) / 3, (a.Z + b.Z + c.Z) / 3);
+                int kb = col.KindByte(i);
+                if (kb != Spyro2Collision.NoKind && deadlyKinds.Contains(kb & 0x3F)) wet.Add(m); else if (kb == Spyro2Collision.NoKind && !w) dry.Add(m);
+            }
+            int shown = 0;
+            foreach (var m in wet.Where((_, k) => k % Math.Max(1, wet.Count / 40) == 0))
+            {
+                var near = dry.Where(q => MathF.Abs(q.Z - m.Z) < 48 && MathF.Abs(q.X - m.X) < 200 && MathF.Abs(q.Y - m.Y) < 200).OrderBy(q => (q.X - m.X) * (q.X - m.X) + (q.Y - m.Y) * (q.Y - m.Y)).Cast<Vector3f?>().FirstOrDefault();
+                if (near is { } s && shown++ < 16) Console.WriteLine($"  SINK shore {s.X:0},{s.Y:0},{s.Z:0} wet {m.X:0},{m.Y:0},{m.Z:0} dist {MathF.Sqrt((s.X - result.Start.X) * (s.X - result.Start.X) + (s.Y - result.Start.Y) * (s.Y - result.Start.Y)):0}");
+            }
+            Console.WriteLine($"  deadly sinking ground: {wet.Count} flat triangles (kinds {string.Join(",", deadlyKinds)})");
+        }
         var probes = new Dictionary<(int, int), Vector3f>();
         for (int i = 0; i < col.Count; i++)
         {

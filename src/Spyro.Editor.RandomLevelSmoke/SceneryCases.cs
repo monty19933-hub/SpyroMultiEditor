@@ -12,7 +12,7 @@ internal static class SceneryCases
     public static void Run(LevelCatalog catalog, Action<bool, string> check)
     {
         string temp = Path.Combine(Path.GetTempPath(), "spyro-random-scenery", Environment.ProcessId.ToString());
-        try { Cases(catalog, check, temp); }
+        try { Cases(catalog, check, temp); SceneryBuildingCases.Run(catalog, check, temp); }
         finally { try { if (Directory.Exists(temp)) Directory.Delete(temp, recursive: true); } catch (IOException) { } }
     }
 
@@ -97,12 +97,12 @@ internal static class SceneryCases
         check(real.Report.Notes.Any(n => n.Contains("texture slots", StringComparison.Ordinal)) && !real.Scene.Surfaces.Any(s => s.Material?.Image != null),
             "scenery: without texture slots Spyro 2's pieces stay out of a Spyro the Dragon level, and the report says so");
         // One group a piece, named by what it is; the report counts them.
-        var groups = scenery.Select(s => s.Group!).Distinct().ToList();
+        var groups = scenery.Select(s => s.Group!).Distinct().Where(g => g.StartsWith("tree ", StringComparison.Ordinal) || g.StartsWith("rock ", StringComparison.Ordinal)).ToList();
         var byName = groups.GroupBy(g => g[..g.LastIndexOf(' ')]).ToDictionary(g => g.Key, g => g.Count());
         check(groups.Count > 0 && byName.All(n => real.Report.Counts.GetValueOrDefault(n.Key) == n.Value) && groups.All(g => int.TryParse(g[(g.LastIndexOf(' ') + 1)..], out _)),
             $"scenery: each piece is one group named by what it is ({string.Join(", ", byName.Select(n => $"{n.Key} {n.Value}"))}), as the report counts them");
         check(!Has(real, pictures[5]), "scenery: a piece nobody looked at is never stood");
-        check(scenery.Count <= SpyroStructures.SceneryFaces + 60 && scenery.Where(s => pictures.Any(p => s.Material == materialOf(p))).Select(s => s.Material).Distinct().Count() <= SceneryPalette.MaxPictures,
+        check(scenery.Count(s => groups.Contains(s.Group!)) <= SpyroStructures.SceneryFaces + 60 && scenery.Where(s => pictures.Any(p => s.Material == materialOf(p))).Select(s => s.Material).Distinct().Count() <= SceneryPalette.MaxPictures,
             $"scenery: within the face budget ({scenery.Count}) and the pictures it may add");
         var again = RandomLevelGenerator.Generate(options, catalog, scenery: library);
         check(again.Scene.Fingerprint() == real.Scene.Fingerprint(), "scenery: the same seed and choices make the same level");

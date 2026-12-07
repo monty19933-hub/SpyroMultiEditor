@@ -214,13 +214,18 @@ public sealed partial class MainWindow
     }
     private Task<INativeAuthoredCompilation> CaptureFreshNativeAsync()
     {
-        var scene=CaptureFreshScene() with {Objects=[],Ledger=UniversalPlacementLedger.Empty};
+        var scene=CaptureFreshScene();
+        scene=scene with {Objects=[],Ledger=scene.Ledger with {Entries=[]}};
         string sourceImage = ResolveUniversalSourceDisc();
         // No flight plan at all unless Fly Anywhere is on.
         var flightSettings = NativeFreeFlightSettingsStore.Capture(_workspace.RootPath);
         bool flightEnabled = flightSettings.GlobalEnabled, flightChosen = !_releaseMode || flightEnabled;
         IReadOnlyList<int> flightLevels = flightSettings.EnabledLevelIds;
-        string key=scene.Fingerprint()+"|"+sourceImage+"|flight="+(flightChosen?string.Join(",",flightLevels):"unset")+"|memory="+GameRam.Mode;
+        // A rebuilt homeworld's doorways carry whole copies of their levels' skies, and Create BIN gives each the sky its level
+        // has in the game (a level built in the project: its own): the editor's composition does the same, so its memory checks
+        // measure the homeworld as Create BIN will make it.
+        var doorwaySkies=DoorwaySkyLevels(scene);
+        string key=scene.Fingerprint()+"|"+sourceImage+"|flight="+(flightChosen?string.Join(",",flightLevels):"unset")+"|memory="+GameRam.Mode+"|skies="+doorwaySkies.Key;
         if(_freshNativeCompilation==null||_freshNativeCompilation.IsFaulted||_freshNativeCompilationKey!=key)
         {
             _freshNativeCompilationKey=key;
@@ -229,12 +234,31 @@ public sealed partial class MainWindow
             _freshNativeCompilation=Task.Run<INativeAuthoredCompilation>(async () =>
             {
                 var flight = flightChosen ? await NativeFreeFlightCompositionPlan.CaptureAsync(sourceImage, flightLevels) : null;
+                // The level as Create BIN compiles it: its swim water (swim floors, clear water, the bed tinted by its texture, the
+                // splash's models) and its liquids' corners, so memory checks measure what the game loads.
+                var built=NativeSwimming.Prepare(scene,m=>NativeAuthoredFarColors.Average(sourceImage,m));
                 return scene.TargetBinding==null
-                    ? await NativeFreshMainCompilation.CaptureAsync(sourceImage,scene,baseline,flight:flight)
-                    : await NativeClearedLevelCompilation.CaptureAsync(sourceImage,scene,_retailCatalog,baseline);
+                    ? await NativeFreshMainCompilation.CaptureAsync(sourceImage,built,baseline,flight:flight)
+                    : await NativeClearedLevelCompilation.CaptureAsync(sourceImage,built,_retailCatalog,baseline,default,doorwaySkies.Paths.Count==0?null:
+                        (Func<int,byte[]?>)(id=>doorwaySkies.Paths.TryGetValue(id,out var path)?NativeHubPortals.DoorwaySkyOf(sourceImage,SceneDocument.Read(path)):null),
+                        keepBaseline:false);
             });
         }
         return _freshNativeCompilation;
+    }
+    /// <summary>The saved levels of the project (not left out of the game) that <paramref name="scene"/>'s doorways lead to, by
+    /// level id, and a key that changes when one of them is saved again.</summary>
+    private (IReadOnlyDictionary<int,string> Paths,string Key) DoorwaySkyLevels(SceneDocument scene)
+    {
+        if(scene.TargetBinding==null||scene.Portals is not {Count:>0} portals)return(new Dictionary<int,string>(),"");
+        Dictionary<int,string> paths=[];
+        foreach(int id in portals.Select(p=>p.DestinationLevelId).Distinct())
+        {
+            if(_retailCatalog.Levels.FirstOrDefault(l=>l.LevelId==id) is not {} level||IsLeftOut(ExportParts.Built(level.Key)))continue;
+            string path=SceneDocumentStore.PathForTarget(_workspace.RootPath,level.Key);
+            if(File.Exists(path))paths[id]=path;
+        }
+        return(paths,string.Join(";",paths.OrderBy(p=>p.Key).Select(p=>{var f=new FileInfo(p.Value);return $"{p.Key}:{f.Length}:{f.LastWriteTimeUtc.Ticks}";})));
     }
     private (UniversalComposeResult? Result,string? Error) DryRunFresh(INativeAuthoredCompilation compilation,UniversalSourceLibrary library,
         IReadOnlyList<UniversalMobyPlacement> placements,Func<string,UniversalSpecialAsset?>? special)
@@ -246,10 +270,14 @@ public sealed partial class MainWindow
         using var hover = UseProjectHover();
         using var spyroColours = UseProjectSpyroColours();
         using var spyroLook = UseProjectSpyroLook();
+        using var swims = UseProjectSwimAnimations();
+        using var hatchling = UseProjectCrossoverHatchling();
         bool authoredActive=_freshSceneDocument!=null;
         // (Saving the world's homeworld renames the world after it: the name it had is said below.)
         string? worldCalled=IsLeftOut(ExportParts.World)?null:ProjectWorldOrNull()?.Name;
         if(authoredActive?!await SaveFreshSceneAsync():!await SaveCurrentEditsAsync())return;
+        // The randomizer's logic: the game about to be made must reach every boss, the ending and every level.
+        if(!await RandomGameLogicBeforeCreateBinAsync())return;
         // The project's new world (homeworld 70 and levels 71-74) goes in through the level window.
         var world=IsLeftOut(ExportParts.World)?null:NewWorldDocument.Read(_workspace.RootPath);
         // How players reach the world. By balloon only (the default): nothing is built into the game's homeworlds, the
@@ -291,6 +319,8 @@ public sealed partial class MainWindow
         // What Fix It For Me left out of the game is not read: the game is made as if it were not in the project.
         var allSaved=SceneDocumentStore.ReadAll(workspacePath,_retailCatalog);
         var saved=ExportScenes(allSaved);
+        // The levels Random Game made must fit a PlayStation's 2 MB whatever the memory setting (else refused, with Fix It For Me).
+        RequireRandomGameLevelsFitPlayStation(memory,saved);
         bool builtLeftOut=saved.Count!=allSaved.Count||IsLeftOut(ExportParts.World);
         // The way into the world (World Entrance), only when the world has a doorway: a placed one stays in the project,
         // unbuilt, while the world is reached by balloon only. Its file must not change while the BIN is made.
@@ -349,8 +379,10 @@ public sealed partial class MainWindow
             var stagedHome=worldScenes.FirstOrDefault(s=>s.WorldLevelId==NewWorldDocument.Homeworld);
             _stageWorldEntrance=world!=null&&worldEntrance!=null&&stagedHome!=null&&string.Equals(worldEntrance.HomeworldKey,world.EntryHomeworldKey,StringComparison.OrdinalIgnoreCase)
                 ?new(worldEntrance.Spec(),NativeWorldEntrance.SceneSky(original,stagedHome),GameRam.Mode):null;
+            // Songs from other games: the retail stage gives each the place the rebuilt levels' songs leave it.
+            _stageProjectSongs=ForeignSongsOfBuild(targets.Where(t=>t.HasLevelMusicEdit).Select(t=>t.Level),saved);
             try{retail=await CreateSavedEditsStageAsync(original,DiscImageLocator.FindCueForImage(original),retailStage,targets,true);}
-            finally{_stageWorldEntrance=null;}
+            finally{_stageWorldEntrance=null;_stageProjectSongs=null;}
             // Saved changes the game cannot take stop Create BIN, until Fix It For Me is told to make the game without them.
             // (The stage's list ends with the importer's notes, which are not skipped changes: the skipped ones come first.)
             string[] skipped=[..retail.SkippedEditDetails.Take(retail.SkippedEdits)];
@@ -363,6 +395,9 @@ public sealed partial class MainWindow
         string output=Path.Combine(outputFolder,"Spyro Editor - Authored Level.bin");
         var crash=ResolveUniversalCrashDisc();
         var yotd=ResolveYearOfTheDragonDisc();
+        // Songs from other games in the whole game (the retail levels' saved music too), and Spyro 2's disc for its songs.
+        var projectSongs=ForeignSongsOfBuild(ExportTargets().Where(t=>t.HasLevelMusicEdit).Select(t=>t.Level),saved);
+        var spyro2Songs=projectSongs.Any(Spyro.Editor.Core.Music.MusicTrackCatalog.IsSpyro2)?ResolveSpyro2MusicDisc():null;
         string hash=await Task.Run(async()=>
         {
             // A level you built is always rebuilt from the original disc, so "off" needs no flight plan.
@@ -378,7 +413,7 @@ public sealed partial class MainWindow
                 stagedRetailImage:retail?.WroteImage==true?retail.OutputImagePath:null,retailEggs:retail?.ActiveDragonflyEggs,
                 retailSignLevels:retail?.SignLevelKeys,retailNames:retail?.DeferredLevelNames,flight:flight,portalRoutes:portalSnapshot.Document,
                 retailReturnClasses:retail?.ReturnClasses,crash:crash,yotd:yotd,world:world,worldLevels:worldLevels,worldEntrance:worldEntrance,
-                allowNoBuiltLevels:builtLeftOut);
+                allowNoBuiltLevels:builtLeftOut,spyro2:spyro2Songs,projectSongs:projectSongs);
         });
         RequireOwner();
         string startName=saved.Concat(worldScenes).FirstOrDefault(s=>s.ResolveTarget(_retailCatalog).LevelId==startLevelId)?.Name??"Artisans";
@@ -392,7 +427,9 @@ public sealed partial class MainWindow
             (!worldPlace.OnRoute&&worldEntrance==null?$"It has no way in yet: place its doorway with Links › World Entrance in {entryName}, or put it on the balloon route (Links › World's Balloon Route…).":WorldAccessSentence(world,worldPlace));
         string skippedNote=skippedChanges.Count==0?"":$" Not in this game, because the game cannot take {(skippedChanges.Count==1?"it":"them")}: {ShortList(skippedChanges)}.";
         string included=LeftOutItems().Count==0?"All saved level replacements and other saved edits are included.":"Your other saved levels and changes are included.";
-        _statusText.Text=$"Created {Path.ChangeExtension(output,".cue")}. New Game starts in {startName}. {included}"+NewLevelWayInNote(saved,portalSnapshot.Document,startLevelId)+worldNote+flightNote+placedEntrance+NativeEggTotals.DescribeGame(output)+NativeDragonTotals.DescribeGame(output)+PreservedResearchExportNote()+MemoryModeExportNote(memory)+HoverFlapNote()+SpyroLookExportNote()+skippedNote+LeftOutNote();
+        // The end goal (Game tab) goes in last, into the finished game.
+        string objectivesNote=await ApplyProjectEndGoalAsync(output);
+        _statusText.Text=$"Created {Path.ChangeExtension(output,".cue")}. New Game starts in {startName}. {included}"+NewLevelWayInNote(saved,portalSnapshot.Document,startLevelId)+worldNote+flightNote+placedEntrance+NativeEggTotals.DescribeGame(output)+NativeDragonTotals.DescribeGame(output)+objectivesNote+PreservedResearchExportNote()+MemoryModeExportNote(memory)+HoverFlapNote()+SpyroLookExportNote()+SwimAnimationsExportNote()+skippedNote+LeftOutNote()+_createBinLogicLine;
         _createdGameCue=Path.ChangeExtension(output,".cue");
         }
         // The merged retail image is a working copy for this export only.

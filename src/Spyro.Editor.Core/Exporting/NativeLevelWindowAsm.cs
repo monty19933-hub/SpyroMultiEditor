@@ -49,6 +49,7 @@ internal sealed class NativeCaveAssembler
         public Block Addiu(string rt, string rs, int imm) => I(0x09, rs, rt, imm);
         public Block Slti(string rt, string rs, int imm) => I(0x0A, rs, rt, imm);
         public Block Sltiu(string rt, string rs, int imm) => I(0x0B, rs, rt, imm);
+        public Block Sltu(string rd, string rs, string rt) => Rr(rs, rt, rd, 0, 0x2B);
         public Block Andi(string rt, string rs, int imm) => I(0x0C, rs, rt, imm);
         /// <summary>rd = rt >> rs (logical).</summary>
         public Block Srlv(string rd, string rt, string rs) => Rr(rs, rt, rd, 0, 0x06);
@@ -58,10 +59,17 @@ internal sealed class NativeCaveAssembler
         public Block Addu(string rd, string rs, string rt) => Rr(rs, rt, rd, 0, 0x21);
         public Block Subu(string rd, string rs, string rt) => Rr(rs, rt, rd, 0, 0x23);
         public Block Sll(string rd, string rt, int sh) => Rr("zero", rt, rd, sh, 0x00);
+        public Block Srl(string rd, string rt, int sh) => Rr("zero", rt, rd, sh, 0x02);
+        public Block And(string rd, string rs, string rt) => Rr(rs, rt, rd, 0, 0x24);
+        public Block Or(string rd, string rs, string rt) => Rr(rs, rt, rd, 0, 0x25);
+        public Block Xor(string rd, string rs, string rt) => Rr(rs, rt, rd, 0, 0x26);
         public Block Sra(string rd, string rt, int sh) => Rr("zero", rt, rd, sh, 0x03);
         public Block Mult(string rs, string rt) => Rr(rs, rt, "zero", 0, 0x18);
+        public Block Divu(string rs, string rt) => Rr(rs, rt, "zero", 0, 0x1B);
+        public Block Mflo(string rd) => Rr("zero", "zero", rd, 0, 0x12);
         public Block Mfhi(string rd) => Rr("zero", "zero", rd, 0, 0x10);
         public Block Jr(string rs) => Rr(rs, "zero", "zero", 0, 0x08);
+        public Block Jalr(string rs) => Rr(rs, "zero", "ra", 0, 0x09);
         public Block Move(string rd, string rs) => Addu(rd, rs, "zero");
         public Block Nop() => Word(0);
         public Block Li(string rt, int value) => value is >= short.MinValue and <= short.MaxValue

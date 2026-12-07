@@ -163,11 +163,12 @@ public sealed class Spyro2Collision
         int length = I(0), count = I(1), special = I(2), sectorBytes = I(3), tree = I(4), cells = I(5), tris = I(6), kinds = I(7), sectors = I(8), ranges = I(9);
         if (length < HeaderBytes || (long)o + length > b.Length || count is < 1 or > 0x8000 || special < 0 || special > count || sectorBytes < 0 || sectorBytes > count ||
             tree != HeaderBytes - 4 || cells < tree || tris < cells || kinds != tris + 12 * count || kinds + special > sectors || sectors != Align4(kinds + special) ||
-            sectors + sectorBytes > length - 4 || (ranges != 0 && ranges != Align4(sectors + sectorBytes)) || (ranges == 0 && Align4(sectors + sectorBytes) != length - 4))
+            sectors + sectorBytes > length - 4 || (ranges != 0 && ranges != Align4(sectors + sectorBytes)) || (ranges == 0 && Align4(sectors + sectorBytes) > length - 4))
             throw new InvalidDataException(bad);
         int at = o + 4;
         var t = new uint[3 * count];
         for (int i = 0; i < t.Length; i++) t[i] = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(at + tris + 4 * i));
+        // (A random homeworld's collision ends with padding that keeps its doorway table where the game's was: Spyro2TerrainCompiler.Build.)
         return new(t, b.AsSpan(at + kinds, special).ToArray(), b.AsSpan(at + sectors, sectorBytes).ToArray(), b.AsSpan(at + tree, cells - tree).ToArray(),
             b.AsSpan(at + cells, tris - cells).ToArray(), ranges == 0 ? null : b.AsSpan(at + ranges, length - 4 - ranges).ToArray());
     }

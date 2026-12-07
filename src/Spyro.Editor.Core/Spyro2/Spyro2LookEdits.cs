@@ -13,20 +13,27 @@ public sealed class Spyro2LookEdits
     public string? Name { get; set; }
     /// <summary>The song the level plays (<see cref="Spyro2Music"/> numbers, 0-37).</summary>
     public int? Song { get; set; }
+    /// <summary>A song of Spyro the Dragon the level plays instead (its track, 0-47; <see cref="Spyro2SongsFromSpyro1"/>).</summary>
+    public int? Spyro1Song { get; set; }
     /// <summary>The level (index in the game's order) whose sky this level shows, with that sky's background colour.</summary>
     public int? SkyFrom { get; set; }
+    /// <summary>A sky of another game this level shows instead (Year of the Dragon's: Spyro 2 lays its skies out the same way;
+    /// <see cref="Spyro2OtherSkies"/>). Kept with its block, so Create BIN needs no other disc for it.</summary>
+    public Sky.OtherGameSky? OtherSky { get; set; }
     /// <summary>This level's colours: a kind (class id) given a colour of its own, as "#RRGGBB"
     /// (<see cref="Spyro2CreatureColours"/>).</summary>
     public Dictionary<int, string>? Colours { get; set; }
+    /// <summary>A fly-in when Spyro enters the level, like Spyro the Dragon's (<see cref="Spyro2FlyIn"/>); null: none.</summary>
+    public bool? FlyIn { get; set; }
     /// <summary>The whole game's edits, linked in by <see cref="Spyro2LookWriter.Find"/> for writing (not saved).</summary>
     [JsonIgnore] internal Spyro2GameEdits? Game { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => Name is null && Song is null && SkyFrom is null && (Colours is null || Colours.Count == 0);
+    [JsonIgnore] public bool IsEmpty => Name is null && Song is null && Spyro1Song is null && SkyFrom is null && OtherSky is null && (Colours is null || Colours.Count == 0) && FlyIn != true;
 
     /// <summary>A copy of these edits with the whole game's linked in (for writing): every field comes along.</summary>
     internal Spyro2LookEdits WithGame(Spyro2GameEdits game) => new()
     {
-        Name = Name, Song = Song, SkyFrom = SkyFrom, Colours = Colours is null ? null : new(Colours), Game = game,
+        Name = Name, Song = Song, Spyro1Song = Spyro1Song, SkyFrom = SkyFrom, OtherSky = OtherSky, Colours = Colours is null ? null : new(Colours), FlyIn = FlyIn, Game = game,
     };
 }
 
@@ -58,6 +65,8 @@ public static class Spyro2LookEditing
         var look = all.For(level).EnsureLook();
         if (string.IsNullOrEmpty(name) || name == level.Name) { look.Name = null; Tidy(all.For(level)); return; }
         if (Spyro2Names.Problem(name) is { } problem) throw new InvalidDataException(problem);
+        // A place of the extra homeworld is named by its plan (its name goes into the executable's spare places).
+        if (level.IsExtraPlace) { look.Name = null; Tidy(all.For(level)); Spyro2NewWorld.Rename(all, level.Index, name); return; }
         int total = Spyro2Levels.All.Sum(l => (l.Index == level.Index ? name : NameOf(all, l)).Length + 1);
         if (total > Spyro2Names.PoolBytes)
             throw new InvalidDataException($"The level names are too long all together: the game has room for {Spyro2Names.PoolBytes} letters (with one for the end of each name) and these would need {total}. Shorten this or another name.");
@@ -71,20 +80,44 @@ public static class Spyro2LookEditing
     public static void SetSong(Spyro2Edits all, Spyro2Level level, int? song)
     {
         var look = all.For(level).EnsureLook();
-        if (song is null || song == Spyro2Music.ReleaseLevelSongs[level.Index]) { look.Song = null; Tidy(all.For(level)); return; }
+        if (song is null || song == Spyro2Music.ReleaseLevelSongs[level.TemplateIndex]) { look.Song = null; look.Spyro1Song = null; Tidy(all.For(level)); return; }
         if (Spyro2Music.Problem(song.Value) is { } problem) throw new InvalidDataException(problem);
         look.Song = song;
+        look.Spyro1Song = null;
     }
 
+    /// <summary>Gives the level Spyro the Dragon's track <paramref name="track"/> (0-47; or one of Year of the Dragon's
+    /// songs, by its track number: <see cref="Music.YearOfTheDragonDisc.LevelSongs"/>; null: back to its Spyro 2 song).
+    /// Refused when the game can't take it (<see cref="Spyro2SongsFromSpyro1.Plan"/>: no song place left, the disc too
+    /// full); then nothing changes.</summary>
+    public static void SetSpyro1Song(Spyro2Edits all, Spyro2Level level, int? track)
+    {
+        var look = all.For(level).EnsureLook();
+        if (track is null) { look.Spyro1Song = null; Tidy(all.For(level)); return; }
+        // (Year of the Dragon's level songs, by their track numbers, come in the same way.)
+        if (!Spyro2SongsFromSpyro1.IsSong(track.Value)) throw new InvalidDataException($"Spyro the Dragon has tracks 0 to {Music.Spyro1Music.Tracks - 1}; there is no track {track}.");
+        var (song, before) = (look.Song, look.Spyro1Song);
+        look.Song = null; look.Spyro1Song = track;
+        if (Spyro2SongsFromSpyro1.Plan(all).Problem is { } problem)
+        {
+            look.Song = song; look.Spyro1Song = before; Tidy(all.For(level));
+            throw new InvalidDataException(problem);
+        }
+    }
+
+    /// <summary>The Spyro the Dragon track the level plays with the edits (null: a Spyro 2 song, <see cref="SongOf"/>).</summary>
+    public static int? Spyro1SongOf(Spyro2Edits all, Spyro2Level level) => all.Levels.FirstOrDefault(l => l.Level == level.Index)?.Look?.Spyro1Song;
+
     /// <summary>The song the level plays with the edits.</summary>
-    public static int SongOf(Spyro2Edits all, Spyro2Level level) => all.Levels.FirstOrDefault(l => l.Level == level.Index)?.Look?.Song ?? Spyro2Music.ReleaseLevelSongs[level.Index];
+    public static int SongOf(Spyro2Edits all, Spyro2Level level) => all.Levels.FirstOrDefault(l => l.Level == level.Index)?.Look?.Song ?? Spyro2Music.ReleaseLevelSongs[level.TemplateIndex];
 
     /// <summary>Gives the level the sky of level <paramref name="from"/> (null or itself: back to its own sky). Whether
     /// the level has the memory for it is checked by <see cref="Spyro2Export.Check"/> (it needs the disc).</summary>
     public static void SetSky(Spyro2Edits all, Spyro2Level level, Spyro2Level? from)
     {
         var look = all.For(level).EnsureLook();
-        if (from is null || from.Index == level.Index) { look.SkyFrom = null; Tidy(all.For(level)); return; }
+        look.OtherSky = null;
+        if (from is null || from.Index == level.TemplateIndex) { look.SkyFrom = null; Tidy(all.For(level)); return; }
         look.SkyFrom = from.Index;
     }
 
@@ -107,6 +140,18 @@ public static class Spyro2LookEditing
     /// <summary>The level whose sky the level shows with the edits.</summary>
     public static Spyro2Level SkyOf(Spyro2Edits all, Spyro2Level level) =>
         all.Levels.FirstOrDefault(l => l.Level == level.Index)?.Look?.SkyFrom is { } from ? Spyro2Levels.All[from] : level;
+
+    /// <summary>Turns the level's fly-in on or off (refused for a level that can't have one: <see cref="Spyro2FlyIn.Refusal"/>).</summary>
+    public static void SetFlyIn(Spyro2Edits all, Spyro2Level level, bool on)
+    {
+        if (on && Spyro2FlyIn.Refusal(level) is { } why) throw new InvalidDataException(why);
+        var look = all.For(level).EnsureLook();
+        look.FlyIn = on ? true : null;
+        Tidy(all.For(level));
+    }
+
+    /// <summary>Whether the level has the fly-in.</summary>
+    public static bool HasFlyIn(Spyro2Edits all, Spyro2Level level) => all.Levels.FirstOrDefault(l => l.Level == level.Index)?.Look?.FlyIn == true;
 
     private static void Tidy(Spyro2LevelEdits edits)
     {

@@ -86,172 +86,34 @@ public sealed partial class MainWindow
 
     private Control BuildModernLayout()
     {
-        Grid root = new()
-        {
-            RowDefinitions =
-            {
-                new RowDefinition(GridLength.Auto),
-                new RowDefinition(GridLength.Auto),
-                new RowDefinition(GridLength.Star),
-                new RowDefinition(new GridLength(38))
-            },
-            Background = new SolidColorBrush(Color.FromRgb(238, 242, 245))
-        };
-
-        root.Children.Add(BuildModernToolbar());
-
+        // The shared shell (MainWindow.GameShell.cs): the top bar, notices, Your game | the view | the side panel, the status line.
+        Control toolbar = BuildModernToolbar();
         Control notifications = BuildAppNotificationArea();
-        Grid.SetRow(notifications, 1);
-        root.Children.Add(notifications);
-
-        // Your game | the view | the side panel.
-        Grid body = new()
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(new GridLength(210)) { MinWidth = 150, MaxWidth = 340 },
-                new ColumnDefinition(new GridLength(5)),
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(new GridLength(5)),
-                new ColumnDefinition(new GridLength(384)) { MinWidth = 360, MaxWidth = 520 }
-            }
-        };
-        Grid.SetRow(body, 2);
-
         Control navigator = BuildGameNavigator();
-        body.Children.Add(navigator);
-        body.Children.Add(new GridSplitter
-        {
-            Width = 5, Background = new SolidColorBrush(Color.FromRgb(221, 226, 232)),
-            ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch,
-            [Grid.ColumnProperty] = 1
-        });
-        Grid.SetColumn(_viewport, 2);
-        body.Children.Add(_viewport);
         Control welcome = BuildWelcomeOverlay();
-        Grid.SetColumn(welcome, 2);
-        body.Children.Add(welcome);
-
-        GridSplitter splitter = new()
-        {
-            Width = 5,
-            Background = new SolidColorBrush(Color.FromRgb(221, 226, 232)),
-            ResizeDirection = GridResizeDirection.Columns,
-            ResizeBehavior = GridResizeBehavior.PreviousAndNext,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        Grid.SetColumn(splitter, 3);
-        body.Children.Add(splitter);
-
         Control sidebar = BuildModernSidebar();
         _modernSidebarHost = sidebar;
-        Grid.SetColumn(sidebar, 4);
-        body.Children.Add(sidebar);
-        root.Children.Add(body);
-
-        Border status = new()
-        {
-            Background = new SolidColorBrush(Color.FromRgb(247, 249, 251)),
-            BorderBrush = new SolidColorBrush(ModernLine),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(12, 6),
-            Child = new Grid
-            {
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition(new GridLength(10)),
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Auto),
-                    new ColumnDefinition(GridLength.Auto),
-                    new ColumnDefinition(GridLength.Auto)
-                },
-                ColumnSpacing = 8,
-                Children =
-                {
-                    new Border
-                    {
-                        Width = 8,
-                        Height = 8,
-                        CornerRadius = new CornerRadius(4),
-                        Background = new SolidColorBrush(ModernTeal),
-                        VerticalAlignment = VerticalAlignment.Center
-                    },
-                    _visibleStatusText,
-                    BuildFixItButton(),
-                    BuildShowExportedGameButton(),
-                    NewAsyncButton("Details", ShowStatusDetailsAsync)
-                }
-            }
-        };
-        Grid.SetColumn(((Grid)status.Child!).Children[2], 2);
-        Grid.SetColumn(((Grid)status.Child!).Children[3], 3);
-        _visibleStatusText.Foreground = new SolidColorBrush(Color.FromRgb(59, 68, 78));
-        _visibleStatusText.FontSize = 12;
-        _visibleStatusText.VerticalAlignment = VerticalAlignment.Center;
-        _visibleStatusText.TextWrapping = TextWrapping.NoWrap;
-        _visibleStatusText.TextTrimming = TextTrimming.CharacterEllipsis;
+        Grid body = ShellBody(navigator, _viewport, welcome, sidebar);
+        Border status = ShellStatusBar(_visibleStatusText, BuildFixItButton(), BuildShowExportedGameButton(), NewAsyncButton("Details", ShowStatusDetailsAsync));
         _statusText.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty)
                 _visibleStatusText.Text = VisibleEditorStatus(_statusText.Text ?? "");
         };
         _visibleStatusText.Text = VisibleEditorStatus(_statusText.Text ?? "");
-        Grid.SetColumn(_visibleStatusText, 1);
-        Grid.SetColumn(((Grid)status.Child!).Children[^1], 4);
-        Grid.SetRow(status, 3);
-        root.Children.Add(status);
-
+        Grid root = ShellRoot(null, toolbar, notifications, body, status);
         RegisterEditorCommands();
         return root;
     }
 
     private Control BuildModernToolbar()
     {
-        Border shell = new()
-        {
-            Background = Brushes.White,
-            BorderBrush = new SolidColorBrush(ModernLine),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(14, 8)
-        };
-
-        Grid layout = new()
-        {
-            RowDefinitions =
-            {
-                new RowDefinition(GridLength.Auto),
-                new RowDefinition(GridLength.Auto)
-            },
-            RowSpacing = 6
-        };
-
-        Grid topRow = new()
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(new GridLength(215)),
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Auto)
-            },
-            ColumnSpacing = 14
-        };
-        topRow.Children.Add(BuildModernBrandTitle());
-
         Control editorWorkspace = BuildEditorWorkspaceControl();
 
         // Find any command, in the middle; then Create, Save, Create BIN, the export check and the project menu.
         Control search = BuildCommandSearch();
-        Grid.SetColumn(search, 1);
-        search.HorizontalAlignment = HorizontalAlignment.Left;
-        topRow.Children.Add(search);
 
-        StackPanel fileActions = new()
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Right
-        };
+        StackPanel fileActions = ShellTopBarActions();
         _toolbarOpenDiscImageButton = NewAsyncButton("Open Game…", ChooseSourceDiscImageAsync);
         ToolTip.SetTip(_toolbarOpenDiscImageButton, "Choose your original Spyro BIN or CUE. Export creates a separate playable copy.");
         StyleModernToolbarButton(_toolbarOpenDiscImageButton, 106);
@@ -286,26 +148,8 @@ public sealed partial class MainWindow
             projectBox.Margin = new Thickness(0);
         }
         fileActions.Children.Add(_toolbarMoreControl);
-        Grid.SetColumn(fileActions, 2);
-        topRow.Children.Add(fileActions);
-        layout.Children.Add(topRow);
 
-        Grid bottomRow = new()
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Auto)
-            },
-            ColumnSpacing = 12
-        };
-        StackPanel workspaceCommands = new()
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
+        StackPanel workspaceCommands = ShellViewCommands();
         _levelJumpBox.MinHeight = 34;
         _levelJumpBox.Width = 184;
         _levelJumpBox.PlaceholderText = "Choose level";
@@ -322,83 +166,12 @@ public sealed partial class MainWindow
         RefreshContextualViewportAction();
         workspaceCommands.Children.Add(_modernViewportActionButton);
         workspaceCommands.Children.Add(editorWorkspace);
-        bottomRow.Children.Add(workspaceCommands);
 
-        _sourceDiscStatusText.FontSize = 11;
-        _sourceDiscStatusText.FontWeight = FontWeight.SemiBold;
-        _sourceDiscStatusText.TextTrimming = TextTrimming.CharacterEllipsis;
-        _sourceDiscStatusText.MaxWidth = 220;
-        _sourceDiscStatusText.VerticalAlignment = VerticalAlignment.Center;
-        _sourceDiscStatusText.HorizontalAlignment = HorizontalAlignment.Right;
-        Grid.SetColumn(_sourceDiscStatusText, 1);
-        bottomRow.Children.Add(_sourceDiscStatusText);
-        Grid.SetRow(bottomRow, 1);
-        layout.Children.Add(bottomRow);
-
-        shell.Child = layout;
-        return shell;
+        StyleShellDiscText(_sourceDiscStatusText);
+        return ShellTopBar(BuildModernBrandTitle(), 215, search, fileActions, workspaceCommands, _sourceDiscStatusText);
     }
 
-    private static Control BuildModernBrandTitle()
-    {
-        Grid brand = new()
-        {
-            Height = 52,
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(new GridLength(48)),
-                new ColumnDefinition(GridLength.Star)
-            },
-            ColumnSpacing = 10,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
-        try
-        {
-            brand.Children.Add(new Image
-            {
-                Source = LoadAssetBitmap("Assets/Brand/app-icon.png"),
-                Width = 48,
-                Height = 48,
-                Stretch = Stretch.Uniform,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-        }
-        catch
-        {
-            brand.Children.Add(new Border
-            {
-                Width = 44,
-                Height = 44,
-                CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(ModernTeal)
-            });
-        }
-
-        StackPanel words = new()
-        {
-            Spacing = 1,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        words.Children.Add(new TextBlock
-        {
-            Text = "Spyro the Dragon",
-            FontSize = 18,
-            FontWeight = FontWeight.Bold,
-            Foreground = new SolidColorBrush(Color.FromRgb(232, 145, 0)),
-            TextWrapping = TextWrapping.NoWrap
-        });
-        words.Children.Add(new TextBlock
-        {
-            Text = "LEVEL EDITOR",
-            FontSize = 10,
-            FontWeight = FontWeight.Bold,
-            Foreground = new SolidColorBrush(ModernMutedInk)
-        });
-        Grid.SetColumn(words, 1);
-        brand.Children.Add(words);
-        return brand;
-    }
+    private static Control BuildModernBrandTitle() => ShellBrandTitle("Spyro the Dragon", "LEVEL EDITOR", Color.FromRgb(232, 145, 0));
 
     private Control BuildEditorWorkspaceControl()
     {
@@ -427,34 +200,11 @@ public sealed partial class MainWindow
 
     private Control BuildModernViewModeControl()
     {
-        _modernMapViewButton.Padding = new Thickness(12, 6);
-        _modernFlyViewButton.Padding = new Thickness(12, 6);
-        _modernMapViewButton.MinHeight = 34;
-        _modernFlyViewButton.MinHeight = 34;
         _modernMapViewButton.Click += (_, _) => _viewport.SetViewMode(ViewportViewMode.Map);
         _modernFlyViewButton.Click += (_, _) => _viewport.SetViewMode(ViewportViewMode.Fly3D);
-
-        Grid segments = new()
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Star)
-            }
-        };
-        segments.Children.Add(_modernMapViewButton);
-        Grid.SetColumn(_modernFlyViewButton, 1);
-        segments.Children.Add(_modernFlyViewButton);
+        Border segment = ShellViewModeSegment(_modernMapViewButton, _modernFlyViewButton);
         RefreshModernViewModeButtons(_viewport.ViewMode);
-
-        return new Border
-        {
-            BorderBrush = new SolidColorBrush(Color.FromRgb(188, 197, 207)),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(5),
-            ClipToBounds = true,
-            Child = segments
-        };
+        return segment;
     }
 
     private void RefreshModernViewModeButtons(ViewportViewMode mode)
@@ -520,22 +270,7 @@ public sealed partial class MainWindow
 
     private Control BuildModernSidebar()
     {
-        Border shell = new()
-        {
-            Background = Brushes.White,
-            BorderBrush = new SolidColorBrush(ModernLine),
-            BorderThickness = new Thickness(1, 0, 0, 0)
-        };
-        Grid layout = new()
-        {
-            RowDefinitions =
-            {
-                new RowDefinition(GridLength.Auto),
-                new RowDefinition(GridLength.Auto),
-                new RowDefinition(GridLength.Star)
-            }
-        };
-        layout.Children.Add(BuildModernLevelHeader());
+        Control header = BuildModernLevelHeader();
 
         // Built first: the Objects tab hands over what acts on a selected object, and the export check.
         _modernObjectWorkspaceTab = NewModernWorkspaceTab(
@@ -589,20 +324,11 @@ public sealed partial class MainWindow
         _lastLevelBuildingWorkspaceTab = _modernLevelBuildingObjectWorkspaceTab;
 
         // What is selected, above the tabs whatever tab is open.
-        if (_pendingSelectionSummary != null && _pendingSelectedActions != null)
-        {
-            Control selected = BuildSelectedBox(_pendingSelectionSummary, _pendingSelectedActions);
-            Grid.SetRow(selected, 1);
-            layout.Children.Add(selected);
-        }
+        Control? selected = _pendingSelectionSummary != null && _pendingSelectedActions != null
+            ? BuildSelectedBox(_pendingSelectionSummary, _pendingSelectedActions)
+            : null;
 
-        _modernWorkspaceTabs = new TabControl
-        {
-            Name = "EditorWorkspaceToolTabs",
-            MinHeight = 0,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Stretch
-        };
+        _modernWorkspaceTabs = ShellTabControl("EditorWorkspaceToolTabs");
         _modernWorkspaceTabs.SelectionChanged += (_, _) =>
         {
             if (!_switchingEditorShellWorkspace)
@@ -611,11 +337,7 @@ public sealed partial class MainWindow
             RefreshSelectedBox();
         };
         ApplyEditorExperienceForCurrentLevel(_modernObjectWorkspaceTab);
-        Grid.SetRow(_modernWorkspaceTabs, 2);
-        layout.Children.Add(_modernWorkspaceTabs);
-
-        shell.Child = layout;
-        return shell;
+        return ShellSidebar(header, selected, _modernWorkspaceTabs);
     }
 
     private void ApplyEditorExperienceForCurrentLevel(TabItem? preferredTab = null)
@@ -728,10 +450,6 @@ public sealed partial class MainWindow
 
     private Control BuildModernLevelHeader()
     {
-        _levelTitle.FontSize = 18;
-        _levelTitle.FontWeight = FontWeight.SemiBold;
-        _levelTitle.Foreground = new SolidColorBrush(ModernInk);
-        _levelTitle.TextTrimming = TextTrimming.CharacterEllipsis;
         _gemCounterText.FontSize = 12;
         _gemCounterText.FontWeight = FontWeight.SemiBold;
         _gemCounterText.Foreground = new SolidColorBrush(Color.FromRgb(36, 94, 130));
@@ -739,19 +457,7 @@ public sealed partial class MainWindow
 
         _completionText.FontSize = 12;
         _completionText.TextWrapping = TextWrapping.Wrap;
-
-        StackPanel text = new() { Spacing = 3 };
-        text.Children.Add(_levelTitle);
-        text.Children.Add(_gemCounterText);
-        text.Children.Add(_completionText);
-        return new Border
-        {
-            Background = new SolidColorBrush(ModernSurface),
-            BorderBrush = new SolidColorBrush(ModernLine),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(16, 12),
-            Child = text
-        };
+        return ShellLevelHeader(_levelTitle, _gemCounterText, _completionText);
     }
 
     private static TabItem NewModernWorkspaceTab(string name, Control content)
@@ -1197,10 +903,14 @@ public sealed partial class MainWindow
         grid.Children.Add(button);
     }
 
+    /// <summary>The class that marks a section heading (the shared shell turns a column into cards at them).</summary>
+    private const string SectionHeadingClass = "section-heading";
+
     private static TextBlock ModernSectionHeading(string text)
     {
         return new TextBlock
         {
+            Classes = { SectionHeadingClass },
             Text = text,
             FontSize = 11,
             FontWeight = FontWeight.Bold,

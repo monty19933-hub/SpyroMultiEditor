@@ -1,0 +1,78 @@
+using Spyro.Editor.Core.Generation;
+using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.YearOfTheDragon;
+
+namespace Spyro.Editor.App.Views;
+
+/// <summary>The three tabs' Random Games deal their levels' kinds and looks across the games asked for
+/// (<see cref="RandomGameDeal"/>: each game its share, no look twice), and a level in another game's look plays that game's
+/// song where the host has a place for it (Spyro the Dragon: one of its eight free song places; Spyro 2: the room at the end
+/// of its disc), else its look's own.</summary>
+public sealed partial class MainWindow
+{
+    /// <summary>The game's levels dealt (by place), the looks loaded first when another game's looks are asked for.</summary>
+    internal async Task<Dictionary<int, RandomGameDeal.Dealt>> DealRandomGameAsync(RandomGameOptions options, IReadOnlyList<(int Place, RandomLevelOptions Options)> levels)
+    {
+        var looks = UsesCrossGameLooks(new RandomLevelOptions { Looks = options.Looks }) ? await RandomLevelLooksAsync() : null;
+        return RandomGameDeal.Deal(options, levels, looks).ToDictionary(d => d.Place);
+    }
+
+    /// <summary>A Spyro the Dragon level of a Random Game in another game's look: that game's song for the look's level (else
+    /// another of that game's songs not given yet in the game), where a free song place still takes it (null: the look's own).</summary>
+    internal int? Spyro1RandomGameSong(SceneryGame game, string? theme, string levelKey, ISet<int> given)
+    {
+        if (game == SceneryGame.SpyroTheDragon) return null;
+        RefreshMusicAvailability(levelKey);
+        var look = _randomLevelLooks?.Find(theme);
+        foreach (int track in OtherGameSongs(game, look))
+            if (!given.Contains(track) && MusicTrackCatalog.FindAny(track) is { CustomSlot: not null } && !_musicUnavailable.ContainsKey(track))
+                return track;
+        return null;
+    }
+
+    /// <summary>The songs of another game for a level in one of its looks: the look's level's own first, then the game's others.</summary>
+    private static IEnumerable<int> OtherGameSongs(SceneryGame game, LevelTheme? look)
+    {
+        if (game == SceneryGame.YearOfTheDragon)
+        {
+            int? index = look?.YotdLevel is { } name ? YearOfTheDragonLevels.All.FirstOrDefault(l => l.Name == name)?.Index : null;
+            return YearOfTheDragonDisc.LevelSongs.OrderBy(s => s.LevelIndex == index ? 0 : 1).Select(s => s.TrackId);
+        }
+        int? level = look?.Spyro2Level is { } s2 ? Spyro2Levels.All.FirstOrDefault(l => l.Name == s2)?.Index : null;
+        return Spyro2Music.All.OrderBy(s => level is int i && s.Levels.Contains(i) ? 0 : 1).Select(s => MusicTrackCatalog.Spyro2TrackBase + s.Number);
+    }
+
+    /// <summary>A Spyro 2 level of a Random Game: the song of its look's game (a Spyro 2 look: that level's song; Spyro the
+    /// Dragon's or Year of the Dragon's: one of that game's, copied onto the end of the Spyro 2 disc where it still has room),
+    /// none given twice; null both: its own.</summary>
+    internal (int? Song, int? Spyro1Song) Spyro2RandomGameSong(SceneryGame game, string? theme, Spyro2Level level, ISet<int> given)
+    {
+        var look = _randomLevelLooks?.Find(theme);
+        if (game == SceneryGame.Spyro2)
+        {
+            int? index = look?.Spyro2Level is { } name ? Spyro2Levels.All.FirstOrDefault(l => l.Name == name)?.Index : null;
+            int? song = index is int i && i < Spyro2Music.ReleaseLevelSongs.Count ? Spyro2Music.ReleaseLevelSongs[i] : null;
+            if (song is not int s || given.Contains(200_000 + s)) return (null, null);
+            // (Playing another level's song again takes a place in the song list the other games' songs given before may
+            // hold: tried on a copy of the edits.)
+            var withSong = Spyro2Edits.FromJson(_spyro2Edits.ToJson());
+            try { Spyro2LookEditing.SetSong(withSong, level, s == Spyro2Music.ReleaseLevelSongs[level.TemplateIndex] ? null : s); }
+            catch (InvalidDataException) { return (null, null); }
+            return Spyro2SongsFromSpyro1.Plan(withSong).Problem is null ? (s, null) : (null, null);
+        }
+        IEnumerable<int> tracks = game == SceneryGame.YearOfTheDragon
+            ? OtherGameSongs(game, look).Where(t => RandomLevelYearOfTheDragonDisc().Length > 0)
+            : (look?.Music ?? []).Concat(YotdRandomGame.Spyro1Songs);
+        foreach (int track in tracks)
+        {
+            if (given.Contains(track) || !Spyro2SongsFromSpyro1.IsSong(track)) continue;
+            // (Tried on a copy of the edits: the disc's room for songs from the other games.)
+            var trial = Spyro2Edits.FromJson(_spyro2Edits.ToJson());
+            try { Spyro2LookEditing.SetSpyro1Song(trial, level, track); }
+            catch (InvalidDataException) { continue; }
+            if (Spyro2SongsFromSpyro1.Plan(trial).Problem == null) return (null, track);
+        }
+        return (null, null);
+    }
+}

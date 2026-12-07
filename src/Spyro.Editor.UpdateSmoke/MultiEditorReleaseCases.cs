@@ -110,6 +110,22 @@ internal static class MultiEditorReleaseCases
             "Spyro Editor is offered no \"Spyro Multi-Editor 3.0\", even in its own repository");
         Check((await CheckAsync(editor, e25, strays, e26Package)).Update == null, "Spyro Editor is offered no stray (its 2.6 in the Multi-Editor's repository included)");
 
+        // The real next release, 0.1 -> 1.0: a step to a new major number, and 1.0 is a number Spyro Editor's releases
+        // had too. Each product keeps to its own: 0.1 is offered 1.0, 1.0 sees nothing newer (Spyro Editor 2.6 is no
+        // newer for it), and Spyro Editor 1.0 is offered no Multi-Editor 1.0 wherever it is put.
+        EditorStableReleaseVersion.TryParse("1.0", out var m10, multi);
+        EditorStableReleaseVersion.TryParse("1.0", out var e10, editor);
+        byte[] m10Package = Package(m10, multiDll, multi);
+        object[] multi10List = [Release(m10, m10Package, multiRepo), Release(m01, Package(m01, multiDll, multi), multiRepo)];
+        var (offered10, _) = await CheckAsync(multi, m01, [.. strays, .. multi10List], m10Package);
+        Check(offered10?.DisplayName == "Spyro Multi-Editor 1.0" && offered10.ReleaseTag == "v1.0" && offered10.PublicVersion == "1.0" && !offered10.Prerelease &&
+              offered10.Asset.Name == $"SpyroMultiEditor-V1.0-{platform}.zip" && offered10.Asset.DownloadUri.ToString().StartsWith(multiRepo + "/download/", StringComparison.Ordinal),
+            "Multi-Editor 0.1 is offered Multi-Editor 1.0");
+        Check((await CheckAsync(multi, m10, [.. strays, .. multi10List], m10Package)).Update == null, "Multi-Editor 1.0 sees nothing newer");
+        Check((await CheckAsync(multi, m10, [.. editorList], e26Package)).Update == null, "Multi-Editor 1.0 is offered no Spyro Editor release, 2.6 included");
+        Check((await CheckAsync(editor, e10, [Release(m10, m10Package, editorRepo), Release(m10, m10Package, multiRepo)], m10Package)).Update == null,
+            "Spyro Editor 1.0 is offered no Spyro Multi-Editor 1.0, in either repository");
+
         // The download: the Multi-Editor's package verifies; one with another product's README, manifest or app does not.
         string root = Path.Combine(Path.GetTempPath(), "spyro-multi-update-" + Guid.NewGuid().ToString("N"));
         try

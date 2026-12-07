@@ -227,6 +227,7 @@ public sealed partial class MainWindow
             targets,
             sourceImage);
         report = await AddTerrainShapeBuildSafetyAsync(report, targets, sourceImage);
+        if (_releaseMode) report = FittingAddsAsNotes(report);
         string reportPrefix = Path.Combine(outputDirectory, "Spyro Editor - All Saved Edits.build-safety");
         MobyBuildSafetyWriteResult written = await MobyBuildSafetyReportWriter.WriteAsync(
             report,
@@ -864,7 +865,9 @@ public sealed partial class MainWindow
             "actor-package-blocked" or "actor-package-blocked-unresolved" or
             "actor-package-test-only" or "actor-package-test-only-unresolved" =>
                 "This cross-level object is not available for normal Create BIN in this level yet.",
-            "source-row-append" or "source-row-append-blocked" =>
+            // (A fitting one's words were made plain with its level's numbers: FittingAddsAsNotes.)
+            "source-row-append" => issue.Message,
+            "source-row-append-blocked" =>
                 "This added object exceeds the level's currently supported object capacity.",
             "locked-chest-runtime-bundle" =>
                 "The complete Key + Locked Chest group is included and will be created together.",
@@ -882,6 +885,28 @@ public sealed partial class MainWindow
         int TextureId,
         int OriginalTextureId,
         bool IsRemoved);
+
+    /// <summary>The plain export check: an object added as a new row of the level's object table that fits (the level
+    /// keeps room for the objects the game makes while it plays) is a note, not something to review, because Create BIN
+    /// makes it and the game runs it. Before 2026-12-06 every such object was called "exceeds the level's currently
+    /// supported object capacity" (a pasted red gem in Artisans, which Create BIN Anyway then made, and it played fine).
+    /// The level's status is what its other issues make it; a level using all 256 of the game's marks stays for review.</summary>
+    internal static MobyBuildSafetyReport FittingAddsAsNotes(MobyBuildSafetyReport report)
+    {
+        static bool Fits(MobyBuildSafetyIssue issue) =>
+            issue.Code == "source-row-append" && issue.Status == MobyBuildSafetyStatus.Review;
+        var levels = report.Levels.Select(level =>
+        {
+            if (!level.Issues.Any(Fits)) return level;
+            string note = $"This added object fits: {level.LevelName} keeps room for {Count(level.ProjectedDynamicCapacity, "object", "objects")} the game makes while it plays " +
+                          $"(it had {level.SourceDynamicCapacity}) after all your additions. Create BIN makes it.";
+            var issues = level.Issues.Select(i => Fits(i) ? i with { Status = MobyBuildSafetyStatus.Stable, Message = note } : i).ToList();
+            var status = issues.Count == 0 ? MobyBuildSafetyStatus.Stable : issues.Max(i => i.Status);
+            if (level.PersistentIndexHeadroom <= 0 && status < MobyBuildSafetyStatus.Review) status = MobyBuildSafetyStatus.Review;
+            return level with { Issues = issues, Status = status };
+        }).ToList();
+        return report with { Levels = levels, Status = levels.Count == 0 ? report.Status : levels.Max(l => l.Status) };
+    }
 
     private static MobySourcePatchPlan CreateEmptyBuildSafetyPlan(
         string sourceImage,

@@ -26,31 +26,34 @@ public static class NativeAuthoredSpawn
     private static void RequireArea(SceneDocument document,double areaRadius,string failure)
     {
         document.Validate();
+        // Undrawn solid floors count too (an imported level's landing pad under its start); hazard floors do not.
+        var faces = document.Surfaces.Where(face => !(face.NoCollision && face.Material != null)).Select(face => face.Vertices)
+            .Concat((document.CollisionFaces ?? []).Where(face => face.Kind == null).Select(face => face.Vertices));
+        if (!Covers(document.Spawn,faces,areaRadius)) throw new InvalidDataException(failure);
+    }
+
+    /// <summary>Whether a portal arrival at <paramref name="spawn"/> has its landing area (as
+    /// <see cref="RequirePortalArrivalSupported"/>) on these solid faces: for a level not yet a document (the random
+    /// level generator checks its ground before it stands anything on it).</summary>
+    public static bool PortalArrivalCovered(Vector3f spawn,IEnumerable<Vector3f[]> solidFaces)
+        => Covers(spawn,solidFaces,PortalArrivalAreaRadius);
+
+    private static bool Covers(Vector3f spawn,IEnumerable<Vector3f[]> faces,double areaRadius)
+    {
         // Use the same native 1/16-unit rounding as the compiled scene header.
-        var p = new Vector3f(MathF.Round(document.Spawn.X*16)/16,
-            MathF.Round(document.Spawn.Y*16)/16,MathF.Round(document.Spawn.Z*16)/16);
+        var p = new Vector3f(MathF.Round(spawn.X*16)/16,
+            MathF.Round(spawn.Y*16)/16,MathF.Round(spawn.Z*16)/16);
         double r = areaRadius;
         // Certify the whole square, including its corners. For spawn-only checks
         // it contains the circular native footprint; sampling cannot exclude holes.
         List<List<Point>> uncovered = [[new(-r,-r),new(r,-r),new(r,r),new(-r,r)]];
-        foreach (var face in document.Surfaces)
+        foreach (var v in faces)
         {
-            if (face.NoCollision && face.Material != null) continue;
-            var v = face.Vertices;
             Cover(v[0],v[1],v[2]);
             if (v.Length == 4) Cover(v[0],v[2],v[3]);
-            if (uncovered.Count == 0) return;
+            if (uncovered.Count == 0) return true;
         }
-        // Undrawn solid floors count too (an imported level's landing pad under its start); hazard floors do not.
-        foreach (var face in document.CollisionFaces ?? [])
-        {
-            if (face.Kind != null) continue;
-            var v = face.Vertices;
-            Cover(v[0],v[1],v[2]);
-            if (v.Length == 4) Cover(v[0],v[2],v[3]);
-            if (uncovered.Count == 0) return;
-        }
-        throw new InvalidDataException(failure);
+        return false;
 
         void Cover(Vector3f a,Vector3f b,Vector3f c)
         {

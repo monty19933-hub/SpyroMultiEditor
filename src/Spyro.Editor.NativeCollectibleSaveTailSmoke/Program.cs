@@ -52,6 +52,14 @@ byte[] Run(SaveCpuFixture fixture,byte[] tail,bool accepted=true,Action<RenderPr
     else Check(output.SequenceEqual(beforeOutput),"Refusal preserves previous complete candidate output");
     return output;
 }
+if(args.Length==2&&args[0]=="--source")RetailCode.Read(args[1]);
+if(!RetailCode.LoadFromEnvironment())
+{
+    // The CPU checks below run the game's own routines, read from a Spyro the Dragon disc; the editor carries none.
+    Console.WriteLine("Save tail CPU checks skipped: they run the game's own routines (needs SPYRO_EDITOR_RETAIL_IMAGE).");
+    Console.WriteLine($"NATIVE_COLLECTIBLE_SAVE_TAIL_OK checks={checks} game=false");
+    return;
+}
 var fixture=new SaveCpuFixture();fixture.Pickup(1);byte[] tail=Tail(fixture),live=fixture.Ledger(),ordinary=Ordinary();
 Check(live[0x90]==3&&live[0x7A]==2&&live[0x19]==1&&NativeCollectiblePreparedSaveTail.Word(live,0x7C)==1,"Actual admission then guarded pickup, not manually seeded Ready");
 byte[] record=Run(fixture,tail);var prepared=NativeCollectiblePreparedSaveTail.Inspect(kernel,tail,record,live);

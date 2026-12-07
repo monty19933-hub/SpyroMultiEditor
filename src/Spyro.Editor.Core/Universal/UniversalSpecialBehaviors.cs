@@ -1,3 +1,5 @@
+using Spyro.Editor.Core.Exporting;
+
 namespace Spyro.Editor.Core.Universal;
 
 /// <summary>Native-engine behavior routines for recovered objects, assembled into the destination bundle.</summary>
@@ -25,6 +27,42 @@ public static partial class UniversalSpecialBehaviors
         public void La(int reg, uint addr) { I(15, 0, reg, UniversalMips.Hi(addr)); I(9, reg, reg, UniversalMips.Lo(addr)); }
     }
 
+    private static UniversalAsmPart OverlayPart(NativeCaveAssembler.Block block)
+    {
+        var part = new UniversalAsmPart();
+        var labels = block.Labels.ToLookup(p => p.Value, p => p.Key);
+        for (int i = 0; i < block.Items.Count; i++)
+        {
+            foreach (string label in labels[i]) part.Label(label);
+            var item = block.Items[i];
+            if (item.Offset != 0) throw new InvalidOperationException("An overlay label has an unexpected offset.");
+            if (item.Label == null)
+            {
+                uint word = item.Fix switch
+                {
+                    NativeCaveAssembler.Fix.None => item.Word,
+                    NativeCaveAssembler.Fix.Hi => UniversalMips.WithImm(item.Word, UniversalMips.Hi(item.Absolute)),
+                    NativeCaveAssembler.Fix.Lo => UniversalMips.WithImm(item.Word, UniversalMips.Lo(item.Absolute)),
+                    NativeCaveAssembler.Fix.Jump => UniversalMips.WithJumpTarget(item.Word, item.Absolute),
+                    _ => throw new InvalidOperationException("An overlay branch is missing its label.")
+                };
+                part.Emit(word);
+                continue;
+            }
+            UniversalFixKind fix = item.Fix switch
+            {
+                NativeCaveAssembler.Fix.Branch => UniversalFixKind.BranchLabel,
+                NativeCaveAssembler.Fix.Jump when UniversalMips.Op(item.Word) == 3 => UniversalFixKind.JalLabel,
+                NativeCaveAssembler.Fix.Jump => UniversalFixKind.JumpLabel,
+                NativeCaveAssembler.Fix.Hi => UniversalFixKind.LabelAddrHi,
+                NativeCaveAssembler.Fix.Lo => UniversalFixKind.LabelAddrLo,
+                _ => throw new InvalidOperationException("An overlay label has an unsupported relocation.")
+            };
+            part.Emit(item.Word, new(fix, Label: item.Label));
+        }
+        return part;
+    }
+
     private const int Zero = 0, At = 1, V0 = 2, V1 = 3, A0 = 4, A1 = 5, A2 = 6, A3 = 7, T0 = 8, T1 = 9, T2 = 10, T3 = 11,
         T4 = 12, T5 = 13, T6 = 14, S0 = 16, S1 = 17, Sp = 29, Ra = 31;
 
@@ -36,7 +74,7 @@ public static partial class UniversalSpecialBehaviors
     // Render hook. The engine rebuilds its visible-object list (0x800720F4) after the object updates,
     // so text spawned during an update is discarded. The gameplay renderer's call to the gem HUD
     // (0x8001EFE4: jal 0x80019300) is redirected to a small routine placed in an EXE function that
-    // nothing in the game calls (0x8003A79C). It calls the gem HUD, then - only when the current
+    // nothing in the game calls (0x8003A79C). It draws the gem HUD and the optional orb pickup display. Then, if the current
     // level's bound update function is preceded by SignHookMarker - the level's own sign drawing stub
     // at update-8. Levels without signs are unaffected.
     public const uint SignHookCallSite = 0x8001EFE4, SignHookCallPreimage = 0x0C0064C0; // jal 0x80019300
@@ -47,13 +85,14 @@ public static partial class UniversalSpecialBehaviors
     private const uint VisibleList = 0x800720F4;
     private const int VisibleListLimit = 150; // 256-entry list: leave room for 3x24 letters and the native HUD
 
-    public static uint[] SignHookRoutine()
+    public static uint[] SignHookRoutine(bool orbPickupHud = false)
     {
         var a = new Asm();
         a.I(9, Sp, Sp, -0x18); a.I(43, Sp, Ra, 0x10);
         a.Jal(GemHud); a.Nop();
-        a.I(15, 0, A0, (int)(UpdateGlobal >> 16)); a.I(35, A0, V0, (int)(UpdateGlobal & 0xFFFF)); a.Nop();
-        a.R(0, V0, T0, 21, 0x02); a.I(9, Zero, T1, 0x400);          // srl t0, v0, 21: must be a KSEG0 RAM address
+        if (orbPickupHud) { a.Jal(OrbPickupHud.Frame); a.Nop(); }
+        a.I(15, 0, A0, (int)(UpdateGlobal >> 16)); a.I(35, A0, V0, (int)(UpdateGlobal & 0xFFFF)); a.I(9, Zero, T1, 0x400);
+        a.R(0, V0, T0, 21, 0x02);                                  // srl t0, v0, 21: must be a KSEG0 RAM address
         a.Br(5, T0, T1, "done"); a.Nop();
         a.I(35, V0, V1, -12); a.I(15, 0, At, (int)(SignHookMarker >> 16)); a.I(13, At, At, (int)(SignHookMarker & 0xFFFF));
         a.Br(5, V1, At, "done"); a.I(9, V0, V0, -8);
@@ -107,10 +146,14 @@ public static partial class UniversalSpecialBehaviors
     private static (uint[] Header, uint[] Row, uint[] Data, Dictionary<string, uint> Labels) BuildEggInventory(IReadOnlyList<(int LevelIndex, int Row, int Colour)> eggs)
     {
         if (eggs.Count == 0) throw new ArgumentException("No dragonfly eggs.");
+        // The other games' objectives in the column (ObjectiveColumnArea): orbs listed first (the counter at CountAddress,
+        // which 100% and the doorway use, counts the first ones), then Year of the Dragon eggs.
+        bool objectives = eggs.Any(e => Objectives.ObjectiveCollectibles.IsColumnMark(e.Colour));
+        if (objectives) eggs = [.. eggs.OrderBy(e => e.Colour == Objectives.ObjectiveCollectibles.OrbColumnColour ? 0 : 1)];
         List<uint> data = [];
         foreach (var (lvl, row, colour) in eggs)
         {
-            if (lvl is < 0 or >= 36 || row is < 0 or > 0xFF || colour < 0 || colour >= UniversalDragonflyEggs.Variants.Length)
+            if (lvl is < 0 or >= 36 || row is < 0 or > 0xFF || colour < 0 || colour >= UniversalDragonflyEggs.Variants.Length && !Objectives.ObjectiveCollectibles.IsColumnMark(colour))
                 throw new InvalidDataException("Dragonfly egg level/row/colour out of range.");
             data.Add((uint)(colour << 24 | lvl << 16 | row));
         }
@@ -122,11 +165,24 @@ public static partial class UniversalSpecialBehaviors
         var h = new Asm();
         h.I(9, Sp, Sp, -0x28); h.I(43, Sp, Ra, 0x24);
         h.I(43, Sp, A0, 0x10); h.I(43, Sp, A1, 0x14); h.I(43, Sp, A2, 0x18); h.I(43, Sp, A3, 0x1C);
-        h.La(T2, (uint)(ModelTable + 4 * EggHeaderClass)); h.I(35, T2, T0, 0); h.La(T1, EggModelAddress);
-        h.Br(5, T0, Zero, "check"); h.Nop();
-        h.I(43, T2, T1, 0); h.R(T1, Zero, T0, 0, 0x21);
-        h.L("check");
-        h.Br(5, T0, T1, "line"); h.Nop();
+        if (objectives)
+        {
+            // The model of the kind shown now, in the class slot when it is empty or holds one of the column's models.
+            h.Jal(ObjectiveSelectAddress); h.Nop();
+            h.La(T2, (uint)(ModelTable + 4 * EggHeaderClass)); h.I(35, T2, T0, 0); h.R(V1, Zero, T1, 0, 0x21);
+            h.Br(4, T0, Zero, "set"); h.Nop();
+            h.La(T3, OrbHudModelPointer); h.Br(4, T0, T3, "set"); h.Nop();
+            h.La(T3, EggHudAddress); h.Br(5, T0, T3, "line"); h.Nop();
+            h.L("set"); h.I(43, T2, T1, 0);
+        }
+        else
+        {
+            h.La(T2, (uint)(ModelTable + 4 * EggHeaderClass)); h.I(35, T2, T0, 0); h.La(T1, EggModelAddress);
+            h.Br(5, T0, Zero, "check"); h.Nop();
+            h.I(43, T2, T1, 0); h.R(T1, Zero, T0, 0, 0x21);
+            h.L("check");
+            h.Br(5, T0, T1, "line"); h.Nop();
+        }
         h.L("spawn");
         h.I(15, Zero, T0, 0x8007); h.I(35, T0, A0, 0x5710); h.Nop(); h.I(9, A0, A0, -0x58); h.I(43, T0, A0, 0x5710);
         h.R(Zero, Zero, A1, 0, 0x21); h.Jal(ClearMemory); h.I(9, Zero, A2, 0x58);
@@ -138,6 +194,7 @@ public static partial class UniversalSpecialBehaviors
         h.R(Zero, V0, V0, 16, 0); h.R(Zero, V0, V0, 25, 3); h.I(40, A0, V0, 0x45); // and wobble like it
         h.I(9, Zero, V0, 0x7F); h.I(40, A0, V0, 0x47); h.I(9, Zero, V0, 0x0B); h.I(40, A0, V0, 0x4F);
         h.I(9, Zero, V0, 0xFF); h.I(40, A0, V0, 0x50);
+        if (objectives) { h.Jal(OrbTotalAddress); h.Nop(); }
         h.L("line");
         h.I(35, Sp, A0, 0x10); h.I(35, Sp, A1, 0x14); h.I(35, Sp, A2, 0x18); h.I(35, Sp, A3, 0x1C);
         h.I(35, Sp, Ra, 0x24); h.Nop(); h.Part.Emit(UniversalMips.EncodeJ(2, DrawLine)); h.I(9, Sp, Sp, 0x28);
@@ -161,7 +218,13 @@ public static partial class UniversalSpecialBehaviors
         r.R(A0, S3, A0, 0, 0x21); r.I(9, A0, A0, -1);
         r.I(9, Sp, Sp, -0x60); r.I(43, Sp, Ra, 0x5C); r.I(43, Sp, S0, 0x50); r.I(43, Sp, S1, 0x54); r.I(43, Sp, S2, 0x58);
         r.I(9, T2, S1, EggColumnSlash); r.R(S5, Zero, S2, 0, 0x21);
-        r.Jal(UniversalEggProgress.CountAddress); r.Nop();
+        if (objectives)
+        {
+            // The kind shown now (a0, the level, is kept), counted for this level.
+            r.Jal(ObjectiveSelectAddress); r.Nop();
+            r.Jal(ObjectiveCountKindAddress); r.R(V0, Zero, A1, 0, 0x21);
+        }
+        else { r.Jal(UniversalEggProgress.CountAddress); r.Nop(); }
         r.I(43, Sp, S2, 0x2C);
         r.Br(5, V1, Zero, "have"); r.R(V1, Zero, S0, 0, 0x21);
         void Text(int x, int depth, Action<Asm> text)
@@ -199,11 +262,16 @@ public static partial class UniversalSpecialBehaviors
 
     public static int MaxDragonflyEggs => (int)((CaveEnd - EggInventoryData) / 4) - UniversalDragonflyEggs.Variants.Length - 2;
 
+    /// <summary>The column's entries the game's counter counts for 100% and the doorway to Gnasty's Loot: every dragonfly egg
+    /// or orb (not the Year of the Dragon eggs: the game counts them as its own eggs).</summary>
+    public static int CountedInColumn(IEnumerable<(int LevelIndex, int Row, int Colour)> entries) =>
+        entries.Count(e => e.Colour != Objectives.ObjectiveCollectibles.EggColumnColour);
+
     /// <summary>Space for the HUD egg model: from <see cref="EggModelAddress"/> to the row code.</summary>
     public static int InventoryEggModelCapacity(IReadOnlyList<(int LevelIndex, int Row, int Colour)> eggs) =>
         (int)(EggModelCaveEnd - EggModelAddress) - 4 * BuildEggInventory(eggs).Row.Length;
 
-    /// <summary>Installs the sign render hook and/or the dragonfly egg inventory column. The EXE caves, the egg
+    /// <summary>Installs the sign render hook, the orb pickup display and the dragonfly egg inventory column when needed. The EXE caves, the egg
     /// column's host functions and all call sites must be the retail bytes. <paramref name="inventoryEggModel"/> is
     /// <see cref="UniversalJapaneseSource.InventoryEggModel"/>; without it the column has no egg header.</summary>
     public static void PatchExeCave(byte[] exe, ReadOnlySpan<byte> originalExe, bool signs, IReadOnlyList<(int LevelIndex, int Row, int Colour)> eggs,
@@ -230,28 +298,57 @@ public static partial class UniversalSpecialBehaviors
             int o = (int)(address - UniversalExeBindings.ExeBase);
             for (int i = 0; i < words.Length; i++) System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(exe.AsSpan(o + 4 * i), words[i]);
         }
-        if (signs)
+        bool orbPickupHud = eggs.Any(e => e.Colour == Objectives.ObjectiveCollectibles.OrbColumnColour);
+        if (signs || orbPickupHud)
         {
-            uint[] hook = SignHookRoutine();
+            uint[] hook = SignHookRoutine(orbPickupHud);
             if (SignHookHost + hook.Length * 4 > EggInventoryData) throw new InvalidOperationException("Sign hook overlaps the egg data.");
             Write(SignHookHost, hook);
             Site(SignHookCallSite, SignHookCallPreimage, SignHookHost);
         }
         if (eggs.Count > 0)
         {
+            // The column lists dragonfly eggs, or the other games' objectives (Objectives.ObjectiveCollectibles: Spyro 2 orbs
+            // and Year of the Dragon eggs), not both.
+            bool orbs = eggs.Any(e => Objectives.ObjectiveCollectibles.IsColumnMark(e.Colour));
+            if (orbs && eggs.Any(e => !Objectives.ObjectiveCollectibles.IsColumnMark(e.Colour)))
+                throw new InvalidDataException("This game has dragonfly eggs and Spyro 2 orbs or Year of the Dragon eggs, and the inventory's extra column shows one or the other. Take out the dragonfly eggs, or the orbs and Year of the Dragon eggs, and Create BIN again.");
+            if (orbs) inventoryEggModel = null;
             if (eggs.Count > MaxDragonflyEggs)
-                throw new InvalidDataException($"This project has {eggs.Count} dragonfly eggs, but the game can track at most {MaxDragonflyEggs}. Remove {eggs.Count - MaxDragonflyEggs} and Create BIN again.");
+                throw new InvalidDataException(orbs
+                    ? $"This project has {eggs.Count} orbs and Year of the Dragon eggs, but the game can track at most {MaxDragonflyEggs}. Remove {eggs.Count - MaxDragonflyEggs} and Create BIN again."
+                    : $"This project has {eggs.Count} dragonfly eggs, but the game can track at most {MaxDragonflyEggs}. Remove {eggs.Count - MaxDragonflyEggs} and Create BIN again.");
             Retail(EggInventoryHost, EggInventoryHostEnd, "egg row host function");
             Retail(EggModelCave, EggModelCaveEnd, "egg column model area");
             var (header, row, data, labels) = BuildEggInventory(eggs);
+            if (orbPickupHud && EggInventoryHost + (uint)header.Length * 4 > OrbPickupHud.Commit)
+                throw new InvalidOperationException("The orb pickup display overlaps the inventory header.");
             Write(EggInventoryHost, header);
             Write(EggInventoryData, data);
             Write(EggModelCaveEnd - (uint)row.Length * 4, row);
-            if (inventoryEggModel != null)
+            if (inventoryEggModel != null || orbs)
             {
-                byte[] model = UniversalDragonflyEggs.HudModel(inventoryEggModel, EggModelAddress);
+                byte[] model = orbs ? Objectives.ObjectiveOrbHud.Model(EggModelAddress) : UniversalDragonflyEggs.HudModel(inventoryEggModel!, EggModelAddress);
                 if (EggModelAddress + model.Length > EggModelCaveEnd - row.Length * 4) throw new InvalidDataException("The inventory egg model does not fit its executable area.");
                 Buffer.BlockCopy(model, 0, exe, (int)(EggModelAddress - UniversalExeBindings.ExeBase), model.Length);
+                if (orbs)
+                {
+                    // The column's area: both kinds' models, the kinds shown, the select and counter routines, the line.
+                    uint end = EggModelAddress;
+                    foreach (var (address, words) in ObjectiveColumnArea(eggs))
+                    {
+                        if (address < end || address + 4 * (uint)words.Length > EggModelCaveEnd - (uint)row.Length * 4)
+                            throw new InvalidDataException("The inventory's orbs and eggs do not fit their executable area.");
+                        Write(address, words);
+                        end = address + 4 * (uint)words.Length;
+                    }
+                    if (orbPickupHud)
+                    {
+                        if (end > OrbPickupHud.Table || OrbPickupHud.TableEnd > EggModelCaveEnd - (uint)row.Length * 4)
+                            throw new InvalidOperationException("The orb pickup display overlaps the inventory column.");
+                        OrbPickupHud.Install(exe);
+                    }
+                }
                 Site(EggInventoryCallSite, EggInventoryCallPreimage, EggInventoryHost);
             }
             Site(EggInventoryRowSite, EggInventoryRowPreimage, labels["level"]);
@@ -270,7 +367,8 @@ public static partial class UniversalSpecialBehaviors
                 Word(address, before, Imm(before, value));
             Word(0x8001BBC8, 0x00021880, 0x000218C0); // title centring: (n-1)*10 -> (n-1)*9 (sll 3, addu, nop)
             Word(0x8001BBD0, 0x00031840, 0x00000000);
-            UniversalEggProgress.Patch(exe, original, eggs.Count, header.Length * 4);
+            // 100% and the doorway count dragonfly eggs or orbs here (Year of the Dragon eggs are the game's own eggs).
+            UniversalEggProgress.Patch(exe, original, CountedInColumn(eggs), header.Length * 4);
         }
     }
 

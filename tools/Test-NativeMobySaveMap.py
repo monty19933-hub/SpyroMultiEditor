@@ -7,7 +7,16 @@ from pathlib import Path
 from SpyroEggScalarMips import Scalar,require
 ROOT=Path(__file__).resolve().parent.parent
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--dll',type=Path,default=ROOT/'src/Spyro.Editor.NativeMobySaveMapSmoke/bin/Release/net10.0/Spyro.Editor.NativeMobySaveMapSmoke.dll');p.add_argument('--dotnet',default='dotnet');p.add_argument('--report',type=Path);p.add_argument('--source-image',type=Path);p.add_argument('--packaged-core',type=Path);p.add_argument('--candidate-image',type=Path);a=p.parse_args()
-f=json.loads(subprocess.run([a.dotnet,str(a.dll),'--emit'],capture_output=True,text=True,check=True,timeout=30).stdout)
+# The game's own routines come from a Spyro the Dragon disc (the editor and its source carry none of the game's code):
+# the one given here, else the one SPYRO_EDITOR_RETAIL_IMAGE names; without one these checks are skipped.
+import os,sys
+env=dict(os.environ)
+if a.source_image:env['SPYRO_EDITOR_RETAIL_IMAGE']=str(a.source_image)
+f=json.loads(subprocess.run([a.dotnet,str(a.dll),'--emit'],capture_output=True,text=True,check=True,timeout=30,env=env).stdout)
+if not f['game']:
+ print('Save map scalar checks skipped: they run the game\'s own routines (needs SPYRO_EDITOR_RETAIL_IMAGE).')
+ print(json.dumps(dict(marker='NATIVE_MOBY_SAVE_MAP_SCALAR_OK',checks=0,game=False)))
+ sys.exit(0)
 PREINIT=f['preInitAddress'];QUERY=f['queryAddress'];DELETE=f['deleteAddress'];MARK=f['markAddress'];RELOAD=f['reloadAddress'];GATE=f['mapAddress'];BASE=0x80100000;DYNAMIC=0x80120000;STOP=0xDEADBEE0;UPDATE=f['update'];OVBASE=f['overlayBase']
 checks=0;cases=0
 sourceVerified=False

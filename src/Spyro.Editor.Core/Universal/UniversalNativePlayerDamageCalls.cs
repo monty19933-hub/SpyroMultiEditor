@@ -48,10 +48,11 @@ internal static partial class UniversalNativePlayerDamageCalls
                 throw new InvalidDataException($"Native player damage call {pc:X8} has no certified source argument packet.");
             uint start = site.Start, arg = site.Argument, mask = site.Mask;
             var argument = new UniversalMipsState();
-            for (int n = 0; n < site.Words.Count; n++)
+            var words = site.WordsIn(source);
+            for (int n = 0; n < words.Count; n++)
             {
                 uint at = start + (uint)n * 4, word = source.Word(at);
-                if (word != site.Words[n] || UniversalMips.IsBranch(word) && at != pc)
+                if (word != words[n] || UniversalMips.IsBranch(word) && at != pc)
                     throw new InvalidDataException("Native damage source argument packet differs from its certified constant producer.");
                 if (at != pc) argument.Apply(word);
             }

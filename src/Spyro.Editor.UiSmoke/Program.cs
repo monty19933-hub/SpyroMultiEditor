@@ -224,6 +224,254 @@ if (args.Contains("--universal-groups-ui", StringComparer.Ordinal))
     return 0;
 }
 
+if (args.Length >= 5 && args[0] == "--spyro2-place-edit")
+{
+    // --spyro2-place-edit <out folder> <Spyro 2 disc> <Spyro the Dragon disc> <spyro2-edits.json> [place]: an extra homeworld's
+    // level opened on the Spyro 2 tab, an object moved there, Create BIN (lab, for the emulator).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro2PlaceEditLab.Run(args[1], args[2], args[3], args[4], args.Length > 5 ? int.Parse(args[5]) : 30);
+    return 0;
+}
+
+if (args.Length >= 4 && args[0] == "--spyro2-random-game")
+{
+    // --spyro2-random-game <out folder> <Spyro 2 disc> <Spyro the Dragon disc> [seed] [level indexes, comma separated]: the
+    // Spyro 2 tab's Random Game on a throwaway workspace, then Create BIN (lab, for the emulator).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro2RandomGameLab.Run(args[1], args[2], args[3], args.Length > 4 ? long.Parse(args[4]) : 4242, args.Length > 5 ? [.. args[5].Split(',').Select(int.Parse)] : null);
+    return 0;
+}
+
+if (args.Contains("--random-game-ui-only", StringComparer.Ordinal))
+{
+    if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --random-game-ui-only");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    RandomGameUiCases.Run();
+    return 0;
+}
+
+if (args.Length >= 4 && args[0] == "--spyro2-crossgame")
+{
+    // --spyro2-crossgame <out folder> <Spyro 2 disc> <Spyro the Dragon disc> [level] [look] [seed]: a Spyro 2 game made on
+    // the Spyro 2 tab with a random ground in another level's look and Random Objects from both games (lab, for the emulator).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro2CrossGameLab.Run(args[1], args[2], args[3], args.Length > 4 ? args[4] : "Glimmer", args.Length > 5 ? args[5] : "spyro2:crystalglacier", args.Length > 6 ? long.Parse(args[6]) : 4321);
+    return 0;
+}
+
+if (args.Length >= 5 && args[0] == "--spyro1-skies-lab")
+{
+    // --spyro1-skies-lab <out folder> <Spyro the Dragon disc> <Spyro 2 disc|-> <Year of the Dragon disc|-> [spyro2 plan] [yotd plan]:
+    // Spyro the Dragon's skies given to Spyro 2 and Year of the Dragon levels (Look › Sky, random levels in its looks), Create BIN
+    // (lab, for the emulator; run from the repository root).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro1SkiesLab.Run(args[1], args[2], args[3] == "-" ? null : args[3], args[4] == "-" ? null : args[4],
+        args.Length > 5 ? args[5] : "Glimmer=stonehill,Idol Springs=loftycastle,Sunny Beach=darkhollow@5", args.Length > 6 ? args[6] : "1=nightflight,2=twilightharbor,3=magiccrafters@7");
+    return 0;
+}
+
+if (args.Contains("--spyro2-icons-lab", StringComparer.Ordinal))
+{
+    // Lab only: --spyro2-icons-lab <Spyro 2 disc> <out folder> [Spyro the Dragon disc|-] [levels]
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro2TabLabCases.RunIcons(args[1], args[2], args.Length > 3 && args[3] != "-" ? args[3] : null, args.Length > 4 ? args[4] : "1,0");
+    return 0;
+}
+
+if (args.Contains("--spyro2-buttons-lab", StringComparer.Ordinal))
+{
+    // Lab only: --spyro2-buttons-lab <Spyro 2 disc> <out folder>
+    if (args.Length < 3) throw new ArgumentException("Usage: UiSmoke --spyro2-buttons-lab <Spyro 2 disc> <out folder>");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro2TabLabCases.RunButtons(args[1], args[2]);
+    return 0;
+}
+
+if (args.Contains("--spyro2-view-timing", StringComparer.Ordinal))
+{
+    // Lab only: --spyro2-view-timing <Spyro 2 disc> <out folder> [Spyro the Dragon disc|-] [Spyro 2 level indices]
+    if (args.Length < 3) throw new ArgumentException("Usage: UiSmoke --spyro2-view-timing <Spyro 2 disc> <out folder> [Spyro the Dragon disc|-] [levels, e.g. 1,2,11]");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro2TabLabCases.RunTiming(args[1], args[2], args.Length > 3 && args[3] != "-" ? args[3] : null, args.Length > 4 ? args[4] : "1,2,11");
+    return 0;
+}
+
+if (args.Contains("--yotd-tab-ui", StringComparer.Ordinal))
+{
+    // --yotd-tab-ui [pictures folder]: the Year of the Dragon tab with a made-up Year of the Dragon game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdTabUiCases.Run(args.Length > 1 ? args[1] : null);
+    return 0;
+}
+
+if (args.Contains("--yotd-edit-ui", StringComparer.Ordinal))
+{
+    // --yotd-edit-ui: editing on the Year of the Dragon tab with a made-up game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdEditUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--songs-skies-ui", StringComparer.Ordinal))
+{
+    // --songs-skies-ui: songs and skies of the other games on the Year of the Dragon tab (Look › Music, Look › Sky) and Year of
+    // the Dragon's skies in the Spyro 2 tab's sky list, with a made-up game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    SongsSkiesUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--yotd-foreign-ui", StringComparer.Ordinal))
+{
+    // --yotd-foreign-ui: objects of Spyro the Dragon and Spyro 2 on the Year of the Dragon tab with a made-up game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdForeignUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--yotd-objectives-ui", StringComparer.Ordinal))
+{
+    // --yotd-objectives-ui: Spyro the Dragon's dragons and Spyro 2's orbs as collectibles on the Year of the Dragon tab with a made-up game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdObjectivesUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--yotd-random-ui", StringComparer.Ordinal))
+{
+    // --yotd-random-ui: Create › Random Level Here on the Year of the Dragon tab with a made-up game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdRandomUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--yotd-random-game-ui", StringComparer.Ordinal))
+{
+    // --yotd-random-game-ui: Create › Random Objects… and Random Game… on the Year of the Dragon tab with a made-up game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdRandomGameUiCases.Run();
+    return 0;
+}
+
+if (args.Length >= 2 && args[0] == "--yotd-random-game-lab")
+{
+    // Lab only: --yotd-random-game-lab <out folder> [seed] [levels, comma separated], the project as SPYRO_EDITOR_WORKSPACE.
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdRandomGameUiCases.RunLab(args[1], args.Length > 2 ? long.Parse(args[2]) : 20261122, args.Length > 3 ? [.. args[3].Split(',').Select(int.Parse)] : null);
+    return 0;
+}
+
+if (args.Contains("--yotd-random-lab", StringComparer.Ordinal))
+{
+    // Lab only: --yotd-random-lab <Year of the Dragon disc> <out folder>; run from the repository root.
+    if (args.Length < 3) throw new ArgumentException("Usage: UiSmoke --yotd-random-lab <Year of the Dragon disc> <out folder>");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdRandomUiCases.RunLab(args[1], args[2]);
+    return 0;
+}
+
+if (args.Contains("--yotd-edit-lab", StringComparer.Ordinal))
+{
+    // Lab only: --yotd-edit-lab <Year of the Dragon disc> <out folder>; run from the repository root.
+    if (args.Length < 3) throw new ArgumentException("Usage: UiSmoke --yotd-edit-lab <Year of the Dragon disc> <out folder>");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdEditUiCases.RunLab(args[1], args[2]);
+    return 0;
+}
+
+if (args.Contains("--unified-shell-ui", StringComparer.Ordinal))
+{
+    // --unified-shell-ui: the three game tabs are one shell (made-up Spyro 2 and Year of the Dragon games, no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    UnifiedShellUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--menus-unified-ui", StringComparer.Ordinal))
+{
+    // --menus-unified-ui: Create ▾ and ☰ are one list on the three tabs, and the entries Spyro 2 and Year of the Dragon gained (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    MenusUnifiedUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--menus-unified-lab", StringComparer.Ordinal))
+{
+    // Lab only: --menus-unified-lab <out> <project with the three discs> [steps]; run from the repository root.
+    if (args.Length < 3) throw new ArgumentException("Usage: UiSmoke --menus-unified-lab <out> <project> [steps]");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    MenusUnifiedLab.Run(args[1], args[2], args.Length > 3 ? args[3] : "all");
+    return 0;
+}
+
+if (args.Contains("--unified-shots", StringComparer.Ordinal))
+{
+    // Lab only: --unified-shots <out> <Spyro the Dragon disc> <Spyro 2 disc> <Year of the Dragon disc> [prefix]; run from the repository root.
+    if (args.Length < 5) throw new ArgumentException("Usage: UiSmoke --unified-shots <out> <Spyro the Dragon disc> <Spyro 2 disc> <Year of the Dragon disc> [prefix]");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    UnifiedShellShots.Run(args[1], args[2], args[3], args[4], args.Length > 5 ? args[5] : "shot");
+    return 0;
+}
+
+if (args.Contains("--yotd-tab-lab", StringComparer.Ordinal))
+{
+    // Lab only: --yotd-tab-lab <Year of the Dragon disc> <out folder> [areas, e.g. 1.0,9.0,1.2]; run from the repository root.
+    if (args.Length < 3) throw new ArgumentException("Usage: UiSmoke --yotd-tab-lab <Year of the Dragon disc> <out folder> [areas, e.g. 1.0,9.0,1.2]");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    YotdTabUiCases.RunLab(args[1], args[2], args.Length > 3 ? args[3] : "0.0,9.0,18.0,27.0,1.0,1.1,6.0,5.0,8.0");
+    return 0;
+}
+
+if (args.Contains("--spyro2-flyin-ui", StringComparer.Ordinal))
+{
+    // --spyro2-flyin-ui: the Spyro 2 tab's fly-in switch with a made-up game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro2FlyInUiCases.Run();
+    return 0;
+}
+
+if (args.Length >= 5 && args[0] == "--objects-everywhere-lab")
+{
+    // --objects-everywhere-lab <out> <Spyro 2 disc> <Spyro the Dragon disc> <Year of the Dragon disc> [levels, comma separated]:
+    // the owner's crash path (a Spyro 2 Random Game, then Add Object's Spyro the Dragon list on every level) in the editor (lab).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    ObjectsEverywhereLab.Run(args[1], args[2], args[3], args[4], args.Length > 5 ? [.. args[5].Split(',').Select(int.Parse)] : null);
+    return 0;
+}
+
+if (args.Contains("--objects-everywhere-ui", StringComparer.Ordinal))
+{
+    // --objects-everywhere-ui: background work that fails is said and the editor runs on; names with a title's stop kept;
+    // every tab offers the other two games' objects (made-up Year of the Dragon game, no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    ObjectsEverywhereUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--powers-ui", StringComparer.Ordinal))
+{
+    // --powers-ui: power-ups and power shrines on the Spyro 2 tab with a made-up game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    PowersUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--extra-homeworld-ui", StringComparer.Ordinal))
+{
+    // --extra-homeworld-ui: Create › Extra Homeworld… on the Spyro 2 and Year of the Dragon tabs (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    ExtraHomeworldUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--spyro2-objectives-ui", StringComparer.Ordinal))
+{
+    // --spyro2-objectives-ui: dragons and Year of the Dragon eggs on the Spyro 2 tab with a made-up game (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    Spyro2ObjectivesUiCases.Run();
+    return 0;
+}
+
 if (args.Contains("--spyro2-tab-ui", StringComparer.Ordinal))
 {
     // --spyro2-tab-ui [pictures folder [Spyro 2 disc [Spyro the Dragon disc]]]: the Spyro 2 tab with a made-up Spyro 2
@@ -238,6 +486,13 @@ if (args.Contains("--editor-navigation-ui-only", StringComparer.Ordinal))
     if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --editor-navigation-ui-only");
     HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
     EditorNavigationUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--release-fixes-ui", StringComparer.Ordinal))
+{
+    if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --release-fixes-ui");
+    ReleaseFixesUiCases.Run();
     return 0;
 }
 
@@ -289,6 +544,14 @@ if (args.Contains("--authored-mesh-only", StringComparer.Ordinal))
     return 0;
 }
 
+// Metal chests in Add Object (refused without supercharge ground); no disc and no game.
+if (args.Contains("--supercharge-ui", StringComparer.Ordinal))
+{
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    SuperchargeUiCases.Run();
+    return 0;
+}
+
 // Terrain › Doorways on throwaway projects; no disc and no game.
 if (args.Contains("--doorways-ui-only", StringComparer.Ordinal))
 {
@@ -311,6 +574,21 @@ if (args.Length == 3 && args[0] == "--stand-in-shot")
 {
     HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
     TourShots.StandIn(args[1], args[2]);
+    return 0;
+}
+
+if (args.Length >= 3 && args[0] == "--showcase-film")
+{
+    // Lab only: --showcase-film <out> <project with the three discs> [steps]; run from the repository root (the 0.2 showcase video).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    ShowcaseFilm.Run(args[1], args[2], args.Length > 3 ? args[3] : "intro,edit");
+    return 0;
+}
+
+if (args.Length == 5 && args[0] == "--showcase-music")
+{
+    // Lab only: --showcase-music <out> <Spyro the Dragon disc> <Spyro 2 disc> <Year of the Dragon disc>: a few songs as WAV files.
+    ShowcaseFilm.Music(args[1], args[2], args[3], args[4]);
     return 0;
 }
 

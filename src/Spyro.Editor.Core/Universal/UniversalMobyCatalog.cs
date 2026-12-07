@@ -119,8 +119,12 @@ public static class UniversalMobyCatalogBuilder
             if (!def.HasLocalModel && !def.SharedModel && def.HasBehavior)
                 restriction = def.RestrictionReason; // model-less controllers import as behavior only
             if (g.Key == 0) restriction = "Spyro's own animation stream is not a placeable object.";
+            // The game's armored chest (its records call it a super flame chest): the metal chest only a supercharge breaks.
+            bool metal = g.Key == Generation.SuperchargeRules.Spyro1MetalChestClass;
+            if (metal) name = "Metal Chest";
             entries.Add(new(g.Key, name, cat, sub, g.ToList(), def,
-                g.Select(v => v.SourceLevelKey).Distinct().ToList(), restriction));
+                g.Select(v => v.SourceLevelKey).Distinct().ToList(), restriction,
+                metal ? "Only a supercharged Spyro breaks it (a charge or a flame bounces off): the level needs a supercharge track, a straight downhill strip of supercharge ground (Tile Type…) leading to it." : null));
         }
         return entries;
     }

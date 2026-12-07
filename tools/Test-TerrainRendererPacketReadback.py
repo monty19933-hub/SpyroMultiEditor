@@ -2,7 +2,7 @@
 """Source-authenticated native HP/LP drawn triangle, culling and FAR-RGB audit.
 This decodes GPU strip/culling inputs, not raw face-slot cyclic order. No emulator.
 """
-import argparse,json,struct
+import argparse,hashlib,json,struct
 from collections import Counter
 from pathlib import Path
 from terrain_native_readback import sha,wad,logical,word,components
@@ -12,9 +12,9 @@ plan=json.loads(a.plan.read_text());source=Path(plan['SourceImagePath']);candida
 # Original USA executable instructions: HP byte reversal, LP forward indices,
 # HP GPU quad position stores, culling flip/double-sided, LP flags/OT, second
 # physical HP colour table load and its distant endpoint selection.
-windows=[(0x80026B78,'820d0e0082130e0082190e0080200e00'),(0x80026398,'c24d0d00f801293142540d00f8014a31c25a0d00f8016b3142610d00f8018c31'),(0x80026DD0,'0800c5af1400c6af2000c8af2c00c7af'),(0x80026C60,'0200ac31'),(0x80026C90,'0400aa31'),(0x80026430,'8000a7311f00a631'),(0x80026504,'f800c631'),(0x80026E0C,'2030d000'),(0x80026E14,'0000c68c'),(0x80026FB0,'0000c520')]
+windows=[(0x80026B78,'820d0e0082130e0082190e0080200e00'),(0x80026398,(32,'443f157aca9acf2f43fe9f322d647c887814977a4a804b4196aacb6c8b64ce8d')),(0x80026DD0,'0800c5af1400c6af2000c8af2c00c7af'),(0x80026C60,'0200ac31'),(0x80026C90,'0400aa31'),(0x80026430,'8000a7311f00a631'),(0x80026504,'f800c631'),(0x80026E0C,'2030d000'),(0x80026E14,'0000c68c'),(0x80026FB0,'0000c520')]
 exe=logical(source,53875*2048,0x66000)
-for addr,h in windows:assert exe[addr-0x8000f800:addr-0x8000f800+len(bytes.fromhex(h))]==bytes.fromhex(h),('original native renderer window',hex(addr))
+for addr,h in windows:assert (hashlib.sha256(exe[addr-0x8000f800:addr-0x8000f800+h[0]]).hexdigest()==h[1] if isinstance(h,tuple) else exe[addr-0x8000f800:addr-0x8000f800+len(bytes.fromhex(h))]==bytes.fromhex(h)),('original native renderer window',hex(addr))
 index=plan['TextureAssetWadIndex'];di=logical(source,37*2048,0x800);dc=logical(candidate,37*2048,0x800)
 ob,ol=struct.unpack_from('<II',di,index*8);nb,nl=struct.unpack_from('<II',dc,index*8);before,after=wad(source,ob,ol),wad(candidate,nb,nl)
 oldModel,oldSize=struct.unpack_from('<II',before,8);newModel,newSize=struct.unpack_from('<II',after,8)

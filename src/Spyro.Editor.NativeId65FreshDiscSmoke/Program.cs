@@ -4,6 +4,7 @@ if (args.Length > 1)
     throw new ArgumentException("Usage: NativeId65FreshDiscSmoke [original.bin]; no output/publication mode exists.");
 
 int checks = 0;
+if (args.Length == 1) RetailCode.Read(args[0]);
 FreshDiscCases.SourceFree(Check, Reject);
 NativeFreshDiscScalarCases.Run(Check, Reject);
 if (args.Length == 1)

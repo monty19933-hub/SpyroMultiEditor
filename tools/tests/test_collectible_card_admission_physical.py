@@ -16,8 +16,10 @@ def load(name, path):
     return result
 
 
-model = load("admission_physical", Path(__file__).parents[1] / "Verify-SpyroCollectibleCardAdmission.py")
-fixtures = load("admission_physical_fixtures", Path(__file__).with_name("test_collectible_card_load_physical.py"))
+# The admitted-egg tests also load this file as a fixture. Give each model its
+# own name so resolving sys.modules[__name__] keeps that test's patched recipe.
+model = load(f"{__name__}_model", Path(__file__).parents[1] / "Verify-SpyroCollectibleCardAdmission.py")
+fixtures = load(f"{__name__}_fixtures", Path(__file__).with_name("test_collectible_card_load_physical.py"))
 
 
 def executable():

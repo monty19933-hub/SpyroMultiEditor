@@ -39,11 +39,9 @@ public static class NativeExtendedRam
     internal const int CheckWords = 11;
     internal const uint InGameCheck = Cave, StartupCheck = Cave + 4 * CheckWords;
     /// <summary>Retail words at and around the hooks (the replaced words, their neighbours and the stores of the sum).</summary>
-    private static readonly (uint At, uint Word)[] Preimage =
-    [
-        (InGameHook - 4, 0x8C635864), (InGameHook, 0x00441021), (InGameHook + 4, 0x24630001), (InGameHook + 8, 0x3C018008), (InGameHook + 12, 0xAC2285E4),
-        (StartupHook - 4, 0x8C846B90), (StartupHook, 0x00431021), (StartupStore, 0xACA20000), (StartupStore + 4, 0x3C028007),
-    ];
+    private static readonly uint[] PreimageAt = [InGameHook - 4, InGameHook, InGameHook + 4, InGameHook + 8, InGameHook + 12, StartupHook - 4, StartupHook, StartupStore, StartupStore + 4];
+    /// <summary>The game's own words there, in that order: known by length and hash only.</summary>
+    private static readonly RetailBytes Preimage = new RetailBytes(36, 0xA1478175307368A9UL);
 
     private const int At = 1, V0 = 2, V1 = 3, A0 = 4, A1 = 5, Ra = 31;
     private static uint Lui(int rt, int imm) => UniversalMips.EncodeI(15, 0, rt, imm);
@@ -88,8 +86,7 @@ public static class NativeExtendedRam
                 throw new InvalidDataException("The executable's 8 MB scene placement differs from this editor's.");
             return;
         }
-        foreach (var (at, word) in Preimage)
-            if (Word(exe, at) != word)
+        if (!Preimage.Matches(PreimageAt.Select(at => Word(exe, at)).ToArray()))
                 throw new InvalidDataException("The executable differs from the USA game where the 8 MB memory setting hooks into the level loaders.");
         if (Convert.ToHexStringLower(SHA256.HashData(exe.AsSpan(Off(Cave), cave.Length))) != CaveSha256)
             throw new InvalidDataException("The executable differs from the USA game where the 8 MB memory setting stores its check.");
@@ -134,8 +131,10 @@ public static class NativeExtendedRam
     }
 
     /// <summary>Create BIN's last executable step. In the 8 MB mode: installs the scene placement into
-    /// <paramref name="exe"/>, checks every level of the game against the 8 MB layout (refusing one that does not fit)
-    /// and records in the export's scope which levels need the 8 MB mode. In the 2 MB mode it changes nothing.</summary>
+    /// <paramref name="exe"/>, checks every level of the game against the 8 MB layout (refusing one that does not fit),
+    /// refuses a level the export's scope says must fit 2 MB that does not (<see cref="GameRam.Scope.MustFitPlayStation"/>:
+    /// the levels Random Game made) and records in the export's scope which levels need the 8 MB mode. In the 2 MB mode it
+    /// changes nothing (every level was held to 2 MB as it was composed).</summary>
     public static IReadOnlyList<LevelFit> ApplyForExport(byte[] exe, Func<int, byte[]> entry, IEnumerable<LevelDefinition> levels,
         UniversalDiscImage? original = null)
     {
@@ -147,8 +146,27 @@ public static class NativeExtendedRam
             throw new InvalidDataException($"{string.Join(", ", tooBig.Select(f => f.Name))} " + (tooBig.Length == 1 ? "does" : "do") +
                 " not fit game RAM even with 8 MB: models and behavior must end below the draw buffers (0x80187BB0) and the " +
                 $"objects and layout within {GameRam.ExtendedSceneCapacity / 1024} KB. Remove some of the added objects.");
+        if (GameRam.Current?.MustFitPlayStation is { Count: > 0 } must && OverPlayStation(fits, must) is { } refusal) throw refusal;
         GameRam.Current?.Record(fits.Where(f => !f.FitsPlayStation).Select(f => f.Name));
         return fits;
+    }
+
+    /// <summary>The refusal of the first level of <paramref name="fits"/> that <paramref name="must"/> holds to a
+    /// PlayStation's 2 MB (level id: the words for it) and that does not fit it (null: none).</summary>
+    public static InvalidDataException? OverPlayStation(IEnumerable<LevelFit> fits, IReadOnlyDictionary<int, string> must) =>
+        fits.FirstOrDefault(f => !f.FitsPlayStation && must.ContainsKey(f.LevelId)) is { } over ? PlayStationRefusal(over, must[over.LevelId]) : null;
+
+    /// <summary>The refusal of a level Random Game made (<paramref name="words"/>: "NAME, the level Random Game made in
+    /// PLACE's place") that does not fit a PlayStation's 2 MB, with its repair: Fix It For Me makes that place again under
+    /// Random Game's rule that every level it makes fits 2 MB, or gives the place back the game's own level.</summary>
+    public static InvalidDataException PlayStationRefusal(LevelFit fit, string words)
+    {
+        long past = (long)fit.RuntimeEnd - GameRam.LowLimit;
+        return ExportRepair.Refusal($"{words} needs {Math.Max(1, (past + 1023) / 1024):N0} KB more game RAM than a PlayStation's 2 MB has. It would play " +
+            "only in DuckStation with Settings › Console › Enable 8MB RAM; on a normal console, or in DuckStation as it comes, the game locks up " +
+            $"as soon as that level has loaded. Every level Random Game makes must fit 2 MB. Fix It For Me makes {fit.Name}'s level again so it " +
+            $"fits (smaller, with fewer kinds of object), or gives {fit.Name} back the game's own level if none fits; or make it again yourself " +
+            "with Create › Random Game….", new ExportRepair.RemakeRandomPlace(fit.LevelId));
     }
 
     /// <summary>The sentence Create BIN adds about memory (empty in the 2 MB mode).</summary>

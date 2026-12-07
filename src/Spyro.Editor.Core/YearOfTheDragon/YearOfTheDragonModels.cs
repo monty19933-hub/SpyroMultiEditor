@@ -138,11 +138,19 @@ public sealed class YearOfTheDragonModels
     /// <summary>Sound effect <paramref name="id"/> of the level's sound table.</summary>
     public YotdSound Sound(int id)
     {
+        var (descriptor, sample) = SoundAsset(id);
+        int pitch = (BinaryPrimitives.ReadUInt16LittleEndian(descriptor.AsSpan(0xC)) +
+            BinaryPrimitives.ReadUInt16LittleEndian(descriptor.AsSpan(0xE))) / 2;
+        return new(sample, pitch);
+    }
+
+    /// <summary>The original 20-byte descriptor and ADPCM sample for a compatible sound bank.</summary>
+    internal (byte[] Descriptor, byte[] Sample) SoundAsset(int id)
+    {
         int count = BinaryPrimitives.ReadInt32LittleEndian(_sounds.AsSpan(0x104));
         if (id < 0 || id >= count) throw new InvalidDataException($"Lost Fleet has no sound {id}.");
         var d = _sounds.AsSpan(0x108 + 20 * id, 20);
         int offset = BinaryPrimitives.ReadInt32LittleEndian(d);
-        int pitch = (BinaryPrimitives.ReadUInt16LittleEndian(d[0xC..]) + BinaryPrimitives.ReadUInt16LittleEndian(d[0xE..])) / 2;
         if (offset < 0 || offset % 16 != 0 || offset >= _bank.Length) throw new InvalidDataException($"Lost Fleet's sound {id} is not in its sample bank.");
         int end = offset;
         while (true)
@@ -152,7 +160,7 @@ public sealed class YearOfTheDragonModels
             end += 16;
             if (last) break;
         }
-        return new(_bank.AsSpan(offset, end - offset).ToArray(), pitch);
+        return (d.ToArray(), _bank.AsSpan(offset, end - offset).ToArray());
     }
 
     private (int X, int Y, int Z)[] Frame(int h, int frame, int count, int shift, int basePtr, int streamPtr)

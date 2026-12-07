@@ -17,6 +17,9 @@ public sealed record NativeSpyroLookInstall(byte[] Overlay, byte[] LevelData, IR
     /// <summary>Where its parts are in memory: the controller's entry, the puppet's draw, the data (the row at
     /// <see cref="NativeSpyroLook.RowOffset"/>), the package; and the swim controller's mode word it reads (0: none).</summary>
     public (uint Entry, uint Draw, uint Data, uint Package, uint SwimMode) Addresses { get; init; }
+    /// <summary>What the level's update binding points at now: the look's entry, or the save map's head in front of it
+    /// (<see cref="NativeMobySaveMap.Head"/>) when the level's rows are saved through a map.</summary>
+    public uint Update { get; init; }
 }
 
 /// <summary>Spyro's look, a whole-game option (Game tab, <see cref="SpyroLookSettings"/>): Spyro 2's own Spyro drawn in Spyro
@@ -155,7 +158,8 @@ public static class NativeSpyroLook
     public const uint HostPointer = Host + 4 * (HostWords - 1);
     private const string HostSha256 = "32024b6f678459d35b6bb04ac5f66ac4de3de53833ace02b0a503b86085d8217";
     private const uint RendererFirst = 0x800196E4;
-    private static readonly uint[] RendererPreimage = [0x3C028007, 0x8C425814, 0, 0x14400005, 0, 0x0C008EB1, 0, 0x0C016692, 0];
+    // The game's own nine words where the hook goes: known by length and hash only.
+    private static readonly RetailBytes RendererPreimage = new RetailBytes(36, 0xB41F355EA9719EB5UL);
     internal const uint HideFlag = 0x80075814, GameState = 0x800757D8, MovementState = 0x80078AD0, SpyroPosition = 0x80078A58,
         SpyroFacing = 0x80078A66, GroundSpeed = 0x80078B70, Held = 0x80077380, ModelTable = 0x80076378, Relocate = 0x800133E0,
         Animate = 0x800522C0, ObjectList = 0x8006FCF4, ObjectPass = 0x8001F158, ListClear = 0x80016914, ObjectDraw = 0x8001F798,
@@ -278,8 +282,7 @@ public static class NativeSpyroLook
             if (Word(exe, RendererCheck) != 0) throw new InvalidDataException("The executable's Spyro's look hook differs from this editor's.");
             return;
         }
-        for (int i = 0; i < RendererPreimage.Length; i++)
-            if (Word(exe, RendererFirst + 4 * (uint)i) != RendererPreimage[i])
+        if (!RendererPreimage.MatchesAt(exe, Off(RendererFirst)))
                 throw new InvalidDataException("The executable's gameplay renderer differs from the USA game's, which Spyro's look hooks.");
         if (Convert.ToHexStringLower(SHA256.HashData(exe.AsSpan(Off(Host), 4 * HostWords))) != HostSha256)
             throw new InvalidDataException("The executable differs from the USA game where Spyro's look keeps its routine.");
@@ -300,7 +303,7 @@ public static class NativeSpyroLook
     public static bool Carries(byte[] exe, int levelId, byte[] overlay)
     {
         if (!UniversalExeBindings.Read(exe, levelId).TryGetValue(UniversalExeBindings.UpdateGlobal, out var update)) return false;
-        long at = (long)update.Value - UniversalOverlay.Base;
+        long at = (long)NativeMobySaveMap.Behind(overlay, update.Value) - UniversalOverlay.Base;
         return at >= 0 && at + 4 <= overlay.Length && BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan((int)at)) == EntryMarker;
     }
 
@@ -572,10 +575,9 @@ public static class NativeSpyroLook
             a.Li(V0, Index(Spyro2SpyroModel.UnderwaterIdle)); a.J("pick_done");
             a.L("pick_notunder");
             a.Li(T1, 1); a.Bne(T2, T1, "pick_hover");
-            // On the surface: in a ground state (0-3, 21), close above the swim floor.
-            a.I(11, T0, T1, 4); a.Bne(T1, Zero, "pick_onground");
-            a.I(9, T0, T1, -21); a.Bne(T1, Zero, "pick_hover");
-            a.L("pick_onground");
+            // On the surface: not in the air (5, 6, 15, 16, 23: a jump out), close above the swim floor. (Every ground state:
+            // the swim controller's float and swim take his standing, waiting, stopping and walking states, 0-4, 18, 21, 39.)
+            foreach (int air in new[] { 5, 6, 15, 16, 23 }) { a.I(9, T0, T1, -air); a.Beq(T1, Zero, "pick_hover"); }
             a.LwAbs(T4, SpyroPosition + 8); a.LwAbs(T5, swimFloor); a.Subu(T4, T4, T5);
             a.I(10, T4, T1, OnSurfaceHeight); a.Beq(T1, Zero, "pick_hover");
             a.I(10, T3, T1, SurfaceMoving); a.Li(V0, Index(Spyro2SpyroModel.SurfaceSwim)); a.Beq(T1, Zero, "pick_done");
@@ -689,8 +691,6 @@ public static class NativeSpyroLook
         uint copy = ov.CopyBuffer, update = ov.Update;
         if (update < UniversalOverlay.Base || update >= copy || copy - UniversalOverlay.Base > overlay.Length)
             throw new InvalidDataException($"{levelName}'s own code is not laid out as Create BIN makes it, so Spyro's look can't be added.");
-        int oldUpdate = checked((int)(update - UniversalOverlay.Base));
-        bool signs = oldUpdate >= 12 && BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan(oldUpdate - 12)) == UniversalSpecialBehaviors.SignHookMarker;
         // His pictures, into the level's free texture memory.
         byte[] data = levelData.ToArray();
         byte[] package = model.Package.ToArray();
@@ -701,22 +701,39 @@ public static class NativeSpyroLook
         {
             throw new NoPictureRoomException($"{levelName} has no room in its texture memory for Spyro 2's Spyro's pictures ({e.Message}).");
         }
-        // The code: 8-aligned, after the sign marker when the level's update carries one.
-        uint prefix = (copy + 7) & ~7u, start = signs ? prefix + 16 : prefix;
-        var (bytesOfCode, entry, draw, dataAt, packageAt) = LevelCode(start, update, package, model.Animations, model.SwimMode, model.SwimFloor, model.Map);
-        uint newCopy = (uint)((start + bytesOfCode.Length + 15) & ~15);
-        byte[] bytes = new byte[UniversalLevelData.Align(checked((int)(newCopy - UniversalOverlay.Base)), 0x800)];
-        overlay.AsSpan(0, checked((int)(copy - UniversalOverlay.Base))).CopyTo(bytes);
-        if (signs) overlay.AsSpan(oldUpdate - 12, 12).CopyTo(bytes.AsSpan(checked((int)(start - 12 - UniversalOverlay.Base))));
-        bytesOfCode.CopyTo(bytes, checked((int)(start - UniversalOverlay.Base)));
+        var (bytes, bound, newCopy, bytesOfCode, entry, draw, dataAt, packageAt) = LayCode(overlay, update, copy, package, model.Animations, model.SwimMode, model.SwimFloor, model.Map);
         var after = new UniversalLevelData(data);
         if (!GameRam.Fits(after, newCopy))
             throw new InvalidDataException($"{levelName} has no room for Spyro 2's Spyro: he needs {bytesOfCode.Length:N0} bytes and the level would then be " +
                 $"{GameRam.Shortfall(after, newCopy):N0} bytes over the {(GameRam.Extended ? "8 MB layout's" : "PlayStation's")} memory.");
-        UniversalExeBindings.Patch(exe, bindings[UniversalExeBindings.UpdateGlobal], entry);
+        UniversalExeBindings.Patch(exe, bindings[UniversalExeBindings.UpdateGlobal], bound);
         UniversalExeBindings.Patch(exe, bindings[UniversalExeBindings.CopyBufferGlobal], newCopy);
         return new(bytes, data, model.Animations, bytesOfCode.Length - package.Length, package.Length, -GameRam.Shortfall(after, newCopy))
-            { Addresses = (entry, draw, dataAt, packageAt, model.SwimMode) };
+            { Addresses = (entry, draw, dataAt, packageAt, model.SwimMode), Update = bound };
+    }
+
+    /// <summary>The level's code with the look's code after it (<see cref="Install"/> without the pictures, the memory check and the
+    /// executable): the new overlay, what the update binding is to point at, the new copy buffer, the look's code and where its
+    /// parts are (<see cref="LevelCode"/>). The update keeps what the game finds through it: the sign marker 12 bytes before
+    /// it, and the save map's head at it (a level whose rows are saved through a map, <see cref="NativeMobySaveMap.Head"/>:
+    /// without it the level's collected bits land on their physical rows and the inventory's orb/egg column counts none).</summary>
+    public static (byte[] Overlay, uint Update, uint CopyBuffer, byte[] Code, uint Entry, uint Draw, uint Data, uint Package) LayCode(byte[] overlay,
+        uint update, uint copy, byte[] package, IReadOnlyList<int> animations, uint swimMode, uint swimFloor, byte[]? map = null)
+    {
+        int oldUpdate = checked((int)(update - UniversalOverlay.Base));
+        bool signs = oldUpdate >= 12 && BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan(oldUpdate - 12)) == UniversalSpecialBehaviors.SignHookMarker;
+        // The code: 8-aligned, after the sign marker when the level's update carries one, and after the map's head when the
+        // level's rows are saved through a map.
+        uint? leaf = NativeMobySaveMap.Leaf(overlay, update);
+        uint prefix = (copy + 7) & ~7u, start = signs ? prefix + 16 : prefix, at = leaf == null ? start : start + NativeMobySaveMap.HeadBytes;
+        var (code, entry, draw, data, packageAt) = LevelCode(at, update, package, animations, swimMode, swimFloor, map);
+        uint newCopy = (uint)((at + code.Length + 15) & ~15);
+        byte[] bytes = new byte[UniversalLevelData.Align(checked((int)(newCopy - UniversalOverlay.Base)), 0x800)];
+        overlay.AsSpan(0, checked((int)(copy - UniversalOverlay.Base))).CopyTo(bytes);
+        if (signs) overlay.AsSpan(oldUpdate - 12, 12).CopyTo(bytes.AsSpan(checked((int)(start - 12 - UniversalOverlay.Base))));
+        code.CopyTo(bytes, checked((int)(at - UniversalOverlay.Base)));
+        if (leaf is { } mapLeaf) NativeMobySaveMap.Head(start, entry, mapLeaf).CopyTo(bytes, checked((int)(start - UniversalOverlay.Base)));
+        return (bytes, leaf == null ? entry : start, newCopy, code, entry, draw, data, packageAt);
     }
 
     /// <summary>A level's texture memory has no room for his pictures (the look then paints his colours on).</summary>

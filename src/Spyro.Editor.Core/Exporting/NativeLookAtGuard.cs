@@ -28,10 +28,21 @@ public static class NativeLookAtGuard
     /// <summary>Where both ways go on (the rest of Spyro's commands).</summary>
     public const uint Onward = 0x800405D8;
 
-    /// <summary>The game's own: ori v0,v0,10; lui at; sw zero,0x6EA4(at); sw v0,(a2); lui at; sw v1,0x6EA0(at); lui at;
-    /// sw a0,0x6EA8(at); j onward; nop. (v1: what to look at, a0: how, a2: 0x80076E90, v0: 0x80000000.)</summary>
-    public static IReadOnlyList<uint> Own { get; } =
-        [0x3442000A, 0x3C018007, 0xAC206EA4, 0xACC20000, 0x3C018007, 0xAC236EA0, 0x3C018007, 0xAC246EA8, 0x08010176, 0x00000000];
+    /// <summary>The game's own ten words (camera mode, target and angles stored, then on to the rest; v1: what to look at,
+    /// a0: how), known by length and hash only.</summary>
+    private static readonly RetailBytes OwnCode = new RetailBytes(40, 0xC9FDDB4C5BDA5F98UL);
+
+    /// <summary>The game's own ten words, read from the user's Spyro the Dragon disc (RetailCode).</summary>
+    public static IReadOnlyList<uint> Own
+    {
+        get
+        {
+            byte[] own = RetailCode.Spyro1(Site, OwnCode);
+            uint[] words = new uint[own.Length / 4];
+            for (int i = 0; i < words.Length; i++) words[i] = BinaryPrimitives.ReadUInt32LittleEndian(own.AsSpan(4 * i));
+            return words;
+        }
+    }
 
     /// <summary>The same behind a test: beqz v1,onward (nothing to look at); ori v0,v0,10; lui at; sw zero,0x6EA4(at);
     /// sw v0,(a2); sw v1,0x6EA0(at); j onward; sw a0,0x6EA8(at); nop; nop.</summary>
@@ -52,7 +63,7 @@ public static class NativeLookAtGuard
     public static bool IsGuarded(ReadOnlySpan<byte> exe) => Has(exe, Guarded);
 
     /// <summary>Whether the executable has the game's own words there.</summary>
-    public static bool IsOwn(ReadOnlySpan<byte> exe) => Has(exe, Own);
+    public static bool IsOwn(ReadOnlySpan<byte> exe) => OwnCode.MatchesAt(exe, Off);
 
     /// <summary>Writes the guard over the game's own words; true when it wrote (false: it is there already, or the words
     /// there are not the game's own, and then they are left alone).</summary>

@@ -16,101 +16,204 @@ namespace Spyro.Editor.App.Views;
 /// a Spyro the Dragon level keeps its own (Spyro can't swim in it: its water is sinking or deadly ground).</summary>
 public partial class MainWindow
 {
-    internal sealed record Spyro2GroundChoice(RandomLevelOptions? Random, string? Spyro1Key, Spyro2ObjectsOnNewGround Objects);
+    /// <summary>What the new-ground window asked for: a random level's options (or a Spyro the Dragon level's key), what
+    /// becomes of the level's objects; then whether to fill it with random objects, keep its own sky, the song it plays
+    /// (null: its own) and the window's preview (the level itself when nothing changed since).</summary>
+    internal sealed record Spyro2GroundChoice(RandomLevelOptions? Random, string? Spyro1Key, Spyro2ObjectsOnNewGround Objects,
+        bool FillIn = false, bool OwnSky = false, int? Song = null, RandomLevelResult? Preview = null, int? Spyro1Song = null)
+    {
+        /// <summary>The level gets a fly-in like Spyro the Dragon's (MainWindow.Spyro2FlyIn.cs).</summary>
+        public bool FlyIn { get; init; }
+        public int? Dragons { get; init; }
+        public int? Eggs { get; init; }
+        // Null leaves the choice to the level's look. False uses this game's objects.
+        public bool? MixObjects { get; init; }
+        public bool MixYotdObjects { get; init; }
+        public RandomGemSource GemSource { get; init; }
+    }
     /// <summary>Tests: answers the new-ground window (null: cancel).</summary>
     internal Func<Spyro2GroundChoice?>? Spyro2GroundChoiceForTesting { get; set; }
 
     private Button BuildSpyro2CreateMenu()
     {
-        var create = BuildActionMenu("Create", "Spyro2CreateMenu",
-            new ToolbarAction("Random Level Here…", () => NewSpyro2GroundAsync(random: true)),
-            new ToolbarAction("Ground from Spyro the Dragon…", () => NewSpyro2GroundAsync(random: false)),
-            new ToolbarAction("Put Back Its Own Ground", () => { PutBackSpyro2Ground(); return Task.CompletedTask; }));
-        ToolTip.SetTip(create, "Give the open Spyro 2 level a new ground: a random level's, or one of Spyro the Dragon's levels'.");
+        var create = BuildActionMenu("Create", "Spyro2CreateMenu", Spyro2CreateActions());
+        ToolTip.SetTip(create, "Give the open Spyro 2 level a new ground (a random level's, or one of Spyro the Dragon's levels'), make the whole game anew, or add a homeworld.");
         return create;
     }
 
-    /// <summary>Why the open level can't take a new ground (null: it can).</summary>
-    private string? Spyro2NewGroundRefusal(Spyro2Level level) => level.Kind switch
+    /// <summary>A random level's options for a Spyro 2 level's new ground: its liquids only of the kinds the level has
+    /// (Spyro 2 sinks, burns or swims Spyro only in levels made with them: otherwise the new ground's water would be plain
+    /// ground Spyro walks on); none at all: no rivers and pools, said in <c>Note</c>. Unknown grounds (no disc): as asked.</summary>
+    internal static (RandomLevelOptions Options, string? Note) Spyro2GroundOptions(RandomLevelOptions options, Spyro2Level level, IReadOnlyList<Spyro2Ground>? grounds)
+    {
+        string? note = null;
+        if (grounds != null)
+        {
+            bool swim = grounds.Contains(Spyro2Ground.Water), sink = grounds.Contains(Spyro2Ground.Sink) || grounds.Contains(Spyro2Ground.DeadlySink),
+                hot = grounds.Contains(Spyro2Ground.Hot);
+            if (!swim && !sink && !hot)
+            {
+                // (A sea or a lake it still has is water: the liquid such a level draws, if any.)
+                options = options with { Hazards = false, Rivers = false, Liquid = options.Liquid ?? SurfaceRole.Water };
+                note = $"{level.Name} has no water, mud or lava of its own, so the random level is made without rivers and pools.";
+            }
+            else if (!swim && !sink) options = options with { Liquid = SurfaceRole.Lava };
+            // (Left to the seed in a level without water to swim in: its sinking ooze, the liquid it has, drawn as that.)
+            else if (options.Liquid == null) options = options with { Liquid = swim ? SurfaceRole.Water : SurfaceRole.Goo };
+            else if (options.Liquid == SurfaceRole.Lava && !hot || options.Liquid == SurfaceRole.Goo && !sink)
+                options = options with { Liquid = SurfaceRole.Water };
+            // Lakes to swim in only where Spyro 2 swims Spyro (its swimming moves come with the level).
+            if (!swim) options = options with { Swimming = false };
+        }
+        // A homeworld's random level keeps a place for each doorway and for its boss's door (Spyro2Homeworlds).
+        return (options with { ForGame = SceneryGame.Spyro2, HostLevel = level.Name, Doorways = Spyro2Homeworlds.Places(level) }, note);
+    }
+
+    /// <summary>Why the open level can't take a new ground (null: it can). A homeworld takes a random level's (each doorway
+    /// stands in it, Spyro2Homeworlds), not another game's level (<paramref name="random"/> false: it has no places for them).</summary>
+    private string? Spyro2NewGroundRefusal(Spyro2Level level, bool random = true) => level.Kind switch
     {
         Spyro2LevelKind.Level => null,
-        Spyro2LevelKind.Homeworld => $"{level.Name} is a homeworld: in Spyro 2 its doorways are part of its ground, so a new ground would leave it without them. Choose one of its levels.",
-        _ => $"{level.Name} can't take a new ground yet: only the game's ordinary levels can (not speedways, bosses or bonus levels).",
+        Spyro2LevelKind.Homeworld when Spyro2Homeworlds.Takes(level) && random => null,
+        Spyro2LevelKind.Homeworld => $"{level.Name} is a homeworld: its doorways are part of its ground, and only a random level keeps a place for each of them (Create › Random Level…). Choose one of its levels for another game's ground.",
+        _ => $"{level.Name} can't take a new ground yet: only the game's ordinary levels and homeworlds can (not speedways, bosses or bonus levels).",
     };
 
-    internal async Task NewSpyro2GroundAsync(bool random)
+    /// <param name="given">The choice made already (Create › Random Game… on this tab): no window, and what stops it is said
+    /// in the status line instead of a window. Returns whether the level got its new ground.</param>
+    /// <param name="blank">☰ › Start Blank in Current Level…: a blank ground (<see cref="BlankGround"/>) in the level's place,
+    /// asked for in a window of its own (MainWindow.OtherGamesMenus.cs).</param>
+    internal async Task<bool> NewSpyro2GroundAsync(bool random, Spyro2GroundChoice? given = null, bool blank = false)
     {
-        if (_spyro2Source?.Disc is not { } disc || CurrentSpyro2Level() is not { } level || _spyro2Level is not { } row) { _spyro2Status.Text = "Open a level of your Spyro 2 disc first."; return; }
-        if (Spyro2NewGroundRefusal(level) is { } why) { _spyro2Status.Text = why; return; }
-        var choice = Spyro2GroundChoiceForTesting != null ? Spyro2GroundChoiceForTesting() : await ShowSpyro2GroundDialogAsync(random, level);
-        if (choice == null || CurrentSpyro2Level()?.Index != level.Index) return;
+        string command = blank ? "Start Blank" : random ? "Random Level Here" : "New Level from Spyro the Dragon";
+        const string noDisc = "Open your Spyro 2: Ripto's Rage! disc first (☰ › Open Game…), then open one of its levels in Your game.";
+        if (_spyro2Source == null)
+        {
+            await ShowSpyro2NoticeAsync(command, noDisc);
+            return false;
+        }
+        if (CurrentSpyro2Level() is not { } level || _spyro2Level is null)
+        {
+            await ShowSpyro2NoticeAsync(command, "Open one of Spyro 2's levels first (Glimmer, Idol Springs…, in Your game on the left): its ground is the one replaced.");
+            return false;
+        }
+        if (given != null && Spyro2NewGroundRefusal(level, random) is { } refused) { _spyro2Status.Text = refused; return false; }
+        if (Spyro2NewGroundRefusal(level, random) is { } why)
+        {
+            // Offer the nearest level that can take a new ground (a homeworld's own first level, say).
+            if (NearestSpyro2Level(level, l => Spyro2NewGroundRefusal(l, random) == null) is not { } nearest)
+            {
+                await ShowSpyro2NoticeAsync(command, why);
+                return false;
+            }
+            if (await ShowSpyro2NoticeAsync($"{level.Name} can't take a new ground", why + $" {nearest.Name} can: open it and make one there?", $"Open {nearest.Name}", "Cancel") != 0) return false;
+            if (!await OpenSpyro2LevelByIndexAsync(nearest.Index)) return false;
+            level = CurrentSpyro2Level()!;
+        }
+        if (_spyro2Source?.Disc is not { } disc)
+        {
+            await ShowSpyro2NoticeAsync(command, noDisc);
+            return false;
+        }
+        var row = _spyro2Level!;
+        var choice = given ?? (blank ? await Spyro2StartBlankChoiceAsync(level) : Spyro2GroundChoiceForTesting != null ? Spyro2GroundChoiceForTesting() : await ShowSpyro2GroundDialogAsync(random, level));
+        if (choice == null || CurrentSpyro2Level()?.Index != level.Index) return false;
         SaveSpyro2Edits();
         var catalog = _retailCatalog;
         string? spyro1Path = choice.Spyro1Key is { } key ? FindCachedTerrainOverlayPath(key) : null;
         if (choice.Random == null && (spyro1Path == null || !File.Exists(spyro1Path)))
         {
-            _spyro2Status.Text = "That Spyro the Dragon level hasn't been read yet: open it once on Spyro the Dragon's tab, then try again.";
-            return;
+            await ShowSpyro2NoticeAsync(command, "That Spyro the Dragon level hasn't been read yet: open it once on Spyro the Dragon's tab, then try again.");
+            return false;
         }
         var lookSource = choice.Random != null ? RandomLevelLookSource() : null;
+        // Spyro 2's looks (measured from this disc the first time) and mixes of both games' looks.
+        RandomLevelLooks? looks = null;
+        if (choice.Random is { } wanted && UsesCrossGameLooks(wanted))
+        {
+            looks = await RandomLevelLooksAsync(new Progress<string>(_ => _spyro2Status.Text = "Measuring Spyro 2's and Year of the Dragon's levels' looks from your discs (only the first time)…"));
+            if (CurrentSpyro2Level()?.Index != level.Index) return false;
+        }
         // The games' own trees and rocks (read from the discs the first time): the level's own keep its own textures.
         SceneryLibrary? scenery = null;
         if (choice.Random != null)
         {
-            _spyro2Status.Text = "Reading the games' own trees and rocks…";
-            scenery = await RandomLevelSceneryAsync(new Progress<string>(_ => _spyro2Status.Text = "Reading the games' own trees and rocks from your discs (only the first time)…"));
-            if (CurrentSpyro2Level()?.Index != level.Index) return;
+            _spyro2Status.Text = "Reading the games' own buildings, trees and rocks…";
+            scenery = await RandomLevelSceneryAsync(new Progress<string>(_ => _spyro2Status.Text = "Reading the games' own buildings, trees and rocks from your discs (only the first time)…"));
+            if (CurrentSpyro2Level()?.Index != level.Index) return false;
         }
         // The new ground brings its own pictures (Spyro the Dragon's textures read from the original disc); what doesn't fit
         // the level's texture memory takes the level's own texture nearest in colour.
         string spyro1Image = ResolveUniversalSourceDisc();
         _spyro2Status.Text = $"Making {level.Name}'s new ground (this can take a minute)…";
-        Spyro2TerrainCompileResult result; string name; string? liquidNote = null, sceneryNote = null;
+        Spyro2TerrainCompileResult result; string name; string? liquidNote = null, sceneryNote = null, lookNote = null, lookTitle = null, skyFrom = null;
+        _spyro2LastGroundLook = null;
+        bool fillBoth = false, fillYotd = false;
+        Spyro.Editor.Core.Sky.OtherGameSky? otherSky = null; // a Year of the Dragon look's own sky (Spyro2OtherSkies)
+        string? noSky = null; // why a Spyro the Dragon look's sky could not come (MainWindow.Spyro1Skies.cs)
         try
         {
             (result, name) = await Task.Run(() =>
             {
-                SceneDocument scene; string what; Spyro2WaterRule water;
-                if (choice.Random is { } options)
+                SceneDocument scene; string what; Spyro2WaterRule water; RandomLevelResult? homeMade = null;
+                if (choice.Random is { } asked)
                 {
-                    // Liquids only of the kinds the level has (Spyro 2 sinks, burns or swims Spyro only in levels made
-                    // with them): otherwise the new ground's water would be plain ground Spyro walks on.
-                    var grounds = Spyro2TerrainMap.Read(disc, level).Grounds;
-                    bool swim = grounds.Contains(Spyro2Ground.Water), sink = grounds.Contains(Spyro2Ground.Sink) || grounds.Contains(Spyro2Ground.DeadlySink),
-                        hot = grounds.Contains(Spyro2Ground.Hot);
-                    if (!swim && !sink && !hot)
-                    {
-                        options = options with { Hazards = false, Rivers = false };
-                        liquidNote = $"{level.Name} has no water, mud or lava of its own, so the random level is made without rivers and pools.";
-                    }
-                    else if (!swim && !sink) options = options with { Liquid = SurfaceRole.Lava };
-                    else if (options.Liquid == SurfaceRole.Lava && !hot || options.Liquid == SurfaceRole.Goo && !sink || options.Liquid == null)
-                        options = options with { Liquid = SurfaceRole.Water };
-                    options = options with { ForGame = SceneryGame.Spyro2, HostLevel = level.Name };
-                    var made = RandomLevelGenerator.Generate(options, catalog, compile: false, source: lookSource, scenery: scenery);
+                    // Liquids only of the kinds the level has; the window's preview is the level itself when it was
+                    // made with the same choices.
+                    (var options, liquidNote) = Spyro2GroundOptions(asked, level, Spyro2TerrainMap.Read(disc, level).Grounds);
+                    if (blank) liquidNote = null;   // (a blank ground has no rivers or pools to speak of)
+                    var made = choice.Preview is { } shown && (options.Doorways == 0 || shown.Doorways.Count > 0) ? shown : RandomLevelGenerator.Generate(options, catalog, compile: false, source: lookSource, scenery: scenery, looks: looks);
+                    if (Spyro2Homeworlds.Takes(level)) homeMade = made;
+                    fillBoth = made.Report.LookGame != SceneryGame.Spyro2 || RandomLevelLooks.IsMixKey(made.Report.Theme);
+                    // (In a look of Year of the Dragon, or a mix with one, all three games' objects.)
+                    fillYotd = made.Report.LookGame == SceneryGame.YearOfTheDragon || RandomLevelLooks.IsMixKey(made.Report.Theme) && RandomLevelLooks.NeedsYotd(made.Report.Theme, null);
                     sceneryNote = made.Report.Notes.FirstOrDefault(n => n.StartsWith("The games' own scenery", StringComparison.Ordinal));
-                    scene = made.Scene; what = $"a random level ({made.Scene.Name}, seed {options.Seed})"; water = Spyro2WaterRule.Swim;
+                    // A look of another game: what it gave, in words, and the Spyro 2 level whose sky goes with it.
+                    if (made.Report.LookGame is SceneryGame.Spyro2 or SceneryGame.YearOfTheDragon || RandomLevelLooks.IsMixKey(made.Report.Theme))
+                    {
+                        // (The look's own name is kept as it is: a sentence cut at its first full stop named
+                        // "Sgt. Byrd's Base" "Sgt".)
+                        lookTitle = looks?.Find(made.Report.Theme)?.Title ?? made.Report.Theme;
+                        lookNote = $"In the style of {lookTitle}." +
+                            (made.Report.Notes.FirstOrDefault(n => n.Contains("came with", StringComparison.Ordinal)) is { } kept ? " " + kept : "") +
+                            (made.Report.Notes.FirstOrDefault(n => n.StartsWith("Spyro 2's looks are measured", StringComparison.Ordinal) || n.StartsWith("Year of the Dragon's looks are measured", StringComparison.Ordinal)) is { } missing ? " " + missing : "");
+                    }
+                    if (!choice.OwnSky && made.Report.Spyro2Level is { } other && !string.Equals(other, level.Name, StringComparison.OrdinalIgnoreCase)) skyFrom = other;
+                    // A look of Year of the Dragon (or a mix with its floors) brings that level's own sky, kept beside the looks.
+                    if (!choice.OwnSky && skyFrom == null && looks?.Find(made.Report.Theme) is { NativeSky: { } nativeSky, YotdLevel: { } yotdName }
+                        && Spyro.Editor.Core.YearOfTheDragon.YearOfTheDragonLevels.All.FirstOrDefault(l => l.Name == yotdName) is { } yotdLevel)
+                        otherSky = Spyro2OtherSkies.FromYotdCache(nativeSky, yotdLevel.Index, yotdName);
+                    // A look of Spyro the Dragon (or a mix with its floors) brings its level's sky, turned into Spyro 2's sky layout.
+                    if (!choice.OwnSky && skyFrom == null && otherSky == null) (otherSky, noSky) = Spyro1LookSky(looks, made.Report.Theme, spyro1Image);
+                    scene = made.Scene; what = blank ? BlankGroundWords : $"a random level ({made.Scene.Name}, seed {options.Seed})"; water = Spyro2WaterRule.Swim;
                 }
                 else
                 {
                     var def = catalog.FindByKey(choice.Spyro1Key!) ?? throw new InvalidDataException($"Spyro the Dragon has no level {choice.Spyro1Key}.");
-                    scene = Spyro2CrossoverScenes.FromSpyro1(GeometryOverlayLoader.LoadFirstCandidate(spyro1Path!), def.DisplayName, def.SourceWadEntry);
+                    // Its water, ooze and lava as Spyro the Dragon keeps them (on its collision), deadly as there (HurtWater).
+                    scene = Spyro2CrossoverScenes.FromSpyro1(GeometryOverlayLoader.LoadFirstCandidate(spyro1Path!), def.DisplayName, def.SourceWadEntry,
+                        liquids: Spyro1Liquids.FromDisc(spyro1Image, def.SourceWadEntry, def.DisplayName), levelKey: def.Key);
                     what = $"Spyro the Dragon's {def.DisplayName}"; water = Spyro2WaterRule.Sink;
+                    // It brings its own sky too, turned into Spyro 2's sky layout.
+                    if (!choice.OwnSky) (otherSky, noSky) = Spyro1SkyOf(def.Key, spyro1Image);
                 }
                 var compiled = Spyro2TerrainCompiler.Compile(disc, level, scene, new Spyro2TerrainCompileOptions
                 {
                     MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog), Water = water, Objects = choice.Objects, Name = what,
                     MaterialPicture = Spyro2TerrainCompiler.Pictures(File.Exists(spyro1Image) ? spyro1Image : null),
+                    // A homeworld: a place for each doorway and its boss's door (more on its open floor when the level kept too few).
+                    Doorways = homeMade is { } home ? Spyro2Homeworlds.PlacesFor(home, Spyro2Homeworlds.Places(level)) : null,
                 });
                 return (compiled, what);
             });
         }
         catch (Exception e) when (e is InvalidDataException or IOException or System.Text.Json.JsonException)
         {
-            _spyro2Status.Text = $"{level.Name} can't take that ground: {e.Message}";
-            return;
+            if (given != null) { _spyro2Status.Text = $"{level.Name} can't take that ground: {e.Message}"; return false; }
+            await ShowSpyro2NoticeAsync($"{level.Name} can't take that ground", e.Message);
+            return false;
         }
-        if (CurrentSpyro2Level()?.Index != level.Index) return;
+        if (CurrentSpyro2Level()?.Index != level.Index) return false;
         var levelEdits = EditCurrentSpyro2Level();
         // The level's own object changes and start as they were, for Put Back Its Own Ground (kept once: a second new
         // ground replaces the first, and Put Back still returns to before both).
@@ -125,12 +228,80 @@ public partial class MainWindow
             File.WriteAllText(before, kept.ToJson());
         }
         result.ApplyTo(levelEdits);
+        // The objects the new ground moved, stood on it as the game stands its own (MainWindow.Grounding.cs).
+        GroundSpyro2(level);
+        // A look of another Spyro 2 level brings that level's sky, where this level has the memory for it.
+        string? skyNote = null;
+        if (skyFrom != null)
+        {
+            var from = Spyro2Levels.Find(skyFrom);
+            var withSky = Spyro2Edits.FromJson(_spyro2Edits.ToJson());
+            Spyro2LookEditing.SetSky(withSky, level, from);
+            var spyro1 = Spyro2Spyro1Library();
+            string? refusal = await Task.Run(() => Spyro2Export.Refusal(disc, level, withSky.For(level), spyro1));
+            if (refusal == null) { Spyro2LookEditing.SetSky(_spyro2Edits, level, from); skyNote = $"It has {Spyro2LookWriter.Possessive(from.Name)} sky (Look › Sky changes it)."; }
+            else skyNote = $"It keeps its own sky: {refusal}";
+        }
+        else if (otherSky != null)
+        {
+            var withSky = Spyro2Edits.FromJson(_spyro2Edits.ToJson());
+            Spyro2OtherSkies.SetSky(withSky, level, otherSky);
+            var spyro1 = Spyro2Spyro1Library();
+            string? refusal = await Task.Run(() => Spyro2Export.Refusal(disc, level, withSky.For(level), spyro1));
+            if (refusal == null) { Spyro2OtherSkies.SetSky(_spyro2Edits, level, otherSky); skyNote = $"It has the sky of {otherSky.Name} (Look › Sky changes it)."; }
+            else skyNote = $"It keeps its own sky: {refusal}";
+        }
+        else if (noSky != null) skyNote = $"It keeps its own sky: {noSky}";
+        // The song asked for (null: its own).
+        string? songNote = null;
+        if (choice.Song is int song)
+            try
+            {
+                Spyro2LookEditing.SetSong(_spyro2Edits, level, song == Spyro2Music.ReleaseLevelSongs[level.TemplateIndex] ? null : song);
+                songNote = $"It plays {Spyro2Look.Songs.FirstOrDefault(t => t.Number == song)?.Name ?? $"song {song}"} (Look › Music changes it).";
+            }
+            catch (InvalidDataException e) { songNote = e.Message; }
+        // Or one of Spyro the Dragon's, copied from its disc onto the end of the Spyro 2 disc at Create BIN.
+        if (choice.Spyro1Song is int track)
+            try
+            {
+                Spyro2LookEditing.SetSpyro1Song(_spyro2Edits, level, track);
+                songNote = $"It plays {Spyro2SongsFromSpyro1.SongName(track)} (Look › Music changes it).";
+            }
+            catch (InvalidDataException e) { songNote = e.Message; }
+        // The fly-in asked for (MainWindow.Spyro2FlyIn.cs).
+        if (choice.FlyIn && await GiveSpyro2FlyInAsync([level.Index]) is var (flying, without))
+        {
+            if (flying > 0) songNote = (songNote != null ? songNote + " " : "") + "Spyro flies in when he enters it (Look › Fly-in turns it off).";
+            else if (without.Count > 0) songNote = (songNote != null ? songNote + " " : "") + without[0] + ".";
+        }
         Spyro2Changed();
         SaveSpyro2Edits();
         await OpenSpyro2LevelAsync(row);
         var r = result.Report;
-        _spyro2Status.Text = $"{level.Name} has a new ground: {name}, {r.Faces:N0} faces. Objects: {r.ObjectsKept} stand where they were, {r.ObjectsMoved} moved onto the new ground, {r.ObjectsTakenOut} taken out." +
-            (liquidNote != null ? " " + liquidNote : "") + (sceneryNote != null ? " " + sceneryNote : "") + (r.Notes.Count > 0 ? " " + string.Join(" ", r.Notes) : "") + " Create BIN puts it in the game; Create › Put Back Its Own Ground undoes it.";
+        string made = $"{level.Name} has a new ground: {name}, {r.Faces:N0} faces. Objects: {r.ObjectsKept} stand where they were, {r.ObjectsMoved} moved onto the new ground, {r.ObjectsTakenOut} taken out." +
+            (lookNote != null ? " " + lookNote : "") + (skyNote != null ? " " + skyNote : "") + (songNote != null ? " " + songNote : "") +
+            (liquidNote != null ? " " + liquidNote : "") + (sceneryNote != null ? " " + sceneryNote : "") + (r.Notes.Count > 0 ? " " + string.Join(" ", r.Notes) : "") + " Create BIN puts it in the game; ☰ › Restore Before Clear… puts its own ground back.";
+        _spyro2Status.Text = made;
+        _spyro2LastGroundLook = lookTitle;
+        // Then filled with random objects: its own placed afresh over the new ground (in a look of Spyro the Dragon's or a
+        // mix, with Spyro the Dragon's kinds in its groups as well, when that disc is open).
+        if (choice.FillIn && choice.Objects == Spyro2ObjectsOnNewGround.KeepStanding && CurrentSpyro2Level()?.Index == level.Index)
+        {
+            bool mix = choice.MixObjects ?? fillBoth;
+            var scatter = new Spyro2ScatterOptions
+            {
+                Seed = choice.Random?.Seed ?? 1,
+                Spyro1 = mix || choice.GemSource is RandomGemSource.SpyroTheDragon or RandomGemSource.Mixed ? [] : null,
+                Spyro1Holders = mix, Spyro1Enemies = mix, Spyro1Fodder = mix,
+                GemSource = choice.GemSource,
+            };
+            string words = await PlaceSpyro2RandomObjectsAsync(level, disc, scatter, quiet: true, yotd: choice.MixObjects.HasValue ? choice.MixYotdObjects : fillYotd) ?? "";
+            if (choice.Dragons.HasValue || choice.Eggs.HasValue)
+                words += " " + await SpreadSpyro2ObjectivesAsync(level, disc, scatter.Seed, choice.Dragons ?? 0, choice.Eggs ?? 0);
+            _spyro2Status.Text = made + " Random objects: " + words;
+        }
+        return true;
     }
 
     /// <summary>The level's own ground again, with its start and its objects where the game has them (copies, objects
@@ -149,6 +320,11 @@ public partial class MainWindow
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException or InvalidDataException) { }
         edits.Objects = kept?.Objects ?? [];
         edits.Start = kept?.Start;
+        // What Random objects brought from the other games for the new ground (Spyro the Dragon's gems stand in for the
+        // level's own, which are back) and the rewards placed for tasks the new ground lost go with it: else the level's
+        // gems add up twice (a Random Game's level that kept its own ground, 2026-11-29: 461 of 400).
+        Spyro2Scatter.TakeOutBrought(edits);
+        Spyro2Rewards.Clear(edits);
         try { File.Delete(before); } catch (IOException) { }
         Spyro2Changed();
         SaveSpyro2Edits();
@@ -160,55 +336,50 @@ public partial class MainWindow
     private async Task<Spyro2LevelShown> WithSpyro2NewGroundAsync(Spyro2LevelShown shown, Spyro2LevelRow row, string pictures, CancellationToken token)
     {
         if (_spyro2Source?.Disc is not { } disc || _spyro2Edits.Find(row.Index) is not { NewGround: not null } edits) return shown;
+        NoteSpyro2Spyro1Disc();
+        var level = Spyro2LevelAt(row.Index);
         var copy = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).Find(row.Index)!;
         try
         {
-            var edited = await Task.Run(() => Spyro2TerrainMap.EditedSceneAsync(disc, Spyro2Levels.All[row.Index], copy, pictures, token), token);
-            return shown with { Scene = edited.Scene, Textures = edited.Pictures, Summary = $"{edited.Scene.Surfaces.Count:N0} faces of its new ground ({edits.NewGround!.Name}), {shown.Objects.Count:N0} objects." };
+            var edited = await Task.Run(() => Spyro2TerrainMap.EditedSceneAsync(disc, level, copy, pictures, token, Spyro2Spyro1Library()), token);
+            var result = shown with { Scene = edited.Scene, Textures = edited.Pictures, Summary = $"{edited.Scene.Surfaces.Count:N0} faces of its new ground ({edits.NewGround!.Name}), {shown.Objects.Count:N0} objects." };
+            if (shown.Objects.FirstOrDefault(o => o.Class == Spyro2RewardGround.ExitClass && !o.Removed) is { } exit &&
+                edited.Data.Objects.FirstOrDefault(o => o.Index == exit.Index && !o.Removed) is { } resolved)
+            {
+                var saved = copy.Find(exit.Index)?.Position ?? exit.Position;
+                if (saved != resolved.Position)
+                    result = result with { TerrainExit = (exit.Index, saved, resolved.Position) };
+            }
+            return result;
         }
         catch (InvalidDataException e) { _spyro2Status.Text = $"{row.Name}'s new ground can't be shown: {e.Message}"; return shown; }
     }
 
     private async Task<Spyro2GroundChoice?> ShowSpyro2GroundDialogAsync(bool random, Spyro2Level level)
     {
+        if (random)
+        {
+            // Spyro the Dragon's Random Level window, in the Spyro 2 level's place.
+            var (asked, preview) = await RandomLevelWindowAsync(false, level);
+            return asked == null ? null : new(asked.Options, null, asked.Spyro2Objects, asked.FillIn, asked.Spyro2OwnSky, asked.Spyro2Song, preview, asked.Spyro1Song) { FlyIn = asked.FlyIn, Dragons = asked.Dragons, Eggs = asked.Eggs, GemSource = asked.GemSource, MixObjects = asked.MixObjects, MixYotdObjects = asked.MixYotdObjects };
+        }
         var content = new StackPanel { Margin = new Thickness(22), Spacing = 10 };
-        content.Children.Add(new TextBlock { Text = random ? $"A random level in {level.Name}'s place" : $"A Spyro the Dragon level in {level.Name}'s place", FontSize = 19, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+        content.Children.Add(new TextBlock { Text = $"A Spyro the Dragon level in {level.Name}'s place", FontSize = 19, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
         content.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(ModernMutedInk),
-            Text = $"{level.Name} gets a whole new ground and keeps its own textures (each new face takes the one nearest in colour), sky, sounds and objects. " +
-                   (random ? "Spyro can swim in its water where Spyro 2 has swimming water in this level." : "Spyro the Dragon's rule stays with its level: Spyro can't swim there (its water sinks him)."),
+            Text = $"{level.Name} gets a whole new ground and keeps its sounds and objects. Its faces keep Spyro the Dragon's textures where the level has room, else take its own nearest in colour. " +
+                   "Spyro the Dragon's rule stays with its level: Spyro can't swim there, and its water, ooze and lava still cost him a life.",
         });
-        ComboBox? style = null, size = null, look = null, from = null, sceneryFrom = null; TextBox? seed = null;
-        var sceneryChoices = SceneryChoices(SceneryGame.Spyro2);
-        List<(string Key, string Name)> spyro1 = [];
-        if (random)
+        List<(string Key, string Name)> spyro1 = [.. _retailCatalog.Levels.Where(l => l.LevelId is >= 10 and <= 64 && FindCachedTerrainOverlayPath(l.Key) is { } p && File.Exists(p)).Select(l => (l.Key, l.DisplayName))];
+        if (spyro1.Count == 0)
         {
-            style = new ComboBox { Name = "Spyro2GroundStyle", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelKinds.Select(k => k.Label).ToArray(), SelectedIndex = 1 };
-            size = new ComboBox { Name = "Spyro2GroundSize", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "Small (fits most levels)", "Medium" }, SelectedIndex = 0 };
-            var themes = LevelThemes.All.ToList();
-            look = new ComboBox { Name = "Spyro2GroundLook", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "Surprise me" }.Concat(themes.Select(t => "Like " + t.Name)).ToArray(), SelectedIndex = 0 };
-            seed = new TextBox { Name = "Spyro2GroundSeed", Text = Random.Shared.Next(1, 100000).ToString() };
-            content.Children.Add(new TextBlock { Text = "Kind of place", FontSize = 12 }); content.Children.Add(style);
-            content.Children.Add(new TextBlock { Text = "Size", FontSize = 12 }); content.Children.Add(size);
-            content.Children.Add(new TextBlock { Text = "Look (picks the colours its faces match)", FontSize = 12 }); content.Children.Add(look);
-            sceneryFrom = new ComboBox { Name = "Spyro2GroundScenery", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = sceneryChoices.Select(c => c.Label).ToArray(), SelectedIndex = 0 };
-            content.Children.Add(new TextBlock { Text = "Trees and rocks from", FontSize = 12 }); content.Children.Add(sceneryFrom);
-            content.Children.Add(new TextBlock { Text = SceneryChoiceNote + $" {level.Name}'s own keep its own textures.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(ModernMutedInk) });
-            content.Children.Add(new TextBlock { Text = "Seed (the same seed makes the same level)", FontSize = 12 }); content.Children.Add(seed);
+            await ShowSpyro2NoticeAsync("New Level from Spyro the Dragon", "Open your Spyro the Dragon game on its tab first (Open Game…): its levels are read from there.");
+            return null;
         }
-        else
-        {
-            spyro1 = [.. _retailCatalog.Levels.Where(l => l.LevelId is >= 10 and <= 64 && FindCachedTerrainOverlayPath(l.Key) is { } p && File.Exists(p)).Select(l => (l.Key, l.DisplayName))];
-            if (spyro1.Count == 0)
-            {
-                _spyro2Status.Text = "Open your Spyro the Dragon game on its tab first: its levels are read from there.";
-                return null;
-            }
-            from = new ComboBox { Name = "Spyro2GroundFrom", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = spyro1.Select(l => l.Name).ToArray(), SelectedIndex = 0 };
-            content.Children.Add(new TextBlock { Text = "Spyro the Dragon's level", FontSize = 12 }); content.Children.Add(from);
-            content.Children.Add(new TextBlock { Text = "Big levels (Stone Hill, Town Square) don't fit most Spyro 2 levels' memory; the editor says so.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(ModernMutedInk) });
-        }
+        var from = new ComboBox { Name = "Spyro2GroundFrom", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = spyro1.Select(l => l.Name).ToArray(), SelectedIndex = 0 };
+        content.Children.Add(new TextBlock { Text = "Spyro the Dragon's level", FontSize = 12 }); content.Children.Add(from);
+        content.Children.Add(new TextBlock { Text = "Big levels (Stone Hill, Town Square) don't fit most Spyro 2 levels' memory; the editor says so.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(ModernMutedInk) });
         var objects = new ComboBox
         {
             Name = "Spyro2GroundObjects", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0,
@@ -222,16 +393,6 @@ public partial class MainWindow
         cancel.Click += (_, _) => dialog.Close(false); make.Click += (_, _) => dialog.Close(true);
         if (!await dialog.ShowDialog<bool>(this)) return null;
         var mode = objects.SelectedIndex == 1 ? Spyro2ObjectsOnNewGround.ClearAll : Spyro2ObjectsOnNewGround.KeepStanding;
-        if (!random) return new(null, spyro1[Math.Max(0, from!.SelectedIndex)].Key, mode);
-        long.TryParse(seed!.Text, out long s);
-        var options = new RandomLevelOptions
-        {
-            Seed = s == 0 ? Random.Shared.Next(1, 100000) : s,
-            Style = RandomLevelKinds[Math.Max(0, style!.SelectedIndex)].Style,
-            Size = size!.SelectedIndex == 1 ? LevelSize.Medium : LevelSize.Small,
-            Theme = look!.SelectedIndex > 0 ? LevelThemes.All[look.SelectedIndex - 1].Key : null,
-            SceneryFrom = sceneryChoices[Math.Clamp(sceneryFrom!.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
-        };
-        return new(options, null, mode);
+        return new(null, spyro1[Math.Max(0, from.SelectedIndex)].Key, mode);
     }
 }

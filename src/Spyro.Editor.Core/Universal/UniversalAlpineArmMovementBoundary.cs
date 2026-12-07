@@ -28,13 +28,15 @@ internal static class UniversalAlpineArmMovementBoundary
     private static string AbortLabel(uint entry) => $"private_alpine_native_abort_{entry:X8}";
     private static string Hash(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
     private static void Require(bool ok,string why) { if(!ok)throw new InvalidDataException("Private Alpine movement boundary: "+why); }
-    private static Fixture Load()
-    {
-        using var s=typeof(UniversalAlpineArmMovementBoundary).Assembly.GetManifestResourceStream("Spyro.Editor.Core.Universal.PrivateMagicMovementSource.json") ?? throw new InvalidDataException("Missing original private movement fixture");
-        using var m=new MemoryStream();s.CopyTo(m);var b=m.ToArray();
-        Require(Hash(b)=="c2081bf9a8c08f8a0ac023a6a2d42dba37a77dfe599c1365b2b105b6d41f98d4","whole original movement fixture changed");
-        return JsonSerializer.Deserialize<Fixture>(b) ?? throw new InvalidDataException("Invalid original movement fixture");
-    }
+    // Spyro the Dragon's own three movement routines: read from the user's disc (RetailCode), each checked by its SHA-256.
+    private static readonly (uint Entry, uint End, string SHA256)[] Owned =
+    [
+        (0x80039398, 0x80039688, "bc780cb5dd054b3a0c97fc1b25b1a85f3f0ac5c1c0404b60cb4df1d83bb81eca"),
+        (0x80039688, 0x80039910, "30c4d5a1d3e2aacde6cd6141da6371c7c86a0af5dfa554cd1af6f4a4d12a0877"),
+        (0x80039910, 0x80039AA8, "4a3049835650fcffaa7867d8436ef6b52028ef1dafac7388fe9cd494a14cb44b"),
+    ];
+    private static Fixture Load() =>
+        new(Owned.Select(f => new Function(f.Entry, f.End, f.SHA256, Spyro.Editor.Core.Exporting.RetailCode.Spyro1Words(f.Entry, f.End))).ToArray());
     internal static UniversalAsmPart Build()
     {
         var fixture=Load();UniversalAsmPart a=new();

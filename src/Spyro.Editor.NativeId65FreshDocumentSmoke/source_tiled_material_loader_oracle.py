@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 HELPERS = {
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_variable_native_loader_oracle.py":
-        "75f6762822c79520176bb3127e9b426822fb7b007b2ba6da931e4822cb43f283",
+        "16d738191a1871d22cc9b79127192e85890d67922751dfb5f42a6e68f3d9aa63",
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_tiled_material_oracle.py":
         "50fadadfe2f668705d60d203b80c01f4da2b28c012ab017238d4d6d554738237",
 }

@@ -229,6 +229,17 @@ static class Free
         byte[] plain = NativeTerrainTextureImageWriter.Write(vram, list, new Dictionary<int, NativeTerrainTextureImageWriter.Image> { [0] = new(normal, close) });
         Check(!plain.AsSpan().SequenceEqual(written) && Enumerable.Range(0, 16).All(i => (BinaryPrimitives.ReadUInt16LittleEndian(plain.AsSpan(d[3].PaletteByteOffset + 2 * i)) & 0x8000) == 0),
             "a solid picture with the same alpha writes no bit 15");
+        // Clear swim water (BlendAll): every colour of every palette of the texture gets bit 15, 0x0000 stays, pixels unchanged.
+        byte[] cleared = plain.ToArray();
+        Check(NativeTerrainTextureImageWriter.BlendAll(cleared, list, 0), "a texture in the canonical layout can be made to blend");
+        var palettes = d.Select((t, i) => (t, n: i < 3 ? 16 : 256)).SelectMany(x => Enumerable.Range(0, x.t.PaletteRowCount).Select(r => (at: x.t.PaletteByteOffset + r * 1024, x.n))).Distinct().ToList();
+        Check(palettes.All(p => Enumerable.Range(0, p.n).All(i =>
+            {
+                ushort before = BinaryPrimitives.ReadUInt16LittleEndian(plain.AsSpan(p.at + 2 * i)), after = BinaryPrimitives.ReadUInt16LittleEndian(cleared.AsSpan(p.at + 2 * i));
+                return before == 0 ? after == 0 : after == (before | 0x8000);
+            })), $"every palette colour blends but never-drawn 0x0000 ({palettes.Count} palette rows)");
+        var paletteBytes = palettes.SelectMany(p => Enumerable.Range(p.at, p.n * 2)).ToHashSet();
+        Check(Enumerable.Range(0, cleared.Length).Where(i => cleared[i] != plain[i]).All(paletteBytes.Contains), "nothing but the palettes changes (the picture's texels stay)");
         // Palette shares.
         ushort[] keys = [0, 0x8001, 0x8002, 0x8003, 5, 6];
         var p16 = NativeTerrainTextureImageWriter.SeeThroughPalette(keys, 16);

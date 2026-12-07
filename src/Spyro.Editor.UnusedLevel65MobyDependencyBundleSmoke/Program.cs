@@ -149,13 +149,8 @@ RequireDispatch(
         0x8007DCD8, 0x8007DCDC, 0x8007DCF0, 0x8007DCF4, 0x8007DCF8, 0x8007DCFC,
         0x8007DD00
     },
-    new uint[]
-    {
-        0x28620101, 0x1040004E, 0x286200FF, 0x2402015E, 0x10621A8A, 0x2862015F,
-        0x10400024, 0x2402012C, 0x286201A9, 0x10400014, 0x286201A7, 0x286201C4,
-        0x10400005, 0x286201AA, 0x240201DD, 0x10621AA7, 0x00000000, 0x080215E0,
-        0x00000000
-    },
+    // The words the dispatch runs are the game's own code, known by length and hash only.
+    new RetailBytes(76, 0xACB2DF3B3A3D57F3UL),
     adjacentClass: null,
     adjacentHandler: null);
 RequireDispatch(
@@ -181,13 +176,8 @@ RequireDispatch(
         0x8007DD64, 0x8007DD68, 0x8007DD7C, 0x8007DD80, 0x8007DD84, 0x8007DD88,
         0x8007DD8C, 0x8007DD90, 0x8007DD94
     },
-    new uint[]
-    {
-        0x28820101, 0x1040004D, 0x288200FF, 0x24020188, 0x10822054, 0x28820189,
-        0x10400024, 0x28820138, 0x288201A9, 0x10400012, 0x288201A7, 0x288201C4,
-        0x10400005, 0x288201AA, 0x240201DD, 0x10821F35, 0x240201F6, 0x108224D9,
-        0x00000000, 0x08021C96, 0x00000000
-    },
+    // The words the dispatch runs are the game's own code, known by length and hash only.
+    new RetailBytes(84, 0x906F78E903A82ACAUL),
     adjacentClass: 0x01F6,
     adjacentHandler: 0x800870F0);
 
@@ -333,7 +323,7 @@ static void RequireDispatch(
     string defaultLoopExitSha256,
     string traceSha256,
     IReadOnlyList<uint> traceAddresses,
-    IReadOnlyList<uint> traceWords,
+    RetailBytes traceWords,
     ushort? adjacentClass,
     uint? adjacentHandler)
 {
@@ -350,7 +340,7 @@ static void RequireDispatch(
             dispatch.DefaultLoopExitSha256 == defaultLoopExitSha256 &&
             dispatch.ExecutedTraceSha256 == traceSha256 &&
             dispatch.ExecutedInstructionAddresses.SequenceEqual(traceAddresses) &&
-            dispatch.ExecutedInstructionWords.SequenceEqual(traceWords) &&
+            traceWords.Matches(dispatch.ExecutedInstructionWords.ToArray()) &&
             dispatch.AdjacentDedicatedClassId == adjacentClass &&
             dispatch.AdjacentDedicatedHandlerAddress == adjacentHandler &&
             dispatch.CallInstructionCount == 0 && dispatch.PropertiesReadCount == 0 &&

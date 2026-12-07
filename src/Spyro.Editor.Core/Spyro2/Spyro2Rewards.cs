@@ -1,0 +1,186 @@
+using Spyro.Editor.Core.Primitives;
+
+namespace Spyro.Editor.Core.Spyro2;
+
+/// <summary>One reward placed as a collectible on a level's new ground: the progression map's id of the orb or talisman
+/// whose task needed the old ground, where it stands, and the kind of place (a dead end, a ledge, by enemies…).</summary>
+public sealed record Spyro2PlacedReward(string Id, bool Talisman, int Bit, Vector3f At, string Where, int Stage = 0);
+
+/// <summary>An all-new Spyro 2 game's rewards (the Random Game's "Everything new"): an orb or talisman whose task was
+/// built round a level's old ground (a race course, the drained towers, a climb) is placed on the new ground as a
+/// collectible the game counts and saves as its own.
+/// <list type="bullet">
+/// <item>An orb is the game's own free-standing orb (class 113, <see cref="Spyro2ObjectImport.OrbGiver"/>; Summer Forest,
+/// Autumn Plains and Winter Tundra place seven): its settings' halfword +0x12 names the level's orb, and when Spyro
+/// touches it the level's code sets that orb's bit (0x80069FD0 + level), the orb count (0x8006702C) and the task mask
+/// (0x80067148), as a talk's orb does: the Guidebook ticks the orb's row, the doors and Dragon Shores count it, the
+/// memory card keeps it. A placed one is a copy of Summer Forest's first (<see cref="OrbDonorIndex"/>) with its orb
+/// number set (<see cref="OrbWord"/>); a homeworld's own free orbs are moved instead. The number is the one the level's
+/// talk gives for that task (<see cref="OrbBits"/>, read from the talkers' lines: the script byte 2-9 = orb 0-7), so a
+/// task that still works and a placed orb never share one.</item>
+/// <item>A talisman has no object of its own in the game (the end-of-level talk hands it over): a placed one is the
+/// editor's collectible (<see cref="Spyro2ObjectiveKind.Talisman"/>, drawn as the shine the game shows when it hands
+/// out a reward) whose touch writes what the talk's award writes (<see cref="Spyro2ObjectiveExe"/>).</item>
+/// </list>
+/// Where: on Spyro's walk from his start (on foot, held jumps and glides: <see cref="Spyro2ScatterFloor.Walk"/>), as
+/// Spyro 2 puts its own rewards (measured, <see cref="Spyro2RewardGround"/>): about one in four on a ledge, the rest on
+/// reachable ground off the main way (dead ends, corners, by enemies), spread along the walk; never on the way through, by
+/// a doorway, near the start or on top of another object. A reward that finds no spot eases those rules step by step
+/// (<see cref="Spyro2RewardGround.Stages"/>); the Random Game makes the level again from another seed when even that
+/// fails.</summary>
+public static class Spyro2Rewards
+{
+    /// <summary>The free-standing orb copied for a placed orb: Summer Forest's object 125 (class 113, orb 1); into Summer
+    /// Forest itself (a level brings nothing from itself), Autumn Plains' object 10.</summary>
+    public const int OrbDonorLevel = 0, OrbDonorIndex = 125, OtherDonorLevel = 9, OtherDonorIndex = 10;
+
+    /// <summary>The free orb a level's placed orbs are copies of.</summary>
+    public static (int Level, int Index) DonorFor(Spyro2Level level) => level.TemplateIndex == OrbDonorLevel ? (OtherDonorLevel, OtherDonorIndex) : (OrbDonorLevel, OrbDonorIndex);
+
+    private static bool IsDonor(Spyro2ImportedObject o) => (o.SourceLevel, o.SourceIndex) is (OrbDonorLevel, OrbDonorIndex) or (OtherDonorLevel, OtherDonorIndex);
+    /// <summary>The own-data word holding the orb's number (the halfword +0x12: the word's high half).</summary>
+    public const int OrbWord = 4;
+    /// <summary>A placed orb floats this far over the floor (the homeworlds' own: 19 units).</summary>
+    public const float OrbLift = 19, TalismanLift = 6;
+    /// <summary>Rewards stand at least this far apart (editor units) and this far from objects, doorways and the start.</summary>
+    public const float Apart = 420, ClearOfObjects = 96, ClearOfDoorways = 320, ClearOfStart = 600;
+
+    /// <summary>Each orb of the progression map (<c>spyro2.logic.json</c>) by the orb number the game gives it in its level
+    /// (the talk's script byte less 2, read from every level's talkers; the homeworlds' free orbs from their settings).</summary>
+    public static readonly IReadOnlyDictionary<string, int> OrbBits = new Dictionary<string, int>
+    {
+        ["summerforest.orb1"] = 0, ["summerforest.orb2"] = 1, ["summerforest.orb3"] = 2, ["summerforest.orb4"] = 3,
+        ["glimmer.orb1"] = 0, ["glimmer.orb2"] = 1, ["glimmer.orb3"] = 2,
+        ["idolsprings.orb1"] = 0, ["idolsprings.orb2"] = 1,
+        ["colossus.orb1"] = 0, ["colossus.orb2"] = 1, ["colossus.orb3"] = 2,
+        ["hurricos.orb1"] = 1, ["hurricos.orb2"] = 0, ["hurricos.orb3"] = 2,
+        ["aquariatowers.orb1"] = 0, ["aquariatowers.orb2"] = 1, ["aquariatowers.orb3"] = 2,
+        ["sunnybeach.orb1"] = 0, ["sunnybeach.orb2"] = 1, ["sunnybeach.orb3"] = 2,
+        ["oceanspeedway.orb1"] = 0,
+        ["autumnplains.orb1"] = 0, ["autumnplains.orb2"] = 1,
+        ["skelosbadlands.orb1"] = 0, ["skelosbadlands.orb2"] = 1, ["skelosbadlands.orb3"] = 2,
+        ["crystalglacier.orb1"] = 0, ["crystalglacier.orb2"] = 1,
+        ["breezeharbor.orb1"] = 0, ["breezeharbor.orb2"] = 1,
+        ["zephyr.orb1"] = 0, ["zephyr.orb2"] = 1, ["zephyr.orb3"] = 3, ["zephyr.orb4"] = 2,
+        ["metrospeedway.orb1"] = 0,
+        ["scorch.orb1"] = 1, ["scorch.orb2"] = 0,
+        ["shadyoasis.orb1"] = 0, ["shadyoasis.orb2"] = 1,
+        ["magmacone.orb1"] = 0, ["magmacone.orb2"] = 1, ["magmacone.orb3"] = 2,
+        ["fracturehills.orb1"] = 0, ["fracturehills.orb2"] = 2, ["fracturehills.orb3"] = 1,
+        ["icyspeedway.orb1"] = 0,
+        ["wintertundra.orb1"] = 0, ["wintertundra.orb2"] = 1, ["wintertundra.orb3"] = 2,
+        ["mysticmarsh.orb1"] = 0, ["mysticmarsh.orb2"] = 1, ["mysticmarsh.orb3"] = 2,
+        ["cloudtemples.orb1"] = 0, ["cloudtemples.orb2"] = 1, ["cloudtemples.orb3"] = 2,
+        ["canyonspeedway.orb1"] = 0,
+        ["roboticafarms.orb1"] = 2, ["roboticafarms.orb2"] = 0, ["roboticafarms.orb3"] = 1,
+        ["metropolis.orb1"] = 0, ["metropolis.orb2"] = 3, ["metropolis.orb3"] = 1, ["metropolis.orb4"] = 2,
+    };
+
+    /// <summary>The game's own free-standing orbs (class 113, placed only in the homeworlds): level, object number, orb.</summary>
+    public static readonly IReadOnlyList<(int Level, int Index, int Bit)> FreeOrbs =
+        [(0, 125, 1), (0, 126, 2), (0, 127, 3), (9, 10, 0), (9, 140, 1), (21, 12, 0), (21, 13, 1)];
+
+    /// <summary>A level's key in the progression map (its name's letters, lower case: "summerforest"); an extra homeworld's
+    /// place: its template's, after the place's prefix ("newworld1.mysticmarsh", <see cref="Spyro2NewWorldLogic.IdPrefix"/>).</summary>
+    public static string Key(Spyro2Level level) =>
+        Spyro2NewWorldLogic.IdPrefix(level) + new string([.. Spyro2Levels.All[level.TemplateIndex].Name.ToLowerInvariant().Where(char.IsLetter)]);
+
+    /// <summary>The map's orb of a level with this orb number, or null.</summary>
+    public static string? OrbId(Spyro2Level level, int bit)
+    {
+        string key = Spyro2NewWorldLogic.Bare(Key(level)) + ".orb";
+        var bare = OrbBits.FirstOrDefault(kv => kv.Key.StartsWith(key, StringComparison.Ordinal) && kv.Value == bit).Key;
+        return bare is null ? null : Spyro2NewWorldLogic.IdPrefix(level) + bare;
+    }
+
+    /// <summary>The map's talisman of a level ("glimmer.talisman").</summary>
+    public static string TalismanId(Spyro2Level level) => Key(level) + ".talisman";
+
+    /// <summary>Whether a map id is an orb or talisman the rewards can place (an extra homeworld's copy too).</summary>
+    public static bool CanPlace(string id) => OrbBits.ContainsKey(Spyro2NewWorldLogic.Bare(id)) || id.EndsWith(".talisman", StringComparison.Ordinal);
+
+    /// <summary>The orbs and talismans placed as collectibles in a level's edits (map ids): copies of a free orb with their
+    /// orb number set, the level's own free orbs moved (a homeworld's), and a placed talisman.</summary>
+    public static IReadOnlySet<string> Placed(Spyro2Level level, Spyro2LevelEdits? edits)
+    {
+        HashSet<string> ids = [];
+        if (edits is null) return ids;
+        foreach (var o in edits.Imported?.Objects ?? [])
+            if (IsDonor(o) && o.OwnWords is { } words && words.TryGetValue(OrbWord, out int w) && OrbId(level, w >> 16) is { } id)
+                ids.Add(id);
+        foreach (var (l, index, bit) in FreeOrbs)
+            if (l == level.TemplateIndex && edits.Find(index) is { Position: not null, Removed: false } && OrbId(level, bit) is { } id)
+                ids.Add(id);
+        if (edits.FromSpyro1?.Objects.Any(o => o.Objective == true && o.Class == Spyro2Objectives.TalismanId) == true) ids.Add(TalismanId(level));
+        return ids;
+    }
+
+    /// <summary>Rewards the new terrain has preserved as original tasks.</summary>
+    public static IReadOnlySet<string> NativeTasks(Spyro2Level level, Spyro2LevelEdits? edits) =>
+        Spyro2GlimmerHunt.Active(level, edits) is not null && OrbId(level, 0) is { } hunt
+            ? new HashSet<string>(StringComparer.Ordinal) { hunt } : new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>Takes the rewards placed before out of a level's edits (a game made again); a homeworld's own free orbs
+    /// stay where they were moved.</summary>
+    public static int Clear(Spyro2LevelEdits edits)
+    {
+        int n = edits.Imported?.Objects.RemoveAll(o => IsDonor(o) && o.OwnWords is not null) ?? 0;
+        n += edits.FromSpyro1?.Objects.RemoveAll(o => o.Objective == true && o.Class == Spyro2Objectives.TalismanId) ?? 0;
+        return n;
+    }
+
+    /// <summary>Places the rewards of <paramref name="ids"/> (map ids of the level's orbs and talisman) on the level's new
+    /// ground, as Create BIN writes it (<paramref name="data"/>, <see cref="Spyro2Export.Preview"/>), into its edits: the
+    /// spots chosen from <paramref name="seed"/> (<see cref="Spots"/>). Returns what was placed, and what found no spot.</summary>
+    public static (List<Spyro2PlacedReward> Placed, List<string> NoRoom) Place(Spyro2Level level, Spyro2LevelEdits edits, Spyro2LevelData data, IEnumerable<string> ids, long seed) =>
+        Place(level, edits, data.Objects, new Spyro2RewardGround(data, requireReturn: edits.NewGround is { IsEmpty: false }), ids, seed);
+
+    /// <summary><see cref="Place(Spyro2Level, Spyro2LevelEdits, Spyro2LevelData, IEnumerable{string}, long)"/> on a ground
+    /// already looked at (<paramref name="objects"/>: the level's objects as Create BIN writes them).</summary>
+    public static (List<Spyro2PlacedReward> Placed, List<string> NoRoom) Place(Spyro2Level level, Spyro2LevelEdits edits, IReadOnlyList<Spyro2Object> objects, Spyro2RewardGround ground,
+        IEnumerable<string> ids, long seed)
+    {
+        var wanted = ids.Where(CanPlace).Distinct().OrderBy(id => id.EndsWith(".talisman", StringComparison.Ordinal) ? 0 : 1).ThenBy(id => id, StringComparer.Ordinal).ToList();
+        List<Spyro2PlacedReward> placed = [];
+        List<string> noRoom = [];
+        if (wanted.Count == 0) return (placed, noRoom);
+        var spots = ground.Spots(wanted.Count, seed, objects, landmarks: edits.NewGround?.RewardSites);
+        for (int i = 0; i < wanted.Count; i++)
+        {
+            string id = wanted[i];
+            if (i >= spots.Count) { noRoom.Add(id); continue; }
+            var (at, where, stage) = spots[i];
+            if (id.EndsWith(".talisman", StringComparison.Ordinal))
+            {
+                edits.FromSpyro1 ??= new Spyro2Spyro1Edits();
+                Spyro2Objectives.Add(edits.FromSpyro1, Spyro2ObjectiveKind.Talisman, "", at with { Z = at.Z + TalismanLift }, 0);
+                placed.Add(new(id, true, 0, at, where, stage));
+                continue;
+            }
+            int bit = OrbBits[Spyro2NewWorldLogic.Bare(id)];
+            var free = FreeOrbs.FirstOrDefault(f => f.Level == level.TemplateIndex && f.Bit == bit);
+            if (free.Level == level.TemplateIndex && free.Index > 0 && objects.Any(o => o.Index == free.Index && o.Class == Spyro2ObjectImport.OrbGiver))
+            {
+                // The homeworld's own free orb: moved.
+                edits.Move(free.Index, at with { Z = at.Z + OrbLift });
+                edits.Change(free.Index).Removed = false;
+            }
+            else
+            {
+                edits.Imported ??= new Spyro2ImportEdits();
+                var (donorLevel, donorIndex) = DonorFor(level);
+                var o = edits.Imported.Add(Spyro2Levels.All[donorLevel], donorIndex, at with { Z = at.Z + OrbLift }, 0);
+                o.OwnWords = new Dictionary<int, int> { [OrbWord] = bit << 16 };
+            }
+            placed.Add(new(id, false, bit, at, where, stage));
+        }
+        return (placed, noRoom);
+    }
+
+    /// <summary>Spots for <paramref name="count"/> rewards on a level (floor points, editor units, the kind of place in
+    /// words and the stage of the search that let it in), as Spyro 2 places its own (<see cref="Spyro2RewardGround.Spots"/>:
+    /// the measured share on ledges, the rest on reachable ground off the main way, spread along the walk; the rules eased
+    /// step by step for a reward that finds no spot). Fewer than asked when even the easiest rules find none.</summary>
+    public static List<(Vector3f At, string Where, int Stage)> Spots(Spyro2LevelData data, int count, long seed, IEnumerable<Vector3f>? avoid = null) =>
+        new Spyro2RewardGround(data).Spots(count, seed, data.Objects, avoid);
+}

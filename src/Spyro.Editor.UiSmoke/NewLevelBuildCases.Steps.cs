@@ -48,11 +48,13 @@ internal static partial class NewLevelBuildCases
             case "crash-disc": CrashDisc(window); return true;
             case "crash-textures": CrashTextures(window); return true;
             case "crash-objects": CrashObjects(window); return true;
+            case "objectives": ObjectivesStep(window); return true;
             case "crash-enemies": CrashEnemies(window); return true;
             case "wumpa-build": WumpaBuild(window); return true;
             case "wumpa-objects": WumpaObjects(window); return true;
             case "wumpa-tiletype": WumpaTileType(window); return true;
             case "music": MusicStep(window, outDir); return true;
+            case "music-kept": MusicKeptStep(window, outDir); return true;
             case "yotd-disc": YearOfTheDragonDisc(window); return true;
             case "lostfleet": LostFleetBuild(window); return true;
             case "lostfleet-objects": LostFleetObjects(window); return true;
@@ -81,10 +83,20 @@ internal static partial class NewLevelBuildCases
             case "reward-chests": RewardChestsStep(window, outDir); return true;
             case "creature-colours": CreatureColoursStep(window, outDir); return true;
             case "random-level": RandomLevelStep(window, outDir); return true;
+            case "random-swim": RandomSwimStep(window, outDir); return true;
+            case "insomniac-objects": InsomniacObjectsStep(window, outDir); return true;
+            case "supercharge-objects": SuperchargeObjectsStep(window, outDir); return true;
+            case "retail-metal-chest": RetailMetalChest(window, outDir); return true;
+            case "swim-dialog": SwimDialogStep(window, outDir); return true;
+            case "kinds-dialog": KindsDialogStep(window, outDir); return true;
             case "random-trees": RandomTreesStep(window, outDir); return true;
             case "random-dialog": RandomDialogStep(window, outDir); return true;
             case "random-objects": RandomObjectsStep(window, outDir); return true;
+            case "crossgame": CrossGameStep(window, outDir); return true;
             case "random-homeworld": RandomHomeworldStep(window, outDir); return true;
+            case "random-game": RandomGameStep(window, outDir); return true;
+            case "random-game-window": RandomGameWindowStep(window, outDir); return true;
+            case "random-game-slots": RandomGameSlotsStep(window, outDir); return true;
             case "egg-thief": EggThiefStep(window, outDir); return true;
             case "thief-path": ThiefPathStep(window); return true;
             case "random-homeworld-dialog": RandomHomeworldDialogStep(window, outDir); return true;
@@ -220,13 +232,46 @@ internal static partial class NewLevelBuildCases
         string track = System.Environment.GetEnvironmentVariable("NEW_LEVEL_MUSIC") ?? "Toad Village";
         var music = Get<Avalonia.Controls.ComboBox>(window, "_levelMusicTrackBox");
         Console.WriteLine("music choices: " + music.Items.Count + ", last: " + music.Items.Cast<object>().Last());
+        var entries = music.Items.OfType<Spyro.Editor.Core.Music.MusicTrackEntry>().ToList();
+        Console.WriteLine("headings: " + string.Join(" | ", entries.Where(e => e.IsHeading).Select(e => e.DisplayName)) +
+            $"; Spyro 2 songs {entries.Count(e => Spyro.Editor.Core.Music.MusicTrackCatalog.IsSpyro2(e.TrackId))}; greyed: " +
+            string.Join(" | ", window.MusicUnavailableForTesting.Select(p => $"{Spyro.Editor.Core.Music.MusicTrackCatalog.FindAny(p.Key)!.DisplayName}: {p.Value}").Take(3)) +
+            (window.MusicUnavailableForTesting.Count > 3 ? $" (+{window.MusicUnavailableForTesting.Count - 3} more)" : ""));
         music.SelectedItem = music.Items.Cast<object>().First(o => o.ToString()!.StartsWith(track, StringComparison.Ordinal)); Pump(10);
         Console.WriteLine("details: " + Get<Avalonia.Controls.TextBlock>(window, "_levelMusicDetails").Text?.Replace('\n', ' '));
         var save = (Task)Invoke(window, "SaveLevelMusicPlanAsync")!;
         Wait(() => save.IsCompleted, "save music", 300);
         Console.WriteLine("save music: " + Status(window));
+        ShowMusicSection(window, outDir);
         Snapshot(window, Path.Combine(outDir, "music.png"));
         Console.WriteLine("NEW_LEVEL_MUSIC_OK");
+    }
+
+    /// <summary>Look › Music opened (Level name closed) for the picture, and the picker's list as text: every entry under its
+    /// heading, a greyed one with why it can't come in.</summary>
+    private static void ShowMusicSection(MainWindow window, string outDir)
+    {
+        if (Get<Avalonia.Controls.Control?>(window, "_retailNameDisclosure") is Avalonia.Controls.Expander name) name.IsExpanded = false;
+        if (Get<Avalonia.Controls.Control?>(window, "_retailMusicDisclosure") is Avalonia.Controls.Expander music) music.IsExpanded = true;
+        Pump(10);
+        var box = Get<Avalonia.Controls.ComboBox>(window, "_levelMusicTrackBox");
+        File.WriteAllLines(Path.Combine(outDir, "music-list.txt"), box.Items.OfType<Spyro.Editor.Core.Music.MusicTrackEntry>().Select(e =>
+            e.IsHeading ? "== " + e.DisplayName + " ==" : "  " + e + (window.MusicUnavailableForTesting.TryGetValue(e.TrackId, out var why) ? "   [greyed: " + why + "]" : "")));
+    }
+
+    /// <summary>The editor opened again: NEW_LEVEL_MUSIC_LEVEL shows the song saved for it (NEW_LEVEL_MUSIC's start).</summary>
+    private static void MusicKeptStep(MainWindow window, string outDir)
+    {
+        Load(window, System.Environment.GetEnvironmentVariable("NEW_LEVEL_MUSIC_LEVEL") ?? "darkhollow");
+        SelectTab(window, "Look");
+        string track = System.Environment.GetEnvironmentVariable("NEW_LEVEL_MUSIC") ?? "Toad Village";
+        var music = Get<Avalonia.Controls.ComboBox>(window, "_levelMusicTrackBox");
+        Console.WriteLine("selected after reopening: " + music.SelectedItem);
+        Console.WriteLine("details: " + Get<Avalonia.Controls.TextBlock>(window, "_levelMusicDetails").Text?.Replace('\n', ' '));
+        ShowMusicSection(window, outDir);
+        Snapshot(window, Path.Combine(outDir, "music-kept.png"));
+        if (music.SelectedItem?.ToString()?.StartsWith(track, StringComparison.Ordinal) != true) throw new InvalidOperationException("The saved song is not shown after reopening.");
+        Console.WriteLine("NEW_LEVEL_MUSIC_KEPT_OK");
     }
 
     private static void Settings(MainWindow window, string outDir)

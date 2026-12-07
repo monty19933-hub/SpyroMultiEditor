@@ -1,17 +1,41 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Spyro.Editor.Core.Scene;
 
 namespace Spyro.Editor.Core.Universal;
 
 public sealed record UniversalPlacementIdentity(string Id, int Slot);
 
+/// <summary>Original, unused save identities available after the ordinary appended slots. Keep the order with the
+/// ledger so assigning another object, or restoring an older scene, cannot change an existing bit's owner.</summary>
+public sealed record NativeSaveRowExtension(int NativePrefixRows, IReadOnlyList<int> Rows);
+
 /// <summary>Append-only native row identities. Retired placements keep their slot so an old
 /// collected bit cannot move to another object. This is editor metadata, not a new card format.</summary>
 public sealed record UniversalPlacementLedger(int SchemaVersion, IReadOnlyList<UniversalPlacementIdentity> Entries)
 {
     public static UniversalPlacementLedger Empty => new(1, []);
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeSaveRowExtension? Extension { get; init; }
+
+    public int SaveCapacity(int nativePrefixRows)
+    {
+        if (Extension is { } extension && extension.NativePrefixRows != nativePrefixRows)
+            throw new InvalidDataException("The saved object identities belong to another native level layout.");
+        return 256 - nativePrefixRows + (Extension?.Rows.Count ?? 0);
+    }
+
+    public int? ReusedIdentity(int slot)
+    {
+        if (Extension is not { } extension) return null;
+        int index = slot - (256 - extension.NativePrefixRows);
+        if (index >= extension.Rows.Count)
+            throw new InvalidDataException("An object exceeds the available reusable save identities.");
+        return index >= 0 ? extension.Rows[index] : null;
+    }
 
     public static string IdentityOf(JsonElement edit)
     {
@@ -68,7 +92,7 @@ public sealed record UniversalPlacementLedger(int SchemaVersion, IReadOnlyList<U
                 throw new InvalidDataException("Two imported objects share a placement identity. Duplicate using Copy/Paste so each object gets its own identity.");
             if (known.Add(id)) entries.Add(new(id, entries.Count));
         }
-        var result = new UniversalPlacementLedger(1, entries);
+        var result = previous with { Entries = entries };
         result.Validate();
         return result;
     }
@@ -77,6 +101,12 @@ public sealed record UniversalPlacementLedger(int SchemaVersion, IReadOnlyList<U
     {
         if (SchemaVersion != 1 || Entries == null || Entries.Count > 256)
             throw new InvalidDataException("This project's placement identity ledger has an unsupported version or exceeds the native 256-row limit.");
+        if (Extension is { } extension &&
+            (extension.NativePrefixRows is < 1 or > 256 || extension.Rows == null ||
+             extension.Rows.Any(i => i < 0 || i >= extension.NativePrefixRows) ||
+             extension.Rows.Distinct().Count() != extension.Rows.Count ||
+             Entries.Count > SaveCapacity(extension.NativePrefixRows)))
+            throw new InvalidDataException("The saved ledger has invalid reusable native identities or all its rows are full.");
         HashSet<string> ids = new(StringComparer.Ordinal);
         for (int i = 0; i < Entries.Count; i++)
             if (Entries[i].Slot != i || !Guid.TryParseExact(Entries[i].Id, "N", out _) || !ids.Add(Entries[i].Id))

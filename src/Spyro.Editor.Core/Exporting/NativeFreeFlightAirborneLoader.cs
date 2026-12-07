@@ -13,7 +13,8 @@ internal static class NativeFreeFlightAirborneLoader
     internal const int ByteLength = 0x1B0;
     internal const int ResidentAnimationId = 16;
     internal const string SourceSha256 = "0cca46f0e44c16b8adea088e3081637ec5b04a512dc2c8eac494f9d16732cefb";
-    private const string BeforeHex = "f8ffbd2721308000212000000880083cfc850825ffff07240780033c7863638c80100400212843003800a38c0000028d000000002b106200030040140000000002006714000000003800a0ac010084242e008228f0ff4014000000000000c38c000000004f0060041f00093cffff2935e0ff0b3c0400c6240000ca8c0400c6240780023c7863428c803803002110e200380046ac0780033c7863638c000000002110e3003800448c3400628c1400838c0000000021104300140082ac0780033c7863638c000000002110e3003800448c3400628c1800838c0000000021104300180082ac0780023c7863428c000000002110e2003800448c00000000000082841000838c80100200240042242140c20021180301100083ac0780023c7863428c000000002110e2003800428c21200000000043840000000015006018240045240000a38c000000002410690021104800431002002410490024186b00211862000000a3ac0780023c7863428c000000002110e2003800428c0100842400004284000000002a108200edff40140400a5242130ca000000c38c00000000b6ff61040400c6240800bd270800e00300000000";
+    // The game's own loader (SHA-256 above): known by length and hash, read from the user's disc when needed.
+    private static readonly RetailBytes Before = new RetailBytes(432, 0x5D0A93ECDCE1ABEEUL);
 
     /// <summary>Bytes of the rewritten loader actually holding code; the rest of the owner is zero.</summary>
     internal static int UsedBytes { get; private set; }
@@ -131,7 +132,7 @@ internal static class NativeFreeFlightAirborneLoader
         byte[] after = new byte[ByteLength];
         for (int i = 0; i < code.Count; i++) BinaryPrimitives.WriteUInt32LittleEndian(after.AsSpan(i * 4), code[i]);
         ExecutablePatchSafety.GuardPatchRange(Address, ByteLength, "Global resident airborne loader");
-        return new(enabledLevelMask == null ? "normal-resident-airborne-loader" : "level-set-resident-airborne-loader", Address, Convert.FromHexString(BeforeHex), after);
+        return new(enabledLevelMask == null ? "normal-resident-airborne-loader" : "level-set-resident-airborne-loader", Address, Before, after);
     }
 
     private static uint I(int op, int rs, int rt, int immediate) => (uint)op << 26 | (uint)rs << 21 | (uint)rt << 16 | unchecked((ushort)immediate);

@@ -46,18 +46,8 @@ RESET_PINS = {
     "town": "92110f34196989ab6d65d9c8297881cd21b802c95d7620d230d81aafa91421a7",
     "peace": "d7207348e071b530b2c6bbd3ed59166d5d9c45f27e8565da8bacbb23d7786990",
 }
-TOWN_RESET_WORDS = (
-    0x86620036, 0x3C098007, 0x25296378, 0xA2600048, 0xA2600040,
-    0x00021080, 0x00491021, 0x8C420000, 0, 0x8C420038, 0, 0x9043000C,
-    0x24020001, 0xA260003C, 0xA260003D, 0xA260003E, 0xA262003F,
-    0x08021C96, 0xA2630041,
-)
-DONOR_RESET_WORDS = (
-    0x86820036, 0x3C098007, 0x25296378, 0xA2800048, 0xA2800040,
-    0x00021080, 0x00491021, 0x8C420000, 0, 0x8C420038, 0, 0x9043000C,
-    0x24020001, 0xA280003C, 0xA280003D, 0xA280003E, 0xA282003F,
-    0x08022883, 0xA2830041,
-)
+# The two 19-instruction reset entries are the games' own code: they are read from the disc (owners above) and known
+# here only by RESET_PINS (2026-12-06); they differ in eight row operands and their terminal J.
 
 
 def sha(data): return hashlib.sha256(data).hexdigest()
@@ -230,8 +220,8 @@ def scalar_witness(owners, host, inspected):
            digest="3390151d01a3c026f6115a51b16b92414bf7dc3af8dbbf8e38717eaac3942f7c")
     source("town", TOWN_LOOP, 0x4C, "Town next actor and complete outer return",
            digest="829a0bc3b1a7a93ee100386cb5d7f16eef6fc2737e1044249ef9fba760abfafd")
-    town_reset = source("town", TOWN_RESET, 0x4C, "Town complete reset entry", TOWN_RESET_WORDS, RESET_PINS["town"])
-    donor_reset = source("peace", DONOR_RESET, 0x4C, "Donor complete reset entry", DONOR_RESET_WORDS, RESET_PINS["peace"])
+    town_reset = source("town", TOWN_RESET, 0x4C, "Town complete reset entry", digest=RESET_PINS["town"])
+    donor_reset = source("peace", DONOR_RESET, 0x4C, "Donor complete reset entry", digest=RESET_PINS["peace"])
     source("peace", 0x8008A204, 0x10, "Delete call and donor cursor load only",
            (0x0C01495A, 0, 0x8FA901E8, 0), "d906259214dda675acd54ca4f753d68ccb4d2bb2a323ea19774cc4e0f65aaf04")
     source("peace", 0x800880FC, 0x10, "Sound call and donor continuation",
@@ -322,7 +312,7 @@ def scalar_witness(owners, host, inspected):
 
     # The literal blocks differ in eight row operands plus their terminal J.
     # Normalization is an instruction identity check, not a byte-equality claim.
-    normalized = list(DONOR_RESET_WORDS)
+    normalized = list(struct.unpack("<19I", donor_reset))
     for index in (0, 3, 4, 13, 14, 15, 16, 18):
         normalized[index] = (normalized[index] & ~(31 << 21)) | (19 << 21)
     normalized[17] = 0x08021C96

@@ -5,10 +5,12 @@ using System.Runtime.CompilerServices;
 
 namespace Spyro.Editor.Core.Exporting;
 
-internal sealed record NativeFreeFlightWindow(string Name, uint Address, byte[] Before,
+internal sealed record NativeFreeFlightWindow(string Name, uint Address, RetailBytes Original,
     byte[] After, uint SuccessAddress = 0)
 {
     internal int Offset => checked((int)(Address - 0x8000F800));
+    /// <summary>The game's own instructions in the window, read from the user's Spyro the Dragon disc (RetailCode).</summary>
+    internal byte[] Before => Original.Spyro1At(Address);
 }
 
 /// <summary>
@@ -24,34 +26,34 @@ internal static class NativeFreeFlightPatchBuilder
 
         List<NativeFreeFlightWindow> result = [];
         Add("permission", 0x80044040,
-            "0780033c6c59638c4000022408006214000000000880023cf48a428c0000000003004014010002240880013ca48c22ac",
+            new RetailBytes(48, 0x40179FE66824C5B4UL),
             [Lui(1, 0x8007), Lw(3, 1, 0x596C), Li(2, targetLevelId),
              Beq(3, 2, 3, 7), Lui(1, 0x8008), Li(2, 64), Bne(3, 2, 6, 12),
              Lw(2, 1, -0x750C), 0, Bne(2, 0, 9, 12), Li(2, 1), Sw(2, 1, -0x735C)]);
 
         Entry("enter-jump", 0x80041E9C,
-            "0780023c9056428c0000000045084014200004240780033c6c59638c40000224400862140f000424f00f010820000424");
+            new RetailBytes(48, 0xD418CA8B7091748AUL));
         Add("enter-cross", 0x80041F84,
-            "0780023c9056428c0000000006004014400002240780033c6c59638c000000000e00621400000000",
+            new RetailBytes(40, 0x743DADAA0B57561CUL),
             [Lui(3, 0x8007), Lw(2, 3, 0x5690), Lw(3, 3, 0x596C),
              BranchTo(5, 2, 0, 0x80041F90, 0x80041FAC), Li(2, 64),
              BranchTo(4, 3, 2, 0x80041F98, 0x80041FAC), Li(2, targetLevelId),
              BranchTo(5, 3, 2, 0x80041FA0, 0x80041FE0), 0, 0]);
         Entry("enter-fall", 0x800430B4,
-            "0780023c9056428c00000000bf034014200004240780033c6c59638c40000224ba0362140f000424f00f010820000424");
+            new RetailBytes(48, 0x29101DD9F6DAFCF2UL));
         Entry("enter-recover", 0x800432D8,
-            "0780023c9056428c0000000036034014200004240780033c6c59638c40000224310362140f000424f00f010820000424");
+            new RetailBytes(48, 0x14A05CCDD9000404UL));
         Entry("enter-state", 0x800434DC,
-            "0780023c9056428c00000000b5024014200004240780033c6c59638c40000224b00262140f000424f00f010820000424");
+            new RetailBytes(48, 0x4C3795B389F53C56UL));
 
         Height("height-glide", 0x800429A0, 0x80043FC8, 0x800429E0, false,
-            "0880023cd48a428c0000000086054014000000000880043c608a848c0880023cb08b428c0000000023108200010242280300401400000000");
+            new RetailBytes(56, 0x41602CE6BCD230CEUL));
         Height("height-flight", 0x80043844, 0x800438D8, 0x8004388C, false,
-            "0880023cd48a428c0000000021004014000000000880043c608a848c0880023cb08b428c0000000023108200010242280500401400000000");
+            new RetailBytes(56, 0xBF65462C4377183CUL));
         Height("height-rise", 0x80043A88, 0x80043B14, 0x80043AD4, true,
-            "0880043cd48a84240000828c000000001e004014000000000880053c608aa58c0880023cb08b428c000000002310a200010242280500401400000000");
+            new RetailBytes(60, 0x09A3048C1CB02011UL));
         Height("height-dive", 0x80043CEC, 0x80043D78, 0x80043D38, true,
-            "0880043cd48a84240000828c000000001e004014000000000880053c608aa58c0880023cb08b428c000000002310a200010242280500401400000000");
+            new RetailBytes(60, 0x09A3048C1CB02011UL));
 
         // s5 is established at 80045670..74 as the speed field 80078B70;
         // pitch is s5+8. Reusing this native base frees room for the target
@@ -59,14 +61,14 @@ internal static class NativeFreeFlightPatchBuilder
         // v1 is additional scratch, killed by the LUI at 80045708. The lower
         // -800 clamp is retained for every destination.
         Add("pitch-ceiling", 0x80045690,
-            "32015226839812000200610600000000219800000880023c788b428c000000002a10620203004010000000000880013c788b33ac0880023c788b428c00000000e0fc422803004010e0fc02240880013c788b22ac",
+            new RetailBytes(84, 0x83CC2360C40FD832UL),
             [Addiu(18, 18, 306), Sra(19, 18, 2), Bgez(19, 2, 5), Lui(2, 0x8007),
              Addu(19, 0, 0), Lw(2, 2, 0x596C), Li(3, targetLevelId), Beq(2, 3, 7, 15),
              Lw(2, 21, 8), 0, Slt(2, 19, 2), Beq(2, 0, 11, 15), 0, Sw(19, 21, 8), 0,
              Lw(2, 21, 8), 0, Slti(2, 2, -800), Beq(2, 0, 18, 21), Li(2, -800), Sw(2, 21, 8)]);
         return result.AsReadOnly();
 
-        void Entry(string name, uint address, string before)
+        void Entry(string name, uint address, RetailBytes before)
         {
             // Keep the original flight-global OR level64 logic exactly, then
             // add only the selected target. In particular this does not use
@@ -79,7 +81,7 @@ internal static class NativeFreeFlightPatchBuilder
                  Jump(0x80043FC0), Li(4, 15)]);
         }
 
-        void Height(string name, uint address, uint substateExit, uint success, bool pointer, string before)
+        void Height(string name, uint address, uint substateExit, uint success, bool pointer, RetailBytes before)
         {
             uint[] code = pointer
                 ? [Lui(4, 0x8008), Addiu(4, 4, -0x752C), Lw(2, 4, 0), Lui(3, 0x8007),
@@ -95,16 +97,15 @@ internal static class NativeFreeFlightPatchBuilder
             Add(name, address, before, code, success);
         }
 
-        void Add(string name, uint address, string before, uint[] instructions, uint success = 0)
+        void Add(string name, uint address, RetailBytes before, uint[] instructions, uint success = 0)
         {
-            byte[] original = Convert.FromHexString(before);
             byte[] after = new byte[instructions.Length * 4];
             for (int i = 0; i < instructions.Length; i++)
                 BinaryPrimitives.WriteUInt32LittleEndian(after.AsSpan(i * 4, 4), instructions[i]);
-            if (original.Length != after.Length)
+            if (before.Length != after.Length)
                 throw new InvalidDataException("Free Flight instruction window size changed: " + name);
             ExecutablePatchSafety.GuardPatchRange(address, after.Length, "Free Flight " + name);
-            result.Add(new(name, address, original, after, success));
+            result.Add(new(name, address, before, after, success));
         }
     }
 
@@ -233,7 +234,8 @@ internal static class NativeFreeFlightPatchBuilder
         const uint address = 0x80044038;
         if (native.Address != address + 8)
             throw new InvalidDataException("Free Flight permission window moved.");
-        byte[] before = [.. Convert.FromHexString("0d00601421984400"), .. native.Before];
+        // The game's own 56 bytes from 0x80044038 (two more instructions before the native permission window).
+        RetailBytes before = new RetailBytes(56, 0x9628AF3FB01D46D0UL);
         uint[] words = [Lui(1, 0x8007), 0x00449821 /* addu s3, v0, a0 */, Lw(2, 1, 0x5690), Lui(1, 0x8008),
             Bne(2, 0, 4, 14), Lw(2, 1, -0x750C), 0, Sltiu(2, 2, 1),
             Or(2, 2, 3), Beq(2, 0, 9, 14), Sltiu(2, 3, 1), Sw(2, 1, -0x735C), 0, 0];

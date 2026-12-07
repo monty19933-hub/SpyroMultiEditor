@@ -66,7 +66,8 @@ for idx,(start,end,first,count) in enumerate(segments):
  blobs.append(dict(Start=start,End=end,Hex=b.hex()))
 hook=dict(Host=ranges[0][0],Site=SITE,Return=RETURN,Data=DATA,WordsByAddress=out,Segments=blobs,Labels={k:mapping[(v-HOST)//4]for k,v in labels.items()})
 source=(root.parent/'src/Spyro.Editor.Core/Exporting/NativeDragonStatueColors.cs').read_text()
-installed={int(a,16):b for a,_,b in re.findall(r'new\(0x([0-9A-Fa-f]+), "([0-9A-Fa-f]+)", "([0-9A-Fa-f]+)"\)',source)}
+# The original routines are the game's own and are kept in the C# only as length and hash (RetailBytes).
+installed={int(a,16):b for a,b in re.findall(r'new\(0x([0-9A-Fa-f]+), new RetailBytes\(\d+, 0x[0-9A-Fa-f]+UL\), "([0-9A-Fa-f]+)"\)',source)}
 for seg in blobs:assert installed[seg['Start']]==seg['Hex'],f"Payload differs at {seg['Start']:08X}"
 assert installed[SITE]==struct.pack('<I',2<<26|((ranges[0][0]>>2)&0x3FFFFFF)).hex()
 if __name__=='__main__':print('DRAGON_TINT_ASSEMBLY_OK words='+str(len(code))+' bytes='+str(sum(len(bytes.fromhex(s['Hex'])) for s in blobs)))

@@ -16,7 +16,7 @@ public sealed partial class MainWindow
             : "";
 
     private readonly Dictionary<string, LevelOwnRows> _ownCompletionRows = new(StringComparer.OrdinalIgnoreCase);
-    private bool _completionCatalogRequested;
+    private string? _completionCatalogRequestedFor;
 
     /// <summary>The line under the level's treasure: how many of its own dragons and egg thieves (which finishing the game
     /// needs) the level has, and what to add back. Hidden for levels with neither, and until the source disc is read.</summary>
@@ -42,12 +42,16 @@ public sealed partial class MainWindow
                 hint = LevelCompletionCheck.Describe(gap, slot.DisplayName, cleared ? _freshSceneDocument!.Name : null);
                 complete = hint == null;
             }
-            else if (!_completionCatalogRequested)
+            else if (ResolveUniversalSourceDisc() is { Length: > 0 } disc && File.Exists(disc) && !PathsEqual(_completionCatalogRequestedFor ?? "", disc))
             {
-                // The Add Object library reads the original disc in the background; the line appears once it has.
-                _completionCatalogRequested = true;
+                // The Add Object library reads the original disc in the background; the line appears once it has. Not
+                // before a disc is chosen (that read could only fail), and once per disc (another disc is read again).
+                _completionCatalogRequestedFor = disc;
                 EnsureUniversalCatalogAsync().ContinueWith(t =>
-                { if (t.IsCompletedSuccessfully) Avalonia.Threading.Dispatcher.UIThread.Post(RefreshCompletionLine); }, TaskScheduler.Default);
+                {
+                    if (t.IsCompletedSuccessfully) Avalonia.Threading.Dispatcher.UIThread.Post(RefreshCompletionLine);
+                    else _ = t.Exception;
+                }, TaskScheduler.Default);
             }
         }
         else if (_currentLevel != null && _freshSceneDocument is { } built && LevelCompletionCheck.PlaceWantsExit(built))

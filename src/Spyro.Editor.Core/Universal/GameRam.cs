@@ -74,6 +74,7 @@ public static class GameRam
     {
         private readonly Scope? _previous;
         private readonly List<string> _needExtended = [];
+        private readonly Dictionary<int, string> _mustFitPlayStation = [];
         private bool _disposed;
         internal Scope(GameMemoryMode mode, Scope? previous) { Mode = mode; _previous = previous; }
         public GameMemoryMode Mode { get; }
@@ -81,6 +82,14 @@ public static class GameRam
         public bool Installed { get; private set; }
         /// <summary>Levels of the exported game that do not fit a 2 MB console (they need the 8 MB mode).</summary>
         public IReadOnlyList<string> LevelsNeedingExtendedRam { get { lock (_needExtended) return [.. _needExtended]; } }
+        /// <summary>Levels of this export that must fit a PlayStation's 2 MB whatever the memory setting (level id: the words
+        /// a refusal calls the level by). Create BIN names the levels Random Game made here, so a game it made plays on a
+        /// normal console and in DuckStation as it comes, without the 8 MB setting (2026-11-29: a Random Game's Dream Weavers
+        /// fitted only the 8 MB layout; on a 2 MB console its objects' layout ran into the draw buffers and the game locked up
+        /// on the level's first frame). <see cref="Spyro.Editor.Core.Exporting.NativeExtendedRam.ApplyForExport"/> refuses
+        /// one that does not fit.</summary>
+        public IReadOnlyDictionary<int, string> MustFitPlayStation { get { lock (_mustFitPlayStation) return new Dictionary<int, string>(_mustFitPlayStation); } }
+        public void RequirePlayStation(int levelId, string words) { lock (_mustFitPlayStation) _mustFitPlayStation[levelId] = words; }
         internal void Record(IEnumerable<string> levels)
         {
             lock (_needExtended)

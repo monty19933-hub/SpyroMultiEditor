@@ -146,11 +146,37 @@ public static class Spyro2Sky
         return new SkyImage(canvas.Width, canvas.Height, pixels);
     }
 
+    /// <summary>Where block 3 of a level's terrain file lies (its length word) and its length: which sky parts the game draws
+    /// from where (a tree of 2,048-unit cells, 0x80048D18; the visibility bytes at 0x1F8003C0, one a part; 16 levels have one,
+    /// the others draw every part).</summary>
+    public static (int At, int Length) SkyPartsBlock(byte[] terrain, string name)
+    {
+        var textures = YearOfTheDragonLevelData.ReadTextures(terrain, 0, name, out int textureBytes);
+        _ = YearOfTheDragonLevelData.ReadSectors(terrain, textureBytes, textures.Count, name, Spyro2LevelData.MaxSectorHeaderBytes, out int sectorBytes);
+        int at = textureBytes + sectorBytes;
+        at += Length(terrain, at, name);
+        return (at, Length(terrain, at, name));
+    }
+
+    /// <summary>A terrain file whose block 3 draws every sky part from everywhere (the level's own lists name its own sky's
+    /// parts: another sky's would be left out from places), at the block's own length (the blocks after it stay where they
+    /// were: a homeworld's doorway table must not move down). The same file when the level has no such block.</summary>
+    internal static void DrawEveryPart(byte[] terrain, string name)
+    {
+        var (at, length) = SkyPartsBlock(terrain, name);
+        if (length <= 4) return;
+        byte[] all = Spyro2TerrainCompiler.AllSkyParts();
+        if (all.Length > length) throw new InvalidDataException($"{name}'s list of the sky parts it draws is too short to draw them all.");
+        terrain.AsSpan(at + 4, length - 4).Clear();
+        all.AsSpan(4).CopyTo(terrain.AsSpan(at + 4));
+    }
+
     /// <summary>A level's data entry with its sky replaced by <paramref name="block"/> (a Spyro 2 sky block): sub-file 1
     /// keeps everything before and after its sky, moved by the difference in size; it keeps its stored size when the
     /// result fits (zeros after it, as the release's), else grows by whole 2,048-byte sectors and the later sub-files
     /// move, with the model registrations at 0x40 (entry offsets into sub-file 2). The entry is never smaller than
-    /// before.</summary>
+    /// before. Where the level lists which sky parts it draws from where (block 3), every part of the new sky is drawn from
+    /// everywhere (<see cref="DrawEveryPart"/>).</summary>
     public static byte[] Replace(Spyro2Level level, byte[] entry, byte[] block)
     {
         _ = Decode(block);
@@ -167,6 +193,7 @@ public static class Spyro2Sky
         terrain.AsSpan(0, skyAt).CopyTo(newTerrain);
         block.CopyTo(newTerrain, skyAt);
         terrain.AsSpan(skyAt + skyLength, kept - skyAt - skyLength).CopyTo(newTerrain.AsSpan(skyAt + block.Length));
+        DrawEveryPart(newTerrain, level.Name);
         int growth = newSize - size1;
         byte[] result = new byte[entry.Length + growth];
         entry.AsSpan(0, at1).CopyTo(result);

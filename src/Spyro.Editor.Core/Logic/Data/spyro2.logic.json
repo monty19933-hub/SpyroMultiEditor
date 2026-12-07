@@ -1,0 +1,3027 @@
+{
+ "format": 1,
+ "game": "spyro2",
+ "name": "Spyro 2: Ripto's Rage! (USA)",
+ "start": "glimmer",
+ "startWith": {
+  "glide": 1,
+  "charge": 1,
+  "flame": 1,
+  "hover": 1
+ },
+ "payments": {
+  "reduceGems": true,
+  "evidence": "Moneybags compares and takes from 0x800670CC (Summer Forest overlay 0x80077190; emulator 2026-11-22: 1000 -> 600 on the wall); the levels' own counts 0x8006AC04 (summed by Dragon Shores' gates, overlay 27 0x80079CB0) and 100% count gems found and do not go down: the payment code (exe 0x8003A6C0-0x8003A714) sets the paid flag and subtracts the price from 0x800670CC only"
+ },
+ "items": [
+  {
+   "id": "orb",
+   "name": "orbs",
+   "total": 64,
+   "evidence": "exe byte table 0x80064834 (orbs a level; 64 in all); collected count 0x8006702C (exe 0x8003A270)"
+  },
+  {
+   "id": "talisman",
+   "name": "talismans",
+   "total": 14,
+   "evidence": "talisman bytes 0x8006B264 + level index, count 0x80067108 (exe 0x8001706C)"
+  },
+  {
+   "id": "gem",
+   "name": "gems",
+   "total": 10000,
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  }
+ ],
+ "regions": [
+  {
+   "id": "glimmer",
+   "level": "glimmer",
+   "name": "Glimmer, from the start to Moneybags' bridge",
+   "evidence": "start (4294,2073); Spyro2ScatterFloor.Walk on foot reaches Moneybags (obj 9) and 155 of its 400 gems (data/spyro2-walk.txt)"
+  },
+  {
+   "id": "glimmer.far",
+   "level": "glimmer",
+   "name": "Glimmer past the bridge (Gemcutters, the way to Summer Forest)",
+   "evidence": "the exit (class 426) and three Gemcutters are not on the walk from the start (data/spyro2-walk.txt)"
+  },
+  {
+   "id": "summerforest",
+   "level": "summerforest",
+   "name": "Summer Forest, the first half (Glimmer, Idol Springs, Colossus)",
+   "evidence": "doorway records/objects (class 1034) Glimmer (8160,763), Idol Springs (7411,4947), Colossus (5738,5194); star pads (6476,3798)/(6615,3605)"
+  },
+  {
+   "id": "summerforest.castle",
+   "level": "summerforest",
+   "name": "Summer Forest, the far half (Hurricos, Sunny Beach, Ocean Speedway, the talisman door)",
+   "evidence": "load place \"far half\" (exe 0x80064B3C); doors Hurricos (3136,7040), Sunny Beach (2593,6208), Ocean Speedway (4165,4223), Crush (1115,5649); guessed: reached by swimming underwater"
+  },
+  {
+   "id": "summerforest.aquaria",
+   "level": "summerforest",
+   "name": "Summer Forest behind Moneybags' wall (Aquaria Towers)",
+   "evidence": "Moneybags obj 163 (2663,4253) (Summer Forest lines 3, 6 and 7: the wall to Aquaria Towers); door (2097,3731)"
+  },
+  {
+   "id": "idolsprings",
+   "level": "idolsprings",
+   "name": "Idol Springs"
+  },
+  {
+   "id": "colossus",
+   "level": "colossus",
+   "name": "Colossus"
+  },
+  {
+   "id": "hurricos",
+   "level": "hurricos",
+   "name": "Hurricos"
+  },
+  {
+   "id": "sunnybeach",
+   "level": "sunnybeach",
+   "name": "Sunny Beach"
+  },
+  {
+   "id": "oceanspeedway",
+   "level": "oceanspeedway",
+   "name": "Ocean Speedway"
+  },
+  {
+   "id": "crushsdungeon",
+   "level": "crushsdungeon",
+   "name": "Crush's Dungeon"
+  },
+  {
+   "id": "aquariatowers",
+   "level": "aquariatowers",
+   "name": "Aquaria Towers, to the metal sharks"
+  },
+  {
+   "id": "aquariatowers.far",
+   "level": "aquariatowers",
+   "name": "Aquaria Towers past the sharks (Moneybags' submarine)"
+  },
+  {
+   "id": "autumnplains",
+   "level": "autumnplains",
+   "name": "Autumn Plains (Skelos Badlands, Crystal Glacier, Breeze Harbor, Zephyr, Metro Speedway, Scorch, Gulp's door)",
+   "evidence": "start (5633,3686); doors Skelos (5631,5276), Crystal (6443,3843), Breeze (4301,5932), Zephyr (7084,5943), Metro (5899,6566), Scorch (6076,7359), Gulp (5548,7590)"
+  },
+  {
+   "id": "autumnplains.castle",
+   "level": "autumnplains",
+   "name": "Autumn Plains past the Professor's stuck door (Fracture Hills, Magma Cone, Icy Speedway)",
+   "evidence": "guessed (layout): the Professor (obj 138, 6336,8630) stands by Fracture Hills (7096,8193) and Magma Cone (6376,9366)"
+  },
+  {
+   "id": "autumnplains.littlecastle",
+   "level": "autumnplains",
+   "name": "Autumn Plains' little castle (Shady Oasis)",
+   "evidence": "guessed: Moneybags obj 7 (5445,10520) (Autumn Plains lines 29 and 30: the little castle); Shady Oasis' door (5632,12086) is the nearest"
+  },
+  {
+   "id": "skelosbadlands",
+   "level": "skelosbadlands",
+   "name": "Skelos Badlands"
+  },
+  {
+   "id": "zephyr",
+   "level": "zephyr",
+   "name": "Zephyr"
+  },
+  {
+   "id": "metrospeedway",
+   "level": "metrospeedway",
+   "name": "Metro Speedway"
+  },
+  {
+   "id": "scorch",
+   "level": "scorch",
+   "name": "Scorch"
+  },
+  {
+   "id": "shadyoasis",
+   "level": "shadyoasis",
+   "name": "Shady Oasis"
+  },
+  {
+   "id": "fracturehills",
+   "level": "fracturehills",
+   "name": "Fracture Hills"
+  },
+  {
+   "id": "icyspeedway",
+   "level": "icyspeedway",
+   "name": "Icy Speedway"
+  },
+  {
+   "id": "gulpsoverlook",
+   "level": "gulpsoverlook",
+   "name": "Gulp's Overlook"
+  },
+  {
+   "id": "breezeharbor",
+   "level": "breezeharbor",
+   "name": "Breeze Harbor"
+  },
+  {
+   "id": "crystalglacier",
+   "level": "crystalglacier",
+   "name": "Crystal Glacier, to Moneybags' bridge"
+  },
+  {
+   "id": "crystalglacier.far",
+   "level": "crystalglacier",
+   "name": "Crystal Glacier over the bridge"
+  },
+  {
+   "id": "magmacone",
+   "level": "magmacone",
+   "name": "Magma Cone, to Moneybags' elevator"
+  },
+  {
+   "id": "magmacone.volcano",
+   "level": "magmacone",
+   "name": "Magma Cone down the elevator (the volcano)"
+  },
+  {
+   "id": "wintertundra",
+   "level": "wintertundra",
+   "name": "Winter Tundra",
+   "evidence": "start (3264,2048); on foot from the start: 392 of its 400 gems, the Professor x2, Elora, Ripto's door (data/spyro2-walk.txt)"
+  },
+  {
+   "id": "mysticmarsh",
+   "level": "mysticmarsh",
+   "name": "Mystic Marsh"
+  },
+  {
+   "id": "cloudtemples",
+   "level": "cloudtemples",
+   "name": "Cloud Temples"
+  },
+  {
+   "id": "canyonspeedway",
+   "level": "canyonspeedway",
+   "name": "Canyon Speedway"
+  },
+  {
+   "id": "roboticafarms",
+   "level": "roboticafarms",
+   "name": "Robotica Farms"
+  },
+  {
+   "id": "metropolis",
+   "level": "metropolis",
+   "name": "Metropolis"
+  },
+  {
+   "id": "riptosarena",
+   "level": "riptosarena",
+   "name": "Ripto's Arena"
+  },
+  {
+   "id": "dragonshores",
+   "level": "dragonshores",
+   "name": "Dragon Shores (the gate)"
+  },
+  {
+   "id": "dragonshores.park",
+   "level": "dragonshores",
+   "name": "Dragon Shores park",
+   "evidence": "Gatekeeper Gniles"
+  }
+ ],
+ "connections": [
+  {
+   "from": "glimmer",
+   "to": "glimmer.far",
+   "needs": {
+    "event": "glimmer_bridge"
+   },
+   "kind": "bridge",
+   "name": "Moneybags' bridge in Glimmer",
+   "twoWay": true,
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Moneybags (Glimmer line 5)"
+  },
+  {
+   "from": "glimmer.far",
+   "to": "summerforest",
+   "kind": "portal",
+   "name": "the portal by Twitchy to Summer Forest",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Twitchy (Glimmer line 12); a New Game has no Exit Level in Glimmer (emulator, spyro2-ground-freeze)"
+  },
+  {
+   "id": "summerforest>glimmer",
+   "from": "summerforest",
+   "to": "glimmer",
+   "kind": "doorway",
+   "name": "Glimmer's doorway",
+   "twoWay": true,
+   "evidence": "doorway record id 11 (Summer Forest ground, Spyro2Homeworlds); class 1034 state 0"
+  },
+  {
+   "from": "summerforest",
+   "to": "idolsprings",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record id 12; class 1034 state 0"
+  },
+  {
+   "from": "summerforest",
+   "to": "colossus",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record id 13; class 1034 state 0"
+  },
+  {
+   "from": "summerforest",
+   "to": "summerforest.castle",
+   "needs": {
+    "item": "swim"
+   },
+   "kind": "swim",
+   "name": "under the water to the far half",
+   "twoWay": true,
+   "evidence": "guessed (layout): Moneybags (obj 211, swim lesson) (Summer Forest line 29); the far half has its own load place"
+  },
+  {
+   "from": "summerforest.castle",
+   "to": "hurricos",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record id 21; class 1034 state 0"
+  },
+  {
+   "from": "summerforest.castle",
+   "to": "sunnybeach",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record id 23; class 1034 state 0"
+  },
+  {
+   "from": "summerforest.castle",
+   "to": "summerforest.aquaria",
+   "needs": {
+    "event": "sf_wall_lowered"
+   },
+   "kind": "wall",
+   "name": "Moneybags' wall",
+   "twoWay": true,
+   "evidence": "emulator 2026-11-22 (spyro2-homeworlds): paid 400 at obj 163, the wall scene played"
+  },
+  {
+   "from": "summerforest.aquaria",
+   "to": "aquariatowers",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record id 22; class 1034 state 0"
+  },
+  {
+   "id": "summerforest>oceanspeedway",
+   "from": "summerforest.castle",
+   "to": "oceanspeedway",
+   "needs": {
+    "count": {
+     "item": "orb",
+     "n": 3
+    }
+   },
+   "kind": "portal",
+   "name": "Elora's high-powered portal to Ocean Speedway",
+   "twoWay": true,
+   "evidence": "Summer Forest overlay 0x80078238: orbs 0x8006702C < 3 keeps it shut; class 1034 state 1; Elora (Summer Forest line 43)"
+  },
+  {
+   "id": "summerforest>crushsdungeon",
+   "from": "summerforest.castle",
+   "to": "crushsdungeon",
+   "needs": {
+    "count": {
+     "item": "talisman",
+     "n": 6
+    }
+   },
+   "kind": "boss-door",
+   "name": "the talisman door to Crush",
+   "twoWay": true,
+   "evidence": "Summer Forest overlay 0x80077DF8: talismans 0x80067108 < 6 keeps it shut (counter set by exe 0x8001706C); Elora (Summer Forest line 37: the six talismans); boss trigger class 1045 loads level id 26"
+  },
+  {
+   "from": "aquariatowers",
+   "to": "aquariatowers.far",
+   "needs": {
+    "event": "aquaria_sub"
+   },
+   "kind": "submarine",
+   "name": "Moneybags' submarine past the metal sharks",
+   "twoWay": true,
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): (Aquaria Towers line 7)"
+  },
+  {
+   "from": "crushsdungeon",
+   "to": "autumnplains",
+   "needs": {
+    "event": "crush_beaten"
+   },
+   "kind": "film",
+   "name": "to Autumn Plains after Crush",
+   "evidence": "guessed (film after the boss; Autumn Plains' load places in exe 0x80064B3C)"
+  },
+  {
+   "from": "summerforest.castle",
+   "to": "autumnplains",
+   "needs": {
+    "event": "crush_beaten"
+   },
+   "kind": "star-pad",
+   "name": "the star pads between Summer Forest and Autumn Plains",
+   "twoWay": true,
+   "evidence": "Spyro2Homeworlds: a pad works when byte 0x8006B084 + destination is set; pads hidden (state 0xFD) until the boss is beaten (emulator 2026-11-22)"
+  },
+  {
+   "from": "autumnplains",
+   "to": "skelosbadlands",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record; class 1034 state 0"
+  },
+  {
+   "from": "autumnplains",
+   "to": "crystalglacier",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record; class 1034 state 0"
+  },
+  {
+   "from": "autumnplains",
+   "to": "breezeharbor",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record; class 1034 state 0"
+  },
+  {
+   "from": "autumnplains",
+   "to": "scorch",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record; class 1034 state 0 (guessed: in the open part)"
+  },
+  {
+   "from": "autumnplains",
+   "to": "zephyr",
+   "needs": {
+    "event": "zephyr_portal"
+   },
+   "kind": "portal",
+   "name": "Moneybags' Zephyr portal",
+   "twoWay": true,
+   "evidence": "class 1034 state 1 (shut); Moneybags obj 3 stands 314 from it; talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "autumnplains>metrospeedway",
+   "from": "autumnplains",
+   "to": "metrospeedway",
+   "needs": {
+    "count": {
+     "item": "orb",
+     "n": 6
+    }
+   },
+   "kind": "whirlwind",
+   "name": "the secret whirlwind (6 orbs) up to Metro Speedway's portal",
+   "twoWay": true,
+   "evidence": "Autumn Plains overlay 0x80077A18: orbs 0x8006702C < 6 keeps the whirlwind away (Elora obj 1, 735 from Metro Speedway's door); class 1034 state 1; guessed that it leads to that portal"
+  },
+  {
+   "id": "autumnplains>autumnplains.door",
+   "from": "autumnplains",
+   "to": "autumnplains.castle",
+   "needs": {
+    "count": {
+     "item": "orb",
+     "n": 8
+    }
+   },
+   "kind": "door",
+   "name": "the Professor's stuck door",
+   "twoWay": true,
+   "evidence": "Professor code (Autumn Plains overlay 0x800781CC, own data byte 0 = 0x12): orbs < 8 keeps it shut ((Autumn Plains line 34))"
+  },
+  {
+   "id": "autumnplains>gulpsoverlook",
+   "from": "autumnplains",
+   "to": "gulpsoverlook",
+   "needs": {
+    "count": {
+     "item": "talisman",
+     "n": 14
+    }
+   },
+   "kind": "boss-door",
+   "name": "Gulp's door",
+   "twoWay": true,
+   "evidence": "Autumn Plains overlay 0x800778B8: talismans 0x80067108 < 14 keeps it shut; Elora (Autumn Plains line 17); class 1045 loads level id 46"
+  },
+  {
+   "from": "autumnplains.castle",
+   "to": "fracturehills",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record; class 1034 state 0"
+  },
+  {
+   "from": "autumnplains.castle",
+   "to": "magmacone",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record; class 1034 state 0"
+  },
+  {
+   "from": "autumnplains.castle",
+   "to": "icyspeedway",
+   "needs": {
+    "event": "icy_portal"
+   },
+   "kind": "portal",
+   "name": "Moneybags' speedway portal (Icy Speedway)",
+   "twoWay": true,
+   "evidence": "class 1034 state 1; Moneybags obj 6 stands 262 from it; talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "from": "autumnplains.castle",
+   "to": "autumnplains.littlecastle",
+   "needs": {
+    "event": "little_castle"
+   },
+   "kind": "bridge",
+   "name": "Moneybags' bridge to the little castle",
+   "twoWay": true,
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): (Autumn Plains line 32)"
+  },
+  {
+   "from": "autumnplains.littlecastle",
+   "to": "shadyoasis",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record; class 1034 state 0 (guessed: inside the little castle)"
+  },
+  {
+   "from": "crystalglacier",
+   "to": "crystalglacier.far",
+   "needs": {
+    "event": "cg_bridge"
+   },
+   "kind": "bridge",
+   "name": "Moneybags' bridge in Crystal Glacier",
+   "twoWay": true,
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "from": "magmacone",
+   "to": "magmacone.volcano",
+   "needs": {
+    "event": "magma_elevator"
+   },
+   "kind": "elevator",
+   "name": "Moneybags' elevator",
+   "twoWay": true,
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): (Magma Cone line 10)"
+  },
+  {
+   "from": "gulpsoverlook",
+   "to": "wintertundra",
+   "needs": {
+    "event": "gulp_beaten"
+   },
+   "kind": "film",
+   "name": "to Winter Tundra after Gulp",
+   "evidence": "guessed (film after the boss)"
+  },
+  {
+   "from": "summerforest.castle",
+   "to": "wintertundra",
+   "needs": {
+    "event": "gulp_beaten"
+   },
+   "kind": "star-pad",
+   "name": "the star pads to Winter Tundra",
+   "twoWay": true,
+   "evidence": "Spyro2Homeworlds (pads hidden until the boss is beaten)"
+  },
+  {
+   "from": "autumnplains",
+   "to": "wintertundra",
+   "needs": {
+    "event": "gulp_beaten"
+   },
+   "kind": "star-pad",
+   "name": "the star pads to Winter Tundra",
+   "twoWay": true,
+   "evidence": "Spyro2Homeworlds (pads hidden until the boss is beaten)"
+  },
+  {
+   "from": "wintertundra",
+   "to": "mysticmarsh",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record; class 1034 state 0"
+  },
+  {
+   "from": "wintertundra",
+   "to": "roboticafarms",
+   "kind": "doorway",
+   "twoWay": true,
+   "evidence": "doorway record; class 1034 state 0"
+  },
+  {
+   "id": "wintertundra>cloudtemples",
+   "from": "wintertundra",
+   "to": "cloudtemples",
+   "needs": {
+    "count": {
+     "item": "orb",
+     "n": 15
+    }
+   },
+   "kind": "portal",
+   "name": "the Professor's portal to Cloud Temples",
+   "twoWay": true,
+   "evidence": "Professor code (Winter Tundra overlay 0x80076E68, own data byte 0 = 0x33, obj 3 by the door): orbs < 15 keeps it shut; class 1034 state 1"
+  },
+  {
+   "id": "wintertundra>metropolis",
+   "from": "wintertundra",
+   "to": "metropolis",
+   "needs": {
+    "count": {
+     "item": "orb",
+     "n": 25
+    }
+   },
+   "kind": "portal",
+   "name": "the Professor's touchy portal to Metropolis",
+   "twoWay": true,
+   "evidence": "Professor code (Winter Tundra overlay 0x80076EA8, own data byte 0 = 0x36, obj 4 by the door): orbs < 25; class 1034 state 1"
+  },
+  {
+   "from": "wintertundra",
+   "to": "canyonspeedway",
+   "needs": {
+    "event": "canyon_portal"
+   },
+   "kind": "portal",
+   "name": "Moneybags' Canyon Speedway portal",
+   "twoWay": true,
+   "evidence": "class 1034 state 1; Moneybags obj 1 stands 165 from it"
+  },
+  {
+   "id": "wintertundra>riptosarena",
+   "from": "wintertundra",
+   "to": "riptosarena",
+   "needs": {
+    "count": {
+     "item": "orb",
+     "n": 40
+    }
+   },
+   "kind": "boss-door",
+   "name": "Ripto's door",
+   "twoWay": true,
+   "evidence": "Winter Tundra overlay 0x80076954 (Elora obj 5 by the door): orbs 0x8006702C < 40 keeps it shut ((Winter Tundra line 18)); class 1045 loads level id 66"
+  },
+  {
+   "from": "riptosarena",
+   "to": "dragonshores",
+   "needs": {
+    "event": "ripto_beaten"
+   },
+   "kind": "film",
+   "name": "the ending, then Dragon Shores",
+   "evidence": "guessed (the ending film; Elora: (Winter Tundra line 1))"
+  },
+  {
+   "from": "wintertundra",
+   "to": "dragonshores",
+   "needs": {
+    "event": "ripto_beaten"
+   },
+   "kind": "portal",
+   "name": "the superportal to Dragon Shores",
+   "twoWay": true,
+   "evidence": "class 1034 state 1 until Ripto is beaten (guessed: Elora (Winter Tundra line 2))"
+  },
+  {
+   "id": "dragonshores>dragonshores.park",
+   "from": "dragonshores",
+   "to": "dragonshores.park",
+   "needs": {
+    "all": [
+     {
+      "count": {
+       "item": "orb",
+       "n": 55
+      }
+     },
+     {
+      "gemsFound": 8000
+     }
+    ]
+   },
+   "kind": "gate",
+   "name": "Gatekeeper Gniles' gate",
+   "twoWay": true,
+   "evidence": "Dragon Shores overlay 0x80079CB0-0x80079CEC: the 32 per-level gem counts 0x8006AC04 summed >= 8,000 and orbs >= 55 (0x37, printed as ^^); text (Dragon Shores line 0)"
+  }
+ ],
+ "locations": [
+  {
+   "id": "summerforest.gems.near",
+   "region": "summerforest",
+   "gives": {
+    "gem": 233
+   },
+   "kind": "gems",
+   "name": "summerforest: 233 gems (near)",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all); split by place: gems with x >= 4500 (--s2-gems)"
+  },
+  {
+   "id": "summerforest.gems.far",
+   "region": "summerforest.castle",
+   "gives": {
+    "gem": 167
+   },
+   "kind": "gems",
+   "name": "summerforest: 167 gems (far)",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all); gems with x < 4500 (--s2-gems)"
+  },
+  {
+   "id": "summerforest.orb1",
+   "region": "summerforest",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Hunter's challenge",
+   "task": "Hunter's jump, glide and hover lesson",
+   "reliesOn": [
+    "objects: Hunter",
+    "ground: the lesson's steps and gaps"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter (Summer Forest line 23)"
+  },
+  {
+   "id": "summerforest.orb2",
+   "region": "summerforest",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "On a secret ledge",
+   "needs": {
+    "item": "climb"
+   },
+   "task": "climb the wall Elora shows",
+   "reliesOn": [
+    "ground: the climbable wall"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Elora (Summer Forest line 49)"
+  },
+  {
+   "id": "summerforest.orb3",
+   "region": "summerforest.castle",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Atop a ladder",
+   "needs": {
+    "item": "climb"
+   },
+   "task": "climb a ladder",
+   "reliesOn": [
+    "ground: the ladder"
+   ],
+   "evidence": "guessed (name and place); exe byte table 0x80064834 (orbs a level; 64 in all): 4 in Summer Forest"
+  },
+  {
+   "id": "summerforest.orb4",
+   "region": "summerforest.castle",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Behind the castle",
+   "task": "reach the place behind the castle",
+   "reliesOn": [
+    "ground: the castle's back"
+   ],
+   "evidence": "guessed (name and place)"
+  },
+  {
+   "id": "glimmer.gems.near",
+   "region": "glimmer",
+   "gives": {
+    "gem": 155
+   },
+   "kind": "gems",
+   "name": "glimmer: 155 gems (near)",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all); 155 on foot from the start (data/spyro2-walk.txt)"
+  },
+  {
+   "id": "glimmer.gems.far",
+   "region": "glimmer.far",
+   "gives": {
+    "gem": 245
+   },
+   "kind": "gems",
+   "name": "glimmer: 245 gems (far)",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all); the rest"
+  },
+  {
+   "id": "glimmer.orb1",
+   "region": "glimmer",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Lizard hunt",
+   "task": "hit the lizards with rocks (Bounsa)",
+   "reliesOn": [
+    "objects: Bounsa, the lizards, the rocks",
+    "path: the lizards' places"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Bounsa (Glimmer line 19)"
+  },
+  {
+   "id": "glimmer.orb2",
+   "region": "glimmer.far",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Gem lamp flight outdoors",
+   "task": "defeat 10 enemies for superfly, then flame the six lamps (Kanga)",
+   "reliesOn": [
+    "objects: Kanga, the six lamps, the superfly powerup",
+    "ground: the lamps on their pillars"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Kanga (Glimmer line 29); place guessed"
+  },
+  {
+   "id": "glimmer.orb3",
+   "region": "glimmer.far",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Gem lamp flight in cave",
+   "task": "superfly, then flame the cave's six lamps (Roo)",
+   "reliesOn": [
+    "objects: Roo, the six lamps",
+    "ground: the cave"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Roo (Glimmer line 34); place guessed"
+  },
+  {
+   "id": "glimmer.talisman",
+   "region": "glimmer.far",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Glimmer's talisman",
+   "task": "fight off the lizards, find Twitchy",
+   "reliesOn": [
+    "objects: Twitchy by the portal"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Twitchy (Glimmer line 10)"
+  },
+  {
+   "id": "idolsprings.gems",
+   "region": "idolsprings",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "idolsprings: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "idolsprings.orb1",
+   "region": "idolsprings",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Foreman Bud's puzzles",
+   "task": "three puzzles: turn the blocks yellow, feed the idol 10 fish, the coloured stones",
+   "reliesOn": [
+    "objects: Bud, the blocks, the fish, the stones",
+    "ground: the block floor, the pond, the stones"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Bud (Idol Springs line 18)"
+  },
+  {
+   "id": "idolsprings.orb2",
+   "region": "idolsprings",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Hula girl rescue",
+   "task": "defeat 8 enemies for supercharge, then charge every pedestal in a single run",
+   "reliesOn": [
+    "objects: Stella, the pedestals, the supercharge powerup",
+    "path: the pedestals in a line"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Stella (Idol Springs line 8)"
+  },
+  {
+   "id": "idolsprings.talisman",
+   "region": "idolsprings",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Idol Springs' talisman",
+   "task": "free the workers (the locked temples) and reach Foreman Max",
+   "reliesOn": [
+    "objects: the workers and their doors"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Foreman Max (Idol Springs line 4)"
+  },
+  {
+   "id": "colossus.gems",
+   "region": "colossus",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "colossus: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "colossus.orb1",
+   "region": "colossus",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Hockey vs. goalie",
+   "task": "score 5 goals against the goal keeper (Brother Kipp)",
+   "reliesOn": [
+    "objects: Kipp, the puck, the goals",
+    "ground: the rink"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Brother Kipp (hockey); exe byte table 0x80064834 (orbs a level; 64 in all)"
+  },
+  {
+   "id": "colossus.orb2",
+   "region": "colossus",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Hockey one on one",
+   "task": "beat the red skater to 5 goals",
+   "reliesOn": [
+    "objects: Kipp, the skater, the goals",
+    "ground: the rink"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Brother Kipp (Colossus line 15)"
+  },
+  {
+   "id": "colossus.orb3",
+   "region": "colossus",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Evil spirit search",
+   "task": "flame the 10 green statues (the Professor)",
+   "reliesOn": [
+    "objects: the 10 statues"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): the Professor (Colossus line 29)"
+  },
+  {
+   "id": "colossus.talisman",
+   "region": "colossus",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Colossus' talisman",
+   "task": "make it to the exit (the brothers open the doors; torch the yeti)",
+   "reliesOn": [
+    "objects: the brothers and their doors, the yeti"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Brother Harry/Ned"
+  },
+  {
+   "id": "hurricos.gems",
+   "region": "hurricos",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "hurricos: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "hurricos.orb1",
+   "region": "hurricos",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Stone thief chase",
+   "task": "catch the 10 Gear Grinder thieves and put back the lightning stones (Amper)",
+   "reliesOn": [
+    "objects: Amper, the thieves, the lightning stones",
+    "path: the thieves' runs"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Amper (Hurricos line 1)"
+  },
+  {
+   "id": "hurricos.orb2",
+   "region": "hurricos",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Factory glide",
+   "task": "glide to the factory and throw its switch (Spike)",
+   "reliesOn": [
+    "objects: Spike, the switch",
+    "ground: the factory building and the windmill to jump from"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Spike (Hurricos line 5)"
+  },
+  {
+   "id": "hurricos.orb3",
+   "region": "hurricos",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Gear grab",
+   "task": "glide and hover across the windmills' blades (Watt)",
+   "reliesOn": [
+    "objects: Watt, the windmills",
+    "ground: the gaps between them"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Watt (Hurricos line 13)"
+  },
+  {
+   "id": "hurricos.talisman",
+   "region": "hurricos",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Hurricos' talisman",
+   "task": "turn off every electric barrier (diodes)",
+   "reliesOn": [
+    "objects: the barriers and diodes, Brainy"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Brainy (Hurricos line 6)"
+  },
+  {
+   "id": "aquariatowers.gems.near",
+   "region": "aquariatowers",
+   "gives": {
+    "gem": 282
+   },
+   "kind": "gems",
+   "name": "aquariatowers: 282 gems (near)",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all); gems with y < 4000 (--s2-gems; guessed split)"
+  },
+  {
+   "id": "aquariatowers.gems.far",
+   "region": "aquariatowers.far",
+   "gives": {
+    "gem": 118
+   },
+   "kind": "gems",
+   "name": "aquariatowers: 118 gems (far)",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all); gems with y >= 4000"
+  },
+  {
+   "id": "aquariatowers.orb1",
+   "region": "aquariatowers",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Seahorse rescue",
+   "needs": {
+    "item": "swim"
+   },
+   "task": "reach the tops of the six numbered towers in order (King Flippy)",
+   "reliesOn": [
+    "objects: King Flippy, the tower doors",
+    "ground: the six towers"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): King Flippy (Aquaria Towers line 2)"
+  },
+  {
+   "id": "aquariatowers.orb2",
+   "region": "aquariatowers",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Manta ride I",
+   "needs": {
+    "item": "swim"
+   },
+   "task": "ride Hunter's manta ray through the rings",
+   "reliesOn": [
+    "objects: Hunter, the manta, the rings",
+    "path: the ring course"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter (Aquaria Towers line 16)"
+  },
+  {
+   "id": "aquariatowers.orb3",
+   "region": "aquariatowers",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Manta ride II",
+   "needs": {
+    "item": "swim"
+   },
+   "task": "the harder ring course",
+   "reliesOn": [
+    "objects: Hunter, the manta, the rings",
+    "path: the ring course"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter (Aquaria Towers line 17)"
+  },
+  {
+   "id": "aquariatowers.talisman",
+   "region": "aquariatowers.far",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Aquaria Towers' talisman",
+   "needs": {
+    "item": "swim"
+   },
+   "task": "flip the switches the shock-stick guards keep, to bring the water back",
+   "reliesOn": [
+    "objects: the switches, the guards",
+    "ground: the drained towers"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hoppo (Aquaria Towers line 25); Moneybags: the water is needed ((Summer Forest line 29))"
+  },
+  {
+   "id": "sunnybeach.gems",
+   "region": "sunnybeach",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "sunnybeach: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "sunnybeach.orb1",
+   "region": "sunnybeach",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Blasting boxes",
+   "task": "superflame the boxes the turtles are in (Advisor Gromit)",
+   "reliesOn": [
+    "objects: the boxed turtles, the superflame powerup"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Advisor Gromit (Sunny Beach line 12)"
+  },
+  {
+   "id": "sunnybeach.orb2",
+   "region": "sunnybeach",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Turtle soup I",
+   "needs": {
+    "item": "climb"
+   },
+   "task": "climb to the chef and keep the turtles out of his pot",
+   "reliesOn": [
+    "objects: the Master Chef, the turtles, the pot",
+    "ground: the ladder up"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Advisor Moppet (Sunny Beach line 14: climbing); Master Chef (Sunny Beach line 5)"
+  },
+  {
+   "id": "sunnybeach.orb3",
+   "region": "sunnybeach",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Turtle soup II",
+   "needs": {
+    "item": "climb"
+   },
+   "task": "save every turtle on the beach",
+   "reliesOn": [
+    "objects: the Master Chef, the turtles, the pot",
+    "ground: the ladder up"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Master Chef (Sunny Beach line 6)"
+  },
+  {
+   "id": "sunnybeach.talisman",
+   "region": "sunnybeach",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Sunny Beach's talisman",
+   "task": "shepherd the baby turtles to safety (gates held by the box turtle on its switch)",
+   "reliesOn": [
+    "objects: the turtles, the box turtle, the gates",
+    "path: the turtles' way"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): King Fromit (Sunny Beach line 10)"
+  },
+  {
+   "id": "oceanspeedway.gems",
+   "region": "oceanspeedway",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "oceanspeedway: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "oceanspeedway.orb1",
+   "region": "oceanspeedway",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Follow Hunter",
+   "task": "finish the course, then race Hunter through the rings (Queen Finny)",
+   "reliesOn": [
+    "objects: Queen Finny, Hunter, the rings",
+    "path: the course (a flying level: kept)"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Queen Finny; exe byte table 0x80064834 (orbs a level; 64 in all)"
+  },
+  {
+   "id": "crushsdungeon.beaten",
+   "region": "crushsdungeon",
+   "gives": {
+    "crush_beaten": 1
+   },
+   "kind": "event",
+   "name": "Crush beaten",
+   "task": "chase and beat Crush (Elora throws sheep down)",
+   "reliesOn": [
+    "objects: Crush",
+    "ground: Crush's arena"
+   ],
+   "evidence": "guessed (the game sends Spyro to Autumn Plains after); Crush's level gives no gems or orbs (exe tables)"
+  },
+  {
+   "id": "autumnplains.gems.near",
+   "region": "autumnplains",
+   "gives": {
+    "gem": 266
+   },
+   "kind": "gems",
+   "name": "autumnplains: 266 gems (near)",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all); gems with y < 8300 (--s2-gems; guessed split)"
+  },
+  {
+   "id": "autumnplains.gems.far",
+   "region": "autumnplains.castle",
+   "gives": {
+    "gem": 134
+   },
+   "kind": "gems",
+   "name": "autumnplains: 134 gems (far)",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all); gems with y >= 8300"
+  },
+  {
+   "id": "autumnplains.orb1",
+   "region": "autumnplains",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Top of the wall",
+   "needs": {
+    "item": "climb"
+   },
+   "task": "climb the wall by Moneybags",
+   "reliesOn": [
+    "ground: the climbable wall"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Moneybags (Autumn Plains line 2); exe byte table 0x80064834 (orbs a level; 64 in all): 2 in Autumn Plains"
+  },
+  {
+   "id": "autumnplains.orb2",
+   "region": "autumnplains.castle",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Long glide",
+   "task": "glide from the castle's height",
+   "reliesOn": [
+    "ground: the high place to glide from"
+   ],
+   "evidence": "guessed (name and place)"
+  },
+  {
+   "id": "skelosbadlands.gems",
+   "region": "skelosbadlands",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "skelosbadlands: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "breezeharbor.gems",
+   "region": "breezeharbor",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "breezeharbor: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "zephyr.gems",
+   "region": "zephyr",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "zephyr: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "scorch.gems",
+   "region": "scorch",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "scorch: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "shadyoasis.gems",
+   "region": "shadyoasis",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "shadyoasis: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "fracturehills.gems",
+   "region": "fracturehills",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "fracturehills: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "metrospeedway.gems",
+   "region": "metrospeedway",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "metrospeedway: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "icyspeedway.gems",
+   "region": "icyspeedway",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "icyspeedway: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "crystalglacier.gems",
+   "region": "crystalglacier",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "crystalglacier: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all) (not split by the bridge: guessed)"
+  },
+  {
+   "id": "magmacone.gems",
+   "region": "magmacone",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "magmacone: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all) (not split by the elevator: guessed)"
+  },
+  {
+   "id": "skelosbadlands.orb1",
+   "region": "skelosbadlands",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Lizards in the lava",
+   "task": "keep the lava lizards from the villagers (Lumpy)",
+   "reliesOn": [
+    "objects: Lumpy, the villagers, the giant eggs",
+    "ground: the village"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Lumpy (Skelos Badlands line 2)"
+  },
+  {
+   "id": "skelosbadlands.orb2",
+   "region": "skelosbadlands",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Lizards in the lava II",
+   "task": "save the villagers again",
+   "reliesOn": [
+    "objects: Lumpy, the villagers, the giant eggs",
+    "ground: the village"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Lumpy (Skelos Badlands line 6)"
+  },
+  {
+   "id": "skelosbadlands.orb3",
+   "region": "skelosbadlands",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Dem bones",
+   "task": "get the bones back from the Lava Toads (Ooga)",
+   "reliesOn": [
+    "objects: Ooga, the Lava Toads"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Ooga (Skelos Badlands line 8)"
+  },
+  {
+   "id": "skelosbadlands.talisman",
+   "region": "skelosbadlands",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Skelos Badlands' talisman",
+   "task": "make it through the Badlands to Glug",
+   "reliesOn": [
+    "objects: Glug at the end"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Glug (Skelos Badlands line 12)"
+  },
+  {
+   "id": "crystalglacier.orb1",
+   "region": "crystalglacier",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Draclet cave",
+   "task": "defeat 15 enemies for superfly, flame every draclet (Shaman Tik)",
+   "reliesOn": [
+    "objects: Shaman Tik, the draclets, the superfly powerup",
+    "ground: the caves"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Shaman Tik (Crystal Glacier line 22)"
+  },
+  {
+   "id": "crystalglacier.orb2",
+   "region": "crystalglacier",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "George the snow leopard",
+   "task": "bring George back to Shaman Tok",
+   "reliesOn": [
+    "objects: Tok, George",
+    "path: George's way back"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Shaman Tok (Crystal Glacier line 25)"
+  },
+  {
+   "id": "crystalglacier.talisman",
+   "region": "crystalglacier.far",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Crystal Glacier's talisman",
+   "task": "free Chief Shaman Tuk (the Icebuilders' catapult and wall, the snowball)",
+   "reliesOn": [
+    "objects: the Icebuilders, the catapult, Tuk",
+    "ground: the chasm, the wall, the snowball run"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Tuk (Crystal Glacier line 26); the bridge before him guessed"
+  },
+  {
+   "id": "breezeharbor.orb1",
+   "region": "breezeharbor",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Gear grab",
+   "task": "collect 50 gears on the trolley tracks (Fisher)",
+   "reliesOn": [
+    "objects: Fisher, the trolley, the gears, the ringing switches",
+    "path: the tracks"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Fisher (Breeze Harbor line 5)"
+  },
+  {
+   "id": "breezeharbor.orb2",
+   "region": "breezeharbor",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Mine blast",
+   "task": "shoot down the spike mines (Gobble)",
+   "reliesOn": [
+    "objects: Gobble, the mines, the cannon"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Gobble (Breeze Harbor line 8)"
+  },
+  {
+   "id": "breezeharbor.talisman",
+   "region": "breezeharbor",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Breeze Harbor's talisman",
+   "task": "stoke the boilers so their steam lifts you to the ship",
+   "reliesOn": [
+    "objects: the boilers",
+    "ground: the steam's lifts to the ship"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Squawk (Breeze Harbor line 2)"
+  },
+  {
+   "id": "zephyr.orb1",
+   "region": "zephyr",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Cowlek corral I",
+   "task": "pen 5 cowleks (Bo Peep)",
+   "reliesOn": [
+    "objects: Bo Peep, the cowleks, the pen"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Bo Peep (Zephyr line 7)"
+  },
+  {
+   "id": "zephyr.orb2",
+   "region": "zephyr",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Cowlek corral II",
+   "task": "get all 7 cowleks",
+   "reliesOn": [
+    "objects: Bo Peep, the cowleks, the pen"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Bo Peep (Zephyr line 9)"
+  },
+  {
+   "id": "zephyr.orb3",
+   "region": "zephyr",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Sowing seeds I",
+   "task": "plant the Professor's seeds (the plants grow into ways up)",
+   "reliesOn": [
+    "objects: the Professor, the seeds",
+    "ground: the places the plants grow to"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): the Professor (Zephyr line 19)"
+  },
+  {
+   "id": "zephyr.orb4",
+   "region": "zephyr",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Sowing seeds II",
+   "task": "grow the plant to Juliet's window",
+   "reliesOn": [
+    "objects: Romeo, Juliet, the seed",
+    "ground: Juliet's window"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Juliet (Zephyr line 13)"
+  },
+  {
+   "id": "zephyr.talisman",
+   "region": "zephyr",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Zephyr's talisman",
+   "task": "get through the Breezebuilder defenses (the cannon, the bird)",
+   "reliesOn": [
+    "objects: the cannon, Corporal Glug"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Corporal Glug (Zephyr line 26)"
+  },
+  {
+   "id": "metrospeedway.orb1",
+   "region": "metrospeedway",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Grab the loot",
+   "task": "finish the course, then catch the cat burglars' loot (the Mayor)",
+   "reliesOn": [
+    "objects: the Mayor, Hunter, the burglars",
+    "path: the course (a flying level: kept)"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): the Mayor"
+  },
+  {
+   "id": "scorch.orb1",
+   "region": "scorch",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Capture the flags",
+   "task": "knock the Flagkeeper off his poles and bring the flags to Handel",
+   "reliesOn": [
+    "objects: Handel, Bombo the Flagkeeper, the flagpoles"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Handel (Scorch line 33)"
+  },
+  {
+   "id": "scorch.orb2",
+   "region": "scorch",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Hunter's monkeys",
+   "task": "charge the trees so Hunter catches the monkeys",
+   "reliesOn": [
+    "objects: Hunter, the monkeys",
+    "path: the trees Hunter follows"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter (Scorch line 25)"
+  },
+  {
+   "id": "scorch.talisman",
+   "region": "scorch",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Scorch's talisman",
+   "task": "open the doors (the tower's switch) so Greta finds Handel",
+   "reliesOn": [
+    "objects: Greta, Handel, the doors and switch"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Greta (Scorch line 38)"
+  },
+  {
+   "id": "shadyoasis.orb1",
+   "region": "shadyoasis",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Catch 3 thieves",
+   "task": "get the three brass lamps back from the thieves (Bruno)",
+   "reliesOn": [
+    "objects: Bruno, the thieves",
+    "path: the thieves' runs"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Bruno (Shady Oasis line 13)"
+  },
+  {
+   "id": "shadyoasis.orb2",
+   "region": "shadyoasis",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Free the hippos",
+   "needs": {
+    "item": "headbash"
+   },
+   "task": "headbash Grundy's brothers out of the rock (with the powerup to cross the lava)",
+   "reliesOn": [
+    "objects: Grundy, the rocks, the powerup",
+    "path: Grundy's way"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Grundy (Shady Oasis line 19)"
+  },
+  {
+   "id": "shadyoasis.talisman",
+   "region": "shadyoasis",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Shady Oasis' talisman",
+   "task": "get the berries so Shorty reaches the Great Berry Bush",
+   "reliesOn": [
+    "objects: Shorty, the berry bushes, the lava rocks",
+    "ground: the steps Shorty climbs"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Shorty (Shady Oasis line 8) (talisman guessed)"
+  },
+  {
+   "id": "magmacone.orb1",
+   "region": "magmacone",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Crystal popcorn",
+   "task": "grab the crystals before Hunter",
+   "reliesOn": [
+    "objects: Hunter, the popping crystals",
+    "ground: the cave"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter (Magma Cone line 5)"
+  },
+  {
+   "id": "magmacone.orb2",
+   "region": "magmacone",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Crystal popcorn II",
+   "task": "beat Hunter to 15",
+   "reliesOn": [
+    "objects: Hunter, the popping crystals",
+    "ground: the cave"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter (Magma Cone line 8)"
+  },
+  {
+   "id": "magmacone.orb3",
+   "region": "magmacone",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Party crashers",
+   "task": "get the fauns' hats back from the Lava Monsters (Chedda)",
+   "reliesOn": [
+    "objects: Chedda, the Lava Monsters"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Chedda (Magma Cone line 16)"
+  },
+  {
+   "id": "magmacone.talisman",
+   "region": "magmacone.volcano",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Magma Cone's talisman",
+   "task": "close the volcano's lid (down the elevator)",
+   "reliesOn": [
+    "objects: Bippo",
+    "ground: the volcano"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Bippo (Magma Cone line 18)"
+  },
+  {
+   "id": "fracturehills.orb1",
+   "region": "fracturehills",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Earthshaper bash",
+   "needs": {
+    "item": "headbash"
+   },
+   "task": "headbash the Earthshapers Hunter shoots",
+   "reliesOn": [
+    "objects: Hunter, the Earthshapers"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter (Fracture Hills line 5)"
+  },
+  {
+   "id": "fracturehills.orb2",
+   "region": "fracturehills",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Alchemist escort",
+   "task": "keep the Earthshapers off the Alchemist on his way to Hunter",
+   "reliesOn": [
+    "objects: the Alchemist, the Earthshapers, Hunter",
+    "path: the Alchemist's way"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter (Fracture Hills line 1)"
+  },
+  {
+   "id": "fracturehills.orb3",
+   "region": "fracturehills",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Free the faun",
+   "task": "break down the door Krista is shut behind",
+   "reliesOn": [
+    "objects: Krista, Spinner, the door"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Krista (Fracture Hills line 40)"
+  },
+  {
+   "id": "fracturehills.talisman",
+   "region": "fracturehills",
+   "gives": {
+    "talisman": 1
+   },
+   "kind": "talisman",
+   "name": "Fracture Hills' talisman",
+   "task": "free the Satyrs from the stone (their bagpipes break the temple rock)",
+   "reliesOn": [
+    "objects: the Satyrs, Sheila"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Sheila (Fracture Hills line 43)"
+  },
+  {
+   "id": "icyspeedway.orb1",
+   "region": "icyspeedway",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Parasail through rings",
+   "task": "finish the course, then paraglide behind Hunter's snowmobile",
+   "reliesOn": [
+    "objects: Hunter, the rings",
+    "path: the course (a flying level: kept)"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter"
+  },
+  {
+   "id": "gulpsoverlook.beaten",
+   "region": "gulpsoverlook",
+   "gives": {
+    "gulp_beaten": 1
+   },
+   "kind": "event",
+   "name": "Gulp beaten",
+   "task": "beat Gulp (Elora's pterodactyls drop help)",
+   "reliesOn": [
+    "objects: Gulp",
+    "ground: Gulp's arena"
+   ],
+   "evidence": "guessed (the game sends Spyro to Winter Tundra after)"
+  },
+  {
+   "id": "wintertundra.gems",
+   "region": "wintertundra",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "wintertundra: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "wintertundra.orb1",
+   "region": "wintertundra",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Top of the wall",
+   "needs": {
+    "item": "climb"
+   },
+   "task": "climb the wall",
+   "reliesOn": [
+    "ground: the climbable wall"
+   ],
+   "evidence": "guessed (name); exe byte table 0x80064834 (orbs a level; 64 in all): 3 in Winter Tundra"
+  },
+  {
+   "id": "wintertundra.orb2",
+   "region": "wintertundra",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Top of the waterfall",
+   "needs": {
+    "item": "climb"
+   },
+   "task": "climb to the waterfall's top",
+   "reliesOn": [
+    "ground: the waterfall wall"
+   ],
+   "evidence": "guessed"
+  },
+  {
+   "id": "wintertundra.orb3",
+   "region": "wintertundra",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Smash the rock",
+   "needs": {
+    "item": "headbash"
+   },
+   "task": "headbash the rock",
+   "reliesOn": [
+    "objects: the rock"
+   ],
+   "evidence": "guessed; Moneybags (Winter Tundra line 11)"
+  },
+  {
+   "id": "mysticmarsh.gems",
+   "region": "mysticmarsh",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "mysticmarsh: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "cloudtemples.gems",
+   "region": "cloudtemples",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "cloudtemples: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "canyonspeedway.gems",
+   "region": "canyonspeedway",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "canyonspeedway: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "roboticafarms.gems",
+   "region": "roboticafarms",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "roboticafarms: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "metropolis.gems",
+   "region": "metropolis",
+   "gives": {
+    "gem": 400
+   },
+   "kind": "gems",
+   "name": "metropolis: 400 gems",
+   "task": "gems loose, in vases and chests, from enemies",
+   "evidence": "exe byte table 0x800647F4 x100 (400 a level, 10,000 in all)"
+  },
+  {
+   "id": "mysticmarsh.orb1",
+   "region": "mysticmarsh",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Fix the fountain",
+   "task": "find out why the fountain stopped (wake Snoozle)",
+   "reliesOn": [
+    "objects: Snoozle, Hydrar, the fountain"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Snoozle (Mystic Marsh line 3)"
+  },
+  {
+   "id": "mysticmarsh.orb2",
+   "region": "mysticmarsh",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Retrieve the spark plugs",
+   "task": "catch the four thieves with Basil's spark plugs",
+   "reliesOn": [
+    "objects: Basil, the thieves",
+    "path: the thieves' runs"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Basil (Mystic Marsh line 6)"
+  },
+  {
+   "id": "mysticmarsh.orb3",
+   "region": "mysticmarsh",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Professor's pencil",
+   "task": "trade the egg along until a pencil comes back",
+   "reliesOn": [
+    "objects: the Professor and the traders"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): the Professor (Mystic Marsh line 14)"
+  },
+  {
+   "id": "cloudtemples.orb1",
+   "region": "cloudtemples",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Agent Zero's secret hideout",
+   "task": "follow Agent Zero, hiding behind the trees",
+   "reliesOn": [
+    "objects: Agent Zero, the trees",
+    "path: Agent Zero's run"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Agent Zero (Cloud Temples line 3)"
+  },
+  {
+   "id": "cloudtemples.orb2",
+   "region": "cloudtemples",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Ring the bells",
+   "task": "superfreeze the trolls and charge every bell (the last up a whirlwind)",
+   "reliesOn": [
+    "objects: Murgen, the bells, the trolls, the superfreeze powerup",
+    "ground: the bell towers, the whirlwind"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Murgen (Cloud Temples line 9)"
+  },
+  {
+   "id": "cloudtemples.orb3",
+   "region": "cloudtemples",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Break down doors",
+   "task": "free the city from the warlocks (Bartle at the end)",
+   "reliesOn": [
+    "objects: Bartle, the warlocks, the doors"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Bartle (Cloud Temples line 13)"
+  },
+  {
+   "id": "canyonspeedway.orb1",
+   "region": "canyonspeedway",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Shoot down Hunter's targets",
+   "task": "finish the course, then hit every target from Hunter's plane",
+   "reliesOn": [
+    "objects: Hunter, the targets",
+    "path: the course (a flying level: kept)"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Hunter"
+  },
+  {
+   "id": "roboticafarms.orb1",
+   "region": "roboticafarms",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Bug bash I",
+   "task": "flame the bugs (Farmer Applebee)",
+   "reliesOn": [
+    "objects: Applebee, the bugs"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Applebee (Robotica Farms line 5)"
+  },
+  {
+   "id": "roboticafarms.orb2",
+   "region": "roboticafarms",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Bug bash II",
+   "task": "flame the fast birds",
+   "reliesOn": [
+    "objects: Applebee, the birds"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Applebee (Robotica Farms line 8)"
+  },
+  {
+   "id": "roboticafarms.orb3",
+   "region": "roboticafarms",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Clear the tractor path",
+   "task": "supercharge the robots off the tractor's way (Farmer Barleycorn)",
+   "reliesOn": [
+    "objects: Barleycorn, the robots, the supercharge powerup",
+    "path: the tractor's way"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Barleycorn (Robotica Farms line 11)"
+  },
+  {
+   "id": "metropolis.orb1",
+   "region": "metropolis",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Ox bombing",
+   "task": "bomb the ox in the armory (Logistics Droid)",
+   "reliesOn": [
+    "objects: the Logistics Droid, the ox, the bombs"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Logistics Droid (Metropolis line 5)"
+  },
+  {
+   "id": "metropolis.orb2",
+   "region": "metropolis",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Ox bombing II",
+   "task": "bomb the ox again",
+   "reliesOn": [
+    "objects: the Logistics Droid, the ox, the bombs"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Logistics Droid (Metropolis line 7)"
+  },
+  {
+   "id": "metropolis.orb3",
+   "region": "metropolis",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Shoot down sheep saucers",
+   "task": "the combination powerup against the saucers (Inventor Droid)",
+   "reliesOn": [
+    "objects: the Inventor Droid, the saucers, the powerup"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Inventor Droid (Metropolis line 13)"
+  },
+  {
+   "id": "metropolis.orb4",
+   "region": "metropolis",
+   "gives": {
+    "orb": 1
+   },
+   "kind": "orb",
+   "name": "Shoot down sheep saucers II",
+   "needs": {
+    "item": "headbash"
+   },
+   "task": "the second wave",
+   "reliesOn": [
+    "objects: the Inventor Droid, the saucers",
+    "ground: the elevator the Maintenance Droid wants headbashed"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Inventor Droid (Metropolis line 15); headbash guessed (Maintenance Droid (Metropolis line 17))"
+  },
+  {
+   "id": "riptosarena.beaten",
+   "region": "riptosarena",
+   "gives": {
+    "ripto_beaten": 1
+   },
+   "kind": "event",
+   "name": "Ripto beaten",
+   "task": "beat Ripto (Hunter throws powered-up orbs)",
+   "reliesOn": [
+    "objects: Ripto",
+    "ground: Ripto's arena"
+   ],
+   "evidence": "guessed (the ending)"
+  },
+  {
+   "id": "dragonshores.superflame",
+   "region": "dragonshores.park",
+   "gives": {
+    "superflame": 1
+   },
+   "kind": "event",
+   "name": "Dragon Shores' reward for everything",
+   "needs": {
+    "all": [
+     {
+      "gemsFound": 10000
+     },
+     {
+      "count": {
+       "item": "orb",
+       "n": 64
+      }
+     }
+    ]
+   },
+   "task": "all 10,000 gems and 64 orbs",
+   "reliesOn": [
+    "objects: the reward in the park"
+   ],
+   "evidence": "Dragon Shores overlay 0x8007BE34: per-level gem counts summed >= 10,000 and orbs >= 64"
+  },
+  {
+   "id": "dragonshores.tokens",
+   "region": "dragonshores.park",
+   "gives": {
+    "tokens": 10
+   },
+   "kind": "event",
+   "name": "Dragon Shores' ten tokens",
+   "task": "the park's attractions (shooting gallery, coaster, boat ride, dunk tank)",
+   "reliesOn": [
+    "objects: the showmen and their rides"
+   ],
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Gatekeeper Gniles, Showmen Gnick/Gnelson/Gnorm/Gnigel"
+  }
+ ],
+ "costs": [
+  {
+   "id": "glimmer.moneybags.bridge",
+   "region": "glimmer",
+   "gems": 100,
+   "gives": {
+    "glimmer_bridge": 1
+   },
+   "who": "Moneybags",
+   "name": "Glimmer's bridge",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 3 = 100; Glimmer obj 9 (class 544); text (Glimmer line 3: the price)"
+  },
+  {
+   "id": "summerforest.moneybags.swim",
+   "region": "summerforest",
+   "gems": 500,
+   "gives": {
+    "swim": 1
+   },
+   "who": "Moneybags",
+   "name": "learn to swim underwater (dive)",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 4 = 500; Summer Forest obj 211; exe 0x8002A67C reads this entry's paid flag 0x80064682 for diving (emulator 2026-11-21: diving needs 0x80064682 = 1, spyro-random-swim)"
+  },
+  {
+   "id": "summerforest.moneybags.wall",
+   "region": "summerforest.castle",
+   "gems": 400,
+   "gives": {
+    "sf_wall_lowered": 1
+   },
+   "who": "Moneybags",
+   "name": "lower Summer Forest's wall (Aquaria Towers)",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 7 = 400; Summer Forest obj 163; emulator 2026-11-22: paid 400, 0x800670CC 1000 -> 600 (spyro2-homeworlds)"
+  },
+  {
+   "id": "aquariatowers.moneybags.sub",
+   "region": "aquariatowers",
+   "gems": 100,
+   "gives": {
+    "aquaria_sub": 1
+   },
+   "who": "Moneybags",
+   "name": "rent the shark-proof submarine",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 1 = 100; Aquaria Towers obj 201 (class 329)"
+  },
+  {
+   "id": "autumnplains.moneybags.climb",
+   "region": "autumnplains",
+   "gems": 500,
+   "gives": {
+    "climb": 1
+   },
+   "who": "Moneybags",
+   "name": "learn to climb",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 5 = 500; Autumn Plains obj 0 (its dialog first, own data byte 0 = 0x0A); exe 0x8002D32C reads this entry's paid flag 0x80064686 (climbing)"
+  },
+  {
+   "id": "autumnplains.moneybags.zephyr",
+   "region": "autumnplains",
+   "gems": 400,
+   "gives": {
+    "zephyr_portal": 1
+   },
+   "who": "Moneybags",
+   "name": "activate Zephyr's portal",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 10 = 400; Autumn Plains obj 3, 314 from Zephyr's door"
+  },
+  {
+   "id": "autumnplains.moneybags.icyspeedway",
+   "region": "autumnplains.castle",
+   "gems": 100,
+   "gives": {
+    "icy_portal": 1
+   },
+   "who": "Moneybags",
+   "name": "the speedway portal (Icy Speedway)",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 12 = 100; Autumn Plains obj 6, 262 from Icy Speedway's door"
+  },
+  {
+   "id": "autumnplains.moneybags.castle",
+   "region": "autumnplains.castle",
+   "gems": 400,
+   "gives": {
+    "little_castle": 1
+   },
+   "who": "Moneybags",
+   "name": "the bridge to the little castle",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 11 = 400; Autumn Plains obj 7 (guessed: Shady Oasis inside)"
+  },
+  {
+   "id": "crystalglacier.moneybags.bridge",
+   "region": "crystalglacier",
+   "gems": 200,
+   "gives": {
+    "cg_bridge": 1
+   },
+   "who": "Moneybags",
+   "name": "Crystal Glacier's bridge",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 0 = 200; Crystal Glacier obj 43 (class 174)"
+  },
+  {
+   "id": "magmacone.moneybags.elevator",
+   "region": "magmacone",
+   "gems": 200,
+   "gives": {
+    "magma_elevator": 1
+   },
+   "who": "Moneybags",
+   "name": "Magma Cone's elevator",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 2 = 200; Magma Cone obj 39 (class 254)"
+  },
+  {
+   "id": "wintertundra.moneybags.canyonspeedway",
+   "region": "wintertundra",
+   "gems": 200,
+   "gives": {
+    "canyon_portal": 1
+   },
+   "who": "Moneybags",
+   "name": "Canyon Speedway's portal",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 18 = 200; Winter Tundra obj 1, 165 from Canyon Speedway's door"
+  },
+  {
+   "id": "wintertundra.moneybags.headbash",
+   "region": "wintertundra",
+   "gems": 1000,
+   "gives": {
+    "headbash": 1
+   },
+   "who": "Moneybags",
+   "name": "learn the headbash",
+   "evidence": "Moneybags price table exe 0x80064670 (4 bytes an entry: price, paid flag), index = own data byte 1 & 0x7F of the Moneybags object; prices compared with 0x800670CC (gems in hand, Summer Forest overlay 0x80077190): index 6 = 1000; Winter Tundra obj 2; text (Winter Tundra line 7); exe 0x800366B8/0x80036F38 read this entry's paid flag 0x8006468A (headbash)"
+  }
+ ],
+ "cutscenes": [
+  {
+   "id": "film.intro",
+   "name": "The opening (Elora, Hunter and the Professor summon Spyro)",
+   "level": null,
+   "trigger": "New Game",
+   "opens": [],
+   "changes": "ends in Glimmer",
+   "reliesOn": [
+    "its own film level (own ground and camera)"
+   ],
+   "ifMoved": "nothing: a film is a level of its own",
+   "handling": "keep",
+   "evidence": "film WAD entries 73-93 (the \"levels\" 29-39; Spyro2SpyroColours.FilmEntries); Dragon Shores theatre titles (overlay 27, 0x2D4-0x398): nine films"
+  },
+  {
+   "id": "film.crush.intro",
+   "name": "Crush meets Spyro (boss intro)",
+   "level": "crushsdungeon",
+   "trigger": "entering crushsdungeon",
+   "opens": [],
+   "changes": "then the fight",
+   "reliesOn": [
+    "its own film level"
+   ],
+   "ifMoved": "nothing",
+   "handling": "keep",
+   "evidence": "film WAD entries 73-93 (the \"levels\" 29-39; Spyro2SpyroColours.FilmEntries); Dragon Shores theatre titles (overlay 27, 0x2D4-0x398): nine films (which film is which: guessed)"
+  },
+  {
+   "id": "film.crush.beaten",
+   "name": "Crush beaten",
+   "level": "crushsdungeon",
+   "trigger": "crush beaten",
+   "opens": [
+    "crushsdungeon>autumnplains"
+   ],
+   "changes": "then autumnplains",
+   "reliesOn": [
+    "its own film level",
+    "autumnplains's load place (exe 0x80064B3C)"
+   ],
+   "ifMoved": "a random autumnplains must keep a load place on its floor (Spyro2Homeworlds rewrites them)",
+   "handling": "keep",
+   "evidence": "film WAD entries 73-93 (the \"levels\" 29-39; Spyro2SpyroColours.FilmEntries); Dragon Shores theatre titles (overlay 27, 0x2D4-0x398): nine films (guessed which)"
+  },
+  {
+   "id": "film.gulp.intro",
+   "name": "Gulp meets Spyro (boss intro)",
+   "level": "gulpsoverlook",
+   "trigger": "entering gulpsoverlook",
+   "opens": [],
+   "changes": "then the fight",
+   "reliesOn": [
+    "its own film level"
+   ],
+   "ifMoved": "nothing",
+   "handling": "keep",
+   "evidence": "film WAD entries 73-93 (the \"levels\" 29-39; Spyro2SpyroColours.FilmEntries); Dragon Shores theatre titles (overlay 27, 0x2D4-0x398): nine films (which film is which: guessed)"
+  },
+  {
+   "id": "film.gulp.beaten",
+   "name": "Gulp beaten",
+   "level": "gulpsoverlook",
+   "trigger": "gulp beaten",
+   "opens": [
+    "gulpsoverlook>wintertundra"
+   ],
+   "changes": "then wintertundra",
+   "reliesOn": [
+    "its own film level",
+    "wintertundra's load place (exe 0x80064B3C)"
+   ],
+   "ifMoved": "a random wintertundra must keep a load place on its floor (Spyro2Homeworlds rewrites them)",
+   "handling": "keep",
+   "evidence": "film WAD entries 73-93 (the \"levels\" 29-39; Spyro2SpyroColours.FilmEntries); Dragon Shores theatre titles (overlay 27, 0x2D4-0x398): nine films (guessed which)"
+  },
+  {
+   "id": "film.ripto.intro",
+   "name": "Ripto meets Spyro (boss intro)",
+   "level": "riptosarena",
+   "trigger": "entering riptosarena",
+   "opens": [],
+   "changes": "then the fight",
+   "reliesOn": [
+    "its own film level"
+   ],
+   "ifMoved": "nothing",
+   "handling": "keep",
+   "evidence": "film WAD entries 73-93 (the \"levels\" 29-39; Spyro2SpyroColours.FilmEntries); Dragon Shores theatre titles (overlay 27, 0x2D4-0x398): nine films (which film is which: guessed)"
+  },
+  {
+   "id": "film.ripto.beaten",
+   "name": "Ripto beaten",
+   "level": "riptosarena",
+   "trigger": "ripto beaten",
+   "opens": [
+    "riptosarena>dragonshores"
+   ],
+   "changes": "the ending, then Dragon Shores",
+   "reliesOn": [
+    "its own film level",
+    "dragonshores's load place (exe 0x80064B3C)"
+   ],
+   "ifMoved": "a random dragonshores must keep a load place on its floor (Spyro2Homeworlds rewrites them)",
+   "handling": "keep",
+   "evidence": "film WAD entries 73-93 (the \"levels\" 29-39; Spyro2SpyroColours.FilmEntries); Dragon Shores theatre titles (overlay 27, 0x2D4-0x398): nine films (guessed which)"
+  },
+  {
+   "id": "film.wintertundra",
+   "name": "Ripto steals the power crystal (Winter Tundra's arrival)",
+   "level": "wintertundra",
+   "trigger": "first arrival in Winter Tundra",
+   "opens": [],
+   "changes": "Elora: the superportal needs orbs",
+   "reliesOn": [
+    "its own film level"
+   ],
+   "ifMoved": "nothing",
+   "handling": "keep",
+   "evidence": "guessed; talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it) (Elora (Winter Tundra line 0))"
+  },
+  {
+   "id": "sf.wall",
+   "name": "Moneybags lowers Summer Forest's wall",
+   "level": "summerforest",
+   "trigger": "paying 400 at obj 163",
+   "opens": [
+    "summerforest.castle>summerforest.aquaria"
+   ],
+   "changes": "the wall piece sinks, the camera watches it",
+   "reliesOn": [
+    "the wall (a moving piece of the old ground)",
+    "a camera place looking at it",
+    "Moneybags beside it"
+   ],
+   "ifMoved": "emulator 2026-11-22 on a random Summer Forest: the gems were taken and the scene played with no wall (spyro2-homeworlds); the ground the wall opened is not there",
+   "handling": "keep-ground",
+   "evidence": "emulator (spyro2-homeworlds); talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "sf.talisman-door",
+   "name": "The talisman door opens (six talismans)",
+   "level": "summerforest",
+   "trigger": "Elora with 6 talismans",
+   "opens": [
+    "summerforest>crushsdungeon"
+   ],
+   "changes": "the door's leaves open; Elora: jump down the hole",
+   "reliesOn": [
+    "the door object and its leaves",
+    "the pit under the boss trigger (class 1045, 60 units deep)",
+    "Elora (BossKeeperRadius 520)",
+    "its camera place"
+   ],
+   "ifMoved": "random Summer Forest: Elora goes with the door (Spyro2Homeworlds.Anchors), the door opening was not played in the harness (setting the talisman bytes + reload + talking was not enough)",
+   "handling": "keep-and-move",
+   "evidence": "emulator 2026-11-22 (spyro2-homeworlds): Elora says the door opens only with all six"
+  },
+  {
+   "id": "sf.oceanspeedway",
+   "name": "Elora's high-powered portal wakes (3 orbs)",
+   "level": "summerforest",
+   "trigger": "Elora with 3 orbs",
+   "opens": [
+    "summerforest>oceanspeedway"
+   ],
+   "changes": "the portal lights (state 1 -> 0)",
+   "reliesOn": [
+    "the portal object (1034) and Elora by it"
+   ],
+   "ifMoved": "moved together with the doorway: works",
+   "handling": "keep-and-move",
+   "evidence": "Summer Forest overlay 0x80078238"
+  },
+  {
+   "id": "sf.swim",
+   "name": "Swimming lesson",
+   "level": "summerforest",
+   "trigger": "paying 500 at obj 211",
+   "opens": [
+    "swim"
+   ],
+   "changes": "Moneybags explains diving; no ground changes",
+   "reliesOn": [
+    "Moneybags"
+   ],
+   "ifMoved": "nothing: the lesson is a flag (0x80064682)",
+   "handling": "keep",
+   "evidence": "exe 0x8002A67C"
+  },
+  {
+   "id": "glimmer.bridge",
+   "name": "Moneybags raises Glimmer's bridge",
+   "level": "glimmer",
+   "trigger": "paying 100",
+   "opens": [
+    "glimmer>glimmer.far"
+   ],
+   "changes": "the bridge piece moves into place",
+   "reliesOn": [
+    "the bridge (a moving piece of the ground)",
+    "Moneybags",
+    "a camera place"
+   ],
+   "ifMoved": "a new Glimmer ground without the gap: the scene shows nothing; with the gap and no bridge piece: stuck",
+   "handling": "keep-ground",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "aquaria.sub",
+   "name": "Moneybags' submarine",
+   "level": "aquariatowers",
+   "trigger": "paying 100",
+   "opens": [
+    "aquariatowers>aquariatowers.far"
+   ],
+   "changes": "the submarine is let through the shark tunnel",
+   "reliesOn": [
+    "the submarine object",
+    "the shark tunnel (ground)"
+   ],
+   "ifMoved": "a new ground has no tunnel: the sub has nowhere to go; the sharks may stand anywhere",
+   "handling": "keep-ground",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "crystal.bridge",
+   "name": "Moneybags' bridge in Crystal Glacier",
+   "level": "crystalglacier",
+   "trigger": "paying 200",
+   "opens": [
+    "crystalglacier>crystalglacier.far"
+   ],
+   "changes": "the bridge appears",
+   "reliesOn": [
+    "the bridge piece",
+    "Moneybags"
+   ],
+   "ifMoved": "as Glimmer's bridge",
+   "handling": "keep-ground",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "magma.elevator",
+   "name": "Moneybags' elevator to the volcano",
+   "level": "magmacone",
+   "trigger": "paying 200",
+   "opens": [
+    "magmacone>magmacone.volcano"
+   ],
+   "changes": "the elevator works",
+   "reliesOn": [
+    "the elevator (moving ground piece)",
+    "the shaft"
+   ],
+   "ifMoved": "a new ground has no shaft: the elevator goes nowhere",
+   "handling": "keep-ground",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "ap.climb",
+   "name": "Climbing lesson",
+   "level": "autumnplains",
+   "trigger": "paying 500 at obj 0",
+   "opens": [
+    "climb"
+   ],
+   "changes": "Moneybags explains climbing (a flag 0x80064686)",
+   "reliesOn": [
+    "Moneybags",
+    "the climbable wall to his left (he points at it)"
+   ],
+   "ifMoved": "the lesson works anywhere; the wall it points at may be gone",
+   "handling": "keep",
+   "evidence": "exe 0x8002D32C"
+  },
+  {
+   "id": "ap.zephyr",
+   "name": "Moneybags wakes Zephyr's portal",
+   "level": "autumnplains",
+   "trigger": "paying 400 at obj 3",
+   "opens": [
+    "autumnplains>zephyr"
+   ],
+   "changes": "the portal lights (state 1 -> 0)",
+   "reliesOn": [
+    "the portal object and Moneybags by it"
+   ],
+   "ifMoved": "moved together with the doorway: works",
+   "handling": "keep-and-move",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "ap.whirlwind",
+   "name": "The secret whirlwind appears (6 orbs)",
+   "level": "autumnplains",
+   "trigger": "Elora with 6 orbs",
+   "opens": [
+    "autumnplains>metrospeedway"
+   ],
+   "changes": "a whirlwind rises",
+   "reliesOn": [
+    "the whirlwind object",
+    "the high place it lifts Spyro to (ground)"
+   ],
+   "ifMoved": "a new ground has no high place: the whirlwind throws Spyro up to nothing",
+   "handling": "keep-ground",
+   "evidence": "Autumn Plains overlay 0x80077A18"
+  },
+  {
+   "id": "ap.door",
+   "name": "The Professor's stuck door opens (8 orbs)",
+   "level": "autumnplains",
+   "trigger": "the Professor with 8 orbs",
+   "opens": [
+    "autumnplains>autumnplains.door"
+   ],
+   "changes": "the door piece opens",
+   "reliesOn": [
+    "the door (ground/moving piece)",
+    "the Professor"
+   ],
+   "ifMoved": "a new ground has no door: the gate is gone (free); if kept, the scene needs its door",
+   "handling": "keep-ground",
+   "evidence": "Autumn Plains overlay 0x800781CC"
+  },
+  {
+   "id": "ap.speedway",
+   "name": "Moneybags' speedway portal",
+   "level": "autumnplains",
+   "trigger": "paying 100 at obj 6",
+   "opens": [
+    "autumnplains.castle>icyspeedway"
+   ],
+   "changes": "the portal lights",
+   "reliesOn": [
+    "the portal object and Moneybags"
+   ],
+   "ifMoved": "moved together: works",
+   "handling": "keep-and-move",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "ap.littlecastle",
+   "name": "Moneybags' bridge to the little castle",
+   "level": "autumnplains",
+   "trigger": "paying 400 at obj 7",
+   "opens": [
+    "autumnplains.castle>autumnplains.littlecastle"
+   ],
+   "changes": "the bridge appears",
+   "reliesOn": [
+    "the bridge piece"
+   ],
+   "ifMoved": "as the other bridges",
+   "handling": "keep-ground",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "ap.gulp-door",
+   "name": "Gulp's door breaks open (14 talismans)",
+   "level": "autumnplains",
+   "trigger": "Elora with 14 talismans",
+   "opens": [
+    "autumnplains>gulpsoverlook"
+   ],
+   "changes": "the guidebook breaks the lock; Elora: jump down the hole",
+   "reliesOn": [
+    "the door and its pit (class 1045)",
+    "Elora"
+   ],
+   "ifMoved": "as the talisman door",
+   "handling": "keep-and-move",
+   "evidence": "Autumn Plains overlay 0x800778B8"
+  },
+  {
+   "id": "wt.headbash",
+   "name": "Headbash lesson",
+   "level": "wintertundra",
+   "trigger": "paying 1000 at obj 2",
+   "opens": [
+    "headbash"
+   ],
+   "changes": "a flag (0x8006468A)",
+   "reliesOn": [
+    "Moneybags"
+   ],
+   "ifMoved": "works anywhere",
+   "handling": "keep",
+   "evidence": "exe 0x800366B8"
+  },
+  {
+   "id": "wt.canyon",
+   "name": "Moneybags' Canyon Speedway portal",
+   "level": "wintertundra",
+   "trigger": "paying 200 at obj 1",
+   "opens": [
+    "wintertundra>canyonspeedway"
+   ],
+   "changes": "the portal lights",
+   "reliesOn": [
+    "the portal and Moneybags"
+   ],
+   "ifMoved": "moved together: works",
+   "handling": "keep-and-move",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "wt.cloud",
+   "name": "The Professor's portal to Cloud Temples (15 orbs)",
+   "level": "wintertundra",
+   "trigger": "the Professor with 15 orbs",
+   "opens": [
+    "wintertundra>cloudtemples"
+   ],
+   "changes": "the portal lights",
+   "reliesOn": [
+    "the portal and the Professor"
+   ],
+   "ifMoved": "moved together: works",
+   "handling": "keep-and-move",
+   "evidence": "Winter Tundra overlay 0x80076E68"
+  },
+  {
+   "id": "wt.metropolis",
+   "name": "The Professor's touchy portal to Metropolis (25 orbs)",
+   "level": "wintertundra",
+   "trigger": "the Professor with 25 orbs",
+   "opens": [
+    "wintertundra>metropolis"
+   ],
+   "changes": "the portal lights",
+   "reliesOn": [
+    "the portal and the Professor"
+   ],
+   "ifMoved": "moved together: works",
+   "handling": "keep-and-move",
+   "evidence": "Winter Tundra overlay 0x80076EA8"
+  },
+  {
+   "id": "wt.ripto-door",
+   "name": "Ripto's door opens (40 orbs)",
+   "level": "wintertundra",
+   "trigger": "Elora with 40 orbs",
+   "opens": [
+    "wintertundra>riptosarena"
+   ],
+   "changes": "the door opens",
+   "reliesOn": [
+    "the door and boss trigger (class 1045)",
+    "Elora"
+   ],
+   "ifMoved": "as the talisman door",
+   "handling": "keep-and-move",
+   "evidence": "Winter Tundra overlay 0x80076954"
+  },
+  {
+   "id": "level.talisman",
+   "name": "A level's end: the talisman given (14 levels; an orb in Winter Tundra's)",
+   "level": null,
+   "trigger": "reaching the leader at the end",
+   "opens": [
+    "talisman"
+   ],
+   "changes": "the leader talks, the talisman spins to Spyro ('Talisman' / 'Orb Awarded' texts, exe 0x8001012C)",
+   "reliesOn": [
+    "the leader",
+    "what the task needed before him (switches, people)"
+   ],
+   "ifMoved": "a new ground keeps the leader standing (moved onto the floor): the scene plays; the task before may not",
+   "handling": "keep-and-move",
+   "evidence": "exe texts 0x800100CC-0x8001012C; talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "level.orb",
+   "name": "An orb awarded (every task)",
+   "level": null,
+   "trigger": "a task done",
+   "opens": [
+    "orb"
+   ],
+   "changes": "the giver talks, the orb flies to Spyro ('Orb Awarded')",
+   "reliesOn": [
+    "the giver",
+    "the task's objects"
+   ],
+   "ifMoved": "the scene plays wherever the giver stands",
+   "handling": "keep-and-move",
+   "evidence": "exe 0x800100CC"
+  },
+  {
+   "id": "level.entry",
+   "name": "Entering a level ('Entering \u2026') and Exit Level's walk out ('Returning To \u2026')",
+   "level": null,
+   "trigger": "a doorway / Exit Level",
+   "opens": [],
+   "changes": "the walk in and the walk out of the homeworld doorway",
+   "reliesOn": [
+    "the doorway record (outline), the return place (exe 0x80064A54)"
+   ],
+   "ifMoved": "Spyro2Homeworlds moves the return places with the doorways (emulator-proven both ways)",
+   "handling": "keep-and-move",
+   "evidence": "exe 0x8001016C/0x8001017C; spyro2-homeworlds"
+  },
+  {
+   "id": "starpad",
+   "name": "Star pad ride to another homeworld",
+   "level": null,
+   "trigger": "stepping on a lit pad after a boss",
+   "opens": [],
+   "changes": "Spyro flies to the other homeworld",
+   "reliesOn": [
+    "the pad + its doorway object",
+    "the other homeworld's pad (same number)"
+   ],
+   "ifMoved": "pads are anchored on random homeworlds; their ride not played in the harness",
+   "handling": "keep-and-move",
+   "evidence": "Spyro2Homeworlds (0x8006B084 flags)"
+  },
+  {
+   "id": "zoe.checkpoint",
+   "name": "Zoe saves a checkpoint",
+   "level": null,
+   "trigger": "touching Zoe",
+   "opens": [],
+   "changes": "the checkpoint zap",
+   "reliesOn": [
+    "Zoe"
+   ],
+   "ifMoved": "plays anywhere",
+   "handling": "keep",
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it)"
+  },
+  {
+   "id": "attract.demos",
+   "name": "The title screen's attract demos (six levels hold recorded play)",
+   "level": null,
+   "trigger": "waiting on the title screen",
+   "opens": [],
+   "changes": "a recorded run plays in a level",
+   "reliesOn": [
+    "the ground the run was recorded on (Spyro2LogicFile trailer)"
+   ],
+   "ifMoved": "on a new ground the recorded run walks into the new ground",
+   "handling": "skip-open-same",
+   "evidence": "Spyro2LogicFile (demo input in six levels' sub-file 3 trailer); emulator: Colossus attract demo (spyro2-write)"
+  },
+  {
+   "id": "dragonshores.gate",
+   "name": "Gatekeeper Gniles opens the park (55 orbs, 8,000 gems)",
+   "level": "dragonshores",
+   "trigger": "talking with enough",
+   "opens": [
+    "dragonshores>dragonshores.park"
+   ],
+   "changes": "the gate opens",
+   "reliesOn": [
+    "the gate",
+    "Gniles"
+   ],
+   "ifMoved": "Dragon Shores is kept as it is",
+   "handling": "keep",
+   "evidence": "Dragon Shores overlay 0x80079CC8"
+  }
+ ],
+ "goal": "ending",
+ "goals": [
+  {
+   "id": "ending",
+   "name": "Ripto beaten (the ending)",
+   "needs": {
+    "event": "ripto_beaten"
+   }
+  },
+  {
+   "id": "crush",
+   "name": "Crush beaten",
+   "needs": {
+    "event": "crush_beaten"
+   }
+  },
+  {
+   "id": "gulp",
+   "name": "Gulp beaten",
+   "needs": {
+    "event": "gulp_beaten"
+   }
+  },
+  {
+   "id": "dragonshores",
+   "name": "Dragon Shores park opened (55 orbs, 8,000 gems)",
+   "needs": {
+    "reach": "dragonshores.park"
+   }
+  },
+  {
+   "id": "hundred",
+   "name": "100% (64 orbs, 14 talismans, 10,000 gems)",
+   "needs": {
+    "all": [
+     {
+      "count": {
+       "item": "orb",
+       "n": 64
+      }
+     },
+     {
+      "count": {
+       "item": "talisman",
+       "n": 14
+      }
+     },
+     {
+      "gemsFound": 10000
+     }
+    ]
+   }
+  }
+ ],
+ "notes": [
+  "Abilities: glide, charge, flame and hover from the start; swimming underwater (500), climbing (500) and the headbash (1,000) are bought from Moneybags (the executable reads their paid flags).",
+  "Orbs and talismans are given by people when a task is done; what each task relies on is listed ('ground:' a piece of the level's ground, 'path:' a route through it, 'objects:' people and things that stand anywhere).",
+  "Homeworld halves (which doorway lies behind which gate) are partly guessed from where the doorways, Moneybags and the Professor stand; the gate numbers are measured."
+ ]
+}

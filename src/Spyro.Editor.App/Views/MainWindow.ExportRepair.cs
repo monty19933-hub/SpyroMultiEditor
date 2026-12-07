@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Generation;
+using Spyro.Editor.Core.Persistence;
 using Spyro.Editor.Core.Universal;
 
 namespace Spyro.Editor.App.Views;
@@ -24,6 +25,9 @@ public sealed partial class MainWindow
     private const string FixItOffer = "Press Fix It For Me (beside this message): the editor puts right what it can and makes the game, and tells you about anything it had to leave out.";
     /// <summary>The most Create BIN runs one press of Fix It For Me makes.</summary>
     private const int MaxFixItRuns = 40;
+    /// <summary>The longest Fix It For Me keeps trying (each try is a whole Create BIN: six minutes in a Random Game of seventeen
+    /// levels); past it, it says what it found so far instead of running on for hours.</summary>
+    private static readonly TimeSpan FixItBudget = TimeSpan.FromMinutes(40);
 
     private Button? _fixItButton;
     private CreateStop? _pendingStop;
@@ -115,7 +119,7 @@ public sealed partial class MainWindow
             string result = await FixItAsync(stop, did);
             // Made or not, the button has had its turn: what is left to do is in the words.
             ForgetRepair();
-            _statusText.Text = result;
+            _statusText.Text = result + ProjectLogicWarning();
             Spyro.Editor.Core.Diagnostics.EditorDiagnostics.RecordAction("Fix It For Me", result);
             // Something of the user's is not in the game: that is said in a window of its own, not only in the line
             // at the bottom (it opens by itself and is not waited for).
@@ -146,6 +150,8 @@ public sealed partial class MainWindow
     private async Task<string> FixItAsync(CreateStop stop, List<string> did)
     {
         int runs = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        bool MayRun() => ++runs <= MaxFixItRuns && clock.Elapsed < FixItBudget;
         HashSet<string> repaired = new(StringComparer.Ordinal);
         string Finished(CreateOutcome made) => made.Status + (did.Count == 0 ? "" : " Fix It For Me got it made: " + Numbered(did));
         string GaveUp(string why) => "Fix It For Me could not get the game made. " + why + DidSoFar(did);
@@ -158,18 +164,24 @@ public sealed partial class MainWindow
                 var (done, message) = await ApplyRepairAsync(repair, stop);
                 if (!done) { ForgetRepair(); return message + DidSoFar(did); }
                 if (message.Length > 0) did.Add(message);
-                if (++runs > MaxFixItRuns) return GaveUp("It kept finding something else.");
+                if (!MayRun()) return GaveUp(TriedLong(clock));
                 next = await CreateBinQuietlyAsync($"Fix It For Me: making the game (run {runs})…");
             }
             else
             {
                 // No repair known (or the repair did not get past it): the same Create BIN once more, in case the stop was
-                // a passing one; then the game without the part of the project that stops it.
-                if (++runs > MaxFixItRuns) return GaveUp("It kept finding something else.");
-                next = await CreateBinQuietlyAsync($"Fix It For Me: trying Create BIN again (run {runs})…");
+                // a passing one (not when it names a part of the project: that one stops every time); then the game without
+                // the part of the project that stops it.
+                bool again = !NamesAPart(stop);
+                if (again)
+                {
+                    if (!MayRun()) return GaveUp(TriedLong(clock));
+                    next = await CreateBinQuietlyAsync($"Fix It For Me: trying Create BIN again (run {runs})…");
+                }
+                else next = new(false, stop, stop.Message);
                 if (!next.Created && next.Stop is { } same && same.Message == stop.Message)
                 {
-                    var search = await LeaveOutWhatStopsAsync(stop, did, () => ++runs <= MaxFixItRuns, () => runs);
+                    var search = await LeaveOutWhatStopsAsync(stop, did, MayRun, () => runs);
                     if (search.GaveUp is { } why) return GaveUp(why);
                     next = search.Outcome!;
                 }
@@ -193,6 +205,14 @@ public sealed partial class MainWindow
         }
     }
 
+    private static string TriedLong(System.Diagnostics.Stopwatch clock) => clock.Elapsed >= FixItBudget
+        ? $"It tried for {clock.Elapsed.TotalMinutes:0} minutes (each try makes the whole game) and stopped there."
+        : "It kept finding something else.";
+
+    /// <summary>Whether the stop names a part of the project (a level by its name).</summary>
+    private bool NamesAPart(CreateStop stop) => ProjectParts().Any(p => Names(p, stop.Message));
+    private static bool Names(ExportPart part, string message) => part.Names.Any(n => n.Length > 2 && ContainsWord(message, n));
+
     /// <summary>Runs Create BIN without its questions (they are answered as last time) and reports how it ended.</summary>
     private async Task<CreateOutcome> CreateBinQuietlyAsync(string progress)
     {
@@ -215,11 +235,14 @@ public sealed partial class MainWindow
             case ExportRepair.PlaceWorldEntrance place: return await PlaceWorldEntranceForMeAsync(place.HomeworldKey);
             case ExportRepair.FitHomeworldObjects fit: return await FitHomeworldObjectsForMeAsync(fit.Room);
             case ExportRepair.PlaceWorldBalloonist: return await PlaceWorldBalloonistForMeAsync();
+            case ExportRepair.PlaceBalloon balloon: return await PlaceBalloonForMeAsync(balloon.LevelKey);
+            case ExportRepair.RemakeRandomPlace remake: return await RemakeRandomPlaceForMeAsync(remake.LevelId);
             case ExportRepair.RemoveWorldWayBack:
             {
                 string note = (await RemoveWorldWayBackAsync()).Trim();
                 return (true, note);
             }
+            case ExportRepair.LeaveOutAdded added: return LeaveOutAddedForMe(added, stop);
             case ExportRepair.LeaveOutSkippedChanges skipped:
                 LeaveOut(Spyro.Editor.Core.Persistence.ExportParts.SkippedChanges, stop.Message);
                 return (true, $"Left out {Count(skipped.Details.Count, "saved change", "saved changes")} the game cannot take ({ShortList(skipped.Details)}); " +
@@ -227,6 +250,36 @@ public sealed partial class MainWindow
             default: return (false, "The editor has no fix for this.");
         }
     }
+
+    /// <summary>Leaves the kinds of the added objects that find no room in their level's texture memory out of the game
+    /// (they stay in the project: More › Left Out of the Game… puts them back).</summary>
+    private (bool Done, string Message) LeaveOutAddedForMe(ExportRepair.LeaveOutAdded added, CreateStop stop)
+    {
+        List<string> kinds;
+        try { kinds = UniversalPlacementReader.KindsOf(Path.Combine(_workspace.RootPath, added.LevelKey + "-native-edits.json"), added.PlacementIds); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException) { kinds = []; }
+        string level = _retailCatalog.FindByKey(added.LevelKey)?.DisplayName ?? added.LevelKey;
+        if (kinds.Count == 0) return (false, $"Fix It For Me could not find the {added.Name} in {level}'s saved changes. Take it out of {level} with Delete, then Create BIN.");
+        List<string> labels = [];
+        foreach (string kind in kinds)
+        {
+            string part = Spyro.Editor.Core.Persistence.ExportParts.Added(added.LevelKey, kind);
+            labels.Add(PartLabel(part));
+            LeaveOut(part, stop.Message);
+        }
+        bool many = added.PlacementIds.Count > 1;
+        string it = many ? "them" : "it";
+        return (true, $"Left out {string.Join("; ", labels)} because {level} has no room in its texture memory for {it}; the rest of your changes there are in the game. " +
+                      $"{(many ? "They are" : "It is")} still in your project (More › Left Out of the Game… puts {it} back; another level may have room for {it}).");
+    }
+
+    /// <summary>How one of Fix It For Me's tries without some parts ended against the stop it is getting past: the game made;
+    /// past the stop (another stop, or nothing left of yours to make: "No saved edits were found" is not the stop); or the
+    /// same stop. (Before 2026-12-06 a try that made nothing and stopped on nothing counted as the same stop, so a project
+    /// with one edited level was told that even with nothing of its own in it Create BIN stopped, and to check the disc.)</summary>
+    internal static ExportLeaveOutSearch.Outcome LeaveOutTry(bool created, string? stopMessage, string firstStop) =>
+        created ? ExportLeaveOutSearch.Outcome.Made
+        : stopMessage == firstStop ? ExportLeaveOutSearch.Outcome.Same : ExportLeaveOutSearch.Outcome.Past;
 
     private static string ShortList(IReadOnlyList<string> details)
     {
@@ -251,11 +304,11 @@ public sealed partial class MainWindow
         if (parts.Count == 0)
             return (null, "Nothing of yours is in the game any more and Create BIN still stops: " + stop.Message +
                           " That is not something in your project: check your original disc image (Open Game…) and the space on your disk.");
-        static bool Names(ExportPart part, string message) => part.Names.Any(n => n.Length > 2 && ContainsWord(message, n));
-        // Parts the refusal names come first, the one with the least work in it before the others (when it names two
-        // that cannot be in one game, the smaller one goes); then the rest in the project's order.
-        var ordered = parts.Where(p => Names(p, stop.Message)).OrderBy(p => p.Work).Concat(parts.Where(p => !Names(p, stop.Message))).ToList();
-        foreach (var part in ordered)
+        // Parts the refusal names come first, one at a time, the one with the least work in it before the others (when it
+        // names two that cannot be in one game, the smaller one goes).
+        var named = parts.Where(p => Names(p, stop.Message)).OrderBy(p => p.Work).ToList();
+        var ordered = named.Concat(parts.Where(p => !Names(p, stop.Message))).ToList();
+        foreach (var part in named)
         {
             if (!mayRun()) return (null, "It tried many times and Create BIN still stops: " + stop.Message);
             LeaveOut(part.Id, stop.Message);
@@ -275,33 +328,36 @@ public sealed partial class MainWindow
             if (outcome.Stop == null) { PutBack(part.Id); return (outcome, null); }
             PutBack(part.Id); // it made no difference
         }
-        // No single part: without everything, then each part back in turn.
-        foreach (var part in ordered) LeaveOut(part.Id, stop.Message);
-        if (!mayRun()) { foreach (var part in ordered) PutBack(part.Id); return (null, "It tried many times and Create BIN still stops: " + stop.Message); }
-        var bare = await CreateBinQuietlyAsync($"Fix It For Me: trying the game with nothing of yours in it (run {run()})…");
-        if (!bare.Created && bare.Stop != null)
+        // Then in halves (ExportLeaveOutSearch): every part out once, then the half that still gets past the stop, and so on.
+        CreateOutcome? last = null;
+        async Task<ExportLeaveOutSearch.Outcome> Without(IReadOnlyList<ExportPart> outNow)
         {
             foreach (var part in ordered) PutBack(part.Id);
-            return (null, "Even with nothing of yours in the game, Create BIN stops: " + bare.Stop.Message +
+            foreach (var part in outNow) LeaveOut(part.Id, stop.Message);
+            last = await CreateBinQuietlyAsync(outNow.Count == ordered.Count
+                ? $"Fix It For Me: trying the game with nothing of yours in it (run {run()})…"
+                : $"Fix It For Me: trying the game without {(outNow.Count == 1 ? outNow[0].Label : Count(outNow.Count, "part") + " of yours")} (run {run()})…");
+            return LeaveOutTry(last.Created, last.Stop?.Message, stop.Message);
+        }
+        var found = await ExportLeaveOutSearch.FindAsync(ordered, Without, mayRun);
+        if (found is not { } got)
+        {
+            foreach (var part in ordered) PutBack(part.Id);
+            return (null, "Even with nothing of yours in the game, Create BIN stops: " + (last?.Stop?.Message ?? stop.Message) +
                           " That is not something in your project: check your original disc image (Open Game…) and the space on your disk. Nothing was left out.");
         }
-        // The stop is gone (with nothing of yours left there may be no game to make at all): each part back in turn,
-        // keeping out only those that stop the game.
-        CreateOutcome? last = bare.Created ? bare : null;
-        List<ExportPart> kept = [];
-        foreach (var part in Enumerable.Reverse(ordered))
-        {
-            if (!mayRun()) { kept.Add(part); continue; }
-            PutBack(part.Id);
-            var outcome = await CreateBinQuietlyAsync($"Fix It For Me: putting {part.Label} back (run {run()})…");
-            if (outcome.Created) last = outcome;
-            else { LeaveOut(part.Id, outcome.Stop?.Message ?? stop.Message); kept.Add(part); }
-        }
-        if (last == null)
+        if (got.Last == ExportLeaveOutSearch.Outcome.Same || last == null)
         {
             foreach (var part in ordered) PutBack(part.Id);
-            return (null, "Every part of your project stops Create BIN, one way or another: " + stop.Message + " Nothing was left out.");
+            return (null, "It tried many times and Create BIN still stops: " + stop.Message);
         }
+        if (got.Out.Count == 1 && got.Last == ExportLeaveOutSearch.Outcome.Made)
+        {
+            var (made, what) = await LeaveOutNoMoreThanNeededAsync(got.Out[0], stop, last, mayRun, run);
+            did.Add($"Left out {what} because Create BIN stopped on it (“{Shortened(stop.Message)}”); it is still in your project (More › Left Out of the Game… puts it back).");
+            return (made, null);
+        }
+        var kept = got.Out;
         did.Add($"Left out {string.Join("; ", kept.Select(p => p.Label))} because Create BIN stopped with {(kept.Count == 1 ? "it" : "them")} in the game (“{Shortened(stop.Message)}”); " +
                 $"{(kept.Count == 1 ? "it is" : "they are")} still in your project (More › Left Out of the Game… puts {(kept.Count == 1 ? "it" : "them")} back).");
         return (last, null);

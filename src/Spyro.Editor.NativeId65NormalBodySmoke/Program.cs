@@ -4,6 +4,7 @@ if (args.Length > 1)
     throw new ArgumentException("Usage: NativeId65NormalBodySmoke [original.bin]");
 
 int checks = 0;
+if (args.Length == 1) RetailCode.Read(args[0]);
 NativeBodyCases.Run(Check, Reject);
 NativeBodySourceWindows.Run(Check, Reject);
 if (args.Length == 1)

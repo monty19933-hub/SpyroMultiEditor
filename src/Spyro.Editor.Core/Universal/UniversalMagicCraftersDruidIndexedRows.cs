@@ -23,15 +23,15 @@ public static class UniversalMagicCraftersDruidIndexedRows
         var owned = UniversalDispatchAnalysis.Closure(overlay, sw.Function, [trace.Stop], new HashSet<uint> { sw.TreeStart }).Instructions;
         // Every native +24 consumer materializes g_Mobys + index*0x58. Full-source
         // authentication includes other handlers, callbacks, tables and incoming entries.
-        Packet(0x80086BB8, [0x8E230024,0,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0,0x00621821,0xA0690048,0x8C630000]);
-        Packet(0x80086E18, [0x8E230024,0,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0,0x00621821,0x2402000A,0xA0620048]);
-        Packet(0x80086E94, [0x8E220024,0x24050004,0x00021840,0x00621821,0x00031880,0x00621823,0x3C028007,0x8C425828,0x000318C0,0x0C00DFE4,0x00439021,0x10400028]);
-        Packet(0x80087278, [0x8E230024,0x3C048007,0x8C845828,0x00031040,0x00431021,0x00021080,0x00431023,0x000210C0,0x8E230028,0x00822821,0x00031040,0x00431021]);
-        Packet(0x80087D60, [0x8E230024,0x3C048007,0x8C845794,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0,0x10800011,0x00628021]);
-        Packet(0x80087F40, [0x8E230024,0x24050004,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0,0x00628021,0x02002021,0x8E030000]);
-        Packet(0x800880BC, [0x8E230024,0,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0,0x00628021,0x8E030000,0x2402000A]);
+        Packet(0x80086BB8, overlay.Expect(0x80086BB8, new(48, 0x4EE9AD6CC5ED4B83UL)));
+        Packet(0x80086E18, overlay.Expect(0x80086E18, new(48, 0x196ABDEC29DA3C7BUL)));
+        Packet(0x80086E94, overlay.Expect(0x80086E94, new(48, 0x836D38437710A314UL)));
+        Packet(0x80087278, overlay.Expect(0x80087278, new(48, 0xA6D326BC5A9C92F9UL)));
+        Packet(0x80087D60, overlay.Expect(0x80087D60, new(48, 0xB55390529605EB46UL)));
+        Packet(0x80087F40, overlay.Expect(0x80087F40, new(48, 0x5BED313B38F97EDAUL)));
+        Packet(0x800880BC, overlay.Expect(0x800880BC, new(48, 0x2A032BC2F70908A0UL)));
         // The same handler's second index is not inferred inactive from -1.
-        Packet(0x80087298, [0x8E230028,0x00822821,0x00031040,0x00431021,0x00021080,0x00431023,0x000210C0,0x90A3003D,0,0x10690005,0x00822021,0x9082003D]);
+        Packet(0x80087298, overlay.Expect(0x80087298, new(48, 0x9D5C1F6D47EBE768UL)));
         if (owned.Any(pc => UniversalMips.IsStore(overlay.Word(pc)) && UniversalMips.Rs(overlay.Word(pc)) == 17 && UniversalMips.SImm(overlay.Word(pc)) is 0x24 or 0x28))
             throw new InvalidDataException("Magic Crafters druid index has an additional self producer.");
         void Packet(uint start, uint[] words)

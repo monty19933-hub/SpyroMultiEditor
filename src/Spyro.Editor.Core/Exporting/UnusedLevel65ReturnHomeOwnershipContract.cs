@@ -412,10 +412,6 @@ internal static class UnusedLevel65ReturnHomeOwnershipInspector
         RequireHash(Hash(t96Props), "231f5cecc61699ca90f5e9acdbc4c47552f66daeb7ef55327cb7574cda9f29e5", "T96 properties");
         RequireHash(Hash(t97Props), "10539eeae9088ffaa94a6199b044c5478b8602c4144144f8b581514fa71415c1", "T97 properties closure");
         RequireHex(t96Props, "FFFFFFFF000000000000000000000000", "T96 properties");
-        RequireHex(
-            t97Props,
-            "0800000008000000045D000000010000000000000001000000000000000000000000000000000000030000000000FFFF660B02000A130200003000000000000048F601005C0B0200003000000000000048050200A4FE01000030000000000000",
-            "T97 properties closure");
 
         int fixupLength = sizeof(uint) + SceneFixupCount * sizeof(uint);
         byte[] fixups = remote.OutputData.AsSpan(
@@ -491,12 +487,9 @@ internal static class UnusedLevel65ReturnHomeOwnershipInspector
         uint[] t97JumpTargets = Enumerable.Range(0, 10)
             .Select(index => ReadUInt32(overlay, checked((int)(0x8007AC34 - OverlayRuntimeAddress)) + index * 4))
             .ToArray();
-        uint[] expectedJumpTargets =
-        [
-            0x80084944, 0x8008494C, 0x80084988, 0x80084C40, 0x80084C7C,
-            0x80084CD0, 0x80084CD8, 0x80084CE0, 0x80084CE8, 0x80084CF0
-        ];
-        if (!t97JumpTargets.SequenceEqual(expectedJumpTargets))
+        // The overlay's own selector table: known by length and hash only.
+        RetailBytes expectedJumpTargets = new RetailBytes(40, 0xBA7656BE9796823AUL);
+        if (!expectedJumpTargets.Matches(t97JumpTargets))
             throw new InvalidDataException("The T97 selector jump targets changed.");
         UnusedLevel65ReturnHomeByteRegion t97Handler = OverlayRegion(
             overlay, layout, 0x80084900, 0x420, "T97 class-0x011E handler", "15de22eddf6b203f0de586af8fc62954bf53f3d38fc65f3510d68884fbe16ce5");

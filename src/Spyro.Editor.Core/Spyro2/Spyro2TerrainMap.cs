@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Spyro.Editor.Core.Primitives;
+using Spyro.Editor.Core.Universal;
 
 namespace Spyro.Editor.Core.Spyro2;
 
@@ -120,9 +121,10 @@ public sealed class Spyro2TerrainMap
     /// <summary>The scene of a level with its edits written (objects and ground), as the game will have it: the view to
     /// show after reopening or after an edit. Its faces keep the release's ids (<see cref="SurfaceId"/>), so this map
     /// still applies. Edits the writer refuses throw <see cref="InvalidDataException"/> with the reason.</summary>
-    public static async Task<Spyro2SceneResult> EditedSceneAsync(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits? edits, string pictureFolder, CancellationToken token = default)
+    public static async Task<Spyro2SceneResult> EditedSceneAsync(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits? edits, string pictureFolder, CancellationToken token = default,
+        UniversalSourceLibrary? spyro1 = null)
     {
-        var data = edits is null || edits.IsEmpty ? Spyro2LevelData.Read(disc, level) : Spyro2Export.Preview(disc, level, edits).Level;
+        var data = edits is null || edits.IsEmpty ? Spyro2LevelData.Read(disc, level) : Spyro2Export.Preview(disc, level, edits, spyro1).Level;
         return await Spyro2Scene.BuildAsync(data, pictureFolder, token);
     }
 

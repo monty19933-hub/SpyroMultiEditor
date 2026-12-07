@@ -89,31 +89,35 @@ public static class NativeTerrainHqQueuedRenderContract
     public const int CloseQuadGridPointCount = 25;
     public const int CloseTriangleGridPointCount = 15;
 
-    private static readonly uint[] NormalQuadOriginWordData =
-    [
-        0x1F800000, 0x1F800010, 0x1F800030, 0x1F800040
-    ];
+    // The game's own subdivision tables (quad origins in the scratchpad and triangle descriptors), computed here from the
+    // grids they describe rather than carried: a quad cell's origin is its top-left grid point (16 bytes a point); a
+    // triangle descriptor is (2 x its place in the row + row stride x row) | first, second, third point << 8, 16, 24,
+    // rows of the triangular grid alternating up and down triangles.
+    private static readonly uint[] NormalQuadOriginWordData = QuadOrigins(3);
+    private static readonly uint[] CloseQuadOriginWordData = QuadOrigins(5);
+    private static readonly uint[] NormalTriangleDescriptorWordData = TriangleDescriptors(3, 8);
+    private static readonly uint[] CloseTriangleDescriptorWordData = TriangleDescriptors(5, 16);
 
-    private static readonly uint[] CloseQuadOriginWordData =
-    [
-        0x1F800000, 0x1F800010, 0x1F800020, 0x1F800030,
-        0x1F800050, 0x1F800060, 0x1F800070, 0x1F800080,
-        0x1F8000A0, 0x1F8000B0, 0x1F8000C0, 0x1F8000D0,
-        0x1F8000F0, 0x1F800100, 0x1F800110, 0x1F800120
-    ];
+    private static uint[] QuadOrigins(int columns) =>
+        Enumerable.Range(0, (columns - 1) * (columns - 1))
+            .Select(cell => ScratchBaseAddress + (uint)(ScratchVertexStride * (cell / (columns - 1) * columns + cell % (columns - 1))))
+            .ToArray();
 
-    private static readonly uint[] NormalTriangleDescriptorWordData =
-    [
-        0x00010300, 0x04030102, 0x01020404, 0x03040508
-    ];
-
-    private static readonly uint[] CloseTriangleDescriptorWordData =
-    [
-        0x00010500, 0x06050102, 0x01020604, 0x07060206,
-        0x02030708, 0x0807030A, 0x0304080C, 0x05060910,
-        0x0A090612, 0x06070A14, 0x0B0A0716, 0x07080B18,
-        0x090A0C20, 0x0D0C0A22, 0x0A0B0D24, 0x0C0D0E30
-    ];
+    private static uint[] TriangleDescriptors(int columns, int rowStride)
+    {
+        List<uint> words = [];
+        for (int row = 0, start = 0; row < columns - 1; start += columns - row, row++)
+        {
+            int count = columns - row, next = start + count, place = 0;
+            for (int k = 0; k < count - 1; k++)
+            {
+                words.Add(Descriptor(rowStride * row + 2 * place++, next + k, start + k + 1, start + k));
+                if (k < count - 2) words.Add(Descriptor(rowStride * row + 2 * place++, start + k + 1, next + k, next + k + 1));
+            }
+        }
+        return [.. words];
+        static uint Descriptor(int slot, int a, int b, int c) => (uint)(slot | a << 8 | b << 16 | c << 24);
+    }
 
     private static readonly IReadOnlyList<NativeTerrainHqTileTopology> NormalQuadTopologyData =
         Array.AsReadOnly(BuildQuadTopology(

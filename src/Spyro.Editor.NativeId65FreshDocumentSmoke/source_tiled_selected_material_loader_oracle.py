@@ -17,9 +17,9 @@ HELPERS = {
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_tiled_selected_material_oracle.py":
         "7b58886dccebb1c03fe6b7d37dc23cb609d56db223f9f572e821a93a4508a715",
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_tiled_material_loader_oracle.py":
-        "f560da613c5bf63fb06338b5ed5d34746279eb7dd17b501732438a7903bb1945",
+        "a71a86905814d6870be14d443df8208d759bd86258aad5b53e44f5622b17f363",
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_variable_native_loader_oracle.py":
-        "75f6762822c79520176bb3127e9b426822fb7b007b2ba6da931e4822cb43f283",
+        "16d738191a1871d22cc9b79127192e85890d67922751dfb5f42a6e68f3d9aa63",
 }
 
 

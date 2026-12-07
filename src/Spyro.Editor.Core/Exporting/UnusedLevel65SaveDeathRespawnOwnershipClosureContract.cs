@@ -427,14 +427,9 @@ internal static class UnusedLevel65SaveDeathRespawnOwnershipClosure
         uint[] pointers = Enumerable.Range(0, StatePointerCount)
             .Select(index => BinaryPrimitives.ReadUInt32LittleEndian(pointerBytes.AsSpan(index * 4, 4)))
             .ToArray();
-        uint[] expectedPointers =
-        [
-            0x8007B0E8, 0x8007B314, 0x8007B558, 0x8007B64C,
-            0x8007B7AC, 0x8007B928, 0x8007B928, 0x8007BA80,
-            0x8007BAFC, 0x8007BBD4, 0x8007BCB4, 0x8007BDA0,
-            0x8007C0E0, 0x8007C1BC, 0x8007CC48, 0x8007C304
-        ];
-        if (!pointers.SequenceEqual(expectedPointers))
+        // The overlay's own state table: known by length and hash only.
+        RetailBytes expectedPointers = new RetailBytes(64, 0xE13A7F97FD5EDC30UL);
+        if (!expectedPointers.Matches(pointers))
             throw new InvalidDataException("The exact memory-card state target table changed.");
 
         RequireWord(executable, 0x1BA0, MemoryCardHeaderRuntimeBase, "whole-overlay loader destination");
@@ -450,7 +445,6 @@ internal static class UnusedLevel65SaveDeathRespawnOwnershipClosure
             DispatcherByteLength,
             "bounded main-menu state dispatcher",
             OverlayRuntimeAddress(DispatcherRelativeOffset),
-            expectedHex: "0880033C888D638C000000001000622CDF064010801003000880013C2108220054AA228C000000000800400000000000",
             expectedSha256: "21adc7ed8b750d5e61a24d098b5e0e10ffcae4fbed1e6d0917fc12541ff5c421");
         UnusedLevel65SaveDeathRespawnRegion handler = OverlayRegion(
             overlay,
@@ -467,7 +461,6 @@ internal static class UnusedLevel65SaveDeathRespawnOwnershipClosure
             SelectedSlotCallWindowByteLength,
             "selected-slot buffer and deserialize call window",
             OverlayRuntimeAddress(SelectedSlotCallWindowRelativeOffset),
-            expectedHex: "92004010000000000880023C8C8D428C0880013CBC8B33AC0780013CE85820AC80100200211022024C00448CFFFF02240780013C0C5822AC6565010C00000000",
             expectedSha256: "ac1d42cb6d9de6a930823ba5fdf1017cb81aa769001e04351cb68eaefdc1a07d");
 
         long[] residentCallers = FindDirectJalOffsets(
@@ -555,15 +548,12 @@ internal static class UnusedLevel65SaveDeathRespawnOwnershipClosure
             expectedSha256: "b8674b556d8f4154886306731ee50c9812f2cac1d9a224756c110be693d19056");
         UnusedLevel65SaveDeathRespawnRegion deserializeLives = ExeRegion(
             executable, layout, 0x49E90, 0x24, "deserialize lives byte and clamp to four",
-            expectedHex: "0B0002920780013C2C5822AC040042280400401021880002040002240780013C2C5822AC",
             expectedSha256: "096384065349a0ba4a9bf7ed181b87a41e86664fbb41606b32fb950bf2e8ea05");
         UnusedLevel65SaveDeathRespawnRegion serializeLives = ExeRegion(
             executable, layout, 0x4A108, 0x14, "serialize runtime lives into save byte 0x0B",
-            expectedHex: "0780023C2C58428C14000624565A000C0B0002A2",
             expectedSha256: "4f2da0c0f44e8e0803d5b24f0453b72f586c0a49115d68c4c4996abadb204735");
         UnusedLevel65SaveDeathRespawnRegion newGameLives = ExeRegion(
             executable, layout, 0x2EF0, 0x0C, "new-game initialize four lives",
-            expectedHex: "040002240780013C2C5822AC",
             expectedSha256: "00eefa408983e286a787d801292126d65cca60e1abc82a09234bd19e81d4c0e9");
 
         RequireProgressionField(progression, "current-level-id", 1, 0x000, 0x8007596C, true);
@@ -686,7 +676,6 @@ internal static class UnusedLevel65SaveDeathRespawnOwnershipClosure
             expectedSha256: "37dee82fe6e38eaa24e03ab0cf8fdf3226b10e33857a475fd16376f7748f30ad");
         UnusedLevel65SaveDeathRespawnRegion deathPlane = ExeRegion(
             executable, layout, 0x3ACD8, 0x28, "common Z death-plane branch window",
-            expectedHex: "17B2000C000000008E290108000000000880023C608A428C0000000000044228F7FF401406000224",
             expectedSha256: "03faf5a908bea39386de4d8ae5786e2588864c6def27ac903e55dfcc083c9474");
         UnusedLevel65SaveDeathRespawnRegion stateDispatch = ExeRegion(
             executable, layout, 0x24084, 0x7C, "main game-state dispatch",

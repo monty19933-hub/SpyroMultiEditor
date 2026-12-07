@@ -9,7 +9,10 @@ public readonly record struct Spyro1Corner(int Vertex, byte R, byte G, byte B, b
 /// <summary>A face of a Spyro the Dragon model as its game stores it: 3 corners (a triangle) or 4 (a quad, in the
 /// order the GPU draws it as a strip: 0 1 2, then 1 2 3), whether both sides are drawn, and for a textured face its
 /// texture page word (GPU tpage: x/64 in bits 0-3, y/256 in bit 4, depth in bits 7-8) and palette word (GPU clut).</summary>
-public sealed record Spyro1Face(Spyro1Corner[] Corners, bool TwoSided, bool Textured, int Page, int Clut);
+public sealed record Spyro1Face(Spyro1Corner[] Corners, bool TwoSided, bool Textured, int Page, int Clut)
+{
+    public bool SemiTransparent { get; init; }
+}
 
 /// <summary>One animation of a Spyro the Dragon model: its frames (every vertex in model units: world units, x forward,
 /// y, z down), the frame a sound plays on (the model's sound slot, -1 none), its speed (64 = a frame each tick, 32 =
@@ -57,15 +60,17 @@ public static class Spyro1Models
     private static uint U32(ReadOnlySpan<byte> b, int at) => at >= 0 && at + 4 <= b.Length ? BinaryPrimitives.ReadUInt32LittleEndian(b[at..]) : throw new InvalidDataException("The Spyro the Dragon model is shorter than its own pointers say.");
     private static int U16(ReadOnlySpan<byte> b, int at) => at >= 0 && at + 2 <= b.Length ? BinaryPrimitives.ReadUInt16LittleEndian(b[at..]) : throw new InvalidDataException("The Spyro the Dragon model is shorter than its own pointers say.");
 
-    public static Spyro1Model Read(ReadOnlySpan<byte> package)
+    public static Spyro1Model Read(ReadOnlySpan<byte> package) => Read(package, keepBaseFaces: false);
+
+    internal static Spyro1Model Read(ReadOnlySpan<byte> package, bool keepBaseFaces)
     {
         if (package.Length < 0x18) throw new InvalidDataException("The Spyro the Dragon model is too short.");
         int first = unchecked((int)U32(package, 0));
         byte[] bytes = package.ToArray();
-        return first > 0 ? Animated(bytes) : Still(bytes);
+        return first > 0 ? Animated(bytes, keepBaseFaces) : Still(bytes);
     }
 
-    private static Spyro1Model Animated(byte[] p)
+    private static Spyro1Model Animated(byte[] p, bool keepBaseFaces)
     {
         int count = (int)U32(p, 0);
         if (count is < 1 or > 64) throw new InvalidDataException("The Spyro the Dragon model has an unknown animation count.");
@@ -76,7 +81,7 @@ public static class Spyro1Models
         {
             // An animation the reader can't take (a part of its own with other vertices, faces that change per frame)
             // is left out; the first one must read.
-            try { animations.Add(Animation(p, md, (int)U32(p, 0x38 + 4 * a))); }
+            try { animations.Add(Animation(p, md, (int)U32(p, 0x38 + 4 * a), keepBaseFaces)); }
             catch (InvalidDataException e) when (a > 0) { animations.Add(new([], [], 0, []) { Problem = e.Message }); }
         }
         (int, int, int)? capsule = null;
@@ -93,7 +98,7 @@ public static class Spyro1Models
         return new(animations, sounds, capsule, false);
     }
 
-    private static Spyro1Animation Animation(byte[] p, int md, int h)
+    private static Spyro1Animation Animation(byte[] p, int md, int h, bool keepBaseFaces)
     {
         {
             int frames = U16(p, h), colours = U16(p, h + 2), scale = p[h + 5], deltaShift = p[h + 6] + 1, vertices = p[h + 8];
@@ -105,7 +110,7 @@ public static class Spyro1Models
             for (int f = 0; f < frames; f++)
             {
                 uint w0 = U32(p, h + 0x24 + 8 * f), w1 = U32(p, h + 0x28 + 8 * f);
-                if ((w1 & 0xFFFF) != 0) throw new InvalidDataException("its model changes its faces from frame to frame (a shield, a hat), which the editor does not convert yet.");
+                if (!keepBaseFaces && (w1 & 0xFFFF) != 0) throw new InvalidDataException("its model changes its faces from frame to frame (a shield, a hat), which the editor does not convert yet.");
                 list.Add(Frame(p, md + (int)(w0 & 0x1FFFFF), vertices, (int)(w1 >> 24), deltaShift, scale));
                 int slot = (int)(w0 >> 24);
                 frameSounds.Add(slot == 0xFF ? -1 : slot);

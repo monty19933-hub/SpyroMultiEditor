@@ -4,7 +4,12 @@ namespace Spyro.Editor.Core.Universal;
 // constant a2 producer through JAL + its delay slot; mutable radius is not a mask.
 internal static partial class UniversalNativePlayerDamageCalls
 {
-    internal sealed record Site(uint Start, uint Call, uint Argument, uint Mask, IReadOnlyList<uint> Words);
+    internal sealed record Site(uint Start, uint Call, uint Argument, uint Mask, IReadOnlyList<uint>? Words, Spyro.Editor.Core.Exporting.RetailBytes? Code = null)
+    {
+        /// <summary>The packet's words: listed when short, else the level's own words read from <paramref name="source"/>
+        /// and checked against their hash.</summary>
+        internal IReadOnlyList<uint> WordsIn(UniversalOverlay source) => Code is { } code ? source.Expect(Start, code) : Words!;
+    }
     internal sealed record Owner(string Sha256, uint Update, uint Init, uint Copy, IReadOnlyList<Site> Sites);
     internal static readonly IReadOnlyDictionary<string, Owner> CertifiedSources = new Dictionary<string, Owner>(StringComparer.OrdinalIgnoreCase)
     {
@@ -82,10 +87,10 @@ internal static partial class UniversalNativePlayerDamageCalls
             new(0x8007CD64, 0x8007CD64, 0x8007CD68, 0x00000001, [0x0C0138BA, 0x24060001]),
         ]),
         ["gnorccove"] = new("1d6f62cc80f515c73efc50b9c8435a36cb51b5e2bcea8823005ce05ed856fad9", 0x8007B528, 0x80085664, 0x80088668, [
-            new(0x80080F74, 0x80080F9C, 0x80080F74, 0x00000016, [0x24060016, 0x8E230000, 0x3C048007, 0x8C845828, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x000210C0, 0x00822021, 0x0C0138BA, 0x2484000C]),
+            new(0x80080F74, 0x80080F9C, 0x80080F74, 0x00000016, null, new Spyro.Editor.Core.Exporting.RetailBytes(48, 0x4F5016C5CF23F0FEUL)),
             new(0x80080FE8, 0x80080FEC, 0x80080FF0, 0x00000016, [0x24050200, 0x0C0138BA, 0x24060016]),
-            new(0x80081538, 0x80081550, 0x80081540, 0x000C0086, [0x3C06000C, 0x86C20000, 0x34C60086, 0x24420003, 0x000228C0, 0x00A22821, 0x0C0138BA, 0x00052900]),
-            new(0x80081E6C, 0x80081E84, 0x80081E74, 0x000C0086, [0x3C06000C, 0x86C20000, 0x34C60086, 0x24420003, 0x000228C0, 0x00A22821, 0x0C0138BA, 0x00052900]),
+            new(0x80081538, 0x80081550, 0x80081540, 0x000C0086, null, new Spyro.Editor.Core.Exporting.RetailBytes(32, 0xCEE341D783701516UL)),
+            new(0x80081E6C, 0x80081E84, 0x80081E74, 0x000C0086, null, new Spyro.Editor.Core.Exporting.RetailBytes(32, 0xCEE341D783701516UL)),
             new(0x80082248, 0x8008224C, 0x80082250, 0x00000010, [0x24050200, 0x0C0138BA, 0x24060010]),
             new(0x8008409C, 0x800840A4, 0x8008409C, 0x00000086, [0x24060086, 0x24A50001, 0x0C0138BA, 0x00052A00]),
         ]),

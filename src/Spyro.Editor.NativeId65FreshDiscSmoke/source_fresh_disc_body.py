@@ -71,12 +71,11 @@ def build_bodies(path):
         assert sha(town) == "7ddbf6d9a6ee6c0f64c8564a89e374ca0ca234ef608ec812aae68e8176de1dc0"
         assert sha(overlay) == "9bc923cc8d27703537b81b01f51fde351e58aabee87d38a8afc630f1031878a5"
         pin_source = (ROOT / "Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs").read_text()
-        pins = re.findall(r'new\("([^"]+)", (0x[0-9A-F]+), "([0-9a-f]+)", "([0-9a-f]{64})"\)', pin_source)
+        pins = re.findall(r'new\("([^"]+)", (0x[0-9A-F]+), (\d+), "([0-9a-f]{64})"\)', pin_source)
         assert len(pins) == 16
-        for name, address, encoded, digest in pins:
-            raw = bytes.fromhex(encoded)
+        for name, address, length, digest in pins:
             offset = int(address, 16) - 0x8000F800
-            assert sha(raw) == digest and exe[offset:offset + len(raw)] == raw, name
+            assert sha(exe[offset:offset + int(length)]) == digest, name
 
         atlas = town[0x800:0x80800]
         tiledefs = town[0x1D0010:0x1D0088]

@@ -10,18 +10,18 @@ internal static class UniversalNativeJumpModelOwnership
 {
     internal const uint ClassRead = 0x8007EE0C;
     internal const uint ModelTail = 0x800843FC;
-    private static readonly uint[] Producer = [0x86620036, 0x3C098007, 0x25296378,
-        0x080210FF, 0xA2600049];
-    private static readonly uint[] Consumer = [0xA2630048, 0xA2600040, 0x00021080,
-        0x00491021, 0x8C420000, 0];
+    // The level's own words, known by length and hash only.
+    private static readonly Spyro.Editor.Core.Exporting.RetailBytes Producer = new(20, 0x6B3CA10FF7C3AECCUL);
+    private static readonly Spyro.Editor.Core.Exporting.RetailBytes Consumer = new(24, 0x1340940AF9B88D2AUL);
 
     internal static bool MarkOwned(UniversalAsmPart part, UniversalOverlay owner)
     {
         if (!owner.Contains(ClassRead - 4) || !owner.Contains(ModelTail + 20) ||
             UniversalMips.IsBranch(owner.Word(ClassRead - 4))) return false;
-        bool Source(uint pc, uint[] words) => words.Select((word, n) =>
-            owner.Contains(pc + (uint)n * 4) && owner.Word(pc + (uint)n * 4) == word).All(v => v);
+        bool Source(uint pc, Spyro.Editor.Core.Exporting.RetailBytes code) =>
+            owner.Contains(pc) && owner.Contains(pc + (uint)code.Length - 4) && code.MatchesAt(owner.Bytes, checked((int)(pc - UniversalOverlay.Base)));
         if (!Source(ClassRead, Producer) || !Source(ModelTail, Consumer)) return false;
+        uint[] producer = owner.Expect(ClassRead, Producer), consumer = owner.Expect(ModelTail, Consumer);
         // lh has two independent literal-base instructions before its first use. The
         // direct jump executes its unchanged store delay slot; the tail only shifts
         // v0 once, indexes the exact model table, then replaces v0 with its model root.
@@ -53,7 +53,7 @@ internal static class UniversalNativeJumpModelOwnership
             }
             return true;
         }
-        if (!Packet(ClassRead, Producer) || !Packet(ModelTail, Consumer) ||
+        if (!Packet(ClassRead, producer) || !Packet(ModelTail, consumer) ||
             !part.Items.Any(i => i.Orig == ModelTail)) return false;
         for (int n = 0; n < part.Items.Count; n++)
             if ((part.Items[n].Orig ?? part.Items[n].SourcePc) == ClassRead)

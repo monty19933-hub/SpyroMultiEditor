@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Spyro.Editor.Core.Editing;
+using Spyro.Editor.Core.Diagnostics;
 using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Levels;
@@ -26,9 +27,38 @@ public sealed partial class MainWindow
     /// <param name="Scenery">The level type's own scenery too: its trees or cactuses, torches and lamps, flowers and grass.</param>
     /// <param name="TealGems">A rare few teal gems (50 each) take part of the treasure (<see cref="LevelScatter.HighGemsFor"/>).</param>
     /// <param name="RainbowGems">A rare few rainbow gems (100 each) take part of the treasure.</param>
+    /// <param name="BothGames">Objects from both games: Spyro 2's kinds that can come into Spyro the Dragon (its gems, pots,
+    /// vases, chests, sheep, frogs, ladybirds, rats, bone warrior, torches and lamp posts: <see cref="Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1"/>)
+    /// take part of the level's own (needs the Spyro 2 disc).</param>
+    /// <param name="Orbs">Spyro 2's orbs to hide in the level, collectibles counted toward 100% (needs the Spyro 2 disc).</param>
+    /// <param name="YotdEggs">Year of the Dragon's eggs to hide, counted as the game's eggs (needs the Year of the Dragon disc).</param>
+    /// <param name="LockedChest">A locked chest with its key: true or false asks for one or none (Create › Random Game…
+    /// keeps a place's own); null leaves it to the chests' choice, as before.</param>
+    /// <param name="Yotd">Year of the Dragon's kinds too ("all three games", with <paramref name="BothGames"/>): its gems,
+    /// gem baskets, vases and bottles, bunnies, frogs and lizards, rhynoc and scorpion, torches (<see cref="Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1"/>;
+    /// needs the Year of the Dragon disc).</param>
     internal sealed record RandomObjectsChoice(string LevelKey, string EnemyLevelKey, int EnemyClass, int Enemies, int Treasure, int Eggs,
         bool Chests = true, bool Animals = true, bool Thieves = true, bool Dragons = true, bool Exit = true, long? Seed = null,
-        LevelDifficulty Difficulty = LevelDifficulty.Medium, bool Scenery = true, bool TealGems = false, bool RainbowGems = false);
+        LevelDifficulty Difficulty = LevelDifficulty.Medium, bool Scenery = true, bool TealGems = false, bool RainbowGems = false,
+        bool BothGames = false, int Orbs = 0, int YotdEggs = 0, bool Yotd = false, bool? LockedChest = null)
+    {
+        public int? DragonCount { get; init; }
+        public RandomGemSource GemSource { get; init; }
+    }
+
+    /// <summary>What "both games" draws on, in one line for the Random objects card.</summary>
+    internal const string BothGamesObjectsNote =
+        "Both games: Spyro 2's gems, pots, vases, chests, sheep, frogs, ladybirds, rats, its bone warrior and its torches and lamp posts join Spyro the Dragon's " +
+        "(each behaves as the nearest Spyro the Dragon object; needs your Spyro 2 disc). Orbs and Year of the Dragon eggs are collectibles that count toward 100%.";
+
+    /// <summary>What "all three games" adds (after <see cref="BothGamesObjectsNote"/>).</summary>
+    internal const string AllGamesObjectsNote =
+        "All three games: Year of the Dragon's gems, gem baskets, vases and bottles, bunnies, frogs, lizards, its rhynoc and scorpion and its torches join them too " +
+        "(needs your Year of the Dragon disc; without it the other two games' are used).";
+
+    /// <summary>The "Objects from" choices (the first two in their old places).</summary>
+    internal static readonly string[] RandomObjectsFromChoices =
+        ["This game: Spyro the Dragon's objects", "Both games: Spyro the Dragon's and Spyro 2's", "All three games: Year of the Dragon's too"];
 
     /// <summary>What a scenery object of the game is to Random objects, by its class: a tree or cactus, a torch or lamp
     /// that stands on the floor, one that hangs on a wall, or flowers and grass. Null: not placed (flags fly from
@@ -44,12 +74,17 @@ public sealed partial class MainWindow
 
     /// <summary>What the last Randomize placed, by kind (for tests and the card's note).</summary>
     internal IReadOnlyDictionary<string, int> LastRandomObjects { get; private set; } = new Dictionary<string, int>();
+    /// <summary>Of what the last Randomize placed, Spyro 2's kinds by name (for tests and the note).</summary>
+    internal IReadOnlyDictionary<string, int> LastRandomObjectsFromSpyro2 { get; private set; } = new Dictionary<string, int>();
+    /// <summary>Of what the last Randomize placed, Year of the Dragon's kinds by name.</summary>
+    internal IReadOnlyDictionary<string, int> LastRandomObjectsFromYotd { get; private set; } = new Dictionary<string, int>();
     /// <summary>Why Create BIN would refuse what the last Randomize placed (null: it would not).</summary>
     internal string? LastRandomObjectsRefusal { get; private set; }
 
     private Border? _randomObjectsCard;
     private ComboBox? _randomObjectsLevel, _randomObjectsEnemyLevel, _randomObjectsEnemyKind, _randomObjectsDifficulty;
-    private NumericUpDown? _randomObjectsTreasure, _randomObjectsEggs;
+    private NumericUpDown? _randomObjectsTreasure, _randomObjectsEggs, _randomObjectsOrbs, _randomObjectsYotdEggs;
+    private ComboBox? _randomObjectsFrom;
     private CheckBox? _randomObjectsEnemies, _randomObjectsChests, _randomObjectsAnimals, _randomObjectsThieves, _randomObjectsDragons, _randomObjectsExit;
     private CheckBox? _randomObjectsScenery, _randomObjectsTeal, _randomObjectsRainbow;
     private TextBlock? _randomObjectsNote;
@@ -84,6 +119,9 @@ public sealed partial class MainWindow
             row.Children.Add(text); row.Children.Add(control);
             return row;
         }
+        _randomObjectsFrom = Combo("RandomObjectsFrom", RandomObjectsFromChoices);
+        content.Children.Add(Row("Objects from", _randomObjectsFrom, "Whose objects: Spyro the Dragon's only, Spyro 2's gems, pots, vases, chests, animals, bone warrior, torches and lamp posts mixed in with them, or Year of the Dragon's too (each behaves as the nearest Spyro the Dragon object, so the level's gems, saves and 100% work as always)."));
+        content.Children.Add(new TextBlock { Name = "RandomObjectsFromNote", Text = BothGamesObjectsNote + " " + AllGamesObjectsNote, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(90, 98, 110)), Margin = new Thickness(0, 0, 0, 4) });
         _randomObjectsLevel = Combo("RandomObjectsLevel", levels.Select(l => l.DisplayName));
         _randomObjectsEnemyLevel = Combo("RandomObjectsEnemyLevel", new[] { "The same level" }.Concat(levels.Select(l => l.DisplayName)));
         _randomObjectsEnemyKind = Combo("RandomObjectsEnemyKind", ["All of its enemies"]);
@@ -96,6 +134,10 @@ public sealed partial class MainWindow
         content.Children.Add(Row("Difficulty", _randomObjectsDifficulty, "Easy: a few enemies, kept well back from where Spyro comes in, and plenty of animals for Sparx. Medium: as the game's own levels. Hard: many enemies waiting close together, few animals, more of the treasure behind enemies and chests. Kaizo: enemies everywhere, no animals for Sparx and no extra life."));
         content.Children.Add(Row("Gems", _randomObjectsTreasure, "The treasure the level holds in all, as the game counts it (a red gem 1, green 2, blue 5, gold 10, pink 25). Loose gems of every colour, with what the chests and enemies give, come to exactly this."));
         content.Children.Add(Row("Dragonfly eggs", _randomObjectsEggs, "Dragonfly eggs to hide in the level. They come from the Japanese version of the game: choose that disc in Add object… first."));
+        _randomObjectsOrbs = new() { Name = "RandomObjectsOrbs", Minimum = 0, Maximum = 12, Increment = 1, Value = 0, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Stretch };
+        _randomObjectsYotdEggs = new() { Name = "RandomObjectsYotdEggs", Minimum = 0, Maximum = 12, Increment = 1, Value = 0, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Stretch };
+        content.Children.Add(Row("Spyro 2 orbs", _randomObjectsOrbs, "Spyro 2's orbs to hide at the level's hardest places: collectibles the inventory counts level by level, saved on the memory card, part of 100% and of what opens Gnasty's Loot. Needs your Spyro 2 disc. (The inventory's extra column shows these or dragonfly eggs, so a game has one or the other.)"));
+        content.Children.Add(Row("Year of the Dragon eggs", _randomObjectsYotdEggs, "Year of the Dragon's eggs to hide: each is one of the game's eggs (the egg row, 100%, Gnasty's Loot). Needs your Year of the Dragon disc (Look › Music)."));
         CheckBox Box(string name, string text, string tip) { CheckBox box = new() { Name = name, Content = text, IsChecked = true, FontSize = 12 }; ToolTip.SetTip(box, tip); return box; }
         _randomObjectsEnemies = Box("RandomObjectsEnemies", "Enemies", "The enemy type's enemies, waiting in the rooms beyond the first and on the paths: as many as a level of the game with that many gems has, fewer when easy, more when hard.");
         _randomObjectsChests = Box("RandomObjectsChests", "Chests of every kind", "Baskets and vases, strong chests, chests that take three flames, firework and spring chests, an extra life, and a locked chest with its key.");
@@ -138,10 +180,14 @@ public sealed partial class MainWindow
 
     /// <summary>The card shows in a level you built; its level type starts as the level this one takes the place of (or
     /// <paramref name="look"/>, the level a generated level was made in the style of) and its gems as that level's treasure.</summary>
-    private void RefreshRandomObjectsCard(string? look = null, LevelDifficulty? difficulty = null)
+    private void RefreshRandomObjectsCard(string? look = null, LevelDifficulty? difficulty = null, bool bothGames = false, bool allGames = false)
     {
         if (_randomObjectsCard == null) return;
         if (difficulty is { } made && _randomObjectsDifficulty != null) _randomObjectsDifficulty.SelectedIndex = (int)made;
+        // A level made in a look of Spyro 2 (or of both games) starts on both games' objects; in a look of Year of the
+        // Dragon, on all three games'.
+        if (allGames && _randomObjectsFrom != null) _randomObjectsFrom.SelectedIndex = 2;
+        else if (bothGames && _randomObjectsFrom != null && _randomObjectsFrom.SelectedIndex < 1) _randomObjectsFrom.SelectedIndex = 1;
         _randomObjectsCard.IsVisible = _freshSceneDocument != null;
         if (_freshSceneDocument == null || _randomObjectsLevel == null) return;
         // Only when another level is opened (or a look is given): the choices stay as the user left them otherwise.
@@ -176,10 +222,19 @@ public sealed partial class MainWindow
         _randomObjectsEnemyKind.SelectedIndex = 0;
     }
 
-    private static List<(UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)> RandomObjectsEnemies(IReadOnlyList<UniversalMobyCatalogEntry> entries, string key) =>
-        [.. entries.Where(e => e.Placeable && e.Category == "Enemies" && e.SubCategory != "Egg Thieves")
-            .Select(e => (e, e.Variants.FirstOrDefault(v => string.Equals(v.SourceLevelKey, key, StringComparison.OrdinalIgnoreCase) && v.RestrictionReason == null)))
+    private List<(UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)> RandomObjectsEnemies(IReadOnlyList<UniversalMobyCatalogEntry> entries, string key)
+    {
+        bool IsEnemy(UniversalMobyVariant v)
+        {
+            if (!_universalSourceNames.TryGetValue((v.SourceLevelKey, v.SourceRow), out var name)) return false;
+            var (category, subcategory) = UniversalMobyCatalogBuilder.Categorize(name.Item1, name.Item2);
+            return category == "Enemies" && subcategory != "Egg Thieves" && !name.Item2.Contains("candidate", StringComparison.OrdinalIgnoreCase);
+        }
+        return [.. entries.Where(e => e.Placeable)
+            .Select(e => (e, e.Variants.FirstOrDefault(v => string.Equals(v.SourceLevelKey, key, StringComparison.OrdinalIgnoreCase)
+                && v.Extractable && v.HasBehavior && (v.HasLocalModel || v.SharedModel) && IsEnemy(v))))
             .Where(p => p.Item2 != null).Select(p => (p.e, p.Item2!))];
+    }
 
     private RandomObjectsChoice? ReadRandomObjectsChoice()
     {
@@ -194,7 +249,8 @@ public sealed partial class MainWindow
             (int)(_randomObjectsTreasure?.Value ?? 300), (int)(_randomObjectsEggs?.Value ?? 0),
             _randomObjectsChests?.IsChecked == true, _randomObjectsAnimals?.IsChecked == true, _randomObjectsThieves?.IsChecked == true,
             _randomObjectsDragons?.IsChecked == true, _randomObjectsExit?.IsChecked == true, Difficulty: difficulty,
-            Scenery: _randomObjectsScenery?.IsChecked == true, TealGems: _randomObjectsTeal?.IsChecked == true, RainbowGems: _randomObjectsRainbow?.IsChecked == true);
+            Scenery: _randomObjectsScenery?.IsChecked == true, TealGems: _randomObjectsTeal?.IsChecked == true, RainbowGems: _randomObjectsRainbow?.IsChecked == true,
+            BothGames: _randomObjectsFrom?.SelectedIndex >= 1, Yotd: _randomObjectsFrom?.SelectedIndex == 2, Orbs: (int)(_randomObjectsOrbs?.Value ?? 0), YotdEggs: (int)(_randomObjectsYotdEggs?.Value ?? 0));
     }
 
     /// <summary>Takes away what Randomize placed (the objects go altogether; their save rows wait for the next
@@ -241,9 +297,44 @@ public sealed partial class MainWindow
         var specials = UniversalSpecialCatalog.Entries(japanese != null);
         long seed = choice.Seed ?? _randomObjectsSeeds.NextInt64(1, long.MaxValue);
         var rnd = new LevelRandom(seed);
+        // Both games: Spyro 2's kinds that come into Spyro the Dragon, each on the nearest Spyro the Dragon object's behaviour.
+        // (A random of their own decides which of them stand where, so the rest is placed as with this game alone.)
+        var mix = new LevelRandom(seed ^ 0x5350_4932);
+        List<(Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Kind Kind, UniversalMobyCatalogEntry Entry)> spyro2 = [];
+        List<string> crossNotes = [];
+        bool spyro2Gems = choice.GemSource is RandomGemSource.Spyro2 or RandomGemSource.Mixed;
+        bool yotdGems = choice.GemSource is RandomGemSource.YearOfTheDragon or RandomGemSource.Mixed;
+        if (choice.BothGames || choice.Orbs > 0 || choice.Yotd || spyro2Gems || yotdGems)
+        {
+            await Task.Run(() => AttachOtherGameDiscs(lib));
+            if (_currentLevel != level || _workspace.RootPath != root || _freshSceneDocument == null) return;
+        }
+        if (choice.BothGames || spyro2Gems)
+        {
+            if (Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.DiscOf(lib) == null)
+                crossNotes.Add("Spyro 2's objects need your Spyro 2 disc (the Spyro 2 tab's Choose disc…): only Spyro the Dragon's were placed.");
+            else
+                spyro2 = [.. Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Catalog.Entries(true, lib).Where(e => e.RestrictionReason == null)
+                    .Select(e => (Kind: Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.Find(e.Id)!, Entry: e))
+                    .Where(p => p.Kind != null && (choice.BothGames || p.Kind.Category == Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Category.Gem))];
+        }
+        // All three games: Year of the Dragon's kinds join Spyro 2's (the same kind of record: a model on a Spyro the Dragon
+        // object's behaviour), after them, so a level of both games is placed as before.
+        if (choice.Yotd || yotdGems)
+        {
+            if (Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.DiscOf(lib) == null)
+                crossNotes.Add("Year of the Dragon's objects need your Year of the Dragon disc (Create ▾ › New Level from Spyro: Year of the Dragon… › Choose Year of the Dragon disc…): the other games' were placed.");
+            else
+                spyro2.AddRange(Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.Entries(true, lib).Where(e => e.RestrictionReason == null)
+                    .Select(e => (Kind: Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.Find(e.Id)!, Entry: e))
+                    .Where(p => p.Kind != null && (choice.Yotd || p.Kind.Category == Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Category.Gem)));
+        }
 
         RemoveRandomObjects(false);
         string? key = _freshSceneDocument.TargetBinding?.LevelKey;
+        if (key != null && _freshSceneDocument.Ledger.Extension == null &&
+            UniversalSaveIdentities.ForReplacement(lib, key) is { } extension)
+            _freshSceneDocument = _freshSceneDocument with { Ledger = _freshSceneDocument.Ledger with { Extension = extension } };
         var slot = key == null ? null : _retailCatalog.FindByKey(key);
         var own = slot is { SourceWadEntry: > 0 } ? LevelCompletionCheck.OriginalRows(lib.Get(key!).Data) : LevelOwnRows.None;
         var live = _currentMobys.Where(m => m.IsAdded && !m.IsRemoved).ToList();
@@ -251,6 +342,7 @@ public sealed partial class MainWindow
         // (A level of your new world has no place in the game: it takes one level's dragons as guests, MainWindow.WorldDragons.cs.)
         string? dragonKey = WorldDragonLevel(choice.LevelKey, lib) ?? key;
         var dragonRows = !choice.Dragons ? [] : dragonKey != key ? WorldDragonRows(lib, dragonKey!) : own.Dragons.Where(r => !Has(r)).ToList();
+        if (choice.DragonCount is { } count && count < dragonRows.Count) dragonRows = [.. dragonRows.Take(count)];
         var thiefRows = choice.Thieves ? own.Thieves.Where(r => !Has(r)).ToList() : [];
         // (A level in a place that never had a Return Home vortex, one of a new world's levels or the project's new
         // level, wants one too: LevelCompletionCheck.PlaceWantsExit.)
@@ -295,14 +387,55 @@ public sealed partial class MainWindow
         {
             (LevelScatter.Kind.Basket, [0x0C2]), (LevelScatter.Kind.StrongChest, [0x0C3]), (LevelScatter.Kind.FlameChest, [0x186, 0x086]), (LevelScatter.Kind.Firework, [0x138]),
             (LevelScatter.Kind.SpringChest, [0x149, 0x0C7]), (LevelScatter.Kind.LifeChest, [0x1A5]), (LevelScatter.Kind.LockedChest, [0x0AE]),
+            // (Only at the foot of a generated level's supercharge track: only a supercharged Spyro breaks it.)
+            (LevelScatter.Kind.MetalChest, [SuperchargeRules.Spyro1MetalChestClass]),
         };
         var chest = new Dictionary<LevelScatter.Kind, (UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)>();
         if (choice.Chests)
             foreach (var (kind, classes) in chestClasses)
                 if (classes.Select(c => Of(c, key, choice.LevelKey)).FirstOrDefault(v => v != null) is { } found) chest[kind] = found;
         var keyKind = Of(0x0AD, chest.TryGetValue(LevelScatter.Kind.LockedChest, out var lockedKind) ? lockedKind.Variant.SourceLevelKey : null, key, choice.LevelKey);
-        if (keyKind == null) chest.Remove(LevelScatter.Kind.LockedChest);
+        if (keyKind == null || choice.LockedChest == false) chest.Remove(LevelScatter.Kind.LockedChest);
         if (choice.Difficulty == LevelDifficulty.Kaizo) chest.Remove(LevelScatter.Kind.LifeChest);
+        // Spyro 2's kinds, sorted into the jobs Random objects places: gems by value, pots, vases and jars among the
+        // baskets, chests and boulders among the strong chests, its animals with the level type's, its bone warrior with the
+        // enemies, its torches and lamp posts with the torches.
+        var chestS2 = new Dictionary<LevelScatter.Kind, (UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)>();
+        var gemS2 = new Dictionary<int, (UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)>();
+        var selectedGems = new Dictionary<(RandomGemSource Source, int Value), (UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)>();
+        List<(UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)> foeS2 = [], animalS2 = [];
+        List<(LevelScatter.Kind Kind, UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)> sceneryS2 = [];
+        foreach (var (kind, entry) in spyro2)
+        {
+            var v = entry.Default;
+            switch (kind.Category)
+            {
+                case Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Category.Gem when int.TryParse(kind.Id.AsSpan(4), out int value):
+                    // (One cut per value: Spyro 2's or, with all three games, Year of the Dragon's about half the time.)
+                    if (choice.GemSource == RandomGemSource.MatchObjects)
+                    {
+                        if (!gemS2.ContainsKey(value) || mix.Chance(0.5)) gemS2[value] = (entry, v);
+                    }
+                    else
+                    {
+                        var source = IsYotdKindVariant(v) ? RandomGemSource.YearOfTheDragon : RandomGemSource.Spyro2;
+                        if (source == choice.GemSource || choice.GemSource == RandomGemSource.Mixed)
+                            selectedGems[(source, value)] = (entry, v);
+                    }
+                    break;
+                case Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Category.Container when choice.Chests:
+                {
+                    var job = kind.DonorClass == 0xC3 ? LevelScatter.Kind.StrongChest : LevelScatter.Kind.Basket;
+                    if (!chestS2.ContainsKey(job) || mix.Chance(0.5)) chestS2[job] = (entry, v);
+                    break;
+                }
+                case Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Category.Fodder when choice.Animals: animalS2.Add((entry, v)); break;
+                case Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Category.Enemy when choice.Enemies > 0: foeS2.Add((entry, v)); break;
+                case Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1Category.Prop when choice.Scenery && kind.Id is "torch" or "lamp": sceneryS2.Add((LevelScatter.Kind.Light, entry, v)); break;
+            }
+        }
+        mix.Shuffle(animalS2);
+        animalS2 = [.. animalS2.Take(2)];
         // Enemies: the chosen kind, or up to four of the chosen level's kinds (each kind is brought into the level whole).
         string enemyLevel = choice.EnemyLevelKey is { Length: > 0 } other ? other : choice.LevelKey;
         var foeKinds = RandomObjectsEnemies(entries, enemyLevel).Where(k => choice.EnemyClass == 0 || k.Entry.ClassId == choice.EnemyClass).OrderBy(k => k.Entry.ClassId).ToList();
@@ -333,16 +466,46 @@ public sealed partial class MainWindow
         if (_currentLevel != level || _workspace.RootPath != root || _freshSceneDocument == null) return;
         var special = UniversalSpecials(japanese, lib);
         var standing = CurrentUniversalPlacements();
+        var retiredSlots = standing.Where(p => p.Retired && p.EditorId != null && p.PersistentSlot != null)
+            .ToDictionary(p => p.EditorId!, p => p.PersistentSlot!.Value, StringComparer.Ordinal);
+        var spareIds = (_freshSceneDocument.RandomObjectRows ?? []).Where(retiredSlots.ContainsKey).Distinct(StringComparer.Ordinal).ToArray();
         List<string> refusedKinds = [];
         // Kinds whose route Create BIN takes only as it came (a Misty Bog boar's): they are placed only where that
         // route, moved with them, lies on the floor.
         HashSet<(string, int)> fixedRoutes = [];
+        // A palette trial must spend the same empty rows as Randomize. Other retired rows keep their owners.
+        string? TryPalette(IEnumerable<UniversalMobyPlacement> roots)
+        {
+            if (compilation == null) return null;
+            List<UniversalMobyPlacement> trial = [.. standing];
+            var reuse = new Queue<string>(spareIds);
+            foreach (var rootPlacement in roots)
+            {
+                IReadOnlyList<UniversalMobyPlacement> group;
+                try { group = UniversalPlacementGroups.Expand(lib.Get, rootPlacement); }
+                catch (InvalidDataException) { group = [rootPlacement]; }
+                foreach (var member in group)
+                {
+                    if (reuse.TryDequeue(out string? id))
+                    {
+                        int saveSlot = retiredSlots[id];
+                        trial[saveSlot] = member with { EditorId = id, PersistentSlot = saveSlot };
+                    }
+                    else trial.Add(member with { PersistentSlot = trial.Count });
+                }
+            }
+            return DryRunFresh(compilation, lib, trial, special).Error;
+        }
+        UniversalMobyPlacement TrialPlacement(UniversalMobyVariant v)
+        {
+            byte[] row = lib.Get(v.SourceLevelKey).Data.Row(v.SourceRow);
+            return new(v.SourceLevelKey, v.SourceRow, BitConverter.ToInt32(row, 0x0C), BitConverter.ToInt32(row, 0x10),
+                BitConverter.ToInt32(row, 0x14), EditorId: Guid.NewGuid().ToString("N"));
+        }
         string? Refusal(UniversalMobyVariant v, bool movedRoute = false)
         {
             if (compilation == null || UniversalSpecialCatalog.IsSpecial(v)) return null;
-            byte[] row = lib.Get(v.SourceLevelKey).Data.Row(v.SourceRow);
-            var one = new UniversalMobyPlacement(v.SourceLevelKey, v.SourceRow, BitConverter.ToInt32(row, 0x0C), BitConverter.ToInt32(row, 0x10), BitConverter.ToInt32(row, 0x14),
-                EditorId: Guid.NewGuid().ToString("N"), PersistentSlot: standing.Count);
+            var one = TrialPlacement(v);
             if (movedRoute)
             {
                 // The same placement with its route's points a step aside, as a fitted route would have them.
@@ -352,44 +515,35 @@ public sealed partial class MainWindow
                 if (path == null) return null;
                 one = one with { PathNodes = [.. path.Select(n => { var p = (int[])n.Clone(); p[0] += 16; return p; })] };
             }
-            IReadOnlyList<UniversalMobyPlacement> trial;
-            try { trial = UniversalPlacementGroups.Expand(lib.Get, one); } catch (InvalidDataException) { trial = [one]; }
-            return DryRunFresh(compilation, lib, [.. standing, .. trial], special).Error;
+            return TryPalette([one]);
         }
         // Together, too: some kinds cannot share a level (their code looks at the kind of other objects), and every kind
         // takes memory. The wanted kinds are tried all at once; when the level refuses them together they are taken on
         // one at a time (gems first, then chests, enemies, animals) and whatever will not go with the rest is left out.
         var gemKinds = GemValue.Known.Where(g => g.Value is 1 or 2 or 5 or 10 or 25).Select(g => Of(g.IdByte, key, choice.LevelKey)).Where(g => g != null).Select(g => g!.Value).ToList();
         var chestKinds = chest.ToList();
+        // Spyro 2's kinds are tried with the rest; those the level cannot take are left out and named.
+        var spyro2Kinds = gemS2.Values.Concat(selectedGems.Values).Concat(chestS2.Values).Concat(foeS2).Concat(animalS2).Concat(sceneryS2.Select(p => (p.Entry, p.Variant))).ToList();
+        var keptS2 = new HashSet<UniversalMobyVariant>();
         (foeKinds, animalKinds, var keptChests, bool keyFits, sceneryKinds, bool guestFits) = await Task.Run(() =>
         {
-            string? Together(IEnumerable<UniversalMobyVariant> kinds)
-            {
-                if (compilation == null) return null;
-                List<UniversalMobyPlacement> trial = [.. standing];
-                foreach (var v in kinds.Where(v => !UniversalSpecialCatalog.IsSpecial(v)).DistinctBy(v => (v.SourceLevelKey, v.SourceRow)))
-                {
-                    byte[] row = lib.Get(v.SourceLevelKey).Data.Row(v.SourceRow);
-                    var one = new UniversalMobyPlacement(v.SourceLevelKey, v.SourceRow, BitConverter.ToInt32(row, 0x0C), BitConverter.ToInt32(row, 0x10), BitConverter.ToInt32(row, 0x14),
-                        EditorId: Guid.NewGuid().ToString("N"), PersistentSlot: trial.Count);
-                    try { trial.AddRange(UniversalPlacementGroups.Expand(lib.Get, one)); } catch (InvalidDataException) { trial.Add(one); }
-                }
-                return DryRunFresh(compilation, lib, trial, special).Error;
-            }
+            string? Together(IEnumerable<UniversalMobyVariant> kinds) =>
+                TryPalette(kinds.Where(v => !UniversalSpecialCatalog.IsSpecial(v)).DistinctBy(v => (v.SourceLevelKey, v.SourceRow)).Select(TrialPlacement));
             var wantFoes = foeKinds.Take(4).ToList(); var wantAnimals = animalKinds.Take(2).ToList();
             var all = gemKinds.Select(g => g.Variant).Concat(chestKinds.Select(c => c.Value.Variant)).Concat(keyKind is { } k0 ? [k0.Variant] : []).Concat(guestThief is { } g0 ? [g0.Variant] : [])
-                .Concat(wantFoes.Select(f => f.Variant)).Concat(wantAnimals.Select(a => a.Variant)).Concat(sceneryKinds.Select(p => p.Variant)).ToList();
+                .Concat(wantFoes.Select(f => f.Variant)).Concat(wantAnimals.Select(a => a.Variant)).Concat(sceneryKinds.Select(p => p.Variant)).Concat(spyro2Kinds.Select(p => p.Variant)).ToList();
             List<(UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)> foes = [], animals = [];
             List<(LevelScatter.Kind Kind, UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)> scenery = [];
             var chests = new Dictionary<LevelScatter.Kind, (UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)>();
             bool keyOk = keyKind != null, guestOk = guestThief != null;
-            if (Together(all) == null) { foes = wantFoes; animals = wantAnimals; scenery = sceneryKinds; foreach (var c in chestKinds) chests[c.Key] = c.Value; }
+            if (Together(all) == null) { foes = wantFoes; animals = wantAnimals; scenery = sceneryKinds; foreach (var c in chestKinds) chests[c.Key] = c.Value; lock (keptS2) keptS2.UnionWith(spyro2Kinds.Select(p => p.Variant)); }
             else
             {
                 List<UniversalMobyVariant> taken = [];
                 bool Take(UniversalMobyVariant v, string name)
                 {
-                    if (Together(taken.Append(v)) == null) { taken.Add(v); return true; }
+                    if (Together(taken.Append(v)) is not { } refusal) { taken.Add(v); return true; }
+                    EditorDiagnostics.RecordAction("Random Objects skipped a variant", $"{level.Key}: {name} ({v.SourceLevelKey}/{v.SourceRow}): {refusal}");
                     lock (refusedKinds) refusedKinds.Add(name);
                     return false;
                 }
@@ -399,11 +553,15 @@ public sealed partial class MainWindow
                 if (guestThief is { } g1) guestOk = Take(g1.Variant, "egg thief");
                 foreach (var f in foeKinds) { if (foes.Count >= 4) break; if (Take(f.Variant, f.Entry.Name)) foes.Add(f); }
                 foreach (var a in animalKinds) { if (animals.Count >= 2) break; if (Take(a.Variant, a.Entry.Name)) animals.Add(a); }
+                // Spyro 2's (both games): what will go with the rest, before the scenery.
+                foreach (var p in spyro2Kinds.Where(p => !sceneryS2.Any(q => q.Variant == p.Variant)))
+                    if (Take(p.Variant, p.Entry.Name)) lock (keptS2) keptS2.Add(p.Variant);
                 // Scenery last: what the level has room for after everything that is played with.
                 foreach (var p in sceneryKinds) if (Take(p.Variant, p.Entry.Name)) scenery.Add(p);
+                foreach (var p in sceneryS2) if (Take(p.Variant, p.Entry.Name)) lock (keptS2) keptS2.Add(p.Variant);
             }
             // Whose route may not be changed.
-            foreach (var kind in foes.Concat(animals))
+            foreach (var kind in foes.Concat(animals).Concat(foeS2.Concat(animalS2).Where(k => keptS2.Contains(k.Variant))))
                 if (Refusal(kind.Variant) == null && Refusal(kind.Variant, movedRoute: true) != null) lock (fixedRoutes) fixedRoutes.Add((kind.Variant.SourceLevelKey, kind.Variant.SourceRow));
             return (foes, animals, chests, keyOk, scenery, guestOk);
         });
@@ -411,6 +569,21 @@ public sealed partial class MainWindow
         chest.Clear();
         foreach (var c in keptChests) chest[c.Key] = c.Value;
         if (!keyFits) chest.Remove(LevelScatter.Kind.LockedChest);
+        // Spyro 2's kinds the level takes, among the level's own.
+        foreach (var k in chestS2.Where(c => !keptS2.Contains(c.Value.Variant)).Select(c => c.Key).ToList()) chestS2.Remove(k);
+        foreach (var k in gemS2.Where(c => !keptS2.Contains(c.Value.Variant)).Select(c => c.Key).ToList()) gemS2.Remove(k);
+        foreach (var k in selectedGems.Where(c => !keptS2.Contains(c.Value.Variant)).Select(c => c.Key).ToList()) selectedGems.Remove(k);
+        RandomGemSource[] gemGames = [RandomGemSource.SpyroTheDragon, .. selectedGems.Keys.Select(k => k.Source).Distinct().Order()];
+        var gemGroups = new Dictionary<int, RandomGemSource>();
+        // Fill the first groups from every available game before using the same source again.
+        new LevelRandom(seed ^ 0x47454D47).Shuffle(gemGames);
+        int gemFallbacks = 0;
+        // (Spyro 2's enemy second in line, so a level with a few enemies has it among them.)
+        foeKinds.InsertRange(Math.Min(1, foeKinds.Count), foeS2.Where(k => keptS2.Contains(k.Variant)));
+        animalKinds.AddRange(animalS2.Where(k => keptS2.Contains(k.Variant)));
+        sceneryKinds.AddRange(sceneryS2.Where(k => keptS2.Contains(k.Variant)));
+        bool IsSpyro2(UniversalMobyVariant v) => IsSpyro2Variant(v) || IsYotdKindVariant(v);
+        string Spyro2Name(UniversalMobyVariant v) => IsYotdKindVariant(v) ? YotdKindName(v) : Spyro2KindName(v);
         if (guestFits && guestThief is { } guest)
         {
             try
@@ -424,27 +597,43 @@ public sealed partial class MainWindow
         var tealEntry = specials.FirstOrDefault(e => e.ClassId == UniversalHighValueGems.TealClass && e.Placeable);
         var rainbowEntry = specials.FirstOrDefault(e => e.ClassId == UniversalHighValueGems.RainbowClass && e.Placeable);
         int eggs = eggEntry is { Placeable: true } ? choice.Eggs : 0;
+        // Spyro 2's orbs and Year of the Dragon's eggs: collectibles counted toward 100% (Add Object › Collectibles › Objectives).
+        var objectives = choice.Orbs > 0 || choice.YotdEggs > 0 ? ObjectiveEntries(lib) : [];
+        var orbEntry = objectives.FirstOrDefault(e => e.ClassId == Spyro.Editor.Core.Objectives.ObjectiveCollectibles.OrbClass);
+        var yotdEggEntry = objectives.FirstOrDefault(e => e.ClassId == Spyro.Editor.Core.Objectives.ObjectiveCollectibles.EggClass);
+        int orbs = orbEntry is { RestrictionReason: null } ? choice.Orbs : 0, yotdEggs = yotdEggEntry is { RestrictionReason: null } ? choice.YotdEggs : 0;
+        if (choice.Orbs > 0 && orbs == 0) crossNotes.Add(orbEntry?.RestrictionReason ?? Spyro.Editor.Core.Objectives.ObjectiveCollectibles.NoSpyro2);
+        if (choice.YotdEggs > 0 && yotdEggs == 0) crossNotes.Add(yotdEggEntry?.RestrictionReason ?? Spyro.Editor.Core.Objectives.ObjectiveCollectibles.NoYotd);
+        if (orbs + yotdEggs > 0 && eggs > 0)
+        {
+            crossNotes.Add("Dragonfly eggs were left out: the inventory's extra column shows them or Spyro 2's orbs and Year of the Dragon eggs, so a game has one or the other.");
+            eggs = 0;
+        }
 
         var scene = CaptureFreshScene();
-        var spare = new Queue<string>(_freshSceneDocument.RandomObjectRows ?? []);
+        var spare = new Queue<string>(spareIds);
         // A new world's homeworld is built on Artisans' place at Create BIN and has only the rows Artisans leaves.
         int taken = scene.TargetBinding?.NativePrefixRows ?? (scene.WorldLevelId == NewWorldDocument.Homeworld ? 256 - NativeNewWorldExport.HomeworldSaveRoom(lib, _retailCatalog) : 0);
-        int free = Math.Max(0, 256 - taken - scene.Ledger.Entries.Count + spare.Count);
+        int free = Math.Max(0, scene.Ledger.SaveCapacity(taken) - scene.Ledger.Entries.Count + spare.Count);
         var occupied = _currentMobys.Where(m => !m.IsRemoved).Select(m => m.Position).ToList();
         int before = _currentMobys.Where(m => !m.IsRemoved).Sum(m => m.TreasureValue);
-        // Enemies that bring helpers with them take a row for each: the plan is made for fewer rows by that much.
-        int helperRows = 0;
+        // Count an enemy and its helpers together, so only enemies that make the plan use those rows.
+        int enemyRows = 1;
         foreach (var kind in foeKinds)
         {
-            try { helperRows = Math.Max(helperRows, lib.Get(kind.Variant.SourceLevelKey).Data.CaptureRow(kind.Variant.SourceLevelKey, kind.Variant.SourceRow).SourceRowIndices.Count); }
+            try { enemyRows = Math.Max(enemyRows, lib.Get(kind.Variant.SourceLevelKey).Data.CaptureRow(kind.Variant.SourceLevelKey, kind.Variant.SourceRow).SourceRowIndices.Count); }
             catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException) { }
         }
-        int capacity = free;
-        free = Math.Max(0, free - helperRows * (foeKinds.Count > 0 ? choice.Enemies : 0));
+        int wantedTreasure = Math.Max(0, choice.Treasure - before);
+        // Leave room for manual additions when the treasure can use an ordinary mix of gem colours. In a crowded
+        // slot those rows go to the requested objectives and treasure instead of making almost every gem pink.
+        int objectiveRows = 3 * dragonRows.Count + thieves.Count + eggs + orbs + yotdEggs + (exit ? balloonist != null ? 2 : 1 : 0);
+        int budget = Math.Max(free - LevelFillSpareRows, Math.Min(free, objectiveRows + (wantedTreasure + 9) / 10));
         var request = new LevelScatter.Request(seed, foeKinds.Count > 0 ? choice.Enemies : 0, animalKinds.Count > 0 ? LevelScatter.AnimalsFor(choice.Difficulty) : 0,
-            Math.Max(0, choice.Treasure - before), Math.Max(0, free - LevelFillSpareRows))
+            wantedTreasure, budget)
         {
-            Dragons = dragonRows.Count, ThiefRoutes = [.. thieves.Select(t => t.Nodes)], Exit = exit, ChestKinds = chest.Keys.ToHashSet(), Eggs = eggs, Difficulty = choice.Difficulty,
+            EnemySaveRows = enemyRows, Dragons = dragonRows.Count, ThiefRoutes = [.. thieves.Select(t => t.Nodes)], Exit = exit,
+            ChestKinds = chest.Keys.Concat(chestS2.Keys).ToHashSet(), Eggs = eggs + orbs + yotdEggs, Difficulty = choice.Difficulty,
             // About as many of each sort as a level of the game has; fewer where the level has no room or no rows left.
             Scenery = sceneryKinds.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Key switch
             {
@@ -458,20 +647,34 @@ public sealed partial class MainWindow
         _startBlankBusy = true;
         List<string> ids = [], missing = [];
         Dictionary<string, int> placed = [];
+        // Of what was placed, Spyro 2's (by its own name: "Spyro 2 pot").
+        Dictionary<string, int> fromSpyro2 = [];
+        var groupFromSpyro2 = new Dictionary<int, bool>();
+        Dictionary<string, int> fromYotd = [];
+        void Spyro2Placed(UniversalMobyVariant v)
+        {
+            if (!IsSpyro2(v)) return;
+            var into = IsYotdKindVariant(v) ? fromYotd : fromSpyro2;
+            string n = Spyro2Name(v); into[n] = into.GetValueOrDefault(n) + 1;
+        }
+        int eggTurn = 0;
         Dictionary<Moby, int> givers = [], foeGivers = [];
+        // What was placed, stood on the floor together at the end (MainWindow.Grounding.cs); wall lamps hang where put.
+        List<Moby> toGround = [];
         // The level's save rows: every object takes one, and some kinds bring others with them (a wizard his helpers,
         // a balloonist his balloon). What does not fit is taken out again, so the level can always be saved.
-        int budget = Math.Max(0, capacity - LevelFillSpareRows), usedRows = 0, leftOut = 0;
-        void Track(IReadOnlyList<Moby> objects, string what)
+        int usedRows = 0, leftOut = 0;
+        bool Track(IReadOnlyList<Moby> objects, string what, bool ground = true)
         {
-            if (objects.Count == 0) return;
+            if (objects.Count == 0) return false;
             if (usedRows + objects.Count > budget)
             {
                 foreach (var m in objects) _currentMobys.Remove(m);
                 leftOut++;
-                return;
+                return false;
             }
             usedRows += objects.Count;
+            if (ground && what != "wall lamp") toGround.Add(objects[0]);
             foreach (var m in objects)
             {
                 // A row an earlier Randomize used and gave back, while there are any.
@@ -479,6 +682,7 @@ public sealed partial class MainWindow
                 ids.Add(m.UniversalPlacementId);
             }
             placed[what] = placed.GetValueOrDefault(what) + 1;
+            return true;
         }
         void Give(Moby m, int gems)
         {
@@ -507,6 +711,7 @@ public sealed partial class MainWindow
         }
         try
         {
+            _groundingDeferred = true;
             var foeTemplates = foeKinds.Select(k => { try { return (UniversalRowTemplate?)lib.Get(k.Variant.SourceLevelKey).Data.CaptureRow(k.Variant.SourceLevelKey, k.Variant.SourceRow); } catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException) { return null; } }).ToList();
             var animalTemplates = animalKinds.Select(k => { try { return (UniversalRowTemplate?)lib.Get(k.Variant.SourceLevelKey).Data.CaptureRow(k.Variant.SourceLevelKey, k.Variant.SourceRow); } catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException) { return null; } }).ToList();
             int done = 0, dragon = 0, thief = 0, foe = 0, animal = 0;
@@ -522,7 +727,12 @@ public sealed partial class MainWindow
                 var objects = entry == null ? [] : await AddUniversalMobyAtAsync(lib, entry, entry.Variants[0], position, 0);
                 if (objects.Count == 0) missing.Add(what); else Track(objects, what);
             }
-            foreach (var item in plan.Items)
+            foreach (var item in plan.Items.OrderBy(i => i.Kind switch
+            {
+                LevelScatter.Kind.Exit => 0,
+                LevelScatter.Kind.Dragon or LevelScatter.Kind.Thief or LevelScatter.Kind.Egg => 1,
+                _ => 2,
+            }))
             {
                 if (++done % 4 == 1) _statusText.Text = $"Placing objects ({done} of {plan.Items.Count})…";
                 // Scenery goes in last, after the gems: it takes only the save rows that are left over.
@@ -583,14 +793,15 @@ public sealed partial class MainWindow
                             if (!fits) continue;
                             objects = await AddUniversalMobyAtAsync(lib, foeKinds[at].Entry, foeKinds[at].Variant, item.Position, item.Yaw);
                             if (objects.Count > 0 && route != null) objects[0].UniversalPathNodes = route;
+                            if (objects.Count > 0) Spyro2Placed(foeKinds[at].Variant);
                         }
                         foe++;
                         // An enemy starts with what it gives in its own level. One that gives a gem can give another
                         // (UniversalRewardChoice), so it takes part in the balancing below; the last in line, after the chests.
                         if (objects.Count > 0)
                         {
-                            Track(objects, "enemy");
-                            if (CanChooseReward(objects[0]) && LevelScatter.Colours.Contains(objects[0].TreasureValue)) foeGivers[objects[0]] = objects[0].TreasureValue;
+                            if (Track(objects, "enemy") && CanChooseReward(objects[0]) && LevelScatter.Colours.Contains(objects[0].TreasureValue))
+                                foeGivers[objects[0]] = objects[0].TreasureValue;
                         }
                         break;
                     }
@@ -604,6 +815,7 @@ public sealed partial class MainWindow
                             if (!fits) continue;
                             objects = await AddUniversalMobyAtAsync(lib, animalKinds[at].Entry, animalKinds[at].Variant, item.Position, item.Yaw);
                             if (objects.Count > 0 && route != null) objects[0].UniversalPathNodes = route;
+                            if (objects.Count > 0) Spyro2Placed(animalKinds[at].Variant);
                         }
                         animal += rnd.Chance(0.3) ? 1 : 0;
                         if (objects.Count > 0) Track(objects, "animal");
@@ -614,31 +826,50 @@ public sealed partial class MainWindow
                         if (keyKind is { } kk) objects = await AddUniversalMobyAtAsync(lib, kk.Entry, kk.Variant, item.Position, item.Yaw);
                         if (objects.Count == 0) missing.Add("key"); else Track(objects, "key");
                         break;
+                    case LevelScatter.Kind.Egg when eggTurn++ >= eggs:
+                    {
+                        // The orbs, then Year of the Dragon's eggs, at the places after the dragonfly eggs'.
+                        bool orb = eggTurn - eggs <= orbs;
+                        var objective = orb ? orbEntry : yotdEggEntry;
+                        string what = orb ? "Spyro 2 orb" : "Year of the Dragon egg";
+                        if (objective != null) objects = await AddUniversalMobyAtAsync(lib, objective, objective.Variants[0], item.Position, item.Yaw);
+                        if (objects.Count == 0) missing.Add(what); else Track(objects, what);
+                        break;
+                    }
                     case LevelScatter.Kind.Egg:
                         if (eggEntry != null)
                             objects = await AddUniversalMobyAtAsync(lib, eggEntry, eggEntry.Variants[rnd.Next(eggEntry.Variants.Count)], item.Position, item.Yaw, japanese);
                         if (objects.Count == 0) missing.Add("dragonfly egg"); else Track(objects, "dragonfly egg");
                         break;
                     default:
-                        if (!chest.TryGetValue(item.Kind, out var c)) break;
+                    {
+                        bool has = chest.TryGetValue(item.Kind, out var c);
+                        // Both games: Spyro 2's pot, vase, jar, chest or boulder in about half of the places of its kind.
+                        if (chestS2.TryGetValue(item.Kind, out var c2) && (!has || mix.Chance(0.5))) { c = c2; has = true; }
+                        if (!has) break;
                         objects = await AddUniversalMobyAtAsync(lib, c.Entry, c.Variant, item.Position, item.Yaw);
                         if (objects.Count == 0) { missing.Add(c.Entry.Name); break; }
+                        Spyro2Placed(c.Variant);
                         // The chest itself is the one that stands where it was put; what it gives is set on it.
                         var body = objects.FirstOrDefault(m => !m.IsGemLike && !m.IsKey) ?? objects[0];
-                        if (item.Kind is not (LevelScatter.Kind.LifeChest or LevelScatter.Kind.LockedChest)) { Give(body, item.Reward); givers[body] = item.Reward; }
+                        bool chooseReward = item.Kind is not (LevelScatter.Kind.LifeChest or LevelScatter.Kind.LockedChest);
+                        if (chooseReward) Give(body, item.Reward);
                         var itsKey = item.Kind == LevelScatter.Kind.LockedChest ? objects.FirstOrDefault(m => m.IsKey) : null;
                         if (itsKey != null && keySpot != null)
                         {
                             var at = LockedChestKeyAt(keySpot.Position);
                             MoveMoby(itsKey, at.X - itsKey.Position.X, at.Y - itsKey.Position.Y, at.Z - itsKey.Position.Z);
                         }
-                        Track(objects, item.Kind switch
+                        bool added = Track(objects, item.Kind switch
                         {
                             LevelScatter.Kind.Basket => "basket", LevelScatter.Kind.StrongChest => "strong chest", LevelScatter.Kind.FlameChest => "three-flame chest",
-                            LevelScatter.Kind.Firework => "firework chest", LevelScatter.Kind.SpringChest => "spring chest", LevelScatter.Kind.LifeChest => "extra life chest", _ => "locked chest",
+                            LevelScatter.Kind.Firework => "firework chest", LevelScatter.Kind.SpringChest => "spring chest", LevelScatter.Kind.LifeChest => "extra life chest",
+                            LevelScatter.Kind.MetalChest => "metal chest", _ => "locked chest",
                         });
+                        if (added && chooseReward) givers[body] = item.Reward;
                         if (itsKey != null && _currentMobys.Contains(itsKey)) placed["key"] = placed.GetValueOrDefault("key") + 1;
                         break;
+                    }
                 }
             }
             // Enemies give what they give in their own levels, so the chests take up the difference: up or down a colour
@@ -687,15 +918,59 @@ public sealed partial class MainWindow
             if (loose >= 48) gemRoom = Math.Min(gemRoom, Math.Max(5, loose - 38));
             var values = gemRoom > 0 && loose > 0
                 ? LevelScatter.Values([.. plan.GemHardness.Take(gemRoom)], [.. plan.GemGroups.Take(gemRoom)], loose, new LevelRandom(seed ^ 0x47454D53)) : [];
+            if (soFar + values.Sum() != choice.Treasure)
+            {
+                // Native enemies, especially imported ones, may drop less than their planned share. Preserve the seed's
+                // arrangement and adjust gem values first, then a few actual chest or enemy rewards if necessary.
+                var editable = givers.Keys.Concat(foeGivers.Keys).Where(CanChooseReward).ToArray();
+                int fixedTreasure = soFar - editable.Sum(m => m.TreasureValue);
+                int target = choice.Treasure - fixedTreasure;
+                int[] fitted = LevelScatter.FitPlacedTreasure(
+                    [.. Enumerable.Range(0, gemRoom).Select(i => values.ElementAtOrDefault(i)), .. editable.Select(m => m.TreasureValue)], gemRoom, target);
+                if (Math.Abs(fixedTreasure + fitted.Sum() - choice.Treasure) < Math.Abs(soFar + values.Sum() - choice.Treasure))
+                {
+                    values = fitted[..gemRoom];
+                    for (int i = 0; i < editable.Length; i++)
+                        if (fitted[gemRoom + i] != editable[i].TreasureValue) Give(editable[i], fitted[gemRoom + i]);
+                }
+            }
             for (int i = 0; i < values.Length; i++)
             {
                 if (values[i] <= 0) continue;
                 if (i % 6 == 0) _statusText.Text = $"Placing gems ({i + 1} of {values.Length})…";
                 int cls = GemValue.Known.First(g => g.Value == values[i]).IdByte;
                 if (Of(cls, key, choice.LevelKey) is not { } gem) { missing.Add("gem"); continue; }
-                var objects = await AddUniversalMobyAtAsync(lib, gem.Entry, gem.Variant, plan.Gems[i].Position, 0);
+                int group = i < plan.GemGroups.Count ? plan.GemGroups[i] : -1 - i;
+                if (choice.GemSource == RandomGemSource.MatchObjects && gemS2.TryGetValue(values[i], out var gem2))
+                {
+                    if (!groupFromSpyro2.TryGetValue(group, out bool spyro2Group)) groupFromSpyro2[group] = spyro2Group = mix.Chance(0.5);
+                    if (spyro2Group) gem = gem2;
+                }
+                else if (choice.GemSource is RandomGemSource.Mixed or RandomGemSource.Spyro2 or RandomGemSource.YearOfTheDragon)
+                {
+                    if (!gemGroups.TryGetValue(group, out var source))
+                        gemGroups[group] = source = choice.GemSource == RandomGemSource.Mixed
+                            ? gemGames[gemGroups.Count % gemGames.Length] : choice.GemSource;
+                    if (source != RandomGemSource.SpyroTheDragon)
+                    {
+                        if (selectedGems.TryGetValue((source, values[i]), out var chosenGem)) gem = chosenGem;
+                        else gemFallbacks++;
+                    }
+                }
+                bool underwater = plan.UnderwaterGemGroups.Contains(group);
+                var at = plan.Gems[i].Position;
+                var objects = await AddUniversalMobyAtAsync(lib, gem.Entry, gem.Variant, at, 0);
                 if (objects.Count == 0) { missing.Add("gem"); continue; }
-                Track(objects, values[i] switch { 1 => "red gem", 2 => "green gem", 5 => "blue gem", 10 => "gold gem", _ => "pink gem" });
+                if (underwater)
+                {
+                    // Add Object snaps to the floor. Restore the height where a diving Spyro can collect this gem.
+                    var pickup = objects[0];
+                    MoveLinkedMobyGroup(pickup, at.X - pickup.Position.X, at.Y - pickup.Position.Y,
+                        at.Z - pickup.Position.Z, snapToTerrain: false);
+                }
+                Spyro2Placed(gem.Variant);
+                Track(objects, values[i] switch { 1 => "red gem", 2 => "green gem", 5 => "blue gem", 10 => "gold gem", _ => "pink gem" },
+                    ground: !underwater);
             }
             // Scenery: each sort's kinds in turn.
             var sceneryTurn = new Dictionary<LevelScatter.Kind, int>();
@@ -710,16 +985,21 @@ public sealed partial class MainWindow
                 _statusText.Text = "Placing scenery…";
                 var objects = await AddUniversalMobyAtAsync(lib, entry, variant, item.Position, item.Yaw);
                 if (objects.Count == 0) continue;
+                Spyro2Placed(variant);
                 // A wall lamp hangs where it was put (objects are set down on the floor when added).
                 if (item.Kind == LevelScatter.Kind.WallLight)
                     MoveMoby(objects[0], item.Position.X - objects[0].Position.X, item.Position.Y - objects[0].Position.Y, item.Position.Z - objects[0].Position.Z);
                 Track(objects, item.Kind switch { LevelScatter.Kind.Tree => "tree", LevelScatter.Kind.Light => "torch", LevelScatter.Kind.WallLight => "wall lamp", _ => "plant" });
             }
+            // Everything placed stands on the floor as the games stand theirs: its whole footprint, not only its middle.
+            _groundingDeferred = false;
+            LastRandomObjectsGrounding = GroundSpyro1Mobys(toGround);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or InvalidOperationException)
         { missing.Add(e.Message); }
         finally
         {
+            _groundingDeferred = false;
             _startBlankBusy = false;
             _freshSceneDocument = _freshSceneDocument! with { RandomObjects = ids.Count > 0 ? [.. ids] : null, RandomObjectRows = spare.Count > 0 ? [.. spare] : null };
             RefreshPlacedObjectRoutes(); RefreshMobyList(null); RefreshCurrentLevelDetails();
@@ -746,6 +1026,8 @@ public sealed partial class MainWindow
             return;
         }
         LastRandomObjects = placed;
+        LastRandomObjectsFromSpyro2 = fromSpyro2;
+        LastRandomObjectsFromYotd = fromYotd;
         LastRandomObjectsRefusal = wholeRefusal;
         int treasure = _currentMobys.Where(m => !m.IsRemoved).Sum(m => m.TreasureValue);
         int gemCount = placed.Where(p => p.Key.EndsWith(" gem", StringComparison.Ordinal)).Sum(p => p.Value);
@@ -754,6 +1036,13 @@ public sealed partial class MainWindow
         if (gemCount > 0)
             parts.Add($"{gemCount} gems ({string.Join(", ", new[] { "red", "green", "blue", "gold", "pink", "teal", "rainbow" }.Where(c => placed.ContainsKey(c + " gem")).Select(c => $"{placed[c + " gem"]} {c}"))})");
         List<string> notes = [.. plan.Notes];
+        if (fromSpyro2.Count > 0)
+            notes.Add("From Spyro 2: " + string.Join(", ", fromSpyro2.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Value} × {p.Key}")) + ".");
+        else if (choice.BothGames && spyro2.Any(p => !p.Kind.FromYotd)) notes.Add("No Spyro 2 objects could go in this level with the rest (see what was left out).");
+        if (fromYotd.Count > 0)
+            notes.Add("From Year of the Dragon: " + string.Join(", ", fromYotd.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Value} × {p.Key}")) + ".");
+        else if (choice.Yotd && spyro2.Any(p => p.Kind.FromYotd)) notes.Add("No Year of the Dragon objects could go in this level with the rest (see what was left out).");
+        notes.AddRange(crossNotes);
         if (refusedKinds.Count > 0) notes.Add($"Left out because this level cannot hold them: {string.Join(", ", refusedKinds.Distinct())}.");
         if (wholeRefusal != null) notes.Add($"Create BIN would refuse this arrangement ({wholeRefusal}) Press Randomize again, or choose another enemy type.");
         if (leftOut > 0) notes.Add($"The level's save rows are full: {Count(leftOut, "thing was", "things were")} left out.");
@@ -764,6 +1053,9 @@ public sealed partial class MainWindow
             notes.Add($"{sceneryLevel.DisplayName} has no scenery objects to place: its trees and torches are part of its land.");
         if (choice.Difficulty == LevelDifficulty.Kaizo && (choice.Animals || choice.Chests)) notes.Add("Kaizo: no animals for Sparx and no extra life.");
         if (choice.Enemies > 0 && foeKinds.Count == 0) notes.Add($"{_retailCatalog.FindByKey(enemyLevel)?.DisplayName ?? "That level"} has no enemies that can be placed.");
+        if (gemFallbacks > 0) notes.Add($"{gemFallbacks} gems used Spyro the Dragon's models to keep the treasure total.");
+        if (choice.DragonCount is { } requestedDragons && requestedDragons > dragonRows.Count)
+            notes.Add($"This place can use {dragonRows.Count} of the {requestedDragons} dragon rescues requested.");
         if (choice.Dragons && own.Dragons.Count == 0 && dragonKey == key)
             notes.Add("Dragons belong to a level's place in the game; this level's place has none.");
         if (treasure != choice.Treasure && choice.Treasure > 0) notes.Add($"The level's treasure comes to {treasure}.");

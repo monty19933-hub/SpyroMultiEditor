@@ -93,22 +93,28 @@ public static class Spyro2ModelFaces
     public static (int At, int Count) SoundSlots(ReadOnlySpan<byte> model) => I32(model, 0) > 0 ? (4, 16) : (4, 4);
 }
 
-/// <summary>The level's sound table (the last block of sub-file 1: a length word, a 256-byte map of the game's own
-/// sounds, a count, then 20-byte descriptors whose first word is the sample's offset in the level's sample bank, the
-/// bytes after texture memory in sub-file 0; the loader adds the bank's place in sound memory, 0x1010, at 0x8001D640)
-/// and the samples (SPU ADPCM, 16-byte blocks, the last flagged in its second byte).</summary>
+/// <summary>Sub-file 1 ends with a sound table: a length word, a 256-byte cue map, a count, and 20-byte descriptors.
+/// Each descriptor starts with an offset into the level's ADPCM bank. In Spyro 2, the bank starts at 0x86000 in
+/// sub-file 0, and the loader adds its SPU base of 0x1010 at 0x8001D640.</summary>
 public sealed class Spyro2SoundTable
 {
     public const int SoundMemoryBase = 0x1010;
-    /// <summary>The largest sample bank a release level loads (Mystic Marsh): what fits in sound memory.</summary>
-    public const int MaxBankBytes = 0x7B800;
+    /// <summary>The level bank follows the textures and a separate 24 KB upload to SPU address 0x7A000.</summary>
+    public const int BankOffset = 0x86000;
+    /// <summary>The level loader uploads whole sectors from 0x1010. Leave the shared 24 KB upload at
+    /// 0x7A000 intact, including the padding at the end of the level bank's last sector.</summary>
+    public const int MaxBankBytes = (0x7A000 - SoundMemoryBase) & ~0x7FF;
     public int TableAt { get; }
     public int Count { get; }
     private readonly byte[] _sub1, _bank;
     private Spyro2SoundTable(byte[] sub1, int at, byte[] bank) { _sub1 = sub1; TableAt = at; Count = BinaryPrimitives.ReadInt32LittleEndian(sub1.AsSpan(at + 0x104)); _bank = bank; }
 
-    public static Spyro2SoundTable Read(byte[] sub1, byte[] sub0, string name)
+    public static Spyro2SoundTable Read(byte[] sub1, byte[] sub0, string name) => Read(sub1, sub0, name, BankOffset);
+
+    // Year of the Dragon shares the descriptor format and stores the bank immediately after the level textures.
+    internal static Spyro2SoundTable Read(byte[] sub1, byte[] sub0, string name, int bankOffset)
     {
+        if (sub0.Length < bankOffset) throw new InvalidDataException($"{name}'s sound bank is missing.");
         int kept = Spyro2Memory.Kept(sub1);
         for (int p = kept - 0x108; p >= 0; p -= 4)
         {
@@ -116,7 +122,7 @@ public sealed class Spyro2SoundTable
             if (length < 0x108 || p + length != kept) continue;
             int n = BinaryPrimitives.ReadInt32LittleEndian(sub1.AsSpan(p + 0x104));
             if (0x108 + 20 * n != length) continue;
-            return new(sub1, p, sub0.AsSpan(Spyro2LevelData.VramBytes).ToArray());
+            return new(sub1, p, sub0.AsSpan(bankOffset).ToArray());
         }
         throw new InvalidDataException($"{name}'s sound table is not where the game keeps it.");
     }
@@ -171,6 +177,9 @@ public sealed class Spyro2TextureSpace
 
     public Spyro2TextureSpace(byte[] vram) { _vram = vram; }
 
+    /// <summary>A copy whose marks can be tried without touching these (the same texture memory).</summary>
+    internal Spyro2TextureSpace Copy() { var c = new Spyro2TextureSpace(_vram); _used.CopyTo(c._used, 0); return c; }
+
     public ushort Texel(int x, int y) => BinaryPrimitives.ReadUInt16LittleEndian(_vram.AsSpan((y * Side + x) * 2));
 
     public void Mark(int x0, int y0, int x1, int y1)
@@ -178,6 +187,8 @@ public sealed class Spyro2TextureSpace
         for (int y = Math.Max(0, y0); y <= Math.Min(Side - 1, y1); y++)
             for (int x = Math.Max(0, x0); x <= Math.Min(Side - 1, x1); x++) _used[y * Side + x] = true;
     }
+
+    public bool IsMarked(int x, int y) => _used[y * Side + x];
 
     public bool Free(int x0, int y0, int w, int h)
     {
@@ -193,10 +204,21 @@ public sealed class Spyro2TextureSpace
         get { int n = 0; for (int i = 0; i < _used.Length; i++) if (!_used[i] && BinaryPrimitives.ReadUInt16LittleEndian(_vram.AsSpan(i * 2)) == 0) n++; return n; }
     }
 
-    /// <summary>Marks what a model's face texture fields read (texels and palettes).</summary>
+    /// <summary>Marks what a model's face texture fields read (texels and palettes), a still model's faces' too.</summary>
     public void MarkModel(ReadOnlySpan<byte> model)
     {
         foreach (var f in Spyro2ModelFaces.TextureFields(model)) MarkField(f);
+        if (!Spyro2ToSpyro1.Spyro2StaticModels.IsStatic(model)) return;
+        IReadOnlyList<Spyro2ToSpyro1.Spyro2StaticPart> parts;
+        try { parts = Spyro2ToSpyro1.Spyro2StaticModels.Read(model.ToArray()); }
+        catch (InvalidDataException) { return; }
+        foreach (var t in parts.SelectMany(p => p.Faces).Select(f => f.Texture).OfType<YearOfTheDragon.YotdTexture>())
+        {
+            int div = t.Depth switch { 0 => 4, 1 => 2, _ => 1 };
+            int px = (t.Page & 15) * 64 - 512, py = (t.Page >> 4 & 1) * 256;
+            if (px >= 0) Mark(px + t.Uv.Min(c => c.U) / div, py + t.Uv.Min(c => c.V), px + t.Uv.Max(c => c.U) / div, py + t.Uv.Max(c => c.V));
+            if (t.Depth != 2 && t.ClutX >= 512) Mark(t.ClutX - 512, t.ClutY, t.ClutX - 512 + (t.Depth == 0 ? 15 : 255), t.ClutY + PaletteRows - 1);
+        }
     }
 
     public void MarkField(Spyro2TextureField f)
@@ -243,7 +265,24 @@ public sealed class Spyro2TextureSpace
     {
         for (int y = 0; y < h; y++)
             source.AsSpan(((sy + y) * Side + sx) * 2, w * 2).CopyTo(_vram.AsSpan(((dy + y) * Side + dx) * 2));
-        Mark(dx, dy, dx + w - 1, dy + h - 1);
+        Wrote(dx, dy, w, h);
+    }
+
+    /// <summary>What the space holds now (its marks and its texture memory), to put back with <see cref="Restore"/> when an
+    /// object's pictures are placed again another way.</summary>
+    public (bool[] Used, byte[] Vram) Save() => ((bool[])_used.Clone(), (byte[])_vram.Clone());
+
+    /// <summary>Puts back what <see cref="Save"/> kept (marks and texture memory).</summary>
+    public void Restore((bool[] Used, byte[] Vram) saved)
+    {
+        saved.Used.CopyTo(_used, 0);
+        saved.Vram.CopyTo(_vram, 0);
+    }
+
+    /// <summary>Marks a block this space's user wrote itself (a copied picture, a placed palette stack).</summary>
+    public void Wrote(int x0, int y0, int w, int h)
+    {
+        Mark(x0, y0, x0 + w - 1, y0 + h - 1);
     }
 
     /// <summary>A palette of <paramref name="width"/> colours equal to the source's, with its whole stack of faded rows

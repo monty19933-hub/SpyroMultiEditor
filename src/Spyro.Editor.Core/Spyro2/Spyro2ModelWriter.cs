@@ -10,7 +10,10 @@ public sealed record Spyro2FaceTexture(byte Page, byte Flags, ushort Clut, (byte
 /// <summary>A triangle of a model being written: three vertices in the order Spyro 2's renderer keeps as the front
 /// (the order <see cref="Spyro2Models"/> reads back: counter-clockwise seen from outside, model axes), their colours,
 /// whether both sides are drawn, and its texture.</summary>
-public sealed record Spyro2ModelFace(int[] Vertices, (byte R, byte G, byte B)[] Colours, bool TwoSided, Spyro2FaceTexture? Texture);
+public sealed record Spyro2ModelFace(int[] Vertices, (byte R, byte G, byte B)[] Colours, bool TwoSided, Spyro2FaceTexture? Texture)
+{
+    public bool SkipFar { get; init; }
+}
 
 /// <summary>One animation of a model being written: per frame every vertex (model units: world units, x forward, y, z
 /// down), how many ticks the frame lasts (1-15: the game's frame-length nibble, the second word's bits 9-12) and the
@@ -29,6 +32,14 @@ public sealed record Spyro2ModelSpec(IReadOnlyList<Spyro2ModelAnimation> Animati
 {
     /// <summary>The far copies' corner colours (three per face, in order; null: the faces' own).</summary>
     public IReadOnlyList<(byte R, byte G, byte B)>? FarColours { get; init; }
+    /// <summary>Point both drawing modes at the same faces and colour tables. Spyro 2 also draws textured far faces
+    /// in stock models such as Shady Oasis's wizard. Used for compact objective scenes where a second list costs RAM.</summary>
+    internal bool ShareNearFaces { get; init; }
+    internal bool PackQuads { get; init; }
+    /// <summary>Pack vertices for the renderer alone, where no game logic reads packed world points.</summary>
+    internal bool CompactVertices { get; init; }
+    /// <summary>The finest allowed vertex grid, as a power of two in world units.</summary>
+    internal int MinimumVertexShift { get; init; }
     /// <summary>The collision block's last word, as the kind whose code the object runs has it (vases, baskets and jars 0;
     /// creatures 2 or 4).</summary>
     public int CollisionFlags { get; init; } = 2;
@@ -39,8 +50,8 @@ public sealed record Spyro2ModelSpec(IReadOnlyList<Spyro2ModelAnimation> Animati
 /// <list type="bullet">
 /// <item>header: animation count, 16 sound slots, +0x14 the collision block (+0x18…+0x30: further blocks a frame may
 /// switch to, none here), +0x34 the end of the model's data, +0x38 the data block, +0x3C one header per animation;</item>
-/// <item>animation header: frame count, colour count, the scale shift (vertices x 2^n), 2, vertex count, the vertices a
-/// burst into pieces uses (the first ones, at most 128), 2, the view radius (about the furthest point / 48), then (from
+/// <item>animation header: frame count, colour count, the scale shift (vertices x 2^n), 2, vertex count, the far count
+/// (<see cref="FarVertices"/>), 2, the view radius (about the furthest point / 48), then (from
 /// the data block) the per-vertex base steps, the near faces, their colours, the far faces and theirs, and the vertex
 /// stream (one base table and one stream for the whole model: a frame shown by several animations is stored once); then
 /// two words per frame: where its vertices start in the stream (halfwords; bits 16-24: where its step bytes start; bit
@@ -56,7 +67,7 @@ public sealed record Spyro2ModelSpec(IReadOnlyList<Spyro2ModelAnimation> Animati
 /// <item>collision: the capsule the game's own creatures carry (count 1, kind 3, radius, low and high centres twice,
 /// radius, flags as <see cref="Spyro2ModelSpec.CollisionFlags"/>), its first word the top / 32 + 1.</item>
 /// </list>
-/// The far faces repeat the near ones without textures (each coloured with its texture's average).</summary>
+/// By default the far faces repeat the near ones without textures (each coloured with its texture's average).</summary>
 public static class Spyro2ModelWriter
 {
     /// <summary>Stored coordinates stay within this many units (the model is stored at a larger scale step otherwise).</summary>
@@ -66,8 +77,48 @@ public static class Spyro2ModelWriter
     private static int S32(uint v) => unchecked((int)v);
     private static (int X, int Y, int Z) Unpack(uint t) => (S32(t) >> 21, -(S32(t << 11) >> 21), -(S32(t << 22) >> 21));
 
-    /// <summary>The executable's 128 vertex steps (see <see cref="Spyro2Models.ShiftTable"/>).</summary>
-    public static byte[] Write(Spyro2ModelSpec spec, uint[] steps)
+    /// <summary>The executable's 128 vertex steps (see <see cref="Spyro2Models.ShiftTable"/>). <paramref name="frameRadiusUnit"/>:
+    /// the units of each frame's furthest point (16 for Spyro 2; Year of the Dragon's flame test reads it as 8, measured: a
+    /// creature written with 16 is never hit).</summary>
+    public static byte[] Write(Spyro2ModelSpec spec, uint[] steps, int frameRadiusUnit = 16)
+    {
+        byte[] original = WriteOrdered(spec, steps, frameRadiusUnit);
+        if (!spec.CompactVertices) return original;
+        byte[] compact = WriteOrdered(OrderByMotion(spec), steps, frameRadiusUnit);
+        return compact.Length < original.Length ? compact : original;
+    }
+
+    private static Spyro2ModelSpec OrderByMotion(Spyro2ModelSpec spec)
+    {
+        var poses = spec.Animations.SelectMany(a => a.Frames).Distinct().ToArray();
+        var used = spec.Faces.SelectMany(f => f.Vertices).Distinct().Order().ToList();
+        var order = new List<int>(used.Count);
+        int previous = used[0];
+        while (used.Count > 0)
+        {
+            // The encoder predicts a vertex from its neighbour. Keep vertices that move together close.
+            int next = used.MinBy(index =>
+            {
+                var a = poses[0][previous];
+                var b = poses[0][index];
+                int dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
+                return poses.Sum(p => (long)Math.Abs((p[index].X - p[previous].X) - dx)
+                    + Math.Abs((p[index].Y - p[previous].Y) - dy) + Math.Abs((p[index].Z - p[previous].Z) - dz));
+            });
+            order.Add(next);
+            used.Remove(next);
+            previous = next;
+        }
+        var remap = order.Select((old, index) => (old, index)).ToDictionary(pair => pair.old, pair => pair.index);
+        var frames = poses.ToDictionary(f => f, f => order.Select(i => f[i]).ToArray());
+        return spec with
+        {
+            Faces = spec.Faces.Select(f => f with { Vertices = f.Vertices.Select(i => remap[i]).ToArray() }).ToArray(),
+            Animations = spec.Animations.Select(a => a with { Frames = a.Frames.Select(f => frames[f]).ToArray() }).ToArray(),
+        };
+    }
+
+    private static byte[] WriteOrdered(Spyro2ModelSpec spec, uint[] steps, int frameRadiusUnit)
     {
         var farColours = spec.FarColours;
         if (steps.Length != 128) throw new ArgumentException("The step table has 128 entries.", nameof(steps));
@@ -113,37 +164,65 @@ public static class Spyro2ModelWriter
                 nearFaces.Write(field);
             }
             else { Word(nearFaces, idx); Word(nearFaces, e); }
+            if (spec.ShareNearFaces) continue;
+            // The additive effect has no meaningful opaque counterpart in the far face list.
+            if (f.SkipFar) continue;
             var fc = farColours is null ? f.Colours : [farColours[3 * k], farColours[3 * k + 1], farColours[3 * k + 2]];
             int fa = Index(far, fc[0]), fb = Index(far, fc[1]), fd = Index(far, fc[2]);
             Word(farFaces, idx); Word(farFaces, (uint)(fa << 10 | fb << 17 | fd << 24) | (f.TwoSided ? 8u : 0u));
         }
         int colourCount = Math.Max(near.Count, far.Count);
-        if (nearFaces.Length > 0xFFFF || farFaces.Length > 0xFFFF) throw new InvalidDataException("The model has more faces than a Spyro 2 face list holds.");
+        byte[] nearCommands = nearFaces.ToArray(), farCommands = farFaces.ToArray();
+        if (spec.PackQuads)
+        {
+            nearCommands = Spyro2QuadPacking.Pack(nearCommands, anims);
+            farCommands = Spyro2QuadPacking.Pack(farCommands, anims);
+        }
+        if (nearCommands.Length > 0xFFFF || farCommands.Length > 0xFFFF)
+            throw new InvalidDataException("The model has more faces than a Spyro 2 face list holds.");
 
         // Scale: every stored coordinate within the limit.
         var all = anims.SelectMany(a => a.Frames).SelectMany(f => f).ToList();
         int extent = all.Max(v => Math.Max(Math.Abs(v.X), Math.Max(Math.Abs(v.Y), Math.Abs(v.Z))));
-        int shift = Enumerable.Range(0, 4).FirstOrDefault(n => extent >> n <= StoredLimit, -1);
+        int minimumShift = spec.MinimumVertexShift;
+        if (minimumShift is < 0 or > 3) throw new InvalidDataException("The model's vertex grid is outside the game's scale shifts.");
+        int shift = Enumerable.Range(minimumShift, 4 - minimumShift).FirstOrDefault(n => extent >> n <= StoredLimit, -1);
         if (shift < 0) throw new InvalidDataException("The model is too large for a Spyro 2 object.");
 
         // Data block.
         var data = new List<byte>();
         void Align4() { while (data.Count % 4 != 0) data.Add(0); }
         void Put32(uint w) { data.Add((byte)w); data.Add((byte)(w >> 8)); data.Add((byte)(w >> 16)); data.Add((byte)(w >> 24)); }
-        int nearAt = data.Count; Put32((uint)nearFaces.Length); data.AddRange(nearFaces.ToArray());
-        int farAt = data.Count; Put32((uint)farFaces.Length); data.AddRange(farFaces.ToArray());
+        // The loader treats a zero far-face offset as absent. Give a shared list a nonzero offset for both render paths.
+        if (spec.ShareNearFaces) Put32(0);
+        int nearAt = data.Count; Put32((uint)nearCommands.Length); data.AddRange(nearCommands);
+        int farAt = nearAt;
+        if (!spec.ShareNearFaces)
+        {
+            farAt = data.Count;
+            Put32((uint)farCommands.Length);
+            data.AddRange(farCommands);
+        }
         int nearColoursAt = data.Count;
         for (int i = 0; i < colourCount; i++) { var c = i < near.Count ? near[i] : near[^1]; data.AddRange([c.Item1, c.Item2, c.Item3, 0]); }
-        int farColoursAt = data.Count;
-        for (int i = 0; i < colourCount; i++) { var c = i < far.Count ? far[i] : far[^1]; data.AddRange([c.Item1, c.Item2, c.Item3, 0]); }
+        int farColoursAt = nearColoursAt;
+        if (!spec.ShareNearFaces)
+        {
+            farColoursAt = data.Count;
+            for (int i = 0; i < colourCount; i++) { var c = i < far.Count ? far[i] : far.LastOrDefault(); data.AddRange([c.Item1, c.Item2, c.Item3, 0]); }
+        }
         var animColours = new List<(int Near, int Far)>();
         foreach (var anim in anims)
         {
             if (anim.Recolour is not { } recolour) { animColours.Add((nearColoursAt, farColoursAt)); continue; }
             int n0 = data.Count;
             for (int i = 0; i < colourCount; i++) { var c = recolour(i < near.Count ? near[i] : near[^1]); data.AddRange([c.R, c.G, c.B, 0]); }
-            int f0 = data.Count;
-            for (int i = 0; i < colourCount; i++) { var c = recolour(i < far.Count ? far[i] : far[^1]); data.AddRange([c.R, c.G, c.B, 0]); }
+            int f0 = n0;
+            if (!spec.ShareNearFaces)
+            {
+                f0 = data.Count;
+                for (int i = 0; i < colourCount; i++) { var c = recolour(i < far.Count ? far[i] : far.LastOrDefault()); data.AddRange([c.R, c.G, c.B, 0]); }
+            }
             animColours.Add((n0, f0));
         }
         // Vertices: one base-step table and one stream for the whole model; each distinct frame (the same frame array
@@ -176,8 +255,9 @@ public static class Spyro2ModelWriter
         var frameWord = new uint[stored.Count];
         for (int f = 0; f < stored.Count; f++)
         {
-            var (halfwords, looks, firstExplicit) = EncodeFrame(stored[f], bases, steps);
-            if (stream.Count % 2 != 0) stream.Add(0);
+            var (halfwords, looks, firstExplicit) = EncodeFrame(stored[f], bases, steps, spec.CompactVertices ? 0 : PointVertices);
+            // Each frame starts on a whole word (PointVertices).
+            while (stream.Count % 4 != 0) stream.Add(0);
             int offset = stream.Count / 2;
             if (offset > 0xFFFF || halfwords.Count > 511) throw new InvalidDataException("The model's animations are too long for a Spyro 2 vertex stream.");
             foreach (ushort h in halfwords) { stream.Add((byte)h); stream.Add((byte)(h >> 8)); }
@@ -195,7 +275,7 @@ public static class Spyro2ModelWriter
             {
                 int duration = Math.Clamp(anim.Durations[f], 1, 15);
                 double frameReach = anim.Frames[f].Max(v => Math.Sqrt((double)v.X * v.X + (double)v.Y * v.Y + (double)v.Z * v.Z));
-                int frameRadius = Math.Clamp((int)Math.Ceiling(frameReach / 16), 1, 255);
+                int frameRadius = Math.Clamp((int)Math.Ceiling(frameReach / frameRadiusUnit), 1, 255);
                 reach = Math.Max(reach, frameReach);
                 int sound = anim.Sounds[f] is >= 0 and < 16 ? anim.Sounds[f] : 0xFF;
                 uint w1 = (uint)(running & 0x1FF) | (uint)duration << 9 | (uint)sound << 16 | (uint)frameRadius << 24;
@@ -231,7 +311,7 @@ public static class Spyro2ModelWriter
             model[h + 2] = (byte)shift;
             model[h + 3] = 2;
             model[h + 4] = (byte)vertexCount;
-            model[h + 5] = (byte)Math.Min(vertexCount, 128);
+            model[h + 5] = (byte)FarVertices(spec.Faces);
             model[h + 6] = 2;
             // The game's own models carry about their furthest point / 64 here (the view test's radius); a little more is kept.
             model[h + 7] = (byte)Math.Clamp((int)Math.Ceiling(info.Reach / 48) + 1, 1, 255);
@@ -250,6 +330,69 @@ public static class Spyro2ModelWriter
         data.ToArray().CopyTo(model, dataAt);
         collision.CopyTo(model, collisionAt);
         return model;
+    }
+
+    /// <summary>Combines two single-animation, collision-free models. Each animation keeps its own geometry,
+    /// colour tables, vertex stream and frame count.</summary>
+    internal static byte[] AddAnimation(byte[] first, byte[] second)
+    {
+        static int Read(byte[] b, int at) => BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(at));
+        static void Write(byte[] b, int at, int v) => BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(at), v);
+        foreach (byte[] model in new[] { first, second })
+            if (Read(model, 0) != 1 || Read(model, 0x14) != 0 || Read(model, 0x34) != model.Length)
+                throw new InvalidDataException("An objective animation requires a single model without a collision block.");
+
+        int oldHeader1 = Read(first, 0x3C), oldHeader2 = Read(second, 0x3C);
+        int oldData1 = Read(first, 0x38), oldData2 = Read(second, 0x38);
+        int head1 = 0x44, head2 = head1 + oldData1 - oldHeader1, data = head2 + oldData2 - oldHeader2;
+        int firstDataLength = first.Length - oldData1;
+        byte[] both = new byte[data + firstDataLength + second.Length - oldData2];
+        first.AsSpan(0, 0x3C).CopyTo(both);
+        Write(both, 0, 2);
+        Write(both, 0x34, both.Length);
+        Write(both, 0x38, data);
+        Write(both, 0x3C, head1);
+        Write(both, 0x40, head2);
+        first.AsSpan(oldHeader1, oldData1 - oldHeader1).CopyTo(both.AsSpan(head1));
+        second.AsSpan(oldHeader2, oldData2 - oldHeader2).CopyTo(both.AsSpan(head2));
+        first.AsSpan(oldData1).CopyTo(both.AsSpan(data));
+        second.AsSpan(oldData2).CopyTo(both.AsSpan(data + firstDataLength));
+        for (int field = 0x0C; field <= 0x20; field += 4)
+            Write(both, head2 + field, Read(both, head2 + field) + firstDataLength);
+        return both;
+    }
+
+    /// <summary>The far count (an animation header's sixth byte): a model seen from far off is drawn from its first this-many
+    /// vertices only (Year of the Dragon USA Rev 1 0x80031220 picks it over the vertex count; Spyro 2 the same), so its far
+    /// faces must use no vertex past them. Measured on every animated model of both games' own levels (7,682 animations): no
+    /// far face uses a vertex at or past the far count, and 154 animations count past 128 (Sunny Villa's 129, Cloud Spires'
+    /// 176, Spyro 2's Dragon Shores 152). The far faces written here repeat the near ones, so the count covers every vertex
+    /// they use. (It was capped at 128: a model of more vertices, as Spyro the Dragon's small gnorc with 147, then drew its
+    /// far faces from vertices the game had not placed that frame; their stale depths put a face past the end of the game's
+    /// depth-sorting table, the game stored a link through a depth value taken for an address, and Year of the Dragon froze
+    /// as Sunny Villa loaded, seen in the emulator 2026-11-29.)</summary>
+    public static int FarVertices(IReadOnlyList<Spyro2ModelFace> faces) => faces.Count == 0 ? 0 : faces.Max(f => f.Vertices.Max()) + 1;
+
+    /// <summary>The highest vertex the far faces of each animation of a written model use and its far count, by animation
+    /// (for checks: the game needs Highest &lt; FarCount).</summary>
+    public static IReadOnlyList<(int Highest, int FarCount)> FarFaceUse(byte[] model)
+    {
+        int count = BinaryPrimitives.ReadInt32LittleEndian(model), data = BinaryPrimitives.ReadInt32LittleEndian(model.AsSpan(0x38));
+        List<(int, int)> result = [];
+        for (int a = 0; a < count; a++)
+        {
+            int h = BinaryPrimitives.ReadInt32LittleEndian(model.AsSpan(0x3C + 4 * a));
+            int p = data + BinaryPrimitives.ReadInt32LittleEndian(model.AsSpan(h + 0x18));
+            int end = p + 4 + BinaryPrimitives.ReadUInt16LittleEndian(model.AsSpan(p)), highest = -1;
+            for (p += 4; p < end;)
+            {
+                uint idx = BinaryPrimitives.ReadUInt32LittleEndian(model.AsSpan(p)), e = BinaryPrimitives.ReadUInt32LittleEndian(model.AsSpan(p + 4));
+                highest = Math.Max(highest, (int)Math.Max(Math.Max(idx & 0xFF, idx >> 8 & 0xFF), Math.Max(idx >> 16 & 0xFF, idx >> 24)));
+                p += (e >> 31) != 0 ? 20 : 8;
+            }
+            result.Add((highest, model[h + 5]));
+        }
+        return result;
     }
 
     private static int Round(int v, int shift) => shift == 0 ? v : (int)Math.Round(v / (double)(1 << shift), MidpointRounding.AwayFromZero);
@@ -286,7 +429,17 @@ public static class Spyro2ModelWriter
 
     /// <summary>One frame's vertices (stored units) as the game decodes them (<see cref="Spyro2Models"/>): the explicit
     /// halfwords in order, then the step bytes, and whether the first vertex is explicit.</summary>
-    internal static (List<ushort> Halfwords, List<byte> Looks, bool FirstExplicit) EncodeFrame((int X, int Y, int Z)[] target, uint[] bases, uint[] steps)
+    /// <summary>The vertices every frame keeps in full at its start, one word each, the frame starting on a whole word: the
+    /// games' creatures read points of their own models there (USA Rev 1 0x80055FA4(object, k, out): the k-th word of the
+    /// frame's vertex stream, as a packed position, blended with the next frame's; 371 of the 560 calls in the levels' code
+    /// read the first, 91 the second, 32 the third, 10 the fourth, a few up to the twentieth). A creature of another game doing
+    /// such a creature's job read them from a frame that started half a word in: the load faulted on the odd address and the
+    /// game stopped (seen in the emulator, 2026-11-29: Charmed Ridge with Spyro the Dragon's dockworkers doing its cat
+    /// witches' job froze as it loaded). The first four are its own vertices; a farther one reads whatever follows, as a whole word.</summary>
+    public const int PointVertices = 4;
+
+    internal static (List<ushort> Halfwords, List<byte> Looks, bool FirstExplicit) EncodeFrame((int X, int Y, int Z)[] target, uint[] bases, uint[] steps,
+        int pointVertices = PointVertices)
     {
         int n = target.Length;
         var kind = new int[n];          // 0 look byte, 1 delta, 2 absolute
@@ -297,9 +450,9 @@ public static class Spyro2ModelWriter
         {
             var (tx, ty, tz) = target[i];
             uint p = bases[i];
-            // A step byte: the base plus one of the table's steps.
+            // A step byte: the base plus one of the table's steps (not for the first vertices: in full, PointVertices).
             int best = -1, bestErr = int.MaxValue;
-            for (int k = 0; k < 128; k++)
+            for (int k = 0; k < 128 && i >= pointVertices; k++)
             {
                 var (dx, dy, dz) = Unpack(unchecked(steps[k] + p));
                 int err = Math.Max(Math.Abs(x + dx - tx), Math.Max(Math.Abs(y + dy - ty), Math.Abs(z + dz - tz)));
@@ -314,7 +467,7 @@ public static class Spyro2ModelWriter
             var (bx, by, bz) = Unpack(p);
             int rx = tx - x - bx, ry = ty - y - by, rz = tz - z - bz;
             ushort? found = null; (int, int, int) got = default;
-            foreach (var (ox, oy, oz) in Neighbours)
+            foreach (var (ox, oy, oz) in i < pointVertices ? Array.Empty<(int, int, int)>() : Neighbours)
             {
                 if (deltas.TryGetValue((rx + ox, ry + oy, rz + oz), out ushort d)) { found = d; got = (rx + ox, ry + oy, rz + oz); break; }
             }

@@ -19,7 +19,7 @@ foreach(uint physical in new uint[]{0xC9,501,511}){
  Check(registers[2]==0x80076378+physical*4,"Physical class selects exact destination model slot");
  registers.Apply(source.Word(0x80080E4C));Check(registers[2]==null,"Model root load kills original class value");
 }
-for(int n=0;n<UniversalGnorcCurrentModelRead.Packet.Length;n++){
+for(int n=0;n<(UniversalGnorcCurrentModelRead.PacketCode.Length/4);n++){
  uint pc=UniversalGnorcCurrentModelRead.Start+(uint)n*4;int i=part.Items.FindIndex(x=>(x.SourcePc??x.Orig)==pc);
  var changed=Clone();changed.Items[i]=changed.Items[i] with{Word=changed.Items[i].Word^1};Refused(()=>UniversalGnorcCurrentModelRead.MarkOwned(changed,source),"Copied model argument/consumer/delay byte mutation refuses");
  var original=source.Bytes.ToArray();original[(int)(pc-UniversalOverlay.Base)]^=1;Refused(()=>UniversalGnorcCurrentModelRead.MarkOwned(Clone(),new(original,source.Bindings)),"Every native source packet word authenticated");
@@ -30,7 +30,7 @@ for(int n=0;n<UniversalGnorcCurrentModelRead.Packet.Length;n++){
  var table=Clone();table.Tables["bad_table"]=[pc];Refused(()=>UniversalGnorcCurrentModelRead.MarkOwned(table,source),"Jump table cannot skip model base producer");
  var label=Clone();label.Items.Insert(i,new(null,default,null,"bad_label"));label.Emit(UniversalMips.EncodeJ(2,0),new(UniversalFixKind.JumpLabel,Label:"bad_label"));Refused(()=>UniversalGnorcCurrentModelRead.MarkOwned(label,source),"Copied model packet incoming label refuses");}
 }
-var packet=part.Items.Where(i=>(i.SourcePc??i.Orig)>=UniversalGnorcCurrentModelRead.Start&&(i.SourcePc??i.Orig)<UniversalGnorcCurrentModelRead.Start+UniversalGnorcCurrentModelRead.Packet.Length*4).ToArray();
+var packet=part.Items.Where(i=>(i.SourcePc??i.Orig)>=UniversalGnorcCurrentModelRead.Start&&(i.SourcePc??i.Orig)<UniversalGnorcCurrentModelRead.Start+(UniversalGnorcCurrentModelRead.PacketCode.Length/4)*4).ToArray();
 var duplicate=Clone();duplicate.Items.AddRange(packet);Check(UniversalGnorcCurrentModelRead.MarkOwned(duplicate,source).Count==1&&duplicate.Items.Count(i=>i.ClassReadOwned)==2,"All intact copies owned without code changes");
 var incomplete=Clone();incomplete.Items.AddRange(packet.Skip(1));Refused(()=>UniversalGnorcCurrentModelRead.MarkOwned(incomplete,source),"Valid first copy cannot bless partial second copy");
 foreach(uint global in new uint[]{UniversalExeBindings.UpdateGlobal,UniversalExeBindings.InitGlobal,UniversalExeBindings.CopyBufferGlobal}){var bindings=source.Bindings.ToDictionary();bindings[global]=bindings[global] with{Value=bindings[global].Value+4};Refused(()=>UniversalGnorcCurrentModelRead.MarkOwned(Clone(),new(source.Bytes.ToArray(),bindings)),"Changed callback ownership refuses");}

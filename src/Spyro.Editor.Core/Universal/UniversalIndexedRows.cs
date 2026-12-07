@@ -35,7 +35,7 @@ public static class UniversalIndexedRows
         template = UniversalHighCavesTornadoPlacement.Capture(data, overlay, template);
         template = UniversalDarkPassageLanternGroups.Capture(data,overlay,template);
         if (template.ClassId == 0x12C) return UniversalWhirlwindIndexedRows.Capture(data, overlay, template);
-        if (template.ClassId == UniversalBalloonistRows.BalloonistClass) return UniversalBalloonistRows.Capture(data, template);
+        if (UniversalBalloonistRows.IsBalloonist(template.ClassId)) return UniversalBalloonistRows.Capture(data, template);
         template = UniversalMagicDruidOriginalRows.IsSupported(template) ? UniversalMagicDruidOriginalRows.CaptureSource(data,overlay,template) : UniversalMagicDruidChainResources.IsChain(template) ? UniversalMagicDruidChainResources.CaptureSource(data,overlay,template) : UniversalMagicPairCertificate.IsPair(template) ? UniversalMagicPairCertificate.CaptureSource(data,overlay,template) : UniversalMagicCraftersDruidIndexedRows.Capture(data, overlay, template);
         if (!string.Equals(template.SourceLevelKey, "gnorccove", StringComparison.OrdinalIgnoreCase) || !IsGnorcIndexedClass(template.ClassId))
             return template;
@@ -59,30 +59,30 @@ public static class UniversalIndexedRows
         var init = UniversalSpecializer.Specialize(overlay, overlay.Init, 4, [template.ClassId]).Instructions;
         if (template.ClassId == 0x0CF)
         {
-            RequirePacket(overlay, update, 0x80081738, [0x8EC30010, 0, 0x0460000C, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x3C038007, 0x8C635828, 0x000210C0, 0x00431021, 0x84430036, 0x240200C9, 0x10620091, 0]);
-            RequirePacket(overlay, update, 0x800819FC, [0x8EC30010, 0, 0x046001AD, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x3C038007, 0x8C635828, 0x000210C0, 0x00431021, 0x90420048, 0, 0x2C420080, 0x10400E26, 0, 0x0802082F, 0]);
-            RequirePacket(overlay, init, 0x80085C04, [0x8E700000, 0x0C00E9C8, 0x02602021, 0x2672000C, 0x02402021, 0x0C005DC0, 0x26A5000C, 0x02602021, 0x2402FFF4, 0x2411FFFF, 0xAE02000C, 0x240201CD, 0xAE150004, 0xA6000002, 0xA6000014, 0xAE110010]);
+            RequirePacket(overlay, update, 0x80081738, overlay.Expect(0x80081738, new(60, 0xA80A7DF2255AC4E5UL)));
+            RequirePacket(overlay, update, 0x800819FC, overlay.Expect(0x800819FC, new(72, 0xE4D5422A5CE0D463UL)));
+            RequirePacket(overlay, init, 0x80085C04, overlay.Expect(0x80085C04, new(64, 0xB0231C2164E9F4E5UL)));
         }
         else if (template.ClassId == 0x0CA)
         {
-            RequirePacket(overlay, update, 0x800810AC, [0x8EC30010, 0, 0x04600164, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x3C038007, 0x8C635828, 0x000210C0, 0x00431021, 0x90420048, 0, 0x2C420080, 0x1040107A, 0, 0x08020592, 0]);
-            RequirePacket(overlay, init, 0x80085B84, [0x8E700000, 0x0C00E9C8, 0x02602021, 0x2672000C, 0x02402021, 0x0C005DC0, 0x26A5000C, 0x02602021, 0x2402FFF4, 0x2411FFFF, 0xAE02000C, 0x240201CD, 0xAE150004, 0xA6000002, 0xAE110010]);
+            RequirePacket(overlay, update, 0x800810AC, overlay.Expect(0x800810AC, new(72, 0x113EE7DCB7FD50D2UL)));
+            RequirePacket(overlay, init, 0x80085B84, overlay.Expect(0x80085B84, new(60, 0x631386E499EBE063UL)));
         }
         else if (template.ClassId == 0x0C9)
         {
-            RequirePacket(overlay, update, 0x80080DDC, [0x8E230000, 0, 0x0460120C, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x3C038007, 0x8C635828, 0x000210C0, 0x00431821, 0x90620048, 0, 0x2C420002, 0x14400019, 0x02602021, 0x2402FFFF, 0x8C630000, 0x3C098007, 0x25296378, 0xAC620010, 0xAE220000]);
-            RequirePacket(overlay, update, 0x80080EC4, [0x8E260000, 0x00002821, 0x00061840, 0x00661821, 0x00031880, 0x00661823, 0x3C068007, 0x8CC65828, 0x000318C0, 0x00661821, 0x0C005C7F, 0xA0620046]);
-            RequirePacket(overlay, update, 0x80080F08, [0x8E260000, 0x24050001, 0x00061840, 0x00661821, 0x00031880, 0x00661823, 0x3C068007, 0x8CC65828, 0x000318C0, 0x00661821, 0x0C005DB2, 0xA0620045]);
-            RequirePacket(overlay, update, 0x80080F40, [0x8E230000, 0x3C048007, 0x8C845828, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x000210C0, 0x00822021, 0x0C005DD6, 0x2484000C]);
-            RequirePacket(overlay, update, 0x80080F78, [0x8E230000, 0x3C048007, 0x8C845828, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x000210C0, 0x00822021, 0x0C0138BA, 0x2484000C]);
-            RequirePacket(overlay, update, 0x80080FAC, [0x8E230000, 0x3C058007, 0x8CA55828, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x000210C0, 0x00A22821, 0x0C005DD6, 0x24A5000C]);
+            RequirePacket(overlay, update, 0x80080DDC, overlay.Expect(0x80080DDC, new(88, 0x69D07C0107DAA5B6UL)));
+            RequirePacket(overlay, update, 0x80080EC4, overlay.Expect(0x80080EC4, new(48, 0x878A202924FF5703UL)));
+            RequirePacket(overlay, update, 0x80080F08, overlay.Expect(0x80080F08, new(48, 0x056776066597C2F7UL)));
+            RequirePacket(overlay, update, 0x80080F40, overlay.Expect(0x80080F40, new(44, 0xCA6A664E00BE8D38UL)));
+            RequirePacket(overlay, update, 0x80080F78, overlay.Expect(0x80080F78, new(44, 0xABD9DB2BDF7076FAUL)));
+            RequirePacket(overlay, update, 0x80080FAC, overlay.Expect(0x80080FAC, new(44, 0x4DDD8B8D2224AF01UL)));
         }
         else
         {
-            RequirePacket(overlay, update, 0x8007FEC8, [0x8E030000, 0, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x3C038007, 0x8C635828, 0x000210C0, 0x00431021, 0x8C430000, 0x2402FFFF, 0xAC620010, 0xAE020000]);
-            RequirePacket(overlay, update, 0x8007FFB8, [0x8E030000, 0, 0x0460003F, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x3C038007, 0x8C635828, 0x000210C0, 0x00431021, 0x90430048, 0x24090003, 0x1469001A, 0x24020004, 0x02602021, 0x24050003, 0x00003021, 0x00003821, 0x2402FFFF, 0xAE020000, 0x240200F0, 0xAE00000C, 0x0C00EAF0, 0xAE020010]);
-            RequirePacket(overlay, update, 0x80080058, [0x14620019, 0x02602021, 0x24050003, 0x00003021, 0x00003821, 0x2402FFFF, 0xAE020000, 0x24020078, 0xAE00000C, 0x0C00EAF0, 0xAE020010]);
-            RequirePacket(overlay, update, 0x800800D0, [0x8E020000, 0x3C048007, 0x8C845828, 0x00021840, 0x00621821, 0x00031880, 0x00621823, 0x000318C0, 0x00641821, 0x8C620014, 0, 0x244201CD, 0xAC620014, 0x8E030000, 0, 0x00031040, 0x00431021, 0x00021080, 0x00431023, 0x000210C0, 0x00441021, 0x24030040, 0xA0430045]);
+            RequirePacket(overlay, update, 0x8007FEC8, overlay.Expect(0x8007FEC8, new(56, 0x9A0481EBE1C90AE9UL)));
+            RequirePacket(overlay, update, 0x8007FFB8, overlay.Expect(0x8007FFB8, new(100, 0x6139D0B852276988UL)));
+            RequirePacket(overlay, update, 0x80080058, overlay.Expect(0x80080058, new(44, 0xED43C25BD6E536EDUL)));
+            RequirePacket(overlay, update, 0x800800D0, overlay.Expect(0x800800D0, new(92, 0x3123887E10543947UL)));
         }
         // The only later producers in the reciprocal target handlers clear both
         // owned sides to -1. Other +10 stores address spawned coordinates/particles.

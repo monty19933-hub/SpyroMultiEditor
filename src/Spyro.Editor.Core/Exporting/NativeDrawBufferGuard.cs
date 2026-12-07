@@ -25,8 +25,8 @@ public static class NativeDrawBufferGuard
     /// <summary>The stubs (unreferenced library code from 0x800694E8) and their data (unreferenced SPU library code from
     /// 0x8005D91C: the terrain limit, the limit plus the queue constant, a byte per level id 10..74 (the new world ends at 74) with its near distance
     /// in 256-unit steps, 0 for a level the editor did not build).</summary>
-    public const uint Cave = 0x800694E8, CaveEnd = 0x80069608, DataCave = 0x8005D91C, DataCaveEnd = 0x8005D9EC;
-    private const string CaveSha256 = "f6cbd4612249b19ffdd76f4142b444482d033f42bfcb93fe9e6ee3d797678e40";
+    public const uint Cave = 0x800694E8, CaveEnd = 0x800695D0, DataCave = 0x8005D91C, DataCaveEnd = 0x8005D9EC;
+    private const string CaveSha256 = "7b783f0589f6b030c34d6766f0d30c96d40b10155b509fb2b8828559558ec928";
     private const string DataCaveSha256 = "d1cd5eb5efbb20b0bf0cb5d3116780e6f30b3a8e2473ff59a90c6977a8190251";
     internal const uint TerrainEntry = 0x800258F0, FarFace = 0x80026398, NearFace = 0x80026B7C;
     internal const uint FarPassEnd = 0x80026788, NearPassEnd = 0x80027688, LevelId = 0x8007596C, BufferEnd = 0x80075780,

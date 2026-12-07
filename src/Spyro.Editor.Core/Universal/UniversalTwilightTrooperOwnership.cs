@@ -62,8 +62,8 @@ internal static class UniversalTwilightTrooperOwnership
         UniversalTwilightTrooperPlacement.RequireOverlay(source);
         // Constructor callback returns a native allocated/classed B0 actor. Source
         //94 stores that v0 in props38; the only other stores clear0 or sentinel-1.
-        UniversalNativeLinkedActorOwnership.RequirePacket(part,source,0x8007FABC,[0x1440000C,0x240400B0,0x3C028007,0x8C4258CC,0,0x0040F809,0x02A02821,0x24030028,0xAE220038]);
-        UniversalNativeLinkedActorOwnership.RequirePacket(part,source,0x8007F550,[0x8E240038,0,0x10800014,0x2402FFFF,0x10820012,0x240200B0,0x84830036,0,0x1462000E,0,0x90820049,0,0x1440000A,0,0x90820048,0,0x2C420080,0x10400005,0x24020001,0xA0820049,0x8E220038,0x24090002,0xA0490048]);
+        UniversalNativeLinkedActorOwnership.RequirePacket(part,source,0x8007FABC, source.Expect(0x8007FABC, new(36, 0x180C240F19C4D7A3UL)));
+        UniversalNativeLinkedActorOwnership.RequirePacket(part,source,0x8007F550, source.Expect(0x8007F550, new(92, 0x40A9497F89DD52EEUL)));
         var insns=part.Items.Where(i=>i.Word!=null&&(i.Orig??i.SourcePc)!=null).Select(i=>(i.Orig??i.SourcePc)!.Value).ToHashSet();
         Require(UniversalClassRemapping.ComparisonOnly(source,insns,LinkedRead+4,3,map.Keys.Append(0xB0).Append(0).Distinct().ToArray()),"linked B0 class escaped its native comparison");
         foreach(int at in Enumerable.Range(0,part.Items.Count).Where(n=>(part.Items[n].Orig??part.Items[n].SourcePc)==LinkedRead).OrderDescending())UniversalClassRemapping.TranslateOwnedClassification(part,at,map,"twilight_b0");

@@ -2,6 +2,9 @@ using System.Buffers.Binary;
 using Spyro.Editor.Core.Analysis;
 using Spyro.Editor.Core.Exporting;
 
+// The checks run the game's own routines, read from the USA disc (the last argument) or SPYRO_EDITOR_RETAIL_IMAGE.
+if(args.Length>=3)RetailCode.Read(args[^1]);
+if(!RetailCode.LoadFromEnvironment()){Console.WriteLine("JP_EGG_PICKUP_PREDICATE_SOURCE_FREE_OK checks=0 skipped: the checks run the game's own code (needs SPYRO_EDITOR_RETAIL_IMAGE).");return;}
 int checks = 0;
 void Check(bool value, string why) { if (!value) throw new Exception(why); checks++; }
 void Refuse(Action action, string needle)
@@ -18,9 +21,7 @@ byte[] predicate = Words(0x2664000C,0x0C005BDD,0x03C02821,0x284201F4,0x10400C0B,
     0x14400007,0,0x080243E9,0,0x00831023,0x284201F4,0x10400BFB,0,0x3C028008,0x8C422A90,
     0,0x30422000,0x14400BF5,0x2402000F,0x3C038008,0x8C632910,0,0x14620006,0x02602821,
     0x3C028008,0x8C422914,0,0x14400BEB,0);
-byte[] distance = Words(0x8C810000,0x8C820004,0x8CA60000,0x8CA70004,0x00C13022,0x04C10002,
-    0x00E23822,0x00063022,0x04E10002,0,0x00073822,0x00C70822,0x04210006,0,0x00060840,
-    0x00C13020,0x000630C2,0x03E00008,0x00C71020,0x00070840,0x00E13820,0x000738C2,0x03E00008,0x00C71020);
+byte[] distance = RetailCode.Spyro1(0x80017990, new RetailBytes(96, 0xC39EA99F2526AFDBUL));
 const uint codePc = 0x80110000, row = 0x80120000, sp = 0x801F0000, stop = 0x80010000;
 var domain = new NativeAddressSpace(NativeAddressKind.LevelData, "detached-predicate-test-only", NativeAddressRevision.Final, 0x1000);
 var owner = new NativeByteExtent(domain, 0x40, 0x154);

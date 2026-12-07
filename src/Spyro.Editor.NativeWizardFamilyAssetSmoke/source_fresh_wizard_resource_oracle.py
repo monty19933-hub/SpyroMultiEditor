@@ -21,13 +21,13 @@ ROOT = Path(__file__).resolve().parents[2]
 HELPERS = {
     "src/Spyro.Editor.NativeWizardFamilyAssetSmoke/source_wizard_family_asset_oracle.py": "e92cfc1a4c53611cfe11ccc87931dec71ce6b4c254c34a9d6a74bf56caef2a43",
     "src/Spyro.Editor.NativeId65FreshTerrainTextureSmoke/source_fresh_upload_fixture.py": "727ea1028d36db37c70e25a112836c4740b967a667aad64c78f6a900786b6cfe",
-    "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "e69619f391814c270c9c28bc588f432f79f8a6cd3f61301e3a1c483a8645ad07",
-    "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_variable_native_loader_oracle.py": "75f6762822c79520176bb3127e9b426822fb7b007b2ba6da931e4822cb43f283",
+    "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "872ab6176bfeb91d65aa588d6ad10c1bc14803a6e568f94a18a17231c04055ec",
+    "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_variable_native_loader_oracle.py": "16d738191a1871d22cc9b79127192e85890d67922751dfb5f42a6e68f3d9aa63",
     "src/Spyro.Editor.NativeMobyPersistentOwnerSmoke/source_owner_lifecycle_oracle.py": "4374150efed3d518ae5a6ae0aeae6b8fe05e03b940961049a480759c9f958429",
     "src/Spyro.Editor.NativeId65AuthoredSurfaceSmoke/source_surface_oracle.py": "bcaa7349277bc5150cd17cf3e8cebbc689b68a58e9dee21a2709841c899aa592",
     "src/Spyro.Editor.NativeId65NormalResourceSmoke/source_resource_oracle.py": "280087ec3b80e005872b6ec2fe793c9bbbbd69bde70ea6c64de234afa37ad76d",
     "src/Spyro.Editor.NativeId65NormalResourceSmoke/source_fresh_scene_oracle.py": "d4946487dc45cb353d49d5fc18ab1894ad6b47849b8348b3e14857c7e9f8a8a6",
-    "src/Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "674ac959cd1b451fc11c3945c1446059a2d09b505e03ddda27e6fbe3851594ec",
+    "src/Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "2dd78a99bdf61670d45dff15ee5af73cd90a0c21e4cf86f4f01121ac0be819bd",
 }
 ASSET_SHA = "af13490b7dbb22fc32ab070e9662ca85faf112c9068816f750ac9b8627a2a147"
 BASE_BODY_SHA = "b4abbdd09f794510d9b9341d7c7111ddd0b9068411bab30e70e7477b4f8c096c"

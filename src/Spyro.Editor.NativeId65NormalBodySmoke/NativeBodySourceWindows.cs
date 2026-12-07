@@ -21,8 +21,13 @@ internal static class NativeBodySourceWindows
     internal static void Run(Action<bool, string> check, Action<Action, string> reject)
     {
         NativeBodyMachine.SelfTest(check, reject);
+        if (!RetailCode.LoadFromEnvironment())
+        {
+            Console.WriteLine("Normal body scalar checks skipped: they run the game's own code (needs SPYRO_EDITOR_RETAIL_IMAGE).");
+            return;
+        }
         foreach (var pin in Pins)
-            check(NativeBodyCases.Hash(Convert.FromHexString(pin.Hex)) == pin.Sha256,
+            check(NativeBodyCases.Hash(pin.Bytes) == pin.Sha256,
                 "source-free instruction fixture retains its independently recorded exact-source digest");
         Initializers(check, reject);
         EntryReset(check);
@@ -41,8 +46,8 @@ internal static class NativeBodySourceWindows
             "a533d75cab8afaae6107ec35a02a9a5fe979a92c7c955f9cf1ee50f693a1b998",
             "pinned scalar windows are rebound to the complete exact original executable");
         foreach (var pin in Pins)
-            check(executable.AsSpan(checked((int)(pin.Address - 0x8000F800)), pin.Hex.Length / 2)
-                .SequenceEqual(Convert.FromHexString(pin.Hex)), "every scalar byte and delay slot equals actual original source");
+            check(NativeBodyCases.Hash(executable.AsSpan(checked((int)(pin.Address - 0x8000F800)), pin.Length).ToArray()) == pin.Sha256,
+                "every scalar byte and delay slot equals actual original source");
     }
 
     internal static void ReadRequests(byte[] executable, byte[] body, NativeId65NormalBodyPlan plan,
@@ -270,31 +275,36 @@ internal static class NativeBodySourceWindows
     {
         var machine = new NativeBodyMachine();
         foreach (var pin in Pins)
-            machine.Code(pin.Address, Convert.FromHexString(pin.Hex));
+            machine.Code(pin.Address, pin.Bytes);
         machine.Map(0x8007563C, Enumerable.Repeat((byte)0xA5, 0x5400).ToArray(), true);
         machine.Map(0x801FF000, new byte[0x1000], true);
         machine.Registers[29] = 0x801FFF00;
         return machine;
     }
 
-    private sealed record Pin(string Id, uint Address, string Hex, string Sha256);
+    // Each pin is the game's own code, known here by address, length and SHA-256 only: its bytes are read from the
+    // Spyro the Dragon disc (RetailCode; the editor carries none of the game's code).
+    private sealed record Pin(string Id, uint Address, int Length, string Sha256)
+    {
+        internal byte[] Bytes => RetailCode.Spyro1(Address, Length);
+    }
     private static readonly Pin[] Pins =
     [
-        new("entry", 0x800155E4, "0780023cb458428c0780013c6c5922ac1c69010c00000000", "c53e59924d4cb0ce0816bad8028aa1737121c1a3ce4d193965177301fedca31a"),
-        new("dispatch", 0x8005A470, "0780033c6c59638c000000006400622c97044010801003000180013c21082200a413228c000000000800400000000000", "7dba88624efe091d8b34a22b8874a2d12ab577858f7583a324d82f11d14d5c4f"),
-        new("initializer", 0x8005A898, "0980023ccc9e42240880013cd88522ac0880023ca47242240780013ccc5822ac0880023c54da42240780013c345722ac0980023c688f42240780013ce45822ac0880023c207e42240780013cbc5622ac0880023c2caf42240780013ca05722ac0880023c68b042240780013ca85822ac0880023cacb042240780013c4c5722ac0880023c4cd042240780013cd85822acb86d010800000000", "fe4669229aedbbc8ff698d57a237327af36025aaeda0ff5cc2e1c806fd23e50b"),
-        new("tail", 0x8005B6E0, "0880023cd885428c0880013cdc8522ac0800e00300000000", "19566edf84d04523d6cc943feb5107817297413669d3838b10ef868db744151d"),
-        new("overlay-read", 0x80015664, "0f00001200000000001102000780043c906b848c0180053ca013a58c0880013c210822001ca7268c0880013c2108220018a7278c58020224a659000c1000a2af", "37bc1454a17eee2024537b2a6ba6419b6b1ac141e68ea0d65522699e337673d7"),
-        new("header-read", 0x800156B4, "000806240780043c906b848c0780023c6459428c0880053cdc85a58c001102000880013c2108220020a7278c58020224a659000c1000a2af", "338906189f294a358926aeaad67898f6ae26971e469ee7818d50e3f0fe942f6c"),
-        new("header-copy", 0x800156FC, "0780113c006c3126212020020880103cdc8510260000058e565a000cd0010624", "9167b1789ce4e25ffe5a9ac38f0d5d7dd9ad716c7ba541998c8a207957ca1fcc"),
-        new("data-read", 0x80015888, "0780043c906b848c0880053cdc85a58c0780023c6459428c0780063c0c6cc68c0780033c086c638c001102000880013c2108220020a7278c580202241000a2afa659000c21386700", "fb4abee00e8416f774fc8716428a4de64cb3a3e677a83c1f8573db7289e69a88"),
-        new("model-read", 0x800159FC, "0780043c906b848c0880053ce085a58c0780023c6459428c0780063c146cc68c0780033c106c638c001102000880013c2108220020a7278c580202241000a2afa659000c21386700", "83ea25ec1c8183cfc9102d106ed5edad86807ce7c2f6e3606345bb367e7c7690"),
-        new("scene-anchor", 0x80015B34, "0880023ce085428cc4ff648eccff658ec8ff668e0780033c6458638c21104400010063240880013ce48522ac0880013c048625ac0880013c008626ac0780013c645823acef58000800000000", "556eae60eabc2d6d06e0c7bf20086d0d60cdf371a7668041a58af7362e1b2760"),
-        new("scene-read", 0x80015B80, "0780043c906b848c0880053ce485a58c0780023c6459428c0880063c0486c68c0880033c0086638c001102000880013c2108220020a7278c580202241000a2afa659000c21386700", "ea95a06cd941d702185504e4ed17ba17d927bbacfa7e8ffe9afcaeaf5aa2fa32"),
-        new("reset", 0x80013B34, "0780033cd857638c0c00022409006210010002240780013cd85720ac0780013c9c5722ac0780013c0c5720ac0780013cc05620ac0880043cc886842421280000455a000c38010624", "1613a0f9202bade4e3568a1824b1daf3b1608cdd1a5bb3b95f111a424cceed27"),
-        new("zero", 0x80016914, "2030c400fcffc620000085acfeff8614040084200800e00300000000", "572bd776ba509d54a3848293f5cf78731da439e3b203d100b9cb6fb2ec60decc"),
-        new("pools", 0x8001441C, "0880023cf885428cff0003240780013c245822ac0780013c385722ac010043a00780033c2458638cffff0224da62010c002062ac0f00a012000000000780023c9056428c000000000a004014780004240780023ccc58428c0000000009f84000212800000780013c985822ac8051010c01000424", "0b54dc9bc7189e4b54bb874da4b2def42e3a3a4f26090f573b782dbe81c98881"),
-        new("auxiliary", 0x80058AE8, "21300000110007240780083c08e308250880053c0088a5242118a000212000000000628c000000000a0040142110a000000067ac0880013c21082400048828ac0880013c21082400208820acd6620108000000002400a524240063240100c6241000c228eeff401424008424211000000800e003000000000800e003000080ac1c0202240880013c21082200008820acdcff4224fbff410400000000a80002240780013c21082200147120a0e8ff4224fbff4104000000000800e00300000000", "cc396c20757c749bebcf0f448e0654b3fed04131e4f51baa76ceefd6baa11879"),
-        new("cold-boot", 0x8005B8E0, "0780023c405642240880033c38aa6324000040ac040042242b084300fcff201400000000", "7896dd616818db767dc8a988879948e6011c1b4c1600aff3762ec7dc645c1f48")
+        new("entry", 0x800155E4, 24, "c53e59924d4cb0ce0816bad8028aa1737121c1a3ce4d193965177301fedca31a"),
+        new("dispatch", 0x8005A470, 48, "7dba88624efe091d8b34a22b8874a2d12ab577858f7583a324d82f11d14d5c4f"),
+        new("initializer", 0x8005A898, 152, "fe4669229aedbbc8ff698d57a237327af36025aaeda0ff5cc2e1c806fd23e50b"),
+        new("tail", 0x8005B6E0, 24, "19566edf84d04523d6cc943feb5107817297413669d3838b10ef868db744151d"),
+        new("overlay-read", 0x80015664, 64, "37bc1454a17eee2024537b2a6ba6419b6b1ac141e68ea0d65522699e337673d7"),
+        new("header-read", 0x800156B4, 56, "338906189f294a358926aeaad67898f6ae26971e469ee7818d50e3f0fe942f6c"),
+        new("header-copy", 0x800156FC, 32, "9167b1789ce4e25ffe5a9ac38f0d5d7dd9ad716c7ba541998c8a207957ca1fcc"),
+        new("data-read", 0x80015888, 72, "fb4abee00e8416f774fc8716428a4de64cb3a3e677a83c1f8573db7289e69a88"),
+        new("model-read", 0x800159FC, 72, "83ea25ec1c8183cfc9102d106ed5edad86807ce7c2f6e3606345bb367e7c7690"),
+        new("scene-anchor", 0x80015B34, 76, "556eae60eabc2d6d06e0c7bf20086d0d60cdf371a7668041a58af7362e1b2760"),
+        new("scene-read", 0x80015B80, 72, "ea95a06cd941d702185504e4ed17ba17d927bbacfa7e8ffe9afcaeaf5aa2fa32"),
+        new("reset", 0x80013B34, 72, "1613a0f9202bade4e3568a1824b1daf3b1608cdd1a5bb3b95f111a424cceed27"),
+        new("zero", 0x80016914, 28, "572bd776ba509d54a3848293f5cf78731da439e3b203d100b9cb6fb2ec60decc"),
+        new("pools", 0x8001441C, 116, "0b54dc9bc7189e4b54bb874da4b2def42e3a3a4f26090f573b782dbe81c98881"),
+        new("auxiliary", 0x80058AE8, 192, "cc396c20757c749bebcf0f448e0654b3fed04131e4f51baa76ceefd6baa11879"),
+        new("cold-boot", 0x8005B8E0, 36, "7896dd616818db767dc8a988879948e6011c1b4c1600aff3762ec7dc645c1f48")
     ];
 }

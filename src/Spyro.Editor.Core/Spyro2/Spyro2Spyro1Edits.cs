@@ -18,6 +18,19 @@ public sealed class Spyro2Spyro1Object
     public int Heading { get; set; }
     /// <summary>Gem value of a gem or gem holder (1, 2, 5, 10, 25); null: a gem's own colour, a holder's usual gems.</summary>
     public int? GemValue { get; set; }
+    /// <summary>Placed by Random objects with both games (<see cref="Spyro2Scatter"/>): its next arrangement takes it out
+    /// again. Null: put there by the user.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Random { get; set; }
+    /// <summary>The level's own gem or gem holder (release numbering) it stands in for, with the same gems: Random
+    /// objects took that one out, so the level's gems still add up. Null: none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Replaces { get; set; }
+    /// <summary>An objective counted in the Guidebook (<see cref="Spyro2Objectives"/>): a dragon to free (<see cref="Class"/>
+    /// the dragon statue's) or a Year of the Dragon egg (<see cref="Class"/> <see cref="Spyro2Objectives.EggId"/>). Null:
+    /// an ordinary object.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Objective { get; set; }
 }
 
 /// <summary>A Spyro 2 level's objects from Spyro the Dragon (hung off <see cref="Spyro2LevelEdits.FromSpyro1"/>; saved in

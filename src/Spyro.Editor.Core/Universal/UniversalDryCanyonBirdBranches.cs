@@ -50,14 +50,17 @@ public sealed class UniversalDryCanyonBirdCertificate
         if (words.Any(i => i.Orig is uint p && p >= RemovedStart && p < RemovedEnd) ||
             words.Any(i => i.Fix.Kind is UniversalFixKind.Branch or UniversalFixKind.Jump && i.Fix.Orig >= RemovedStart && i.Fix.Orig < RemovedEnd))
             throw new InvalidDataException("Dry Canyon legacy B7 body or incoming edge survived the issued decision.");
-        uint[] actualPacket = [0x240400E6, 0x02802821, 0x3C038007, 0x8C6358CC, 0, 0x0060F809, 0x00408821, 0x00409021];
+        // The level's own eight words of the real spawn, known by length and hash only.
+        var actualPacket = new Spyro.Editor.Core.Exporting.RetailBytes(32, 0xF7BA448A3BB3A316UL);
         var actual = words.Select((it, i) => (it, i)).Where(p => p.it.Orig == 0x80084930).ToArray();
-        if (actual.Length != 1 || actual[0].i + actualPacket.Length > words.Length)
+        if (actual.Length != 1 || actual[0].i + actualPacket.Length / 4 > words.Length)
             throw new InvalidDataException("Dry Canyon real E6 bird spawn was not retained.");
-        for (int i = 0; i < actualPacket.Length; i++)
+        if (!actualPacket.Matches(words.Skip(actual[0].i).Take(actualPacket.Length / 4).Select(w => w.Word!.Value).ToArray()))
+            throw new InvalidDataException("Dry Canyon real E6 bird spawn packet changed or was reordered.");
+        for (int i = 0; i < actualPacket.Length / 4; i++)
         {
             var item = words[actual[0].i + i];
-            if (item.Orig != 0x80084930 + (uint)i * 4 || item.Word != actualPacket[i] || item.Fix.Kind != UniversalFixKind.None)
+            if (item.Orig != 0x80084930 + (uint)i * 4 || item.Fix.Kind != UniversalFixKind.None)
                 throw new InvalidDataException("Dry Canyon real E6 bird spawn packet changed or was reordered.");
         }
     }
@@ -98,9 +101,9 @@ public static class UniversalDryCanyonBirdBranches
         var own = UniversalDispatchAnalysis.Closure(overlay, sw.Function, [tr.Stop], new HashSet<uint> { sw.TreeStart }).Instructions;
         // Exact two own state2 writers and next-animation2 transitions. Other states cannot
         // enter the frame17 check directly: the authenticated state jump table selects84600.
-        RequireWords(overlay, 0x800845C8, [0x9282003D, 0x24090002, 0xA2890048, 0x24090002, 0x104917AA, 0x02802021, 0x24030010, 0x9082003D, 0x9085003F, 0x24090002, 0xA0830040, 0xA0830041, 0x08021B3D, 0xA089003D]);
-        RequireWords(overlay, 0x800848C0, [0x9282003D, 0x24090002, 0xA2890048, 0x24090002, 0x104916EC, 0x02802021, 0x24030010, 0x9082003D, 0x9085003F, 0x24090002, 0xA0830040, 0xA0830041, 0x08021B3D, 0xA089003D]);
-        RequireWords(overlay, 0x80084600, [0x3C028007, 0x8C4257F4, 0x24090001, 0x10400044, 0xAEA90004, 0x9283003E, 0x24020011, 0x14620040, 0]);
+        RequireWords(overlay, 0x800845C8, overlay.Expect(0x800845C8, new(56, 0x8C7578E68C9D59E0UL)));
+        RequireWords(overlay, 0x800848C0, overlay.Expect(0x800848C0, new(56, 0xA03B8C0A5E46A6C9UL)));
+        RequireWords(overlay, 0x80084600, overlay.Expect(0x80084600, new(36, 0x976714DD0A217F42UL)));
         RequireWords(overlay, 0x80086CF4, [0xA080003F, 0xA082003C, 0x0C00DFA6, 0xA085003E, 0x08022921, 0]);
         RequireWords(overlay, 0x8007E304, [0x92830042, 0x3C018007, 0xAC2256C4, 0x96820036, 0x30630001, 0x3C018007, 0xAC2357F4]);
         if (!own.Contains(0x80084644) || !own.Contains(0x80084944)) throw new InvalidDataException("Dry Canyon bird producer closure changed.");

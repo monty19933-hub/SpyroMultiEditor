@@ -1,3 +1,4 @@
+using Spyro.Editor.Core.Exporting;
 using System.Buffers.Binary;
 
 internal static class Fixtures
@@ -44,8 +45,7 @@ internal static class Fixtures
     {
         byte[] b=new byte[0x66000];Words(0x3C028009,0x24428620,0x3C018008,0xAC2285D8).CopyTo(b,0x4AF18);
         Words(0x24020180,0x03E00008,0).CopyTo(b,0x7458);
-        Words(0x3C0341C6,0x3C028007,0x8C425AC0,0x34634E6D,0x00430018,0x00002012,
-            0x24823039,0x3C018007,0xAC225AC0,0x00021402,0x03E00008,0x30427FFF).CopyTo(b,0x52F2C);
+        RetailCode.Spyro1(0x8006272C, new RetailBytes(48, 0x7C7EC2BF89C9DC87UL)).CopyTo(b,0x52F2C);
         Words(0xA0850046,0x03E00008,0).CopyTo(b,0x296E0);return b;
     }
     internal static byte[] Profiles()

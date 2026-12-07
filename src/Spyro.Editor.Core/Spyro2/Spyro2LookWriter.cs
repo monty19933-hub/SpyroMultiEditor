@@ -5,7 +5,8 @@ namespace Spyro.Editor.Core.Spyro2;
 
 /// <summary>Writes the Look and Game tabs' Spyro 2 edits for <see cref="Spyro2Export"/>:
 /// <list type="bullet">
-/// <item>names and songs into the executable (<see cref="Spyro2Names"/>, <see cref="Spyro2Music"/>), written back
+/// <item>names and songs into the executable (<see cref="Spyro2Names"/>, <see cref="Spyro2Music"/>; with the fall
+/// heights of levels given a new ground, <see cref="Spyro2FallHeights"/>), written back
 /// over SCUS_944.25's own sectors (same size, Mode 2 Form 1 with fresh EDC/ECC, only sectors that change);</item>
 /// <item>a level's sky into its data entry (<see cref="Spyro2Sky.Replace"/>), before its object edits are written, so the
 /// memory check of those sees the sky's size; a sky that leaves the level without the memory it needs is refused.</item>
@@ -55,9 +56,11 @@ public static class Spyro2LookWriter
         var colours = Spyro2SpyroColours.Colours(edits?.Look?.Game);
         byte[] entry = Spyro2Levels.ReadEntry(disc, level);
         if (colours.Count > 0) entry = Spyro2SpyroColours.Apply(entry, Spyro2SpyroColours.ReleasePalettes(disc), colours, level.Name);
+        // A sky of another game (Spyro2OtherSkies).
+        if (edits?.Look?.OtherSky is { } other) return Spyro2OtherSkies.Entry(disc, level, entry, other);
         if (edits?.Look?.SkyFrom is not { } from) return entry;
         if (from is < 0 or >= Spyro2Levels.Count) throw new InvalidDataException($"{level.Name} is given the sky of level {from}, which Spyro 2 does not have.");
-        if (from == level.Index) return entry;
+        if (from == level.TemplateIndex) return entry;
         var source = Spyro2Levels.All[from];
         var sky = Spyro2Sky.Read(disc, source);
         byte[] result = Spyro2Sky.Replace(level, entry, sky.Block);
@@ -74,19 +77,33 @@ public static class Spyro2LookWriter
     /// <summary>"Glimmer's", "Fracture Hills'".</summary>
     public static string Possessive(string name) => name.EndsWith('s') ? name + "'" : name + "'s";
 
-    /// <summary>The executable with the edits' names and songs; the release's when there are none.</summary>
-    public static byte[] Executable(byte[] exe, Spyro2Edits edits)
+    /// <summary>The executable with the edits' names and songs, and the fall heights of levels with a new ground
+    /// (<see cref="Spyro2FallHeights"/>); the release's when there are none. Songs from Spyro the Dragon are planned after
+    /// the end of an image of <paramref name="imageSectors"/> sectors (<see cref="Spyro2SongsFromSpyro1"/>).</summary>
+    public static byte[] Executable(byte[] exe, Spyro2Edits edits, int imageSectors = Spyro2SongsFromSpyro1.ReleaseImageSectors, IReadOnlyCollection<Spyro2ObjectivePlaced>? objectives = null, Func<byte[], byte[]>? last = null)
     {
+        // The dragons and eggs' trampolines (Spyro2Objectives) first: they check the release's words where they hook in.
+        if (objectives is { Count: > 0 }) exe = Spyro2ObjectiveExe.Patch(exe, objectives);
         var looks = Spyro2Levels.All.Select(l => edits.Levels.FirstOrDefault(e => e.Level == l.Index)?.Look).ToList();
         byte[] result = Spyro2Names.Write(exe, [.. looks.Select(l => l?.Name)]);
-        return Spyro2Music.Write(result, [.. looks.Select(l => l?.Song)]);
+        result = Spyro2Music.Write(result, [.. looks.Select(l => l?.Spyro1Song == null ? l?.Song : null)]);
+        result = Spyro2FallHeights.Write(result, edits);
+        result = Spyro2Homeworlds.Executable(result, edits);
+        var (plan, problem) = Spyro2SongsFromSpyro1.Plan(edits, imageSectors);
+        if (problem != null) throw new InvalidDataException(problem);
+        result = plan == null ? result : Spyro2SongsFromSpyro1.WriteTable(result, plan);
+        // The extra homeworld last: its places take their sources' entries as written above (Spyro2NewWorld).
+        return last == null ? result : last(result);
     }
+
+    /// <summary>The image's length in sectors (new songs go after it).</summary>
+    public static int ImageSectors(Spyro2Disc disc) => (int)(new FileInfo(disc.ImagePath).Length / Spyro2Export.RawSector);
 
     /// <summary>What the executable's edits would be refused with (empty: none).</summary>
     public static IReadOnlyList<string> Check(Spyro2Disc disc, Spyro2Edits edits)
     {
         List<string> problems = [];
-        try { _ = Executable(disc.Executable(), edits); }
+        try { _ = Executable(disc.Executable(), edits, ImageSectors(disc)); }
         catch (InvalidDataException e) { problems.Add(e.Message); }
         try { _ = OtherEntries(disc, edits); }
         catch (InvalidDataException e) { problems.Add(e.Message); }
@@ -95,9 +112,9 @@ public static class Spyro2LookWriter
 
     /// <summary>Writes the edited executable over SCUS_944.25's sectors of the image being built (only sectors that
     /// change); returns how many were written.</summary>
-    public static int WriteExecutable(FileStream image, Spyro2Disc disc, Spyro2Edits edits)
+    public static int WriteExecutable(FileStream image, Spyro2Disc disc, Spyro2Edits edits, IReadOnlyCollection<Spyro2ObjectivePlaced>? objectives = null, int? imageSectors = null, Func<byte[], byte[]>? last = null)
     {
-        byte[] release = disc.Executable(), exe = Executable(release, edits);
+        byte[] release = disc.Executable(), exe = Executable(release, edits, imageSectors ?? ImageSectors(disc), objectives, last);
         if (ReferenceEquals(exe, release) || exe.AsSpan().SequenceEqual(release)) return 0;
         const int raw = Spyro2Export.RawSector, user = Spyro2Export.User;
         int written = 0;

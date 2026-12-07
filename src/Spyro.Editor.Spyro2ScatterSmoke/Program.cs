@@ -3,8 +3,28 @@ using Spyro.Editor.Spyro2ScatterSmoke;
 
 // Spyro 2 random objects (Spyro2Scatter): checks and research.
 if (args.Length == 1 && args[0] == "--source-free") return Free.Run();
+// Objects always stand on the floor (2026-11-28; no disc).
+if (args.Length == 1 && args[0] == "--grounding-free") return Grounding.Run();
 static int Usage() { Console.WriteLine("usage: --source-free | --classes SPYRO2.bin"); return 2; }
 if (args.Length == 2 && args[0] == "--classes") { Console.Write(Spyro2ScatterStudy.Classes(new Spyro2Disc(args[1]))); return 0; }
+if (args.Length == 2 && args[0] == "--places")
+{
+    // --places SPYRO2.bin: every place (home, path point) the creatures of every level keep in their own data, as
+    // level, object, class, home and each place's offset from home (world units)
+    var disc = new Spyro2Disc(args[1]);
+    foreach (var level in Spyro2Levels.All)
+    {
+        byte[] entry = Spyro2Levels.ReadEntry(disc, level);
+        var data = Spyro2LevelData.Parse(level, entry);
+        foreach (var (i, list) in Spyro2ScatterPlaces.Of(level, entry).OrderBy(p => p.Key))
+        {
+            var o = data.Objects[i]; var h = o.WorldPosition;
+            Console.WriteLine($"{level.Index} {level.Name} | {i} {o.Class} {Spyro2Classes.Find(o.Class).Name} | home {h.X} {h.Y} {h.Z} | " +
+                string.Join(" ", list.Select(q => $"({q.X},{q.Y},{q.Z})")));
+        }
+    }
+    return 0;
+}
 if (args.Length == 4 && args[0] == "--own") { Console.Write(Spyro2ScatterStudy.OwnData(new Spyro2Disc(args[1]), Spyro2Levels.Find(args[2]), int.Parse(args[3]))); return 0; }
 if (args.Length == 3 && args[0] == "--study")
 {

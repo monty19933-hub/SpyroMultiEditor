@@ -262,6 +262,42 @@ if (args.Length >= 2 && args[0] == "--spots")
     finally { Directory.Delete(root, recursive: true); }
 }
 
+// ---------------- Fix It For Me: the search for what stops Create BIN is short ----------------
+// (2026-11-29: a Random Game of seventeen levels, six minutes a Create BIN, a refusal naming no level: the old search left
+// each part out in turn, then everything out and back part by part, past an hour; now in halves.)
+{
+    static (List<int>? Out, ExportLeaveOutSearch.Outcome Last, int Tries) Search(int parts, Func<IReadOnlyList<int>, ExportLeaveOutSearch.Outcome> game, int maxTries = 99)
+    {
+        int tries = 0;
+        var found = ExportLeaveOutSearch.FindAsync(Enumerable.Range(0, parts).ToList(), set => { tries++; return Task.FromResult(game(set)); }, () => tries < maxTries).GetAwaiter().GetResult();
+        return (found?.Out.ToList(), found?.Last ?? ExportLeaveOutSearch.Outcome.Same, tries);
+    }
+    int worst = 0; bool right = true;
+    for (int culprit = 0; culprit < 17; culprit++)
+    {
+        var (got, last, tries) = Search(17, set => set.Contains(culprit) ? ExportLeaveOutSearch.Outcome.Made : ExportLeaveOutSearch.Outcome.Same);
+        right &= got is [var only] && only == culprit && last == ExportLeaveOutSearch.Outcome.Made;
+        worst = Math.Max(worst, tries);
+    }
+    Check(right && worst <= 1 + 2 * 5, $"Fix It search: of 17 parts the one that stops the game is found every time, in {worst} Create BINs at most (one at a time took up to 17 and then 18 more)");
+    var two = Search(16, set => set.Contains(2) && set.Contains(13) ? ExportLeaveOutSearch.Outcome.Made : ExportLeaveOutSearch.Outcome.Same);
+    Check(two.Out is { } both && both.Contains(2) && both.Contains(13) && two.Last == ExportLeaveOutSearch.Outcome.Made && two.Tries <= 4,
+        $"Fix It search: when two parts in different halves must both go, the stretch holding both is left out and the game made as it stands ({two.Tries} tries)");
+    var past = Search(8, set => set.Contains(5) ? ExportLeaveOutSearch.Outcome.Past : ExportLeaveOutSearch.Outcome.Same);
+    Check(past.Out is [5] && past.Last == ExportLeaveOutSearch.Outcome.Past, "Fix It search: a part whose leaving out gets past this stop (to another) is found the same way");
+    var noPart = Search(8, _ => ExportLeaveOutSearch.Outcome.Same);
+    Check(noPart.Out == null && noPart.Tries == 1, "Fix It search: when the game stops with every part out, one try says so (nothing of the project stops it)");
+    var capped = Search(17, set => set.Contains(9) ? ExportLeaveOutSearch.Outcome.Made : ExportLeaveOutSearch.Outcome.Same, maxTries: 3);
+    Check(capped.Tries <= 3 && (capped.Last == ExportLeaveOutSearch.Outcome.Same || capped.Out!.Contains(9)), $"Fix It search: it stops when no more tries may run ({capped.Tries})");
+    // The refusal names the level being made, so the search starts with it (one Create BIN).
+    var inner = ExportRepair.Refusal("Boar lost its native movement, path and collision helper owner.", new ExportRepair.PlaceWorldEntrance("artisans"));
+    var doc = SceneDocument.New("SMOKY QUAY") with { TargetBinding = new SceneTargetBinding("mistybog", 42, 0, 0, "", 0) };
+    var named = NativeAuthoredProjectExporter.NamingLevel(inner, doc, LevelCatalog.Load(Proof.Root()));
+    Check(named.Message.StartsWith("Boar lost its native movement", StringComparison.Ordinal) && named.Message.Contains("SMOKY QUAY", StringComparison.Ordinal)
+        && named.Message.Contains("Misty Bog", StringComparison.Ordinal) && ExportRepair.Find(named) is ExportRepair.PlaceWorldEntrance,
+        $"Fix It: a refusal made while a built level is made names it and its place, its repair still found ({named.Message})");
+}
+
 // ---------------- Fix It For Me: a level made to fit its save rows ----------------
 {
     Moby Gem(GemValue g, float x) => new() { Type = 0x18, SourceByte36 = g.IdByte, SourceByte4F = g.ValueByte, Position = new(x, 500, 560), Label = g.Name + " gem" };

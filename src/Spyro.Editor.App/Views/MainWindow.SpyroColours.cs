@@ -204,7 +204,7 @@ public sealed partial class MainWindow
         var request = new Dictionary<string, (byte R, byte G, byte B)>(colours);
         if (_spyroPreviewBusy) { _spyroPreviewPending = request; return; }
         _spyroPreviewBusy = true;
-        _ = Task.Run(() =>
+        Task.Run(() =>
         {
             try
             {
@@ -226,7 +226,7 @@ public sealed partial class MainWindow
             }
             else if (!_spyroColourPreview.IsVisible) _spyroColourPreviewNote.Text = "Spyro can't be drawn from this disc; the colours still work.";
             if (_spyroPreviewPending is { } next) { _spyroPreviewPending = null; ShowSpyroPreview(next); }
-        }), TaskScheduler.Default);
+        }), TaskScheduler.Default).Forget("drawing Spyro's colours preview");
     }
 
     /// <summary>A look made up on the spot: a body colour, a pale belly, and one accent family for horns, spikes, wings and
@@ -496,7 +496,7 @@ public sealed partial class MainWindow
         catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException) { return; }
         if (string.IsNullOrEmpty(disc) || !File.Exists(disc) || _spyroOriginalColoursDisc == disc) return;
         _spyroOriginalColoursDisc = disc;
-        _ = Task.Run(() =>
+        Task.Run(() =>
         {
             try
             {
@@ -516,7 +516,7 @@ public sealed partial class MainWindow
             if (task.Result.Own == null) { ShowSpyroPreview(_spyroColours); return; }
             _spyroOriginalColours = task.Result.Own;
             RefreshSpyroColourSettings();
-        }), TaskScheduler.Default);
+        }), TaskScheduler.Default).Forget("reading Spyro's own colours");
     }
 
     /// <summary>What the game got from Game Settings, for Create BIN's status (nothing when neither is on).</summary>

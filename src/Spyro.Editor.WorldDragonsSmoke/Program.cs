@@ -15,9 +15,11 @@ using Spyro.Editor.Core.Universal;
 //                         a meadow composed with Stone Hill's and High Caves' dragons as a level of a new world
 //   --survey <USA bin>    every level's dragons as the game has them (read only, prints)
 //   --inspect <game bin>  the dragons in the levels of a game the editor made (prints)
-int checks = 0, failed = 0;
+int checks = 0, failed = 0, gameChecks = 0;
 bool verbose = Environment.GetEnvironmentVariable("VERBOSE") == "1";
 void Check(bool ok, string what) { checks++; if (!ok) { failed++; Console.WriteLine("FAIL " + what); } else if (verbose) Console.WriteLine("ok   " + what); }
+// A check that runs the game's own code (read from the disc SPYRO_EDITOR_RETAIL_IMAGE names), counted apart.
+void GameCheck(bool ok, string what) { Check(ok, what); checks--; gameChecks++; }
 bool Throws(Action a, string containing)
 {
     try { a(); return false; }
@@ -33,7 +35,7 @@ static string Root()
 int Finish(string marker)
 {
     if (failed > 0) { Console.WriteLine($"WORLD_DRAGONS_FAILED checks={checks} failed={failed}"); return 1; }
-    Console.WriteLine($"{marker} checks={checks}");
+    Console.WriteLine($"{marker} checks={checks}" + (gameChecks > 0 ? $" gameChecks={gameChecks}" : ""));
     return 0;
 }
 
@@ -198,6 +200,8 @@ if (args.Length >= 2 && args[0] == "--inspect")
 }
 if (args.Length >= 2 && args[0] == "--source") return await SourceAsync(args[1]);
 if (args.Length != 0) { Console.Error.WriteLine("usage: WorldDragonsSmoke [--source <USA.bin> | --survey <USA.bin> | --inspect <game.bin> [all]]"); return 2; }
+// The game's own look-at words come from the disc; without one the made-up games carry stand-ins for them.
+if (!RetailCode.LoadFromEnvironment()) RetailCode.TestStandIns = true;
 
 // ---------------- the totals' arithmetic ----------------
 Check(NativeDragonTotals.RetailPerLevel.Count == 36 && NativeDragonTotals.RetailPerLevel.Sum() == 80, "the game's table of dragons per level adds up to eighty");
@@ -349,13 +353,17 @@ Check(NativeDragonTotals.StatuesIn(new byte[64]) == 0 && NativeDragonTotals.Stat
 {
     // The ten words run both ways (v0 0x80000000, a2 the camera's mode word, v1 what to look at, a0 how).
     const uint target = 0x80201234, how = 0x80078668;
-    var own = Look.Run(NativeLookAtGuard.Own, target, how); var guarded = Look.Run(NativeLookAtGuard.Guarded, target, how);
+    var guarded = Look.Run(NativeLookAtGuard.Guarded, target, how);
     (uint, uint)[] told = [(0x80076EA4, 0), (0x80076E90, 0x8000000A), (0x80076EA0, target), (0x80076EA8, how)];
-    Check(own.Exit == NativeLookAtGuard.Onward && own.Stores.SequenceEqual(told), "the game's own look-at words: the camera gets its mode, what to look at and how, then on");
+    if (RetailCode.HasSpyro1)
+    {
+        var own = Look.Run(NativeLookAtGuard.Own, target, how); var ownNothing = Look.Run(NativeLookAtGuard.Own, 0, 0);
+        GameCheck(own.Exit == NativeLookAtGuard.Onward && own.Stores.SequenceEqual(told), "the game's own look-at words: the camera gets its mode, what to look at and how, then on");
+        GameCheck(ownNothing.Stores.Contains((0x80076EA0, 0u)) && ownNothing.Stores.Contains((0x80076E90, 0x8000000Au)), "the game's own words tell the camera to look at nothing (the stop after a rescue)");
+    }
     Check(guarded.Exit == NativeLookAtGuard.Onward && guarded.Stores.SequenceEqual(told), "the guard with something to look at: the same four words written, the same way on");
-    var nothing = Look.Run(NativeLookAtGuard.Guarded, 0, 0); var ownNothing = Look.Run(NativeLookAtGuard.Own, 0, 0);
+    var nothing = Look.Run(NativeLookAtGuard.Guarded, 0, 0);
     Check(nothing.Exit == NativeLookAtGuard.Onward && nothing.Stores.Count == 0, "the guard with nothing to look at: the camera is told nothing, on as before");
-    Check(ownNothing.Stores.Contains((0x80076EA0, 0u)) && ownNothing.Stores.Contains((0x80076E90, 0x8000000Au)), "the game's own words tell the camera to look at nothing (the stop after a rescue)");
     Check(NativeLookAtGuard.Own.Count == 10 && NativeLookAtGuard.Guarded.Count == 10 && NativeLookAtGuard.Site + 4 * 10 == 0x80040248, "ten words for ten: nothing moves around them");
     byte[] exe = Made.Game.Blank(); byte[] first = [.. exe];
     Check(NativeLookAtGuard.IsOwn(exe) && !NativeLookAtGuard.IsGuarded(exe) && NativeLookAtGuard.Apply(exe) && NativeLookAtGuard.IsGuarded(exe) && !NativeLookAtGuard.Apply(exe), "written over the game's own words, once");

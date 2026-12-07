@@ -80,13 +80,16 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
                     static Rgba32[] Upright(Rgba32[] p,int side){var r=new Rgba32[p.Length];for(int y=0;y<side;y++)p.AsSpan((side-1-y)*side,side).CopyTo(r.AsSpan(y*side,side));return r;}
                     images[i]=new(Upright(PngRgbaImage.ReadResizedRgba(path,NativeTerrainTextureImageWriter.NormalSide,NativeTerrainTextureImageWriter.NormalSide),NativeTerrainTextureImageWriter.NormalSide),
                         Upright(PngRgbaImage.ReadResizedRgba(path,NativeTerrainTextureImageWriter.CloseSide,NativeTerrainTextureImageWriter.CloseSide),NativeTerrainTextureImageWriter.CloseSide))
-                        {SeeThrough=materials[i].SeeThrough!=null};
+                        {SeeThrough=materials[i].SeeThrough!=null&&!materials[i].BlendAll};
                 }
             // See-through materials (water from Spyro 2 and Year of the Dragon): their texture slot draws with their blend.
             for(int i=0;i<materials.Length;i++)
                 if(materials[i].SeeThrough is int blend)NativeTerrainTextureImageWriter.SetBlend(metadata,i,blend);
             // The upload is the 512 KB VRAM image followed by the sound bank; pictures go into the VRAM image.
             if(images.Count>0)NativeTerrainTextureImageWriter.Write(upload.AsSpan(0,0x80000),metadata,images).CopyTo(upload,0);
+            // Clear swim water (NativeSwimming.ClearWater): every texel of its texture blends.
+            for(int i=0;i<materials.Length;i++)
+                if(materials[i].BlendAll&&materials[i].SeeThrough!=null)NativeTerrainTextureImageWriter.BlendAll(upload.AsSpan(0,0x80000),metadata,i);
         }
         // A rebuilt homeworld's doorways replace the empty portal table (count 0).
         byte[] portalSection=portals?.Section()??oldData.AsSpan(oldLayout.Portal.Offset,oldLayout.Portal.ByteLength).ToArray();
@@ -200,12 +203,13 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
         returnClasses[65]=compose==null?[]:NativePortalReturnClass.Capture(compose.Classes);
         byte[] levelData=compose?.LevelData ?? _body.ToArray(), overlayData=compose?.Overlay ?? _overlay.ToArray();
         List<(int LevelIndex,int Row,int Colour)> eggs=retailEggs?.ToList()??[];
-        for(int i=0;i<placements.Count;i++)if(!placements[i].Retired&&placements[i].SpecialId is { } id&&UniversalDragonflyEggs.Variants.Any(v=>v.Id==id))
-            eggs.Add((UniversalMobyExport.CollectedMaskIndex(Target),compose!.PlacementSaveRows[i],UniversalDragonflyEggs.VariantIndex(id)));
+        for(int i=0;i<placements.Count;i++)if(!placements[i].Retired&&placements[i].SpecialId is { } id&&UniversalSpecialCatalog.InColumn(id))
+            eggs.Add((UniversalMobyExport.CollectedMaskIndex(Target),compose!.PlacementSaveRows[i],UniversalSpecialCatalog.ColumnColour(id)));
         byte[] exe=compose?.Executable ?? stagedExe;
         HashSet<string> signLevels=new(retailSignLevels??new HashSet<string>(),StringComparer.OrdinalIgnoreCase);
         if(placements.Any(p=>!p.Retired&&UniversalSpecialCatalog.NeedsRenderHook(p.SpecialId)))signLevels.Add(Target.Key);
         UniversalSpecialBehaviors.PatchExeCave(exe,donors.Disc.Exe,signLevels.Count>0,eggs,eggs.Count>0?japanese?.InventoryEggModel():null);
+        Powers.Spyro1Powers.ApplyForExport(exe,placements.Where(p=>!p.Retired).Select(p=>p.SpecialId));
         if (_flight != null) exe = _flight.ApplyToExecutable(exe);
         var title = new TextTargetEntry(Target.Key, Target.ScriptKey, Document.Name, "LAB", 3, 19, LevelTextTableKind.LevelNames, 35);
         exe = LevelTextPatchExporter.ComposeStagedExecutable(stagedRetailImage??_baseline, exe, [..retailNames??[],new(title, Document.Name)]);
@@ -219,7 +223,7 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
                     :"The complete authored scene exceeds the native normal-buffer memory budget.");
         }
         Dictionary<int,byte[]> replacements = new() {{79,overlayData},{80,levelData}};
-        UniversalEggUnlocks.PatchOverlays(nativeCatalog,donors.Disc.EntryBytes,baseline.EntryBytes,replacements,eggs.Count);
+        UniversalEggUnlocks.PatchOverlays(nativeCatalog,donors.Disc.EntryBytes,baseline.EntryBytes,replacements,UniversalSpecialBehaviors.CountedInColumn(eggs));
         if(signLevels.Count>0)
             UniversalMobyExport.RequireSignMarkersOnlyIn(exe,new LevelCatalog(nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target)),signLevels,
                 entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry));
@@ -254,6 +258,8 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),token);
         await NativeSpyroLook.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),token);   // Spyro's look
+        await NativeSwimAnimations.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,
+            nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),token);   // Spyro 2's swims where levels swim
         NativeExtendedRam.ApplyForExport(exe,entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry),
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),donors.Disc);
         // Spyro's colours (Game Settings): every level (this one too), the title screen and the cutscenes.

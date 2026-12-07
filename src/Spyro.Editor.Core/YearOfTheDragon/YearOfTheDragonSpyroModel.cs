@@ -21,7 +21,7 @@ public static class YearOfTheDragonSpyroModel
     /// <param name="soundSlots">The model's sound slots carried over, in package order: package slot i plays the
     /// model's slot soundSlots[i]; frames that play one of them keep doing so (others are dropped).</param>
     public static CrashSpyroModel.Result Build(YearOfTheDragonModels level, int set, string name, IReadOnlyList<Animation> animations,
-        double size, bool collision = true, Art? art = null, IReadOnlyList<int>? soundSlots = null)
+        double size, bool collision = true, Art? art = null, IReadOnlyList<int>? soundSlots = null, bool keepOrigin = false, bool packStaticQuads = false)
     {
         var source = level.Animated(set);
         if (animations.Count == 0 || animations.Any(a => a.Index < 0 || a.Index >= source.Count || a.Step is < 1 or > 4 || a.Repeat is < 1 or > 4))
@@ -34,7 +34,7 @@ public static class YearOfTheDragonSpyroModel
 
         // Feet on the ground: the lowest point of the first frame (z down) is the origin's height or above.
         var first = source[animations[0].Index].Frames[0];
-        double ground = Math.Max(0, first.Max(p => p.Z));
+        double ground = keepOrigin ? 0 : Math.Max(0, first.Max(p => p.Z));
         var world = animations.Select(a => source[a.Index].Frames.Where((_, i) => i % a.Step == 0)
             .SelectMany(f => Enumerable.Repeat(f, a.Repeat))
             .Select(f => f.Select(p => (X: p.X * size, Y: p.Y * size, Z: (p.Z - ground) * size)).ToArray()).ToArray()).ToArray();
@@ -61,7 +61,7 @@ public static class YearOfTheDragonSpyroModel
             source[a.Index].FrameSounds.Select((slot, k) => (Frame: k, Slot: keep.IndexOf(slot)))
                 .Where(x => x.Slot >= 0 && x.Frame % a.Step == 0).Select(x => (x.Frame / a.Step * a.Repeat, x.Slot)).ToArray())).ToArray();
         byte[] slots = [.. Enumerable.Range(0, keep.Count).Select(i => (byte)i)];
-        return CrashSpyroModel.Package(name, meta, world, triangles, collision, slots, art.Vram, StoredLimit);
+        return CrashSpyroModel.Package(name, meta, world, triangles, collision, slots, art.Vram, StoredLimit, packStaticQuads: packStaticQuads);
     }
 
     private static bool SameFaces(IReadOnlyList<YotdFace> a, IReadOnlyList<YotdFace> b) =>
@@ -78,6 +78,27 @@ public static class YearOfTheDragonSpyroModel
         private readonly List<(int X0, int Y0, int X1, int Y1)> _areas = [];
         private readonly Dictionary<(int X, int Y, int Count), (int X, int Y)> _cluts = [];
         private readonly List<(int X0, int Y0, int X1, int Y1)> _palettes = [];
+
+        internal IEnumerable<(long Offset, int Length)> OccupiedRows()
+        {
+            foreach (var (x0, y0, x1, y1) in _areas.Concat(_palettes))
+                for (int y = y0; y <= y1; y++)
+                    yield return (y * 1024 + x0 * 2, (x1 - x0 + 1) * 2);
+        }
+
+        internal (int X, int Y) PlaceDirectTexel(ushort colour)
+        {
+            for (int y = 0; y < 512; y++)
+                for (int x = 0; x < 512; x++)
+                {
+                    if (_areas.Any(r => x >= r.X0 && x <= r.X1 && y >= r.Y0 && y <= r.Y1) ||
+                        _palettes.Any(r => x >= r.X0 && x <= r.X1 && y >= r.Y0 && y <= r.Y1)) continue;
+                    BinaryPrimitives.WriteUInt16LittleEndian(Vram.AsSpan(y * 1024 + 2 * x), colour);
+                    _areas.Add((x, y, x, y));
+                    return (x + 512, y);
+                }
+            throw new InvalidDataException("The model's source texture image has no room for another texel.");
+        }
 
         internal (byte[] Field, (byte, byte, byte) Average) Field(YotdTexture t, int[] corners)
         {

@@ -74,6 +74,57 @@ static class Disc
         return l1 * a.Z + l2 * b.Z + l3 * c.Z;
     }
 
+    /// <summary>--build-scene scene.json USA.bin workspace out.bin (manual, emulator tests): a saved scene (a level brought
+    /// from Spyro 2 or Year of the Dragon, or a random level) made into a game in its target's place; New Game starts there.</summary>
+    public static async Task<int> BuildScene(string scenePath, string usa, string workspace, string output)
+    {
+        var catalog = LevelCatalog.Load(workspace);
+        var scene = SceneDocument.Read(scenePath);
+        int start = scene.TargetBinding?.LevelId ?? throw new ArgumentException("the scene has no level's place");
+        output = Path.GetFullPath(output);
+        string work = Path.Combine(Path.GetDirectoryName(output)!, Path.GetFileNameWithoutExtension(output) + "-work");
+        Directory.CreateDirectory(work);
+        Console.WriteLine($"{scene.Name}: swim water faces {scene.Surfaces.Count(s => s.Kind == AuthoredSurfaceKind.SwimWater)}; swimming {(NativeSwimming.Applies(scene) ? "on" : "off")}; start ({scene.Spawn.X:0},{scene.Spawn.Y:0},{scene.Spawn.Z:0})");
+        // SWIM_GEMS=<level>:<row>: that object (a gem) on each of a random level's places under water (its lake beds), as
+        // Random objects puts its treasure there.
+        List<UniversalMobyPlacement> placed = [];
+        if (Environment.GetEnvironmentVariable("SWIM_GEMS") is { Length: > 0 } gem && gem.Split(':') is [var level, var row])
+            foreach (var spot in (scene.Design ?? []).Where(d => d.Kind == "underwater"))
+            {
+                float z = spot.At.Z + NativeSwimming.TreasureOverBed;
+                placed.Add(new UniversalMobyPlacement(level, int.Parse(row), (int)(spot.At.X * 16), (int)(spot.At.Y * 16), (int)(z * 16)));
+                Console.WriteLine($"gem under water at {spot.At.X:0},{spot.At.Y:0},{z:0} (bed {spot.At.Z:0})");
+            }
+        // SWIM_CLEAR=0: the water drawn solid, as before clear water (the before pictures).
+        NativeSwimming.ClearOff = Environment.GetEnvironmentVariable("SWIM_CLEAR") == "0";
+        // SWIM_LOOK=<Spyro 2 disc>: with Spyro's look = Spyro 2's Spyro (his swims where the level swims).
+        using var look = Environment.GetEnvironmentVariable("SWIM_LOOK") is { Length: > 0 } spyro2 ? NativeSpyroLook.Use(Spyro.Editor.Core.Persistence.SpyroLook.Spyro2, spyro2) : null;
+        // SWIM_S2=<Spyro 2 disc>: Spyro 2's swims on Spyro's own body (as Create BIN with the Spyro 2 disc chosen).
+        using var swims = NativeSwimAnimations.Use(Environment.GetEnvironmentVariable("SWIM_S2"));
+        // SWIM_GEM_AT=<level>:<row>@x,y,z;x,y,z: that object at those places (editor units; a level without design spots).
+        if (Environment.GetEnvironmentVariable("SWIM_GEM_AT") is { Length: > 0 } at && at.Split('@') is [var gemOf, var spots] && gemOf.Split(':') is [var gemLevel, var gemRow])
+            foreach (var spot in spots.Split(';'))
+                if (spot.Split(',').Select(float.Parse).ToArray() is [var gx, var gy, var gz])
+                {
+                    placed.Add(new UniversalMobyPlacement(gemLevel, int.Parse(gemRow), (int)(gx * 16), (int)(gy * 16), (int)(gz * 16)));
+                    Console.WriteLine($"gem at {gx:0},{gy:0},{gz:0}");
+                }
+        string hash = await NativeAuthoredProjectExporter.ExportAsync(new UniversalSourceLibrary(usa, catalog), catalog, [new(scene, placed)], null, output, work, start);
+        Console.WriteLine($"wrote {output} sha256 {hash}");
+        if (look != null) Console.WriteLine($"look: {string.Join("; ", NativeSpyroLook.CurrentPlans.Select(p => $"{p.Level} {p.Plan}"))} {string.Join("; ", NativeSpyroLook.CurrentReasons)}");
+        Console.WriteLine($"swims: {string.Join("; ", NativeSwimAnimations.CurrentInstalls.Select(i => $"{i.Level} {i.Plan} {i.Bytes:N0} bytes"))}" +
+            (NativeSwimAnimations.CurrentLevelsWithout.Count > 0 ? $" without room: {string.Join(", ", NativeSwimAnimations.CurrentLevelsWithout)}" : ""));
+        // The swim controller's data (its mode word) in the game's memory, for the emulator scripts.
+        var image = UniversalDiscImage.Read(output);
+        var target = catalog.Levels.First(l => l.LevelId == start);
+        if (NativeSwimming.InstalledController(image.Exe.ToArray(), start, image.EntryBytes(target.SourceWadEntry - 1)) is { } swim)
+            Console.WriteLine($"controller data {swim.Mode:X8}");
+        else Console.WriteLine("controller not found");
+        var bound = UniversalExeBindings.Read(image.Exe.ToArray(), start);
+        Console.WriteLine($"bindings: update {bound[UniversalExeBindings.UpdateGlobal].Value:X8} particles {(bound.TryGetValue(UniversalExeBindings.ParticleUpdateGlobal, out var pu) ? pu.Value.ToString("X8") : "none")}");
+        return 0;
+    }
+
     public static async Task<int> Build(string yotd, string usa, string workspace, string levelName, string targetKey, string output, bool off)
     {
         var catalog = LevelCatalog.Load(workspace);

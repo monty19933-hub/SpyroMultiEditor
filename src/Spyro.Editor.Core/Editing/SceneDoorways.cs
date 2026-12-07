@@ -132,8 +132,16 @@ public static class SceneDoorways
                     var front = spot.Face ?? material; var sides = spot.Side ?? spot.Face ?? material;
                     var built = Add(scene, new AuthoredPortal(destination.LevelId, spot.Position, spot.Heading)
                     { Shape = own.Id, Scale = Math.Abs(size - 1) < 0.01f ? null : size, FaceMaterial = front, SideMaterial = sides });
+                    // One of the games' own arches stands round it in the level: no made frame of its own (its frame faces are
+                    // left out, as faces the user took away are).
+                    if (spot.Arch != null)
+                    {
+                        var frame = Find(built, destination.LevelId)!.FrameFaces!.ToHashSet(StringComparer.Ordinal);
+                        built = built with { Surfaces = [.. built.Surfaces.Where(f => !frame.Contains(f.Id))] };
+                        built.Validate();
+                    }
                     // The frame in the level's own colours: each face's shade under the colour the level paints that stone.
-                    if (spot.FaceTint != null || spot.SideTint != null)
+                    if (spot.Arch == null && (spot.FaceTint != null || spot.SideTint != null))
                     {
                         var frame = Find(built, destination.LevelId)!.FrameFaces!.ToHashSet(StringComparer.Ordinal);
                         built = built with

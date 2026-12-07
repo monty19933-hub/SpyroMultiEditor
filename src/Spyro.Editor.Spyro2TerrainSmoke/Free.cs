@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Spyro2;
 
@@ -33,6 +34,7 @@ internal static class Free
             MapAndEdits();
             Moves();
             PaintsAndGround();
+            NewGroundExit();
             Integration();
             Console.WriteLine($"SPYRO2_TERRAIN_FREE_OK checks={_checks}");
             return 0;
@@ -455,6 +457,62 @@ internal static class Free
         r = Write(entry, edits);
         col = File(r.Entry).Collision;
         Check(col.Triangle(10).Water && col.Triangle(10).A.Z == OriginZ + 40 && col.Triangle(11).Water, "ground: water on a raised face's raised triangles");
+    }
+
+    private static void NewGroundExit()
+    {
+        var entry = Entry(out _);
+        var logic = Spyro2LevelData.Subfile(entry, Level.Name)[3];
+        int actor = logic.Offset + Spyro2LevelData.Parse(Level, entry).ObjectBlockOffset + 8;
+        BinaryPrimitives.WriteUInt16LittleEndian(entry.AsSpan(actor + 0x36), Spyro2RewardGround.ExitClass);
+        entry[actor + 0x50] = 255;
+
+        static AuthoredSurface Platform(int x, int y, int z, int size) => new(Guid.NewGuid().ToString("N"),
+            [new(x,y,z), new(x+size,y,z), new(x+size,y+size,z), new(x,y+size,z)], new(96,144,112), null);
+        var origin = new Vector3f(208, 208, 160);
+        var detached = new Vector3f(2176, 2176, 432);
+        void PutExit(Vector3f at)
+        {
+            foreach (var (offset, coordinate) in new[] { (0x0C, at.X), (0x10, at.Y), (0x14, at.Z) })
+                BinaryPrimitives.WriteInt32LittleEndian(entry.AsSpan(actor + offset), (int)(16 * coordinate));
+        }
+        PutExit(detached);
+        var scene = SceneDocument.New("Separate exit roof") with
+        {
+            Spawn = origin,
+            Surfaces = [Platform(64,64,128,704), Platform(2048,2048,432,256)],
+        };
+        var ground = Spyro2TerrainCompiler.Compile(Level, entry, scene, new() { OwnPictures = false }, memoryRoom: null);
+        var edits = new Spyro2Edits().For(Level);
+        ground.ApplyTo(edits);
+        var move = edits.Change(0);
+        var generatedPosition = move.Position;
+        Check(generatedPosition.HasValue && generatedPosition.Value != detached && move.PlacesFollow == true,
+            "the terrain compiler saves the fitted exit on the new ground");
+        move.Position = detached;
+        move.PlacesFollow = true;
+        var result = Spyro2LevelData.Parse(Level, Spyro2LevelWriter.Apply(Level, entry, edits, null).Entry);
+        var floor = Spyro2ScatterFloor.From(result);
+        var walk = floor.Walk(result.Start);
+        Check(floor.Under(detached, 30, 40) is { } isolated && !walk.ContainsKey(isolated), "the saved exit roof is disconnected");
+        Check(floor.Under(result.Objects[0].Position, 30, 40) is { } connected && walk.ContainsKey(connected),
+            "an old terrain-generated exit is moved onto the playable walk");
+        Check(result.Objects[0].Position == generatedPosition, "new ground and the writer agree about the exit");
+        Check(move.Position == detached && result.Objects[0].Class == Spyro2RewardGround.ExitClass,
+            "fitting the exit preserves the saved edits and the native exit actor");
+
+        move.PlacesFollow = false;
+        var explicitMove = Spyro2LevelData.Parse(Level, Spyro2LevelWriter.Apply(Level, entry, edits, null).Entry);
+        Check(explicitMove.Objects[0].Position == detached, "the writer respects an explicit exit position");
+        edits.Objects.Clear();
+        var retained = Spyro2LevelData.Parse(Level, Spyro2LevelWriter.Apply(Level, entry, edits, null).Entry);
+        Check(retained.Objects[0].Position == result.Objects[0].Position, "the writer also fits the original exit if the new ground kept it");
+
+        PutExit(new(896, 192, 128));
+        var lava = scene with { Surfaces = [Platform(64,64,128,704), Platform(768,64,128,256) with { Kind = AuthoredSurfaceKind.Lava }] };
+        var besideLava = Spyro2TerrainCompiler.Compile(Level, entry, lava, new() { OwnPictures = false }, memoryRoom: null);
+        var chosen = besideLava.Moved.Single(m => m.Index == 0).To;
+        Check(chosen.X < 768, "the compiler sees the flagged lava triangles and fits the exit on dry ground");
     }
 
     private static void Integration()

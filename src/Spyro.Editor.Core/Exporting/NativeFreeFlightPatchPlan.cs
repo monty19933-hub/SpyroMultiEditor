@@ -26,6 +26,8 @@ public sealed class NativeFreeFlightPatchPlan
         IReadOnlyCollection<int>? levelSet = null)
     {
         _sourceExecutable = executable.ToArray();
+        // The windows' own instructions are read from this unchanged executable (RetailCode).
+        RetailCode.Notice(_sourceExecutable);
         _windows = levelSet != null ? NativeFreeFlightPatchBuilder.BuildLevelSet(levelSet)
             : global ? NativeFreeFlightPatchBuilder.BuildGlobalNormal() : NativeFreeFlightPatchBuilder.Build(target);
         GlobalNormalLevelsEnabled = global && enabled;
@@ -124,7 +126,8 @@ public sealed class NativeFreeFlightPatchPlan
         // previously patched movement engine as a retail-default preimage.
         RequireConsumers(result, _globalNormalPolicy);
         foreach (var window in _windows)
-            RequireBytes(result, window, window.Before, "preimage");
+            if (!window.Original.MatchesAt(result, window.Offset))
+                throw new InvalidDataException($"Free Flight {window.Name} preimage changed.");
         if (Enabled)
             foreach (var window in _windows)
                 window.After.CopyTo(result, window.Offset);

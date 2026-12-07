@@ -4,17 +4,18 @@ using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Primitives;
 
 /// <summary>Lab modes for the scenery library (need the user's level cache and discs; never part of the gate):
-/// <c>--scenery-library &lt;cache&gt; &lt;spyro1 disc|-&gt; &lt;spyro2 disc|-&gt; &lt;repo&gt; &lt;out folder&gt;</c> makes and saves the library and
-/// prints what it holds; <c>--scenery-sheet &lt;library folder&gt; &lt;cache&gt; &lt;out folder&gt; [kind]</c> draws every piece (one
+/// <c>--scenery-library &lt;cache&gt; &lt;spyro1 disc|-&gt; &lt;spyro2 disc|-&gt; &lt;repo&gt; &lt;out folder&gt; [yotd disc]</c> makes and saves the library and
+/// prints what it holds (SCENERY_KEEP_ALL=1: with every building candidate, looked at or not, for the sheets); <c>--scenery-sheet &lt;library folder&gt; &lt;cache&gt; &lt;out folder&gt; [kind]</c> draws every piece (one
 /// sheet per kind and game, numbered, with an index of what each number is).</summary>
 internal static class SceneryLab
 {
-    public static int Library(string cache, string? spyro1, string? spyro2, string repo, string folder)
+    public static int Library(string cache, string? spyro1, string? spyro2, string repo, string folder, string? yotd = null)
     {
         var catalog = LevelCatalog.Load(repo);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var progress = new Progress<string>(s => Console.Error.WriteLine(s));
-        var library = SceneryLibrary.Build(catalog, new SceneryInputs(cache, spyro1, spyro2), progress, default, out var pictures);
+        SceneryLibrary.KeepEveryBuilding = Environment.GetEnvironmentVariable("SCENERY_KEEP_ALL") == "1";
+        var library = SceneryLibrary.Build(catalog, new SceneryInputs(cache, spyro1, spyro2, yotd), progress, default, out var pictures);
         library.Save(folder, pictures);
         Console.WriteLine($"made in {watch.Elapsed.TotalSeconds:0.0} s");
         foreach (var line in library.Summary()) Console.WriteLine(line);
@@ -34,12 +35,13 @@ internal static class SceneryLab
         {
             if (textures.TryGetValue(at, out var t)) return t;
             var p = library.Pictures[at];
-            string? path = p.Game == SceneryGame.Spyro2 ? library.PicturePath(p)
+            string? path = p.Game != SceneryGame.SpyroTheDragon ? library.PicturePath(p)
                 : Path.Combine(cache, "terrain-textures", p.Level, $"{p.Level}-texture-{p.Texture:000}-close.png");
             if (path == null || !File.Exists(path)) return textures[at] = null;
             var px = PngRgbaImage.ReadRgba(path, out int w, out int h);
             return textures[at] = (px, w, h);
         }
+        if (onlyKind is "big" or "small-new" or "bridges") { BigSheets(library, Texture, outFolder, onlyKind == "big", onlyKind == "bridges"); return 0; }
         using var index = new StreamWriter(Path.Combine(outFolder, "index.txt"));
         var ids = onlyKind != null && onlyKind.StartsWith("ids=") ? onlyKind[4..].Split(',').ToHashSet() : null;
         var pieces = ids != null ? library.Pieces.Where(p => ids.Contains(p.Id)).OrderBy(p => onlyKind!.IndexOf(p.Id, StringComparison.Ordinal)).ToList() : library.Pieces.ToList();
@@ -71,10 +73,52 @@ internal static class SceneryLab
         return 0;
     }
 
-    /// <summary>A piece drawn in its cell from a little above, its pictures under its colours (as the game draws them).</summary>
-    public static void Draw(SceneryPiece piece, Func<int, (Rgba32[] Pixels, int W, int H)?> texture, Rgba32[] image, float[] depth, int width, int ox, int oy, int cell)
+    /// <summary>The building candidates (cut as buildings: <paramref name="big"/>; else the small pieces of Year of the
+    /// Dragon and the small pieces not listed of the other games, to look for huts and towers among them), by game and
+    /// level, each drawn twice: from its front (as the cutter read it) and from behind; numbered, with an index.</summary>
+    private static void BigSheets(SceneryLibrary library, Func<int, (Rgba32[] Pixels, int W, int H)?> texture, string outFolder, bool big, bool bridges = false)
     {
-        double az = 0.6, el = 0.35, ca = Math.Cos(az), sa = Math.Sin(az), ce = Math.Cos(el), se = Math.Sin(el);
+        using var index = new StreamWriter(Path.Combine(outFolder, bridges ? "index-bridges.txt" : big ? "index-big.txt" : "index-small.txt"));
+        static bool Big(SceneryPiece p) => p.Id[(p.Id.LastIndexOf(':') + 1)..].StartsWith('b') || p.Id[(p.Id.LastIndexOf(':') + 1)..].StartsWith('r');
+        var list = library.Pieces.Where(p => bridges ? p.Kind == SceneryKind.Bridge : big ? Big(p) : !Big(p) && !p.Reviewed && p.Faces.Count >= 10
+                && (p.Game == SceneryGame.YearOfTheDragon ? p.Height >= 100 : p.Height >= 200 && p.Kind is SceneryKind.Tower or SceneryKind.Statue or SceneryKind.Arch or SceneryKind.Other))
+            .OrderBy(p => p.Game).ThenBy(p => p.Level, StringComparer.Ordinal).ThenBy(p => p.Id, StringComparer.Ordinal).ToList();
+        int Cell = int.TryParse(Environment.GetEnvironmentVariable("SHEET_CELL"), out int asked) ? asked : 180;
+        const int Columns = 10, PerPage = 50;
+        int n = 0;
+        foreach (var game in list.GroupBy(p => p.Game))
+        {
+            var part = game.ToList();
+            for (int page = 0; page * PerPage < part.Count; page++)
+            {
+                var on = part.Skip(page * PerPage).Take(PerPage).ToList();
+                int rows = (on.Count + Columns / 2 - 1) / (Columns / 2), w = Columns * Cell, h = rows * Cell;
+                var image = new Rgba32[w * h];
+                Array.Fill(image, new Rgba32(40, 44, 56, 255));
+                var depth = new float[w * h];
+                for (int k = 0; k < on.Count; k++)
+                {
+                    var piece = on[k];
+                    int ox = (k % (Columns / 2)) * 2 * Cell, oy = (k / (Columns / 2)) * Cell;
+                    double f = piece.Front ?? 0, az = Math.Atan2(-Math.Cos(f), -Math.Sin(f)) + 0.45;
+                    Draw(piece, texture, image, depth, w, ox, oy, Cell, az);
+                    Draw(piece, texture, image, depth, w, ox + Cell, oy, Cell, az + Math.PI);
+                    for (int y = oy; y < oy + Cell; y++) image[y * w + ox + Cell] = new Rgba32(90, 90, 100, 255);
+                    Number(image, w, ox + 3, oy + 3, n);
+                    index.WriteLine($"#{n} {piece.Id} {SceneryLibrary.GameName(piece.Game)} {piece.LevelName} at {piece.At.X:0},{piece.At.Y:0} kind {piece.Kind} faces {piece.Faces.Count} pictures {piece.Pictures.Count} r {piece.Radius:0} h {piece.Height:0} w {piece.HalfWidth:0} d {piece.HalfDepth:0} front {(piece.Front is { } fr ? $"{fr:0.00}" : "-")} solid {piece.Faces.Count(x => x.Solid)} copies {piece.Copies}");
+                    n++;
+                }
+                string name = $"{(bridges ? "bridges" : big ? "big" : "small")}-{game.Key switch { SceneryGame.Spyro2 => "s2", SceneryGame.YearOfTheDragon => "s3", _ => "s1" }}-{page}.png";
+                TerrainTexturePngWriter.WriteRgbaAsync(Path.Combine(outFolder, name), w, h, image).GetAwaiter().GetResult();
+            }
+        }
+        Console.WriteLine($"{n} pieces drawn in {outFolder}");
+    }
+
+    /// <summary>A piece drawn in its cell from a little above, its pictures under its colours (as the game draws them).</summary>
+    public static void Draw(SceneryPiece piece, Func<int, (Rgba32[] Pixels, int W, int H)?> texture, Rgba32[] image, float[] depth, int width, int ox, int oy, int cell, double az = 0.6)
+    {
+        double el = 0.35, ca = Math.Cos(az), sa = Math.Sin(az), ce = Math.Cos(el), se = Math.Sin(el);
         float size = Math.Max(piece.Radius * 2.2f, piece.Height * 1.15f);
         double scale = (cell - 12) / Math.Max(1, size);
         (double X, double Y, double D) P(Vector3f v)
@@ -220,7 +264,21 @@ internal static class SceneryOnSpyro2
         if (!swim && !sink && !hot) options = options with { Hazards = false, Rivers = false };
         else if (!swim && !sink) options = options with { Liquid = SurfaceRole.Lava };
         else options = options with { Liquid = SurfaceRole.Water };
-        var made = RandomLevelGenerator.Generate(options, catalog, compile: false, source: RandomLevelCases.LookSource(), scenery: RandomLevelCases.Scenery());
+        // RANDOM_LOOK_GAMES: the seed's look from these games; RANDOM_LOOKS / RANDOM_YOTD_LOOKS / RANDOM_LOOK_CACHE: the
+        // other games' looks (a "spyro2:" or "yotd:" look as the look argument).
+        options = options with { Looks = RandomLevelCases.LookGamesFromEnvironment() };
+        var made = RandomLevelGenerator.Generate(options, catalog, compile: false, source: RandomLevelCases.LookSource(), scenery: RandomLevelCases.Scenery(), looks: RandomLevelCases.Looks());
+        // Beside it, the level's faces with what each is (as --dump writes them), for the study tools.
+        File.WriteAllText(Path.ChangeExtension(Path.GetFullPath(output), ".study.json"), System.Text.Json.JsonSerializer.Serialize(new
+        {
+            counts = made.Report.Counts,
+            faces = made.Scene.Surfaces.Select((f, i) => new
+            {
+                p = f.Vertices.Select(v => new[] { v.X, v.Y, v.Z }).ToArray(),
+                r = i < made.Faces.Count ? made.Faces[i].Role.ToString() : "Doorway", u = i < made.Faces.Count && made.Faces[i].Wall ? 1 : 0,
+                z = i < made.Faces.Count ? made.Faces[i].Zone : "doorway", g = i < made.Faces.Count ? made.Faces[i].Group : null,
+            }),
+        }));
         Console.WriteLine(made.Report.Summary);
         foreach (var n in made.Report.Notes) Console.WriteLine("note: " + n);
         var compiled = Spyro.Editor.Core.Spyro2.Spyro2TerrainCompiler.Compile(disc, level, made.Scene, new Spyro.Editor.Core.Spyro2.Spyro2TerrainCompileOptions

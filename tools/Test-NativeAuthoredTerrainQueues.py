@@ -16,15 +16,18 @@ with source.open('rb') as f:
         at+=len(row)
     require(owner is not None and owner[1]==0x66000,'Exact executable directory owner')
     exe=b''.join(sector(owner[0]+i) for i in range(owner[1]//2048))
-spans={0x80025BA4:'0000E5AD0400EF21',0x800261A4:'0000E0AD',
-       0x800272D4:'02002B330400601D02003937825819000000ABAF0400BD23F0FF2B22024909002058690102006B350000ABAF0400BD2304000B20DD9A0008FFFFCBA2',
-       0x8002768C:'0000A0AF',0x800267F0:'0300313326C831030800218F',
-       0x80026B78:'820D0E0082130E0082190E0080200E0010002E8EFC032130FC034230FC036330FC0384307201641010003122',
-       0x80026398:'C24D0D00F801293142540D00F8014A31C25A0D00F8016B3142610D00F8018C3185006C1120483D01'}
+# The game's own code is read from the disc given (no copy of it is kept here, 2026-12-06): address: (length, SHA-256).
+spans={0x80025BA4:(8,'87bcd1ad328173214c3831b5c227917360e5be30348ecda1567aaf7bad9d9851'),
+       0x800261A4:(4,'b519b358226cd4831bf0cffdaa015effdf6f6dfb41ab25103dfcc223d9da5cec'),
+       0x800272D4:(60,'d09ba2d050d6ca1b5b5943c72d7fe137dec60fff90aee9989c6d9a518213bfe9'),
+       0x8002768C:(4,'8ea1bd55821f72ceda83f3946af98b06a838410c37488c859e14f66a79a7ddfe'),
+       0x800267F0:(12,'841c664bbb6947474c8a2e858fc21b23c2bf73b75aa3983eb2a88d3cd883ea4c'),
+       0x80026B78:(44,'939180c65b8b63dd78bbeebeb52f723c9e541f0ddf079e2a12455b5a7fbacd3c'),
+       0x80026398:(40,'15640dd376bb6080757b2e5745de06a4754d6e6ab96e2da6dbe88b37329ce09a')}
 code={}
-for pc,hexdata in spans.items():
-    blob=bytes.fromhex(hexdata)
-    require(exe[pc-0x8000F800:pc-0x8000F800+len(blob)]==blob,f'Exact native producer/consumer {pc:08X}')
+for pc,(length,digest) in spans.items():
+    blob=exe[pc-0x8000F800:pc-0x8000F800+length]
+    require(hashlib.sha256(blob).hexdigest()==digest,f'Exact native producer/consumer {pc:08X}')
     for i in range(0,len(blob),4):code[pc+i]=u32(blob,i)
 checks=0;cases=[]
 for count,allowed in [(50,True),(63,True),(64,False),(127,False),(242,False)]:

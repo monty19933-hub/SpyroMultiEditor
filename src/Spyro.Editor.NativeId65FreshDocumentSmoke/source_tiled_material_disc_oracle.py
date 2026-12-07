@@ -29,7 +29,7 @@ REFERENCES = {
 }
 HELPERS = {
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_tiled_data_oracle.py":
-        "59558b225d3c723d02535d07fe57496008574c05ea8aad04cafd317d359b2d67",
+        "904dc98158d8346af5f61d8326ec87f1d0df7009f58e0b26df5994ba3f9501f8",
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_tiled_material_oracle.py":
         "50fadadfe2f668705d60d203b80c01f4da2b28c012ab017238d4d6d554738237",
 }

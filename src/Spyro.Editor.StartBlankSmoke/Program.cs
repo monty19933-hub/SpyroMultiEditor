@@ -68,5 +68,24 @@ await StartBlankRecoveryStore.ClearAsync(root,"artisans",originalBlank);
 await StartBlankRecoveryStore.RestoreAsync(root,"artisans");
 Check(!File.Exists(path)&&File.Exists(Path.Combine(root,"artisans-native-edits.json")),"original retail restored by deactivating only override");
 Check(Directory.EnumerateFiles(Path.Combine(root,"level-recovery"),"after-*.scene.json",SearchOption.AllDirectories).Any(),"recovery preserves post-clear work");
+var limited = new SceneTargetBinding("darkpassage",51,60,59,UniversalSourceLibrary.OriginalUsaSha256,230);
+var identities = Enumerable.Range(0,28).Select(i=>new UniversalPlacementIdentity(Guid.NewGuid().ToString("N"),i)).ToArray();
+var beforeReuse = new UniversalPlacementLedger(1,identities[..26]);
+var withReuse = new UniversalPlacementLedger(1,identities) { Extension = new(230,[74,75]) };
+var rebuilt = SceneDocument.New("Dark Passage") with { TargetBinding = limited, Ledger = withReuse };
+var rebuiltPath = SceneDocumentStore.PathForTarget(root,limited.LevelKey);
+await rebuilt.SaveAsync(rebuiltPath);
+var reopened = SceneDocument.Read(rebuiltPath);
+Check(reopened.Ledger.SaveCapacity(230)==28 && reopened.Ledger.ReusedIdentity(25)==null &&
+    reopened.Ledger.ReusedIdentity(26)==74 && reopened.Ledger.ReusedIdentity(27)==75,"new rows follow the last ordinary save bit");
+StartBlankRecoveryStore.SaveLifetime(root,limited.LevelKey,withReuse,230);
+var restoredLedger = StartBlankRecoveryStore.ReconcileLifetime(root,limited.LevelKey,beforeReuse,230);
+Check(restoredLedger.Entries.SequenceEqual(identities) && restoredLedger.ReusedIdentity(26)==74 &&
+    restoredLedger.ReusedIdentity(27)==75,"restoring a legacy scene preserves extended lifetime ownership");
+Refuses(()=>StartBlankRecoveryStore.ReconcileLifetime(root,limited.LevelKey,withReuse with { Extension = new(230,[75,74]) },230),
+    "reordered native identities cannot reuse previous collected bits");
+Refuses(()=> (withReuse with { Extension = new(230,[74,74]) }).Validate(),"duplicate reused save bit");
+Refuses(()=> (withReuse with { Extension = new(230,[74,230]) }).Validate(),"a reused bit cannot alias the normal suffix");
+Refuses(()=> withReuse.SaveCapacity(229),"reused identities cannot be carried to a different native prefix");
 Check(!Directory.EnumerateFiles(root,"*.bin",SearchOption.AllDirectories).Any(),"no native image or source opened");
 Console.WriteLine($"START_BLANK_SOURCE_FREE_OK checks={checks} fixtures={root}");

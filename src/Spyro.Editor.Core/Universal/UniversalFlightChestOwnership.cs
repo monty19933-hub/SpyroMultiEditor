@@ -92,8 +92,10 @@ public sealed class UniversalFlightChestCertificate
         // sends the model-local sound byte to PlaySound with output actor+54.
         foreach(uint pc in included.Where(pc=>source.Contains(pc)&&source.Word(pc)==0x86620036).ToArray())
         {
-            uint[] expected=[0x86620036,0,0x00021080,0x00501021,0x8C420000,0x24060008,0x90440005,0x0C01569E,0x24A70054];
-            if(!expected.Select((w,i)=>source.Word(pc+(uint)i*4)==w).All(x=>x))continue;
+            // The level's own nine words, known by length and hash only.
+            var code=new Spyro.Editor.Core.Exporting.RetailBytes(36, 0xFE0AC5CCA4F33E6BUL);
+            if(!source.Contains(pc+(uint)code.Length-4)||!code.MatchesAt(source.Bytes,checked((int)(pc-UniversalOverlay.Base))))continue;
+            uint[] expected=source.Expect(pc,code);
             var packet=expected.Select((w,i)=>new Word(pc+(uint)i*4,w,"None",0)).ToArray();
             foreach(int at in RequirePacket(part,source,packet))part.Items[at]=part.Items[at] with{ClassReadOwned=true};
         }

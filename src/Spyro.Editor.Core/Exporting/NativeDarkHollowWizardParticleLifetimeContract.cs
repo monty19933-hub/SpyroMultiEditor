@@ -12,11 +12,10 @@ internal static class NativeParticleFrameWindowCodec
     {
         // ra has already advanced by0x20. This lhu reads raw+0x10 and raw+0x11;
         // only the low byte indexes the descriptor, while the high byte is depth bias.
-        uint[] expected = [0x97EBFFF0, 0x8FE3FFEC, 0x000B6202, 0x00AC2822, 0x04A0FDC4,
-            0x316C00FF, 0x000C60C0, 0x002C0820, 0x8C2B0004, 0x8C2C0008];
-        if (bytes.Length != expected.Length * 4) throw new InvalidDataException("Particle renderer requires its complete40-byte frame window.");
-        for (int i = 0; i < expected.Length; i++)
-            if (Word(bytes, i * 4) != expected[i]) throw new InvalidDataException("Particle raw-frame/depth/stride/descriptor-read grammar changed.");
+        // The game's own ten words there, known by length and hash only.
+        RetailBytes expected = new RetailBytes(40, 0x6009827B46D22A20UL);
+        if (bytes.Length != expected.Length) throw new InvalidDataException("Particle renderer requires its complete40-byte frame window.");
+        if (!expected.Matches(bytes)) throw new InvalidDataException("Particle raw-frame/depth/stride/descriptor-read grammar changed.");
         return new(0x10, 8, 4, 12);
     }
     internal static void RequireFrameOwner(ReadOnlySpan<byte> record, int frame)

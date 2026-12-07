@@ -24,56 +24,100 @@ internal static partial class SpyroPlanner
         rnd.Shuffle(rooms);
         rooms = [.. rooms.OrderByDescending(a => a.Id == 0 ? 0 : a.R * (0.6 + rnd.NextDouble()))];
         int made = 0;
+        bool real = RealHouses is { Count: > 0 };
         foreach (var a in rooms)
         {
             if (made >= want) break;
             int here = Math.Min(want - made, a.R >= 850 ? rnd.Next(2, 5) : rnd.Next(1, 3));
-            for (int k = 0, tries = 0; k < here && tries < 40; tries++)
-                if (House(L, a, rnd)) { k++; made++; }
+            // (The games' buildings are bigger than made houses: more tries for a place, and none made among them.)
+            for (int k = 0, tries = 0; k < here && tries < (real ? 80 : 40); tries++)
+                if (House(L, a, rnd, made: false)) { k++; made++; }
         }
+        // None of the games' buildings found room anywhere: made houses after all (the last resort), as many as before.
+        if (real && made == 0)
+            foreach (var a in rooms)
+            {
+                if (made >= want) break;
+                int here = Math.Min(want - made, a.R >= 850 ? rnd.Next(2, 5) : rnd.Next(1, 3));
+                for (int k = 0, tries = 0; k < here && tries < 40; tries++)
+                    if (House(L, a, rnd, made: true)) { k++; made++; }
+            }
         if (made > 0) L.Count("house", made);
     }
 
+    /// <summary>The games' own buildings the level's houses will be (<see cref="SceneryPalette.Houses"/>; null: made houses):
+    /// a house's block is planned the size of the one it will be (the village's first model, every third its second).
+    /// Set by the generator round <see cref="Build"/> (one level is planned at a time per thread).</summary>
+    [ThreadStatic] internal static IReadOnlyList<SceneryPiece>? RealHouses;
+    /// <summary>The game the level is made for (set round <see cref="Build"/> by the generator).</summary>
+    [ThreadStatic] internal static SceneryGame Game;
+    /// <summary>Why houses of the games' own found no place (SPYRO_RANDOM_LEVEL_DEBUG=buildings).</summary>
+    internal static readonly Dictionary<string, int> HouseMisses = [];
+
     /// <summary>One house near a room's edge, its front (and door) to the room's middle: walls a storey high, too
     /// high to jump onto, a pitched roof over them.</summary>
-    private static bool House(PlannedLevel L, PlannedArea a, LevelRandom rnd)
+    /// <param name="made">With the games' buildings (<see cref="RealHouses"/>): a made house (the last resort) instead.</param>
+    private static bool House(PlannedLevel L, PlannedArea a, LevelRandom rnd, bool made = false)
     {
         var plan = L.Plan;
-        double hl = Range(rnd, 120, 195), hw = Range(rnd, 95, 140), tall = Range(rnd, 160, 230);
-        double reach = Math.Sqrt(hl * hl + hw * hw);
+        double hl0 = Range(rnd, 120, 195), hw0 = Range(rnd, 95, 140), tall = Range(rnd, 160, 230);
         var e = Dir(Range(rnd, 0, 6.2832));
         if (a.Taken.Any(t => t.X * e.X + t.Y * e.Y > 0.6)) return false;
         // Its back a little in from the floor's edge that way.
         double edge = a.R;
         for (double s = a.R * 0.5; s <= a.R * 1.5; s += 16) { if (RoomGap(a, a.X + e.X * s, a.Y + e.Y * s) > 0) { edge = s; break; } }
-        double at = edge - hw - Range(rnd, 60, 120);
-        if (at < 0.25 * a.R) return false;
-        double x = a.X + e.X * at, y = a.Y + e.Y * at;
+        double margin = Range(rnd, 60, 120);
         // The front faces the middle: the long side runs across the way out.
         (double X, double Y) along = (-e.Y, e.X);
         var start = L.StartAt ?? (L.Areas[0].X, L.Areas[0].Y);
-        if (Dist(x, y, start.X, start.Y) < reach + 420) return false;
-        if (!OffJoins(L, a, x, y, reach + 30) || Overlaps(L, plan.Zones.Count, x, y, reach + 60)) return false;
-        if (L.Areas.Any(o => o != a && RoomGap(o, x, y) < reach + 80)) return false;
-        // Every corner on this room's own floor (nothing else there), with a margin to the edge.
-        foreach (var (u, v) in new[] { (1, 1), (1, -1), (-1, 1), (-1, -1), (0, 0) })
+        // As big as the building of the games' own that will stand there (its footprint, a little more): the village's
+        // model (every third house its second), else the others of its set where that one finds no room here.
+        List<SceneryPiece?> order = [null];
+        if (RealHouses is { Count: > 0 } models && !made)
         {
-            double cx = x + along.X * hl * u + e.X * hw * v, cy = y + along.Y * hl * u + e.Y * hw * v;
-            if (RoomGap(a, cx, cy) > -40 || plan.ZoneAt(cx, cy) != a.Zone.Id) return false;
+            int count = plan.Zones.Count(z => z.Kind == "house");
+            var first = models.Count > 1 && count % 3 == 2 ? models[1] : models[0];
+            order = [first, .. models.Where(m => m != first)];
         }
-        // Other houses: a lane between them.
-        foreach (var z in plan.Zones)
-            if (z.Kind == "house" && Dist(z.Boxes[0].X, z.Boxes[0].Y, x, y) < reach + Math.Sqrt(z.Boxes[0].HalfX * z.Boxes[0].HalfX + z.Boxes[0].HalfY * z.Boxes[0].HalfY) + 110) return false;
-        var house = plan.Add(new TerrainZone
+        foreach (var real in order)
         {
-            Kind = "house", Z = a.Z + tall, Z1 = a.Z + tall, Area = a.Id, Priority = a.Priority + 9, Blend = 0, Wobble = 0, Crisp = true, Flat = true,
-            Floor = SurfaceRole.Roof,
-        });
-        house.Boxes.Add((x, y, hl, hw, along.X, along.Y, 6));
-        a.Taken.Add(e);
-        // Gems round the front.
-        L.Gems.Add((x - e.X * (hw + 120), y - e.Y * (hw + 120), a.Zone.Id));
-        return true;
+            double hl = real == null ? hl0 : Math.Max(hl0, real.HalfWidth + 10), hw = real == null ? hw0 : Math.Max(hw0, real.HalfDepth + 10);
+            double reach = Math.Sqrt(hl * hl + hw * hw);
+            double at = edge - hw - margin;
+            // A long building of the games' own: in far enough for its front corners to stay on the floor too.
+            if (real != null) at = Math.Min(at, Math.Sqrt(Math.Max(0, (edge - 40) * (edge - 40) - hl * hl)) - hw - 10);
+            if (at < 0.25 * a.R) continue;
+            double x = a.X + e.X * at, y = a.Y + e.Y * at;
+            // A building of the games' own: its footprint tested where it lies (a long house may stand beside a way in that
+            // a circle as wide would cross); a made house: its circle, as always.
+            if (real != null && !BuildingFits(L, a, null, x, y, hl, hw, along.X, along.Y, start, why => { if (Debug) HouseMisses[why] = HouseMisses.GetValueOrDefault(why) + 1; })) continue;
+            if (real == null && Dist(x, y, start.X, start.Y) < reach + 420) return false;
+            if (real == null && (!OffJoins(L, a, x, y, reach + 30) || Overlaps(L, plan.Zones.Count, x, y, reach + 60))) return false;
+            if (real == null && L.Areas.Any(o => o != a && RoomGap(o, x, y) < reach + 80)) return false;
+            // Every corner on this room's own floor (nothing else there), with a margin to the edge.
+            bool corners = true;
+            foreach (var (u, v) in new[] { (1, 1), (1, -1), (-1, 1), (-1, -1), (0, 0) })
+            {
+                double cx = x + along.X * hl * u + e.X * hw * v, cy = y + along.Y * hl * u + e.Y * hw * v;
+                if (RoomGap(a, cx, cy) > -40 || plan.ZoneAt(cx, cy) != a.Zone.Id) { corners = false; break; }
+            }
+            if (!corners) { if (real == null) return false; continue; }
+            // Other houses: a lane between them.
+            if (plan.Zones.Any(z => z.Kind == "house" && Dist(z.Boxes[0].X, z.Boxes[0].Y, x, y) < reach + Math.Sqrt(z.Boxes[0].HalfX * z.Boxes[0].HalfX + z.Boxes[0].HalfY * z.Boxes[0].HalfY) + (real != null ? 40 : 110)))
+            { if (real == null) return false; continue; }
+            var house = plan.Add(new TerrainZone
+            {
+                Kind = "house", Z = a.Z + tall, Z1 = a.Z + tall, Area = a.Id, Priority = a.Priority + 9, Blend = 0, Wobble = 0, Crisp = true, Flat = true,
+                Floor = SurfaceRole.Roof,
+            });
+            house.Boxes.Add((x, y, hl, hw, along.X, along.Y, 6));
+            if (real != null) L.RealBuildings[house.Id] = (real, double.NaN);
+            a.Taken.Add(e);
+            // Gems round the front.
+            L.Gems.Add((x - e.X * (hw + 120), y - e.Y * (hw + 120), a.Zone.Id));
+            return true;
+        }
+        return false;
     }
 
     /// <summary>Castle walls along a room's straight edges, a storey high and thick enough to walk along (from a

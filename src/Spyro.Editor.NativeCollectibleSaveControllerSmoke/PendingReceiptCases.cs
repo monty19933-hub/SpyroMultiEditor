@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Spyro.Editor.Core.Analysis;
+using Spyro.Editor.Core.Exporting;
 
 internal static class PendingReceiptCases
 {
@@ -9,16 +10,8 @@ internal static class PendingReceiptCases
         (NativeCollectibleSavePendingReceipt)f.Cpu.Get(f.Kernel.StateAddress+0x20);
     private static uint Kind(ControllerFixture f)=>f.Cpu.Get(f.Kernel.StateAddress+0x24);
     private static uint Op(int kind)=>(kind&1)==0?4u:3u;
-    // Complete frozen retail poll owner; mode1 only is executed, no BIOS/IRQ.
-    private static readonly uint[] PollWords=[
-        0x3C028007,0x24425B50,0x8C420000,0,0x14400006,0,0x3C028007,0x8C425B58,0,0x10400030,0x2402FFFF,
-        0x3C088007,0x25085B50,0x8D070000,0x3C038007,0x8C635B54,0x1480000C,0,0x3C028007,0x8C425B58,0,
-        0x14400013,0x25030008,0x8C620000,0,0x1040FFFD,0,0x08019DB3,0,0x3C028007,0x8C425B58,0,0x14400008,0,
-        0x10C00002,0,0xACC30000,0x10A00014,0x00001021,0x08019DC4,0xACA70000,0x10C00006,0,0x3C028007,
-        0x24425B98,0x8C420000,0,0xACC20000,0x10A00006,0,0x3C028007,0x24425B94,0x8C420000,0,0xACA20000,
-        0x3C018007,0xAC205B58,0x24020001,0x03E00008,0];
-    private static byte[] PollBytes()
-    {byte[] bytes=new byte[PollWords.Length*4];for(int i=0;i<PollWords.Length;i++)BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(i*4),PollWords[i]);return bytes;}
+    // Complete retail poll owner, read from the Spyro the Dragon disc; mode1 only is executed, no BIOS/IRQ.
+    private static byte[] PollBytes()=>RetailCode.Spyro1(NativeCollectibleSaveControllerKernel.PollPc, new RetailBytes(240, 0x0A5CAC3807A4C49EUL));
     internal static void Run(NativeCollectibleSaveControllerKernel k,Action<bool,string> check)
     {
         check(NativeCollectibleSaveControllerKernel.StateBytes==0x30&&NativeCollectibleSaveControllerKernel.ArenaBytes==0x7300&&k.CodeByteLength<=0x2000,"Receipt/Drain keep full existing capacities");

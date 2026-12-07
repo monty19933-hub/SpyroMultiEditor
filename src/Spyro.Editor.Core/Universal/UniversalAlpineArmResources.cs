@@ -36,11 +36,11 @@ internal static class UniversalAlpineArmResources
             "actual local animated13B model missing or changed");
         // The full original overlay owns incoming branches, tables, callbacks and
         // all producers. These witnesses specify integer semantics explicitly.
-        Packet(0x80082344,[0x8E230020,0x9264003D,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0,0x1080000E,0x00628021]);
-        Packet(0x800825E0,[0x8E230020,0,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0]);
+        Packet(0x80082344, overlay.Expect(0x80082344, new(44, 0xBFDD4EF13F3114ACUL)));
+        Packet(0x800825E0, overlay.Expect(0x800825E0, new(36, 0x8772136E90DF4602UL)));
         // Original selector5 uses props+36 as a signed physical row number,
         // writes peer state10 and initializes its own linked-activation timer210.
-        Packet(0x80084F54,[0x8E230024,0,0x00031040,0x00431021,0x00021080,0x00431023,0x3C038007,0x8C635828,0x000210C0,0x00621821,0x2402000A,0xA0620048,0x240200D2,0xAE220030]);
+        Packet(0x80084F54, overlay.Expect(0x80084F54, new(56, 0x56CDA86807C2654BUL)));
         // Actual13B factories are reached through g_MobyInit with literal class,
         // and actor pointer in the jalr delay slot. No arbitrary constant scan.
         Packet(0x80084DA0,[0x2404013B,0x3C028007,0x8C4258CC,0,0x0040F809,0x02602821]);

@@ -50,9 +50,17 @@ public sealed class NativePlayerAnimationSource
         ]);
     private readonly byte[] _geometry;
     private readonly NativePlayerAnimationModelAlignment _modelAlignment;
-    private NativePlayerAnimationSource(IEnumerable<NativePlayerAnimationSourceLevel> levels, byte[] geometry, IEnumerable<int> sharedIds,byte[] executable)
+    private readonly byte[] _executable, _package;
+    /// <summary>The original executable (its file bytes) and the shared player package (his resident animations and the geometry
+    /// at <see cref="ResidentGeometryOffset"/>): what Spyro's own frames are read with (<see cref="NativeSpyroFrames"/>).</summary>
+    public ReadOnlySpan<byte> Executable => _executable;
+    public ReadOnlySpan<byte> ResidentPackage => _package;
+    public const int ResidentGeometryOffset = SharedGeometryPackageOffset;
+    private NativePlayerAnimationSource(IEnumerable<NativePlayerAnimationSourceLevel> levels, byte[] geometry, IEnumerable<int> sharedIds,byte[] executable,
+        byte[] package)
     {
         _modelAlignment=NativePlayerAnimationModelAlignment.Capture(executable);
+        _executable = executable; _package = package;
         Levels = Array.AsReadOnly(levels.OrderBy(l => l.LevelId).ToArray());
         _geometry = geometry.ToArray(); SharedAnimationIds = Array.AsReadOnly(sharedIds.Order().ToArray());
         SharedGeometrySha256 = NativePlayerAnimationStreamCodec.Hash(_geometry);
@@ -73,6 +81,11 @@ public sealed class NativePlayerAnimationSource
             ?? throw new InvalidDataException("Player-animation donor is not a captured retail level.");
         return new(destination, donor.Stream, _geometry, SharedAnimationIds, animationIds,modelAlignment:_modelAlignment);
     }
+
+    /// <summary>Compose records of the editor's own (a complete player stream of them: id, length, record, ..., -1) into a
+    /// destination level, as <see cref="MergeCaptured"/> composes a retail donor's.</summary>
+    internal NativePlayerAnimationMergeLayout MergeOwn(ReadOnlySpan<byte> destination, ReadOnlySpan<byte> stream, IReadOnlyList<int> animationIds) =>
+        new(destination, NativePlayerAnimationStreamCodec.Decode(stream, _geometry), _geometry, SharedAnimationIds, animationIds, modelAlignment: _modelAlignment);
 
     public static async Task<NativePlayerAnimationSource> CaptureAsync(string originalImagePath,
         CancellationToken cancellationToken = default)
@@ -129,7 +142,7 @@ public sealed class NativePlayerAnimationSource
                 modelOffset, modelLength, streamOffset, stream));
         }
         await RequireOriginalAsync(image, cancellationToken);
-        return new(levels, geometry, shared,executable);
+        return new(levels, geometry, shared,executable,package);
     }
 
     public async Task<NativePlayerAnimationMergePlan> CompileMergeAsync(string originalImagePath, int donorLevelId,

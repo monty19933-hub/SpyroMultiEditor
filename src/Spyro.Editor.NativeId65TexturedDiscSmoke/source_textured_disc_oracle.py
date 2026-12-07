@@ -22,15 +22,15 @@ ROOT = Path(__file__).resolve().parents[2]
 SIZE, SECTORS = 661547040, 281270
 ORIGINAL = "fc866b2a02e010a6658f8af2de28bb3001eb33513e5924af014e35643c6dee37"
 PINS = {
-    "Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_oracle.py": "f93780c582df180f378a4121a824d01dec6f13e3c5da68a61af571772e732608",
-    "Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "e69619f391814c270c9c28bc588f432f79f8a6cd3f61301e3a1c483a8645ad07",
+    "Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_oracle.py": "e5e6e2b020467c6681442457cf90f125b838a0df89f12ab8ad311d9eb2bd7903",
+    "Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py": "872ab6176bfeb91d65aa588d6ad10c1bc14803a6e568f94a18a17231c04055ec",
     "Spyro.Editor.NativeId65FreshTerrainTextureSmoke/source_texture_allocation_oracle.py": "c4ee51758031edb3d2b9cab9279985a537d0c06d1251cd24ab090dec67b07d6f",
     "Spyro.Editor.NativeId65FreshTerrainTextureSmoke/source_texture_allocation_golden.json": "c6c16f0bac8fd1816676404f50c99ab422551ddc60da6c2ca2555b0d149e779f",
     "Spyro.Editor.NativeId65FreshTerrainTextureSmoke/source_fresh_upload_fixture.py": "727ea1028d36db37c70e25a112836c4740b967a667aad64c78f6a900786b6cfe",
     "Spyro.Editor.NativeId65NormalResourceSmoke/source_resource_oracle.py": "280087ec3b80e005872b6ec2fe793c9bbbbd69bde70ea6c64de234afa37ad76d",
     "Spyro.Editor.NativeId65AuthoredSurfaceSmoke/source_surface_oracle.py": "bcaa7349277bc5150cd17cf3e8cebbc689b68a58e9dee21a2709841c899aa592",
     "Spyro.Editor.NativeId65NormalResourceSmoke/source_fresh_scene_oracle.py": "d4946487dc45cb353d49d5fc18ab1894ad6b47849b8348b3e14857c7e9f8a8a6",
-    "Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "674ac959cd1b451fc11c3945c1446059a2d09b505e03ddda27e6fbe3851594ec",
+    "Spyro.Editor.NativeId65NormalBodySmoke/NativeBodySourceWindows.cs": "2dd78a99bdf61670d45dff15ee5af73cd90a0c21e4cf86f4f01121ac0be819bd",
     "Spyro.Editor.Core/Music/MusicTrackCatalog.cs": "7854f69c04bf16d3bab5d809baa46e058c294ef6eedc046190f2123c03f02ef3",
 }
 sha = lambda b: hashlib.sha256(b).hexdigest()

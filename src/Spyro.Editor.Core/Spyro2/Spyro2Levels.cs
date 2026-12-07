@@ -15,6 +15,14 @@ public sealed record Spyro2Level(int Index, string Name, string Homeworld, Spyro
     string OverlaySha256, string DataSha256)
 {
     public bool IsHomeworld => Kind == Spyro2LevelKind.Homeworld;
+    /// <summary>For a place of the extra homeworld (<see cref="Spyro2NewWorld.Places"/>, indices 29-31): the game's level it is
+    /// made from (its code, its data before the edits, its entries in the executable's tables); null for the game's own.</summary>
+    public int? Template { get; init; }
+    /// <summary>The game's level whose code, release data and table entries this place has: its own index, or the extra
+    /// homeworld place's <see cref="Template"/>.</summary>
+    public int TemplateIndex => Template ?? Index;
+    /// <summary>One of the extra homeworld's places (29-31), not one of the game's 29.</summary>
+    public bool IsExtraPlace => Template is not null;
     public override string ToString() => Name;
 }
 

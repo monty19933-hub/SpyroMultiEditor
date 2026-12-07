@@ -301,6 +301,10 @@ public sealed class NativeHubPortals
     public const string NewWorldNotExportable =
         "Your new world's doorways are built by Create BIN together with the whole world (its homeworld is made on Artisans' doorways).";
 
+    /// <summary>The sky a level built in the project has in the game (its borrowed or custom sky; null: the retail level's
+    /// own): what Create BIN copies into a rebuilt homeworld's doorway to that level (<see cref="Build"/>).</summary>
+    public static byte[]? DoorwaySkyOf(string originalUSA, SceneDocument built) => NativeAuthoredMesh.CaptureSky(originalUSA, built);
+
     /// <param name="destinationSky">The sky each destination level (by id) actually has in this export, or null to
     /// keep the retail copy. A doorway's record carries a whole copy of its destination's sky: the game draws it in the
     /// doorway and through the first half of the entry flight (and the second half of the flight home), until the

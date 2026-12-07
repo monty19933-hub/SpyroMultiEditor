@@ -1050,7 +1050,9 @@ public static class NativeTexturePageOwnershipScanner
         byte[] entryPair = DiscImage.ReadFileBytes(stream, layout, WadLba, level.SourceWadEntry * 8L, 8);
         long assetOffset = ReadUInt32(entryPair, 0);
         int assetLength = preparedAsset?.Length ?? checked((int)ReadUInt32(entryPair, 4));
-        if (assetOffset <= 0 || assetLength < LevelHeaderBytes)
+        // The fresh-level slot can be empty on the original disc. Its supplied asset
+        // owns the upload, scene and all local models once it has been compiled.
+        if (assetLength < LevelHeaderBytes || (preparedAsset == null && assetOffset <= 0))
             throw new InvalidDataException($"{level.DisplayName} WAD entry {level.SourceWadEntry} has an invalid asset header.");
 
         // The prepared header and every ownership component must come from the same asset.

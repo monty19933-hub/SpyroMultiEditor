@@ -81,7 +81,7 @@ internal sealed class Spyro2SourceLevel
 /// Refusals (<see cref="InvalidDataException"/>) say in plain words what does not fit or cannot travel.</summary>
 public static class Spyro2ObjectImport
 {
-    public const int Registrations = 64;
+    public const int Registrations = Spyro2Models.Registrations;
     private const int PersistCollected = 125;
 
     private static int I32(ReadOnlySpan<byte> b, int at) => BinaryPrimitives.ReadInt32LittleEndian(b[at..]);
@@ -182,7 +182,10 @@ public static class Spyro2ObjectImport
         void NeedSpawned(Spyro2SourceLevel a, int cls, string why)
         {
             if (cls <= 0) return;
-            NeedCode(a, cls, why);
+            // Made by the copied code but given no behaviour by the source level either (the power-up gate's unused class
+            // 14, its glow): it does in this level what it does there (its model comes when this level has none).
+            if (!bOverlay.Update.Handles(cls) && !a.Overlay.Update.Handles(cls)) NeedModel(a, cls);
+            else NeedCode(a, cls, why);
             if (!bOverlay.Spawn.Handles(cls) && a.Overlay.Spawn.Handles(cls) && !spawnSetups.ContainsKey(cls))
             {
                 var c = Spyro2CodeReach.Analyse(a.Overlay, cls, withSpawn: true);
@@ -194,12 +197,14 @@ public static class Spyro2ObjectImport
         foreach (var edit in imports.Objects)
         {
             var a = Load(edit.SourceLevel);
-            if (a.Level.Index == level.Index) throw new InvalidDataException($"An object brought into {dest} comes from {dest} itself: use Add a Copy for that.");
+            if (a.Level.Index == level.TemplateIndex) throw new InvalidDataException($"An object brought into {dest} comes from {dest} itself: use Add a Copy for that.");
             if (edit.SourceIndex < 0 || edit.SourceIndex >= a.Records.Count) throw new InvalidDataException($"An object brought into {dest} is object {edit.SourceIndex} of {a.Level.Name}, which places only {a.Records.Count}.");
             byte[] record = a.Records[edit.SourceIndex];
             int cls = Class(record);
             string what = $"The {Name(cls)} from {a.Level.Name}";
             NeedCode(a, cls, what);
+            // A power-up gate makes the glow object its record's +0x50 names when it lights.
+            if (cls == Powers.Spyro2Powers.GateClass && record[0x50] != 0xFF) NeedSpawned(a, record[0x50], what);
             objects.Add((edit, a, record));
         }
         // A spawn set-up copied from a level whose update code for that class is the destination's own still works: the
@@ -229,7 +234,7 @@ public static class Spyro2ObjectImport
         var bSounds = b.Sounds;
         List<byte[]> newDescriptors = [];
         // New samples go after the whole bank as stored (the release's bank is never trimmed).
-        var bank = new List<byte>(sub0.AsSpan(Spyro2LevelData.VramBytes).ToArray());
+        var bank = new List<byte>(sub0.AsSpan(Spyro2SoundTable.BankOffset).ToArray());
         if (bSounds.BankUsed > bank.Count) throw new InvalidDataException($"{dest}'s sample bank is not laid out as the game's.");
         Dictionary<(int, int), int> soundMap = [];
         int soundBytes = 0;
@@ -327,8 +332,7 @@ public static class Spyro2ObjectImport
                 if (bytes[soundAt + k] != 0xFF) bytes[soundAt + k] = (byte)AddSound(a, bytes[soundAt + k], what);
             addedModels.Add((cls, bytes));
         }
-        if (regs.Count + addedModels.Count(m => !replaced.Contains(m.Class)) > Registrations)
-            throw new InvalidDataException($"{dest} has no room for more kinds of objects: the game lists at most {Registrations - 2} object models per level and {dest} already has {endSlot - 1} (these need {addedModels.Count} more).");
+        Spyro2Models.CheckModelRoom(dest, endSlot - 1, addedModels.Count(m => !replaced.Contains(m.Class)));
 
         // Sub-file 2: models appended after the last one, then a non-zero word so the kept data ends after them.
         int modelEnd = b.ModelEnd - subs[2].Offset;
@@ -361,7 +365,7 @@ public static class Spyro2ObjectImport
         else newSub1 = sub1.AsSpan(0, sub1Kept).ToArray();
 
         // Sub-file 0.
-        byte[] newSub0 = [.. vram, .. bank];
+        byte[] newSub0 = [.. vram, .. sub0.AsSpan(vram.Length, Spyro2SoundTable.BankOffset - vram.Length), .. bank];
 
         // Sub-file 3: the records and their own data.
         int objectsBefore = Spyro2LogicFile.Parse(sub3, dest).ObjectCount;
@@ -387,7 +391,9 @@ public static class Spyro2ObjectImport
             }
             if (r[0x3B] == PersistCollected && index > Spyro2LevelWriter.MaxGemObjectIndex)
                 throw new InvalidDataException($"{what} cannot be added: {dest} already numbers its objects up to {index - 1}, and the game remembers collected gems and gem holders only among a level's first {Spyro2LevelWriter.MaxGemObjectIndex + 1} objects.");
-            if (index >= 256)
+            // A power-up gate is never defeated (it records nothing), so it may sit past the first 256; nor is a free orb
+            // given its orb (Spyro2Rewards: the orb's bit remembers it).
+            if (index >= 256 && !(cls is Powers.Spyro2Powers.GateClass or OrbGiver && edit.OwnWords is not null))
                 throw new InvalidDataException($"{what} cannot be added: it would be object {index}, and the game keeps track of defeated objects only among a level's first 256.");
             gems += Spyro2LevelWriter.GemsOf(r);
             byte[]? settings = OwnData(a, source, what, dest, out var inner, out int start);
@@ -395,10 +401,17 @@ public static class Spyro2ObjectImport
                 throw new InvalidDataException($"{what} can't be brought into {dest}: it works together with " +
                     string.Join(" and ", links.Select(l => $"object {l} of {a.Level.Name} ({Name(Class(a.Records[l]))})")) + ", which does not come with it, so in " + dest + " it would act on another object.");
             if (settings is not null) MoveCoordinates(settings, inner, (I32(source, 0x0C), I32(source, 0x10), I32(source, 0x14)), (x, y, z));
+            // Own data words the edit sets (a power-up gate's power, time and enemies).
+            if (edit.OwnWords is { Count: > 0 } words)
+                foreach (var (word, value) in words)
+                {
+                    if (settings is null || word < 0 || start + 4 * word + 4 > settings.Length) throw new InvalidDataException($"{what} has no setting {word} to change.");
+                    W32(settings, start + 4 * word, value);
+                }
             if (cls == OrbGiver && settings is not null && settings.Length >= start + 20)
             {
                 int orb = BinaryPrimitives.ReadInt16LittleEndian(settings.AsSpan(start + 18));
-                int mask = executable.Length > OrbMaskOffset + level.Index ? executable[OrbMaskOffset + level.Index] : 0;
+                int mask = executable.Length > OrbMaskOffset + level.TemplateIndex ? executable[OrbMaskOffset + level.TemplateIndex] : 0;
                 int count = System.Numerics.BitOperations.PopCount((uint)mask);
                 if (orb is < 0 or > 7 || (mask >> orb & 1) == 0)
                     throw new InvalidDataException($"{what} can't be brought into {dest}: it is orb {orb + 1} of {a.Level.Name}, and {dest} has " +

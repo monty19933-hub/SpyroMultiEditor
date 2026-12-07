@@ -28,7 +28,15 @@ internal static partial class NewLevelBuildCases
             Size = Enum.TryParse<LevelSize>(Environment.GetEnvironmentVariable("RANDOM_SIZE"), out var size) ? size : LevelSize.Medium,
             Theme = Environment.GetEnvironmentVariable("RANDOM_LOOK") is { Length: > 0 } look ? look : null,
             // RANDOM_SCENERY_FROM: this or both (unset: the usual, both games where they suit the look).
-            SceneryFrom = Environment.GetEnvironmentVariable("RANDOM_SCENERY_FROM") switch { "this" => SceneryFrom.ThisGame, "both" => SceneryFrom.BothGames, _ => null },
+            SceneryFrom = Environment.GetEnvironmentVariable("RANDOM_SCENERY_FROM") switch { "this" => SceneryFrom.ThisGame, "both" => SceneryFrom.BothGames, "all" => SceneryFrom.AllGames, _ => null },
+            // RANDOM_SWIM=1: lakes (and the sea round islands) to swim in.
+            Swimming = Environment.GetEnvironmentVariable("RANDOM_SWIM") == "1",
+            // RANDOM_LOOK_GAMES (LookGames: AllGames, MixedAll…), RANDOM_TEXTURES=anything, RANDOM_PATHS=always|never (unset: the usual).
+            Looks = Enum.TryParse<LookGames>(Environment.GetEnvironmentVariable("RANDOM_LOOK_GAMES"), out var games) ? games : null,
+            TextureMix = Environment.GetEnvironmentVariable("RANDOM_TEXTURES") == "anything" ? TextureMix.AnythingGoes : TextureMix.Matching,
+            Paths = Environment.GetEnvironmentVariable("RANDOM_PATHS") switch { "always" => LevelPaths.Always, "never" => LevelPaths.Never, _ => LevelPaths.Usual },
+            // RANDOM_SUPERCHARGE=1: a supercharge track down to a metal chest.
+            SuperchargeTracks = Environment.GetEnvironmentVariable("RANDOM_SUPERCHARGE") == "1",
         };
         var (where, world) = place switch
         {
@@ -44,7 +52,7 @@ internal static partial class NewLevelBuildCases
         var made = window.LastRandomLevelForTesting ?? throw new InvalidOperationException("No random level was made: " + Status(window));
         Console.WriteLine("summary: " + made.Report.Summary);
         foreach (string note in made.Report.Notes) Console.WriteLine("note: " + note);
-        var (scenery, carriers) = window.LastRandomLevelInputsForTesting;
+        var (scenery, carriers, looks) = window.LastRandomLevelInputsForTesting;
         var pieces = made.Scene.Surfaces.Where(s => s.Group != null).GroupBy(s => s.Group!).Select(g => g.Key).ToList();
         Console.WriteLine($"scenery library: {(scenery == null ? "none" : $"{scenery.Pieces.Count} pieces ({scenery.Pieces.Count(p => p.Game == SceneryGame.Spyro2)} from Spyro 2)")}; " +
             $"carriers {(carriers == null ? "none" : carriers.Slots.Count.ToString())}; pieces in the level: {string.Join(", ", pieces.GroupBy(p => string.Concat(p.Where(c => !char.IsDigit(c))).Trim()).Select(g => $"{g.Count()} {g.Key}"))}");
@@ -58,6 +66,14 @@ internal static partial class NewLevelBuildCases
                 p.First.CloseDetail == p.Second.CloseDetail && p.First.Group == p.Second.Group && (p.First.DistantColors ?? []).SequenceEqual(p.Second.DistantColors ?? [])) &&
             (saved.CustomSky == null) == (made.Scene.CustomSky == null);
         if (!same) throw new InvalidOperationException("The saved level is not the generated one.");
+        if (options.Swimming == true)
+        {
+            int water = saved.Surfaces.Count(f => f.Kind == AuthoredSurfaceKind.SwimWater);
+            Console.WriteLine($"swimming: {water} swim-water faces, marked {saved.Swimming}, {saved.CollisionFaces?.Count ?? 0} collision-only faces, " +
+                $"{saved.Design?.Count(d => d.Kind == "underwater") ?? 0} treasure places under water; Create BIN swims it: {Spyro.Editor.Core.Exporting.NativeSwimming.Applies(saved)}, refusal: {Spyro.Editor.Core.Exporting.NativeSwimming.WhyNot(saved) ?? "none"}");
+            if (water == 0 || !saved.Swimming || (saved.CollisionFaces?.Count ?? 0) != (made.Scene.CollisionFaces?.Count ?? 0))
+                throw new InvalidOperationException("The saved level lost its swimming.");
+        }
         if (open.Name != saved.Name) throw new InvalidOperationException("The editor opened another level.");
         if (where == MainWindow.RandomLevelPlace.World && saved.WorldLevelId != world) throw new InvalidOperationException("The world level lost its slot.");
         // The generator alone makes the same level for the same choices (painted pictures aside, whose paths differ).
@@ -66,7 +82,7 @@ internal static partial class NewLevelBuildCases
             // With the same look source the window used: the look's own towers and trees are part of the level.
             var source = (Func<string, LevelPropSource?>)Invoke(window, "RandomLevelLookSource")!;
             // With the same scenery library and carrier slots the window used.
-            var again = RandomLevelGenerator.Generate(options with { Name = made.Scene.Name }, Get<LevelCatalog>(window, "_retailCatalog"), carriers, source: source, scenery: scenery);
+            var again = RandomLevelGenerator.Generate(options with { Name = made.Scene.Name }, Get<LevelCatalog>(window, "_retailCatalog"), carriers, source: source, scenery: scenery, looks: looks);
             if (again.Scene.Surfaces.Count != saved.Surfaces.Count || !again.Scene.Surfaces.Zip(saved.Surfaces).All(p => p.First.Vertices.SequenceEqual(p.Second.Vertices)))
                 throw new InvalidOperationException("The same seed did not make the same level.");
         }
@@ -83,7 +99,7 @@ internal static partial class NewLevelBuildCases
         var musicPanel = Get<Control?>(window, "_retailMusicDisclosure");
         var tracks = Get<ComboBox>(window, "_levelMusicTrackBox");
         if (musicPanel is not { IsVisible: true } || !tracks.IsEnabled) throw new InvalidOperationException("The Music settings are not there for a built level.");
-        var other = tracks.ItemsSource!.Cast<Spyro.Editor.Core.Music.MusicTrackEntry>().First(t => t.TrackId != saved.MusicTrack);
+        var other = tracks.ItemsSource!.Cast<Spyro.Editor.Core.Music.MusicTrackEntry>().First(t => t.IsSelectable && t.TrackId != saved.MusicTrack);
         tracks.SelectedItem = other; Pump(5);
         var saveMusic = (Task)Invoke(window, "SaveLevelMusicPlanAsync")!;
         Wait(() => saveMusic.IsCompleted, "Save Music", 120);
@@ -107,17 +123,37 @@ internal static partial class NewLevelBuildCases
         var task = (Task)Invoke(window, "RandomLevelAsync")!;
         Wait(() => window.OwnedWindows.Any(w => w.Name == "RandomLevelDialog"), "Random Level dialog", 60);
         var dialog = window.OwnedWindows.First(w => w.Name == "RandomLevelDialog");
-        bool Ready() => Find<TextBlock>(dialog, "RandomLevelSummary").Text is { } t && !t.StartsWith("Making", StringComparison.Ordinal);
+        bool Ready() => Find<TextBlock>(dialog, "RandomLevelSummary").Text is { } t && !t.StartsWith("Making", StringComparison.Ordinal) && !t.StartsWith("Measuring", StringComparison.Ordinal) && !t.StartsWith("Reading", StringComparison.Ordinal);
         Wait(Ready, "first preview", 120); Pump(10);
         Console.WriteLine("preview: " + Find<TextBlock>(dialog, "RandomLevelSummary").Text);
         Snapshot(dialog, Path.Combine(outDir, "01-random-level-dialog.png"));
-        Find<ComboBox>(dialog, "RandomLevelKind").SelectedIndex = 3;   // islands in the sky
-        Find<ComboBox>(dialog, "RandomLevelLook").SelectedIndex = 1 + LevelThemes.All.ToList().FindIndex(t => t.Key == "loftycastle");
+        Find<ComboBox>(dialog, "RandomLevelKind").SelectedIndex = Array.FindIndex(MainWindow.RandomLevelKinds, k => k.Style == LevelStyle.SkyIslands);   // islands in the sky
+        var looks = window.RandomLevelLookChoices();
+        Find<ComboBox>(dialog, "RandomLevelLook").SelectedIndex = looks.FindIndex(c => c.Theme == "loftycastle");
         Find<TextBox>(dialog, "RandomLevelName").Text = "";
         Click(Find<Button>(dialog, "RandomLevelRebuild")); Pump(5);
         Wait(Ready, "sky islands preview", 120); Pump(10);
         Console.WriteLine("sky preview: " + Find<TextBlock>(dialog, "RandomLevelSummary").Text);
         Snapshot(dialog, Path.Combine(outDir, "02-random-level-sky.png"));
+        // Both games (with the Spyro 2 disc chosen for the project): a Spyro 2 look, then Mix both games.
+        if (looks.Any(c => c.Theme == "spyro2:glimmer" && !c.Unavailable))
+        {
+            Find<ComboBox>(dialog, "RandomLevelKind").SelectedIndex = Array.FindIndex(MainWindow.RandomLevelKinds, k => k.Style == LevelStyle.Valley);   // clearings among the hills
+            Find<ComboBox>(dialog, "RandomLevelLook").SelectedIndex = looks.FindIndex(c => c.Theme == (Environment.GetEnvironmentVariable("RANDOM_DIALOG_LOOK") is { Length: > 0 } l ? l : "spyro2:glimmer"));
+            Click(Find<Button>(dialog, "RandomLevelRebuild")); Pump(5);
+            Wait(Ready, "Spyro 2 look preview", 300); Pump(10);
+            Console.WriteLine("spyro 2 look preview: " + Find<TextBlock>(dialog, "RandomLevelSummary").Text);
+            Snapshot(dialog, Path.Combine(outDir, "02b-random-level-spyro2-look.png"));
+            Find<ComboBox>(dialog, "RandomLevelLook").SelectedIndex = looks.FindIndex(c => c.Games == LookGames.Mixed);
+            Click(Find<Button>(dialog, "RandomLevelRebuild")); Pump(5);
+            Wait(Ready, "mixed look preview", 300); Pump(10);
+            Console.WriteLine("mixed look preview: " + Find<TextBlock>(dialog, "RandomLevelSummary").Text);
+            Snapshot(dialog, Path.Combine(outDir, "02c-random-level-mix-both-games.png"));
+            var look = Find<ComboBox>(dialog, "RandomLevelLook");
+            look.IsDropDownOpen = true; Pump(10);
+            Snapshot(dialog, Path.Combine(outDir, "02d-random-level-look-list.png"));
+            look.IsDropDownOpen = false; Pump(5);
+        }
         Click(Find<Button>(dialog, "RandomLevelGenerate")); Pump(5);
         Wait(Ready, "another seed", 120); Pump(10);
         Snapshot(dialog, Path.Combine(outDir, "03-random-level-another.png"));
@@ -181,8 +217,10 @@ internal static partial class NewLevelBuildCases
         {
             var (fx, fy) = DoorwayShapes.Facing(door.Heading);
             var walk = Enumerable.Range(0, 12).Select(n => new Spyro.Editor.Core.Primitives.Vector3f(door.Position.X - (float)fx * n * 60, door.Position.Y - (float)fy * n * 60, door.Position.Z)).ToList();
-            bool frame = door.Shape != null && door.FrameFaces is { Count: > 20 } ids && ids.All(faces.Contains), floor = floors.Holds(walk, 30);
-            Console.WriteLine($"    to {door.DestinationLevelId}: {door.Shape} at {door.Position.X:0},{door.Position.Y:0},{door.Position.Z:0} heading {door.Heading}, frame {door.FrameFaces?.Count ?? 0} faces{(floor ? "" : ", NO FLOOR IN FRONT")}");
+            // Its made frame, or one of the games' own arches standing round it (RealArches: then no made frame).
+            int arch = saved.Surfaces.Count(f => f.Group is { } g && g.StartsWith("doorway arch ", StringComparison.Ordinal) && f.Vertices.Any(v => Math.Abs(v.X - door.Position.X) < 400 && Math.Abs(v.Y - door.Position.Y) < 400));
+            bool frame = door.Shape != null && (door.FrameFaces is { Count: > 20 } ids && ids.All(faces.Contains) || arch > 0), floor = floors.Holds(walk, 30);
+            Console.WriteLine($"    to {door.DestinationLevelId}: {door.Shape} at {door.Position.X:0},{door.Position.Y:0},{door.Position.Z:0} heading {door.Heading}, frame {(arch > 0 ? $"the games' own arch, {arch} faces" : $"{door.FrameFaces?.Count ?? 0} faces")}{(floor ? "" : ", NO FLOOR IN FRONT")}");
             if (!frame || !floor) throw new InvalidOperationException($"The doorway to {door.DestinationLevelId} has no frame or no floor in front of it.");
         }
         if (SceneDoorways.Destinations(saved, catalog, id => "LEVEL", doors.FirstOrDefault(x => x.DestinationLevelId % 10 == 0 && x.DestinationLevelId <= 60)?.DestinationLevelId).Any(x => !x.Taken && x.LevelId is not (>= 71 and <= 74)))
@@ -226,7 +264,7 @@ internal static partial class NewLevelBuildCases
         var task = window.RandomHomeworldForTestingAsync();
         Wait(() => window.OwnedWindows.Any(w => w.Name == "RandomLevelDialog"), "Random Homeworld window", 60);
         var dialog = window.OwnedWindows.First(w => w.Name == "RandomLevelDialog");
-        bool Ready() => Find<TextBlock>(dialog, "RandomLevelSummary").Text is { } t && !t.StartsWith("Making", StringComparison.Ordinal);
+        bool Ready() => Find<TextBlock>(dialog, "RandomLevelSummary").Text is { } t && !t.StartsWith("Making", StringComparison.Ordinal) && !t.StartsWith("Measuring", StringComparison.Ordinal) && !t.StartsWith("Reading", StringComparison.Ordinal);
         Wait(Ready, "homeworld preview", 120); Pump(10);
         var makes = Find<ComboBox>(dialog, "RandomLevelMakes"); var place = Find<ComboBox>(dialog, "RandomLevelPlace");
         string note = Find<TextBlock>(dialog, "RandomLevelMakesNote").Text ?? "", summary = Find<TextBlock>(dialog, "RandomLevelSummary").Text ?? "";
@@ -245,13 +283,16 @@ internal static partial class NewLevelBuildCases
                 throw new InvalidOperationException($"{pinned} scrolls with the choices instead of staying at the window's foot.");
         if (!dialog.CanResize) throw new InvalidOperationException("The Random Level window cannot be made smaller.");
         Console.WriteLine("RANDOM_LEVEL_WINDOW_FOOT_OK");
-        // Music: the look's own by default, every song of the game to choose from (a game homeworld's place also takes
-        // the songs brought in from other games).
+        // Music: the look's own by default, every song of the game to choose from, and (a game homeworld's place) Spyro
+        // 2's 38 songs and the other games' under a heading each, greyed with why when they can't come in.
         var music = Find<ComboBox>(dialog, "RandomLevelMusic");
-        var songs = music.ItemsSource!.Cast<string>().ToList();
-        Console.WriteLine($"music: {songs.Count} choices, first {songs[0]}");
-        if (music.SelectedIndex != 0 || songs.Count < 30 || !songs[0].StartsWith("The look's own", StringComparison.Ordinal))
+        var rows = window.LastRandomLevelMusicRowsForTesting ?? [];
+        Console.WriteLine($"music: {music.ItemCount} choices, first {rows.FirstOrDefault()?.Text}; greyed {rows.Count(r => r.Unavailable != null)}: {rows.FirstOrDefault(r => r.Unavailable != null)?.Unavailable}");
+        if (music.SelectedIndex != 0 || music.ItemCount != rows.Count || rows.Count < 30 || !rows[0].Text.StartsWith("The look's own", StringComparison.Ordinal))
             throw new InvalidOperationException("The Random Level window has no music choice.");
+        if (rows.Count(r => r.Heading) != 4 || rows.Count(r => r.Track is >= Spyro.Editor.Core.Music.MusicTrackCatalog.Spyro2TrackBase and < Spyro.Editor.Core.Music.MusicTrackCatalog.Spyro2TrackBase + 38) != 38
+            || music.Items.OfType<ComboBoxItem>().Any(i => i.Tag is MainWindow.RandomMusicRow r && i.IsEnabled != (!r.Heading && r.Unavailable == null)))
+            throw new InvalidOperationException("The Random Level window's music does not list Spyro 2's songs under the games' headings (greyed with why when they can't come in).");
         Console.WriteLine("RANDOM_LEVEL_MUSIC_OK");
         Snapshot(dialog, Path.Combine(outDir, "01-random-homeworld-dialog.png"));
         Find<ComboBox>(dialog, "RandomLevelDifficulty").SelectedIndex = 2;

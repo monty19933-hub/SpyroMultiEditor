@@ -197,6 +197,55 @@ try
 }
 finally { Directory.Delete(folder, recursive: true); }
 
+// ---- 7. Every level Random Game makes fits a PlayStation's 2 MB, whatever the memory setting. 2026-11-29: seed 4242's
+// Dream Weavers (WHITE SUMMIT) fitted only the 8 MB layout; Create BIN made it ("needs 8 MB RAM"), and on a 2 MB console its
+// objects' layout ran 49,572 bytes into the first draw buffer: the level loaded, then on its first frame the object drawing
+// read a garbage pointer (bus error, EPC 0x8001F460) and the BIOS locked up in its exception loop.
+{
+    const uint whiteSummitEnd = 0x80193954; const uint whiteSummitScene = 100352;
+    Check(!GameRam.Fits(whiteSummitEnd, whiteSummitScene, false) && GameRam.Fits(whiteSummitEnd, whiteSummitScene, true),
+        "seed 4242's WHITE SUMMIT fits the 8 MB layout and not a PlayStation's 2 MB (49,572 bytes past)");
+    var dw = new NativeExtendedRam.LevelFit(50, "Dream Weavers", false, true, whiteSummitEnd, whiteSummitEnd - whiteSummitScene, (int)whiteSummitScene);
+    var peace = new NativeExtendedRam.LevelFit(20, "Peace Keepers", true, true, 0x80185790, 0x80173F90, 71680);
+    var beast = new NativeExtendedRam.LevelFit(40, "Beast Makers", false, true, 0x80190000, 0x80180000, 65536);
+    var must = new Dictionary<int, string> { [50] = "WHITE SUMMIT, the level Random Game made in Dream Weavers's place,", [20] = "DAMP BAYOU, the level Random Game made in Peace Keepers's place," };
+    var refusal = NativeExtendedRam.OverPlayStation([peace, beast, dw], must);
+    Check(refusal != null && ExportRepair.Find(refusal) is ExportRepair.RemakeRandomPlace { LevelId: 50 },
+        "a Random Game level past 2 MB is refused with Fix It For Me's repair: make that place again (Dream Weavers)");
+    string words = refusal?.Message ?? "";
+    Check(words.StartsWith("WHITE SUMMIT, the level Random Game made in Dream Weavers's place, needs 49 KB more game RAM than a PlayStation's 2 MB has.", StringComparison.Ordinal) &&
+        words.Contains("Enable 8MB RAM") && words.Contains("locks up") && words.Contains("Fix It For Me makes Dream Weavers's level again"), "said in plain words: " + words);
+    Check(NativeExtendedRam.OverPlayStation([peace, beast], must) == null, "a level of yours past 2 MB that Random Game did not make is not refused (8 MB is the project's setting)");
+    Check(NativeExtendedRam.OverPlayStation([peace, beast, dw], new Dictionary<int, string>()) == null, "a game with no Random Game level: nothing held to 2 MB");
+    using (var outer = GameRam.Use(GameMemoryMode.Emulator8MB))
+    {
+        outer.RequirePlayStation(50, "WHITE SUMMIT");
+        bool own;
+        using (var inner = GameRam.Use(GameMemoryMode.Emulator8MB)) own = inner.MustFitPlayStation.Count == 0 && ReferenceEquals(GameRam.Current, inner);
+        Check(own && ReferenceEquals(GameRam.Current, outer) && GameRam.Current!.MustFitPlayStation.ContainsKey(50), "the export's scope carries the levels held to 2 MB (a scope inside it its own)");
+    }
+    Check(GameRam.Current == null || GameRam.Current.MustFitPlayStation.Count == 0, "closed with the export");
+    // Wired up (read from the editor's sources; the beta before this fix fails each).
+    string root = AppContext.BaseDirectory;
+    while (!File.Exists(Path.Combine(root, "spyro-level-catalog.json"))) root = Path.GetDirectoryName(root) ?? throw new DirectoryNotFoundException("spyro-level-catalog.json");
+    string Read(params string[] parts) => File.ReadAllText(Path.Combine([root, "src", .. parts]));
+    string ram = Read("Spyro.Editor.Core", "Exporting", "NativeExtendedRam.cs");
+    int apply = ram.IndexOf("public static IReadOnlyList<LevelFit> ApplyForExport(", StringComparison.Ordinal), record = ram.IndexOf("GameRam.Current?.Record(", apply, StringComparison.Ordinal);
+    Check(apply > 0 && record > apply && ram.IndexOf("OverPlayStation(fits, must)", apply, StringComparison.Ordinal) is int at && at > apply && at < record,
+        "Create BIN's last memory step refuses a level held to 2 MB that does not fit, before the disc is written");
+    string game = Read("Spyro.Editor.App", "Views", "MainWindow.RandomGame.cs");
+    int make = game.IndexOf("private async Task<RandomGameMade> MakeRandomGameLevelAsync(", StringComparison.Ordinal);
+    int held = make < 0 ? -1 : game.IndexOf("GameRam.Use(GameMemoryMode.PlayStation2MB)", make, StringComparison.Ordinal), open = make < 0 ? -1 : game.IndexOf("OpenLevelForRandomGameAsync(def)", make, StringComparison.Ordinal);
+    Check(make > 0 && held > make && held < open, "Random Game makes each place held to a PlayStation's 2 MB (its objects' checks too)");
+    Check(game.Contains("left < RandomGamePlayStationMargin") && game.Contains("LeaveOut(built, why)") && game.Contains("attempt > 0 && tooBig"),
+        "a place whose level would not fit 2 MB is made again (small, its own kinds only), else keeps the game's own level");
+    Check(game.Contains("OrderBy(l => l.Homeworld ? 1 : 0)"), "homeworlds are made after the levels their doorways lead to (their doorways carry those levels' skies)");
+    string scene = Read("Spyro.Editor.App", "Views", "MainWindow.SceneDocument.cs"), repair = Read("Spyro.Editor.App", "Views", "MainWindow.ExportRepair.cs");
+    Check(scene.Contains("RequireRandomGameLevelsFitPlayStation(memory,saved)") && scene.Contains("NativeHubPortals.DoorwaySkyOf("),
+        "Create BIN holds Random Game's levels to 2 MB; the editor's composition gives a homeworld's doorways their levels' skies, as Create BIN does");
+    Check(repair.Contains("case ExportRepair.RemakeRandomPlace remake: return await RemakeRandomPlaceForMeAsync(remake.LevelId);"), "Fix It For Me makes that place again");
+}
+
 bool source = args.Length >= 3 && args[0] == "--source";
 if (source) SourceCases.Run(Check, args[1], args[2]);
 string mode = source ? "SOURCE" : "FREE";

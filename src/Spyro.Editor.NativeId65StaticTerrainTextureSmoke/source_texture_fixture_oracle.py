@@ -24,6 +24,21 @@ def fixture(text, name):
     return bytes.fromhex(matches[0])
 
 
+def fnv1a64(data):
+    h = 14695981039346656037
+    for b in data:
+        h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def retail(text, name):
+    """(length, FNV-1a 64) of a window the C# reads from the disc: the game's own code is not kept in the source."""
+    matches = re.findall(r'string ' + name + r' => Convert\.ToHexString\(RetailCode\.Spyro1\(0x[0-9A-F]+, '
+                         r'new RetailBytes\((\d+), 0x([0-9A-F]+)UL\)\)\);', text)
+    assert len(matches) == 1, name
+    return int(matches[0][0]), int(matches[0][1], 16)
+
+
 def logical(image, lba, offset, length):
     result = bytearray()
     while length:
@@ -52,9 +67,14 @@ with source.open("rb") as image:
         ("BaseHex", 0x800267A8), ("FadePreparationHex", 0x80027334),
         ("ChoiceHex", 0x80027244), ("PacketHex", 0x80027508),
     ]:
-        expected = fixture(scalar, name)
-        actual = logical(image, 53875, pc - 0x8000F800, len(expected))
-        assert actual == expected, name
+        if "const string " + name + " " in scalar:
+            expected = fixture(scalar, name)
+            actual = logical(image, 53875, pc - 0x8000F800, len(expected))
+            assert actual == expected, name
+        else:
+            length, digest = retail(scalar, name)
+            actual = logical(image, 53875, pc - 0x8000F800, length)
+            assert fnv1a64(actual) == digest, name
         windows.append({"name": name, "pc": hex(pc), "exeOffset": hex(pc - 0x8000F800),
                         "length": len(actual), "sha256": hashlib.sha256(actual).hexdigest()})
     assert logical(image, 53875, 0x800267B8 - 0x8000F800, 4) == bytes.fromhex("0780033c")

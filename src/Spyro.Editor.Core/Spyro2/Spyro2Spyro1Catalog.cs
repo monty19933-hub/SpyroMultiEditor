@@ -27,6 +27,9 @@ public enum Spyro2Spyro1Role
     Talker,
     /// <summary>Scenery (trees, lamps, flags, rocks): drawn where it is put, with its own animation.</summary>
     Prop,
+    /// <summary>An objective of another game counted in Spyro 2 (Spyro the Dragon's dragon to free, Year of the Dragon's
+    /// egg): the editor's own code collects and counts it (<see cref="Spyro2Objectives"/>).</summary>
+    Objective,
 }
 
 /// <summary>One Spyro the Dragon class as the Spyro 2 tab can offer it: its name, what it becomes and the Spyro 2 kind

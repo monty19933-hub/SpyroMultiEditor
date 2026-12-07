@@ -47,8 +47,9 @@ for group in (0,5,254):
 # UniversalSourceLibrary; the data packet is independently checked below.
 rows=json.loads(closure_path.read_text());alpine={row['Pc']:row['Word'] for row in rows}
 require(all(word(overlay,pc-0x8007AA38)==w for pc,w in alpine.items()),'Every original Alpine closure instruction matches actual USA overlay');checks+=1
-expected=[0x8E020008,0x3C038007,0x8C6358E4,0x00023840,0x00E23821,0x00073880,0x00E23823,0x3C028007,0x8C425828,0x000738C0,0x0060F809,0x00473821]
-for i,w in enumerate(expected):require(alpine[0x80083A70+4*i]==w,'Exact Alpine terrain-target/particle packet');checks+=1
+# The packet's twelve instructions are the game's own: known here only by SHA-256 (2026-12-06).
+require(hashlib.sha256(overlay[0x80083A70-0x8007AA38:0x80083AA0-0x8007AA38]).hexdigest()=='0951d35cb3ec80ba3b71b871d07f8c2324dbf7e5d28e17c3556a57f8588b4cc1','Exact Alpine terrain-target/particle packet')
+for i in range(12):require(alpine[0x80083A70+4*i]==word(overlay,0x80083A70+4*i-0x8007AA38),'Exact Alpine terrain-target/particle packet');checks+=1
 cpu=Scalar(alpine);cpu.map(0x800A8000,16);cpu.map(0x800758E4,4);cpu.map(0x80075828,4);cpu.poke(0x800A8008,48);cpu.poke(0x800758E4,0x800B0000);cpu.poke(0x80075828,0x80090000);cpu.r[16]=0x800A8000
 cpu.run(0x80083A70,{0x800B0000},maximum=20)
 require(cpu.r[7]==0x80090000+48*0x58,'Unrelocated props+8 selects host physical row48 rather than source class148 owner');checks+=1

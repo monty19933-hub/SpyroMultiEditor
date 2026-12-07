@@ -97,6 +97,10 @@ public static class UniversalBeastMistyBoarPlacement
  internal static void RequireCopiedInputs(UniversalAsmPart part,string key,UniversalOverlay source,IReadOnlyList<int> classes,IReadOnlyDictionary<int,int> map,byte[] exe)
  {
   var p=Owner(key);if(p==null||!classes.Contains(0x89)&&!(key=="mistybog"&&classes.Contains(0x1C)))return;RequireOverlay(p,source);
+  // Another level of the game may have installed the save map (NativeMobySaveMap: it rewrites the checkpoint query and the
+  // removal routine in this range and keeps their native behaviour): prove the original code beneath it, as the Dark Passage
+  // dog does (2026-11-29: a Random Game's Misty Bog, rebuilt with its boars, was refused once any other level mapped its rows).
+  exe=Spyro.Editor.Core.Exporting.NativeMobySaveMap.OriginalView(exe);
   const uint start=0x80037F90;const int length=10128;
   if(exe.Length<(int)(start-UniversalExeBindings.ExeBase)+length||Hash(exe.AsSpan((int)(start-UniversalExeBindings.ExeBase),length))!="5b7e67a79df04ef66ee63fda7d084b73989a87a7886cce5de46db1ad6e93b222")throw new InvalidDataException("Boar lost its native movement, path and collision helper owner.");
   foreach(var native in new[]{(Pc:0x800169ACu,Length:5288,Sha:"cd7816e798e34cc9b4a015bca681d845f526823c50ca29e2db94cf8b1ced0426"),(Pc:0x8003ABC0u,Length:1308,Sha:"979e567dd4bebbdd9cadaf8f884e1110be16f293c6590ba6214941be5be7a4a8"),(Pc:0x8003B7C0u,Length:148,Sha:"a8378b5d829c8a0661affbb6e50eb64b606c3114e116a38ec1b7137ba8a30ec4")})

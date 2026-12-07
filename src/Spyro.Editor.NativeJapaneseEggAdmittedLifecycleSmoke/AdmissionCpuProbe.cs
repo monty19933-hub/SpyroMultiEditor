@@ -7,10 +7,8 @@ internal static class AdmissionCpuProbe
     private const uint Base=0x8007AA38,Live=0x801FF600,Stop=0x80010000,Menu=0x80160000,Record=0x80100000;
     private const uint DispatchSp=0x801FFDF8,FrameSp=DispatchSp-0x2B0,Restore=0x80088B14,Continue=0x80085780;
     private static byte[] Bytes(RenderProbeCpu c,uint at,int n)=>Enumerable.Range(0,n).Select(i=>(byte)c.Get(at+(uint)i,1)).ToArray();
-    private static readonly byte[] Poll=Convert.FromHexString("0780023c505b42240000428c0000000006004014000000000780023c585b428c0000000030004010ffff02240780083c505b08250000078d0780033c545b638c0c008014000000000780023c585b428c0000000013004014080003250000628c00000000fdff401000000000b39d0108000000000780023c585b428c0000000008004014000000000200c010000000000000c3ac1400a01021100000c49d01080000a7ac0600c010000000000780023c985b42240000428c000000000000c2ac0600a010000000000780023c945b42240000428c000000000000a2ac0780013c585b20ac010002240800e00300000000");
-    private static readonly byte[] Retirement=F.Words(0x84850034,0x3C018007,0x24215778,0x04A0000C,0x8C210000,0x00052880,0x00A12820,
-        0x20A2FFFC,0x20450004,0x8CA20000,0,0x1444FFFC,0,0x8C820004,0,0xACA20000,0x3C018007,
-        0x24215890,0x8C210000,0,0x00240822,0x18200003,0x2002FFFD,0x03E00008,0xA0820048);
+    private static byte[] Poll=>RetailCode.Spyro1(0x80067628, new RetailBytes(240, 0x0A5CAC3807A4C49EUL));
+    private static byte[] Retirement=>RetailCode.Spyro1(0x80052568, new RetailBytes(100, 0xFC8F5E26C9BCA4ECUL));
     internal static void Verify(NativeCollectibleCardAdmissionPlan card,NativeJapaneseEggAuthoredClassesPlan authored,
         NativeJapaneseEggLifecycleOverlayPlan lifecycle,byte[]? executable,Action<bool,string> check)
     {

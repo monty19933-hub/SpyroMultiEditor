@@ -5,6 +5,7 @@ Example: python3 tools/Test-NativeTerrainSectorAdmission.py --source-image USA.b
 Optional --before/--after compare a correction affecting only LP-only radius flags.
 """
 import argparse
+import hashlib
 import json
 import struct
 from pathlib import Path
@@ -14,11 +15,9 @@ from terrain_native_readback import components, logical, sha, wad, word
 
 SOURCE_SHA = 'fc866b2a02e010a6658f8af2de28bb3001eb33513e5924af014e35643c6dee37'
 START, STOP = 0x80025B50, 0x80025BAC
-# Authenticated USA selector instructions, including the branch delay slots.
-EXPECTED = bytes.fromhex(
-    '0000bea2002021310900201c008021310400201c20080a01000121202208c102'
-    '03002104000005ae0400102200140200004021310900201c22080a012218c102'
-    '0600601800ff212002002104ffff42300200a5200000e5ad0400ef21')
+# Authenticated USA selector instructions, including the branch delay slots: read from the source image and known here
+# only by length and SHA-256 (the repository keeps none of the game's code, 2026-12-06).
+EXPECTED = (92, 'ba05bc459868dbb912ca3e733d593c044f6b2d63522ea6e94ad2594909422d69')
 
 
 def model(path, entry, sectors):
@@ -52,7 +51,7 @@ def main():
     assert sha(args.source_image) == SOURCE_SHA, 'Exact authenticated USA source required'
     exe = logical(args.source_image, 53875 * 2048, 0x66000)
     offset = START - 0x8000F800
-    assert exe[offset:offset + len(EXPECTED)] == EXPECTED, 'Native selector preimage differs'
+    assert hashlib.sha256(exe[offset:offset + EXPECTED[0]]).hexdigest() == EXPECTED[1], 'Native selector preimage differs'
     code = {pc: word(exe, pc - 0x8000F800) for pc in range(START, STOP, 4)}
     count = 0
     for radius in (0, 1, 512, 1897, 8191):

@@ -17,6 +17,10 @@ internal sealed record TerrainPiece(Vector3f[] Corners, SurfaceRole Role, double
     public ColorRgba[]? Paint { get; init; }
     /// <summary>A face of one of the games' pieces (<see cref="SceneryLibrary"/>): its picture in the library.</summary>
     public int? Scenery { get; init; }
+    /// <summary>A face of a natural landform (a bank, a cliff, a hill's or a mound's side or top, a hollow's rim, a cave's
+    /// rock, the land under floating islands): it takes the look's natural textures, never its stonework
+    /// (<see cref="TextureNature"/>).</summary>
+    public bool Natural { get; init; }
 }
 
 /// <summary>Turns a <see cref="TerrainPlan"/> into faces the way the game's own levels are built: one welded sheet of
@@ -35,6 +39,9 @@ internal sealed class TerrainMesher
     private Dictionary<int, double>[] _z = [];
 
     public const double BandHeight = 150, Weld = 14;
+    /// <summary>How high above a lake's water a floor may be for Spyro to jump out onto it (measured: 24 is a sure jump
+    /// out, a held jump reaches about 60 above the water).</summary>
+    public const double SwimJumpOut = 24;
     public List<TerrainPiece> Pieces { get; } = [];
     /// <summary>Floor faces by layer, for the reach check and the map: sheet corner numbers and the piece made of them.</summary>
     public List<(int Layer, int[] V, TerrainPiece Piece)> Floors { get; } = [];
@@ -45,11 +52,27 @@ internal sealed class TerrainMesher
 
     public TerrainMesher(TerrainPlan plan, double spacing) { _plan = plan; _s = spacing; }
 
+    /// <summary>The sheet as the generator laid it before trodden paths were laid in the ground: its lines follow the
+    /// paths as first planned (<see cref="TerrainPlan.KeepClear"/>, painted onto whole faces) and the open water lies in
+    /// whole squares. The level's choices (how big it is built, which plan is taken, the start's landing floor) are made
+    /// on this sheet, so a seed makes the same level as before; the level is then laid with its paths.</summary>
+    public bool AsPlanned { get; init; }
+
+    /// <summary>A square round Spyro's start (<see cref="KeepReach"/> each way) meshed as first planned even where the
+    /// paths are laid: the game checks the floor round the start lies a little under him, and the heights the sheet
+    /// samples there must stay those of the level as it was.</summary>
+    public (double X, double Y)? Keep { get; init; }
+    public const double KeepReach = 560;
+    private bool[] _kept = [];
+
     private int At(int i, int j) => j * (_nx + 1) + i;
 
     public void Build(LevelRandom rnd)
     {
         var (x0, y0, x1, y1) = _plan.Bounds();
+        // The sheet's lines where the level without its side branches has them (whole steps further out for the branches).
+        var (bx0, by0, _, _) = _plan.Bounds(baseOnly: true);
+        x0 = bx0 - Math.Ceiling(Math.Max(0, bx0 - x0) / _s) * _s; y0 = by0 - Math.Ceiling(Math.Max(0, by0 - y0) / _s) * _s;
         _nx = Math.Max(2, (int)Math.Ceiling((x1 - x0) / _s)); _ny = Math.Max(2, (int)Math.Ceiling((y1 - y0) / _s));
         int n = (_nx + 1) * (_ny + 1);
         _x = new double[n]; _y = new double[n]; _snapped = new bool[n];
@@ -62,34 +85,101 @@ internal sealed class TerrainMesher
                 _x[At(i, j)] = x + 0.2 * _s * warp.At(x / (5.5 * _s), y / (5.5 * _s));
                 _y[At(i, j)] = y + 0.2 * _s * warp.At(x / (5.5 * _s) + 40, y / (5.5 * _s) + 40);
             }
+        _kept = new bool[n];
+        for (int k = 0; k < n; k++)
+            _kept[k] = AsPlanned || Keep is { } c && Math.Abs(_x[k] - c.X) <= KeepReach && Math.Abs(_y[k] - c.Y) <= KeepReach;
         Snap();
         Cells();
         Heights();
         Emit();
         Apron(x0, y0, x1, y1);
+        MendScraps();
+    }
+
+    /// <summary>A path's faces in pieces of three or more: a face or two of a path's or a trodden path's surface joined to
+    /// the rest of it by no whole edge (where a path's strip meets a small room's edge and the cliff beside it, where a
+    /// trodden path ends at a step) take the ground round them. (Not for the tests that compare with levels made before:
+    /// <see cref="TerrainPlan.TrailsOnOtherFloors"/>.)</summary>
+    private void MendScraps()
+    {
+        if (TerrainPlan.TrailsOnOtherFloors) return;
+        static (int, int, int) K(Vector3f v) => ((int)MathF.Round(v.X), (int)MathF.Round(v.Y), (int)MathF.Round(v.Z));
+        bool Floor(TerrainPiece p) => !p.Wall && p.Layer >= 0 && _plan.Zones[p.Layer].Kind is "room" or "path";
+        var edges = new Dictionary<((int, int, int), (int, int, int)), List<int>>();
+        for (int k = 0; k < Pieces.Count; k++)
+        {
+            if (!Floor(Pieces[k])) continue;
+            var c = Pieces[k].Corners;
+            for (int i = 0; i < c.Length; i++)
+            {
+                var (a, b) = (K(c[i]), K(c[(i + 1) % c.Length]));
+                var e = a.CompareTo(b) < 0 ? (a, b) : (b, a);
+                if (!edges.TryGetValue(e, out var list)) edges[e] = list = [];
+                list.Add(k);
+            }
+        }
+        var piece = Enumerable.Range(0, Pieces.Count).ToArray();
+        int Find(int x) { while (piece[x] != x) x = piece[x] = piece[piece[x]]; return x; }
+        bool IsPath(int k) => Pieces[k].Role == _plan.RouteFloor && Floor(Pieces[k]);
+        foreach (var list in edges.Values)
+            for (int i = 1; i < list.Count; i++)
+                if (IsPath(list[0]) && IsPath(list[i])) piece[Find(list[i])] = Find(list[0]);
+        var size = new Dictionary<int, int>();
+        for (int k = 0; k < Pieces.Count; k++) if (IsPath(k)) size[Find(k)] = size.GetValueOrDefault(Find(k)) + 1;
+        var scraps = Enumerable.Range(0, Pieces.Count).Where(k => IsPath(k) && size[Find(k)] < 3).ToList();
+        foreach (int k in scraps)
+        {
+            var c = Pieces[k].Corners;
+            var round = new Dictionary<SurfaceRole, int>();
+            for (int i = 0; i < c.Length; i++)
+            {
+                var (a, b) = (K(c[i]), K(c[(i + 1) % c.Length]));
+                if (edges.TryGetValue(a.CompareTo(b) < 0 ? (a, b) : (b, a), out var list))
+                    foreach (int g in list)
+                        if (g != k && !IsPath(g)) round[Pieces[g].Role] = round.GetValueOrDefault(Pieces[g].Role) + 1;
+            }
+            var role = round.Count > 0 ? round.OrderByDescending(r => r.Value).ThenBy(r => r.Key).First().Key : _plan.Zones[Pieces[k].Layer].Kind == "path" ? SurfaceRole.Ground : _plan.Zones[Pieces[k].Layer].Floor;
+            if (role != _plan.RouteFloor) Pieces[k] = Pieces[k] with { Role = role };
+        }
     }
 
     /// <summary>Open water out to the horizon: big faces a little under the level's own water (which they pass under at
-    /// its outer edge), from where that water ends. Spyro never reaches them.</summary>
+    /// its outer edge), from where that water ends. Spyro never reaches them. None lies under the land: there the
+    /// hairline gaps the game leaves between finely cut and whole tiles near the camera (along a path's edge, say) would
+    /// show water through the ground instead of the ground's colour (SceneDocument.SkyBelow); a square that would reach
+    /// under it is cut into smaller ones and those the level's own water covers are left out.</summary>
     private void Apron(double x0, double y0, double x1, double y1)
     {
-        if (_plan.Kind != EnclosureKind.Sea) return;
-        const double cell = 800, far = 2400;
+        if (_plan.Kind != EnclosureKind.Sea && !_plan.Coast) return;
+        const double cell = 800, far = 2400, least = 200;
         int nx = (int)Math.Ceiling((x1 - x0 + 2 * far) / cell), ny = (int)Math.Ceiling((y1 - y0 + 2 * far) / cell);
         float z = (float)Math.Round(_plan.SeaLevel) - 6;
+        void Square(double ax, double ay, double size)
+        {
+            double bx = ax + size, by = ay + size;
+            // A coast's open water lies on its sea side only.
+            if (_plan.Coast && _plan.Seaward((ax + bx) / 2, (ay + by) / 2) < -size) return;
+            // Wholly under the level's own water or land: not needed.
+            bool covered = true;
+            foreach (var (px, py) in new[] { (ax, ay), (bx, ay), (bx, by), (ax, by), ((ax + bx) / 2, (ay + by) / 2) })
+                if (_plan.Land(px, py) > _plan.SeaWidth - 140) covered = false;
+            if (covered) return;
+            // Near enough the land (or a coast's banks) to reach under it: four smaller squares; the smallest only where
+            // none of it is under the land. (As first planned: whole squares.)
+            double Open(double px, double py) => _plan.Coast ? Math.Min(_plan.Land(px, py), _plan.Seaward(px, py)) : _plan.Land(px, py);
+            if (!AsPlanned && Open((ax + bx) / 2, (ay + by) / 2) < 0.8 * size + 60)
+            {
+                double h = size / 2;
+                if (size > least) { Square(ax, ay, h); Square(ax + h, ay, h); Square(ax, ay + h, h); Square(ax + h, ay + h, h); return; }
+                if (Open(ax, ay) < 0 || Open(bx, ay) < 0 || Open(bx, by) < 0 || Open(ax, by) < 0) return;
+            }
+            Vector3f[] c = [new((float)Math.Round(ax), (float)Math.Round(ay), z), new((float)Math.Round(bx), (float)Math.Round(ay), z), new((float)Math.Round(bx), (float)Math.Round(by), z), new((float)Math.Round(ax), (float)Math.Round(by), z)];
+            if (c.Any(p => p.X < 0 || p.Y < 0 || p.X > 16383 || p.Y > 16383)) return;
+            Pieces.Add(new TerrainPiece(c, _plan.SeaDepth > 0 ? SurfaceRole.Water : _plan.LiquidRole, [0.2, 0.2, 0.2, 0.2], null, TerrainPlan.Sea, false) { Collides = false });
+        }
         for (int j = 0; j < ny; j++)
             for (int i = 0; i < nx; i++)
-            {
-                double ax = x0 - far + i * cell, ay = y0 - far + j * cell, bx = ax + cell, by = ay + cell;
-                // Wholly under the level's own water or land: not needed.
-                bool covered = true;
-                foreach (var (px, py) in new[] { (ax, ay), (bx, ay), (bx, by), (ax, by), ((ax + bx) / 2, (ay + by) / 2) })
-                    if (_plan.Land(px, py) > _plan.SeaWidth - 140) covered = false;
-                if (covered) continue;
-                Vector3f[] c = [new((float)Math.Round(ax), (float)Math.Round(ay), z), new((float)Math.Round(bx), (float)Math.Round(ay), z), new((float)Math.Round(bx), (float)Math.Round(by), z), new((float)Math.Round(ax), (float)Math.Round(by), z)];
-                if (c.Any(p => p.X < 0 || p.Y < 0 || p.X > 16383 || p.Y > 16383)) continue;
-                Pieces.Add(new TerrainPiece(c, _plan.LiquidRole, [0.2, 0.2, 0.2, 0.2], null, TerrainPlan.Sea, false) { Collides = false });
-            }
+                Square(x0 - far + i * cell, y0 - far + j * cell, cell);
     }
 
     /// <summary>Moves sheet corners onto the plan's lines: of the two ends of every sheet line a plan line crosses, the
@@ -103,10 +193,13 @@ internal sealed class TerrainMesher
         var values = new double[n];
         for (int c = 0; c < curves.Count; c++)
         {
-            var (field, weight) = curves[c];
+            var (field, weight, set) = curves[c];
+            // The paths as laid where the sheet is laid with them, as first planned where it is kept as planned.
+            if (set == TerrainPlan.CurveSet.AsLaid && AsPlanned) continue;
             for (int k = 0; k < n; k++) values[k] = field(_x[k], _y[k]);
             void Edge(int a, int b)
             {
+                if (set == TerrainPlan.CurveSet.AsLaid && (_kept[a] || _kept[b]) || set == TerrainPlan.CurveSet.AsPlanned && !(_kept[a] && _kept[b])) return;
                 double fa = values[a], fb = values[b];
                 if (fa == 0 || fb == 0 || fa < 0 == fb < 0) return;
                 double t = fa / (fa - fb);
@@ -182,11 +275,16 @@ internal sealed class TerrainMesher
     }
 
     private int _cell;
+    private bool _laidCell;
 
     private int ClassifyTriangle(int a, int b, int c)
     {
-        int layer = _plan.Classify((_x[a] + _x[b] + _x[c]) / 3, (_y[a] + _y[b] + _y[c]) / 3);
-        return layer == TerrainPlan.None && _lake != null && _lake[_cell] ? TerrainPlan.Sea : layer;
+        double x = (_x[a] + _x[b] + _x[c]) / 3, y = (_y[a] + _y[b] + _y[c]) / 3;
+        int layer = _plan.Classify(x, y);
+        layer = layer == TerrainPlan.None && _lake != null && _lake[_cell] ? TerrainPlan.Sea : layer;
+        // A trodden path's edge is a line of the sheet too: a cell it crosses cornerwise is cut along it (the halves are
+        // told apart here by an odd number; the layer is the number halved), but not where the sheet is kept as planned.
+        return 2 * layer + (_laidCell && _plan.Worn(layer, x, y) != null ? 1 : 0);
     }
 
     private double Cross(int a, int b, int c) => (_x[b] - _x[a]) * (_y[c] - _y[a]) - (_y[b] - _y[a]) * (_x[c] - _x[a]);
@@ -201,11 +299,12 @@ internal sealed class TerrainMesher
             {
                 _cell = j * _nx + i;
                 int a = At(i, j), b = At(i + 1, j), c = At(i + 1, j + 1), d = At(i, j + 1);
+                _laidCell = !_kept[a] && !_kept[b] && !_kept[c] && !_kept[d];
                 int abc = ClassifyTriangle(a, b, c), acd = ClassifyTriangle(a, c, d), abd = ClassifyTriangle(a, b, d), bcd = ClassifyTriangle(b, c, d);
                 bool convex = Cross(a, b, c) > 1 && Cross(b, c, d) > 1 && Cross(c, d, a) > 1 && Cross(d, a, b) > 1;
                 if (abc == acd && abd == bcd && abc == abd && convex)
                 {
-                    if (abc != TerrainPlan.None) _faces.Add((abc, [a, b, c, d]));
+                    if (abc >> 1 != TerrainPlan.None) _faces.Add((abc >> 1, [a, b, c, d]));
                     continue;
                 }
                 bool splitAc = abc != acd, splitBd = abd != bcd;
@@ -218,8 +317,9 @@ internal sealed class TerrainMesher
             }
     }
 
-    private void Triangle(int layer, int a, int b, int c)
+    private void Triangle(int key, int a, int b, int c)
     {
+        int layer = key >> 1;
         if (layer != TerrainPlan.None && Cross(a, b, c) > 1) _faces.Add((layer, [a, b, c]));
     }
 
@@ -246,7 +346,7 @@ internal sealed class TerrainMesher
                 {
                     // Water keeps its level; otherwise the middle.
                     var group = order.GetRange(from, k - from);
-                    var liquid = group.Where(p => _plan.KindOf(p.Key) != null).ToList();
+                    var liquid = group.Where(p => _plan.KindOf(p.Key) is { } kind && kind != AuthoredSurfaceKind.Supercharge).ToList();
                     double z = liquid.Count > 0 ? liquid[0].Value : group.Average(p => p.Value);
                     foreach (var p in group) at[p.Key] = z;
                 }
@@ -274,18 +374,40 @@ internal sealed class TerrainMesher
             }
         }
         Seams(edges);
+        var roles = Roles(edges);
+        // (Each sheet face's floor piece, by its place in Pieces: where two floors cross along an edge, a corner is put in
+        // their faces there too, since 2026-11-30.)
+        var pieceOf = new Dictionary<int, int>();
+        var crossings = new Dictionary<(int, int), Vector3f>();
         for (int f = 0; f < _faces.Count; f++)
         {
             var (layer, v) = _faces[f];
             var corners = v.Select(k => Point(k, layer)).ToArray();
-            double cx = v.Average(k => _x[k]), cy = v.Average(k => _y[k]);
-            double nz = Up(corners);
-            var role = _plan.Role(layer, cx, cy, nz);
+            var role = roles[f];
             var light = v.Select(k => _plan.Light(layer, _x[k], _y[k])).ToArray();
             var piece = Clean(corners, role, light, _plan.KindOf(layer), layer, false);
             if (piece == null) continue;
+            if (_plan.NaturalFloor(layer)) piece = piece with { Natural = true };
+            // A lake to swim in: its water is seen from under it too, and under it lies its bed.
+            if (layer >= 0 && _plan.Zones[layer].IsLake)
+            {
+                piece = piece with { TwoSided = true };
+                if (LakeBed(layer, v) is { } bed) Pieces.Add(bed);
+            }
+            // A sea to swim in: near the coasts its bed is drawn, further out only felt (a floor Spyro dives to).
+            if (layer == TerrainPlan.Sea && _plan.SeaDepth > 0)
+            {
+                piece = piece with { TwoSided = true };
+                var bedCorners = v.Select(k => Point(k, _plan.SeaBedAt(_x[k], _y[k]))).ToArray();
+                if (v.Any(k => _plan.Land(_x[k], _y[k]) < _plan.SeaBedDrawn))
+                {
+                    if (Bed(bedCorners, _plan.SeaLevel, _plan.SeaDepth, SurfaceRole.Sand) is { } bed) Pieces.Add(bed);
+                }
+                else Hidden.Add(bedCorners);
+            }
             // Under a sewn cut: the game's own floor is there; kept only for the way-through check.
             if (Sewn.Contains(layer)) { Floors.Add((layer, v, piece)); continue; }
+            pieceOf[f] = Pieces.Count;
             Pieces.Add(piece);
             Floors.Add((layer, v, piece));
             // A rock roof over it: the same face turned over, higher up.
@@ -293,7 +415,7 @@ internal sealed class TerrainMesher
             {
                 var up = v.Reverse().Select(k => Point(k, _z[k][layer] + _plan.RoofAt(layer, _x[k], _y[k]))).ToArray();
                 var dark = v.Reverse().Select(k => Math.Clamp(0.12 + 0.3 * _plan.Light(layer, _x[k], _y[k]), 0, 1)).ToArray();
-                if (Clean(up, SurfaceRole.Ceiling, dark, null, layer, false) is { } roof) Pieces.Add(roof);
+                if (Clean(up, SurfaceRole.Ceiling, dark, null, layer, false) is { } roof) Pieces.Add(roof with { Natural = true });
             }
             // A bridge in the sky is seen from below too.
             if (_plan.Kind == EnclosureKind.Sky && layer >= 0 && _plan.Zones[layer].Kind == "bridge")
@@ -306,6 +428,7 @@ internal sealed class TerrainMesher
         foreach (var (key, list) in edges.OrderBy(e => e.Key.Item1).ThenBy(e => e.Key.Item2))
         {
             if (list.Count == 1 && _plan.Kind == EnclosureKind.Sky) { Underside(list[0].Face, list[0].A, list[0].B); continue; }
+            if (list.Count == 1 && _plan.SeaDepth > 0 && _faces[list[0].Face].Layer == TerrainPlan.Sea) { Barrier(list[0].A, list[0].B); continue; }
             if (list.Count != 2) continue;
             var (f1, a1, b1) = list[0]; var (f2, _, _) = list[1];
             int l1 = _faces[f1].Layer, l2 = _faces[f2].Layer;
@@ -321,6 +444,7 @@ internal sealed class TerrainMesher
                 double t = (za1 - za2) / ((za1 - za2) - (zb1 - zb2));
                 double mx = _x[a1] + (_x[b1] - _x[a1]) * t, my = _y[a1] + (_y[b1] - _y[a1]) * t, mz = za1 + (zb1 - za1) * t;
                 var mid = new Vector3f((float)Math.Round(mx), (float)Math.Round(my), (float)Math.Round(mz));
+                crossings[key] = mid;
                 if (za1 < za2) { WallPart(l1, l2, Point(a1, za1), mid, Point(a1, za2), mid); WallPart(l2, l1, mid, Point(b1, zb2), mid, Point(b1, zb1), reverse: true); }
                 else { WallPart(l2, l1, Point(a1, za2), mid, Point(a1, za1), mid, reverse: true); WallPart(l1, l2, mid, Point(b1, zb1), mid, Point(b1, zb2)); }
                 continue;
@@ -329,6 +453,110 @@ internal sealed class TerrainMesher
             if (firstLower) WallPart(l1, l2, Point(a1, za1), Point(b1, zb1), Point(a1, za2), Point(b1, zb2));
             else WallPart(l2, l1, Point(a1, za2), Point(b1, zb2), Point(a1, za1), Point(b1, zb1), reverse: true);
         }
+        if (LevelFeel.On) CornerAtCrossings(edges, pieceOf, crossings);
+    }
+
+    /// <summary>Where two floors cross along a sheet edge, the walls between them meet at the crossing: that corner is put
+    /// in both floors' faces along the edge too (each face cut into triangles round it), so no wall corner lies inside a
+    /// floor face's edge, where the game's drawing leaves a hairline crack (since 2026-11-30, <see cref="LevelFeel"/>:
+    /// lower land between parts crosses the paths' ramps more often).</summary>
+    private void CornerAtCrossings(Dictionary<(int, int), List<(int Face, int A, int B)>> edges, Dictionary<int, int> pieceOf, Dictionary<(int, int), Vector3f> crossings)
+    {
+        var extra = new Dictionary<int, List<Vector3f>>();
+        foreach (var (key, mid) in crossings.OrderBy(c => c.Key.Item1).ThenBy(c => c.Key.Item2))
+            foreach (var (f, _, _) in edges[key])
+                if (pieceOf.TryGetValue(f, out int at)) { if (!extra.TryGetValue(at, out var l)) extra[at] = l = []; l.Add(mid); }
+        var added = new List<TerrainPiece>();
+        foreach (var (at, mids) in extra.OrderBy(e => e.Key))
+        {
+            var p = Pieces[at];
+            var poly = new List<(Vector3f V, double L)>();
+            int n = p.Corners.Length;
+            for (int k = 0; k < n; k++)
+            {
+                var (a, b) = (p.Corners[k], p.Corners[(k + 1) % n]);
+                poly.Add((a, p.Light[k]));
+                double lx = b.X - a.X, ly = b.Y - a.Y, lz = b.Z - a.Z, l2 = lx * lx + ly * ly + lz * lz;
+                if (l2 < 4) continue;
+                foreach (var m in mids)
+                {
+                    double t = ((m.X - a.X) * lx + (m.Y - a.Y) * ly + (m.Z - a.Z) * lz) / l2;
+                    if (t <= 0.02 || t >= 0.98) continue;
+                    double qx = a.X + lx * t - m.X, qy = a.Y + ly * t - m.Y, qz = a.Z + lz * t - m.Z;
+                    if (qx * qx + qy * qy + qz * qz < 2.25) { poly.Add((m, p.Light[k] + (p.Light[(k + 1) % n] - p.Light[k]) * t)); break; }
+                }
+            }
+            if (poly.Count == n) continue;
+            // A fan from the first corner put in (none of the triangles is flat: no two put-in corners share an edge).
+            int s = poly.FindIndex(q => !p.Corners.Contains(q.V));
+            var tris = new List<TerrainPiece>();
+            for (int k = 1; k + 1 < poly.Count; k++)
+            {
+                var (b, c) = (poly[(s + k) % poly.Count], poly[(s + k + 1) % poly.Count]);
+                tris.Add(p with { Corners = [poly[s].V, b.V, c.V], Light = [poly[s].L, b.L, c.L] });
+            }
+            Pieces[at] = tris[0];
+            added.AddRange(tris.Skip(1));
+        }
+        Pieces.AddRange(added);
+    }
+
+    /// <summary>Each sheet face's surface. A face a trodden path wears on its own, with no face of the path beside it (a
+    /// corner of the path's end caught by one face), keeps the floor's surface: a path is laid in one piece.</summary>
+    private SurfaceRole[] Roles(Dictionary<(int, int), List<(int Face, int A, int B)>> edges)
+    {
+        var roles = new SurfaceRole[_faces.Count];
+        var worn = new bool[_faces.Count];
+        for (int f = 0; f < _faces.Count; f++)
+        {
+            var (layer, v) = _faces[f];
+            double cx = v.Average(k => _x[k]), cy = v.Average(k => _y[k]);
+            roles[f] = _plan.Role(layer, cx, cy, Up([.. v.Select(k => Point(k, layer))]));
+            worn[f] = layer >= 0 && roles[f] != _plan.Zones[layer].Floor && _plan.Worn(layer, cx, cy) == roles[f];
+        }
+        for (int f = 0; f < _faces.Count; f++)
+        {
+            if (!worn[f]) continue;
+            var v = _faces[f].V;
+            bool joined = false;
+            for (int k = 0; k < v.Length && !joined; k++)
+            {
+                int a = v[k], b = v[(k + 1) % v.Length];
+                foreach (var (g, _, _) in edges[a < b ? (a, b) : (b, a)])
+                    if (g != f && roles[g] == roles[f]) { joined = true; break; }
+            }
+            if (!joined) roles[f] = _plan.Zones[_faces[f].Layer].Floor;
+        }
+        return roles;
+    }
+
+    /// <summary>The ground under a face of a lake's water (<see cref="TerrainPlan.BedAt"/>).</summary>
+    private TerrainPiece? LakeBed(int layer, int[] v)
+    {
+        var lake = _plan.Zones[layer];
+        var ground = _plan.Coast || _plan.Kind == EnclosureKind.Sea ? SurfaceRole.Sand : SurfaceRole.Dirt;
+        return Bed([.. v.Select(k => Point(k, _plan.BedAt(layer, _x[k], _y[k])))], lake.Z, lake.Depth, ground);
+    }
+
+    private static TerrainPiece? Bed(Vector3f[] corners, double water, double depth, SurfaceRole role)
+    {
+        // Keep the substrate continuous across the shelf and the drop. Corner lighting follows the depth on both sides.
+        var light = corners.Select(c => Math.Clamp(0.62 - 0.45 * (water - c.Z) / depth, 0.12, 0.62)).ToArray();
+        var bed = Clean(corners, role, light, null, TerrainPlan.Bed, false);
+        return bed != null && !TextureNature.LiquidOff ? bed with { Natural = true } : bed;
+    }
+
+    /// <summary>Faces Spyro collides with that are not drawn (<see cref="SceneDocument.CollisionFaces"/>): a swum sea's deep
+    /// floor far from the coasts, and the wall at the sea's outer edge that keeps a swimmer in the level.</summary>
+    public List<Vector3f[]> Hidden { get; } = [];
+
+    /// <summary>The wall at a swum sea's outer edge (a -> b in the sea face's own direction): from its deep floor to well
+    /// over the water, in two bands (a collision piece spans at most 255 units).</summary>
+    private void Barrier(int a, int b)
+    {
+        double low = _plan.SeaLevel - _plan.SeaDepth - 30, mid = _plan.SeaLevel, high = _plan.SeaLevel + 200;
+        foreach (var (z0, z1) in new[] { (low, mid), (mid, high) })
+            Hidden.Add([Point(a, z1), Point(b, z1), Point(b, z0), Point(a, z0)]);
     }
 
     /// <summary>The ground between the sheet and each part cut from one of the game's levels: the sheet stops where the
@@ -413,7 +641,7 @@ internal sealed class TerrainMesher
             double[] light = [WallLight(t1, c[0]), WallLight(t1, c[1]), WallLight(t0, c[2]), WallLight(t0, c[3])];
             var role = _plan.WallRole(low, high, k == bands - 1, tall);
             var piece = Clean(c, role, light, null, high, true);
-            if (piece != null) Pieces.Add(piece);
+            if (piece != null) Pieces.Add(_plan.NaturalWall(low, high) ? piece with { Natural = true } : piece);
         }
     }
 
@@ -445,7 +673,7 @@ internal sealed class TerrainMesher
         double drop = thin ? 44 : 96;
         // The outside is on the right of a -> b: the wall is seen from there with b on its left.
         Vector3f tb = Point(b, layer), ta = Point(a, layer), bb = new(tb.X, tb.Y, tb.Z - (float)drop), ba = new(ta.X, ta.Y, ta.Z - (float)drop);
-        if (Clean([tb, ta, ba, bb], thin ? SurfaceRole.Wood : SurfaceRole.CliffTop, [0.7, 0.7, 0.35, 0.35], null, layer, true) is { } band) Pieces.Add(band);
+        if (Clean([tb, ta, ba, bb], thin ? SurfaceRole.Wood : SurfaceRole.CliffTop, [0.7, 0.7, 0.35, 0.35], null, layer, true) is { } band) Pieces.Add(band with { Natural = !thin });
         var (ax, ay, az) = _plan.Apex(layer, (_x[a] + _x[b]) / 2, (_y[a] + _y[b]) / 2);
         if (layer >= 0 && _plan.Zones[layer].Kind == "bridge")
         {
@@ -453,17 +681,17 @@ internal sealed class TerrainMesher
             return;
         }
         var apex = new Vector3f((float)Math.Round(ax), (float)Math.Round(ay), (float)Math.Round(Math.Min(az, Math.Min(bb.Z, ba.Z) - 60)));
-        if (Clean([bb, ba, apex], SurfaceRole.Underside, [0.4, 0.4, 0.05], null, layer, true) is { } cone) Pieces.Add(cone with { Collides = false });
+        if (Clean([bb, ba, apex], SurfaceRole.Underside, [0.4, 0.4, 0.05], null, layer, true) is { } cone) Pieces.Add(cone with { Collides = false, Natural = true });
     }
 
     /// <summary>What Spyro can reach: floors he can stand on are joined where they meet level, where one is a jump above
     /// the other (both ways) or higher (down only), and by the plan's glides. Counts the floors he must reach, those he
     /// cannot reach from the start and those he cannot get back from.</summary>
-    public (int Required, int Unreached, int NoWayBack, List<(double X, double Y)> Bad) Reach(double startX, double startY,
+    public (int Required, int Unreached, int NoWayBack, List<(double X, double Y)> Bad, int SwimRegions, int StrandedSwimRegions) Reach(double startX, double startY,
         IEnumerable<(int From, int To)> glides)
     {
         int n = Floors.Count;
-        var stand = new bool[n];
+        var stand = new bool[n]; var swim = new bool[n];
         var index = new Dictionary<int, List<int>>();
         var edge = new Dictionary<(int, int), List<int>>();
         double limit = Math.Cos(SpyroMoves.MaxWalkSlopeDegrees * Math.PI / 180);
@@ -472,7 +700,10 @@ internal sealed class TerrainMesher
             var (layer, v, piece) = Floors[f];
             // A charge ramp counts: Spyro climbs it charging.
             bool charge = layer >= 0 && _plan.Zones[layer].Kind == "charge";
-            stand[f] = layer != TerrainPlan.Enclosure && layer != TerrainPlan.Sea && piece.Kind == null &&
+            // A lake's water too: Spyro swims across it (and out of it where its shore is low enough).
+            swim[f] = layer >= 0 && _plan.Zones[layer].IsLake || layer == TerrainPlan.Sea && _plan.SeaDepth > 0;
+            // (Supercharge ground is ground: Spyro walks and charges on it.)
+            stand[f] = layer != TerrainPlan.Enclosure && (layer != TerrainPlan.Sea || swim[f]) && (piece.Kind == null || piece.Kind == AuthoredSurfaceKind.Supercharge || swim[f]) &&
                 Up(piece.Corners) >= (charge ? Math.Cos(SpyroMoves.MaxChargeSlopeDegrees * Math.PI / 180) : limit);
             if (layer >= 0) { if (!index.TryGetValue(layer, out var l)) index[layer] = l = []; l.Add(f); }
             for (int k = 0; k < v.Length; k++)
@@ -484,6 +715,7 @@ internal sealed class TerrainMesher
             }
         }
         var forward = new List<int>[n]; var back = new List<int>[n];
+        var waterEdges = new List<int>?[n];
         for (int f = 0; f < n; f++) { forward[f] = []; back[f] = []; }
         void Link(int from, int to) { forward[from].Add(to); back[to].Add(from); }
         foreach (var ((a, b), list) in edge)
@@ -491,9 +723,14 @@ internal sealed class TerrainMesher
             if (list.Count != 2 || !stand[list[0]] || !stand[list[1]]) continue;
             int f = list[0], g = list[1], lf = Floors[f].Layer, lg = Floors[g].Layer;
             double df = Math.Max(_z[a][lf] - _z[a][lg], _z[b][lf] - _z[b][lg]), dg = Math.Max(_z[a][lg] - _z[a][lf], _z[b][lg] - _z[b][lf]);
-            // f above g by df at most, g above f by dg at most.
-            if (df <= SpyroMoves.MaxLedge - 4) Link(g, f);
-            if (dg <= SpyroMoves.MaxLedge - 4) Link(f, g);
+            // f above g by df at most, g above f by dg at most (out of the water Spyro jumps less high).
+            if (swim[f] && swim[g] && df <= SwimJumpOut && dg <= SwimJumpOut)
+            {
+                (waterEdges[f] ??= []).Add(g);
+                (waterEdges[g] ??= []).Add(f);
+            }
+            if (df <= (swim[g] ? SwimJumpOut : SpyroMoves.MaxLedge - 4)) Link(g, f);
+            if (dg <= (swim[f] ? SwimJumpOut : SpyroMoves.MaxLedge - 4)) Link(f, g);
         }
         foreach (var (from, to) in glides)
             if (index.TryGetValue(from, out var tops) && index.TryGetValue(to, out var landings))
@@ -524,7 +761,7 @@ internal sealed class TerrainMesher
                     foreach (int g in near)
                     {
                         if (g == f) continue;
-                        if (mid[g].Z - mid[f].Z > SpyroMoves.DesignLedge) continue;
+                        if (mid[g].Z - mid[f].Z > (swim[f] ? SwimJumpOut : SpyroMoves.DesignLedge)) continue;
                         // The nearest corners of the two floors within an easy jump (Spyro jumps 185 on the flat).
                         double d = double.MaxValue;
                         foreach (var p in Floors[f].Piece.Corners) foreach (var q in Floors[g].Piece.Corners)
@@ -536,7 +773,7 @@ internal sealed class TerrainMesher
         if (free)
             for (int f = 0; f < n; f++)
             {
-                if (!stand[f]) continue;
+                if (!stand[f] || swim[f]) continue;
                 for (int g = 0; g < n; g++)
                 {
                     if (g == f || !stand[g] || mid[g].Z >= mid[f].Z) continue;
@@ -547,7 +784,7 @@ internal sealed class TerrainMesher
         int start = -1; double best = double.MaxValue;
         for (int f = 0; f < n; f++)
         {
-            if (!stand[f]) continue;
+            if (!stand[f] || swim[f]) continue;
             var c = Floors[f].Piece.Corners;
             double d = Math.Pow(c.Average(p => p.X) - startX, 2) + Math.Pow(c.Average(p => p.Y) - startY, 2);
             if (d < best) { best = d; start = f; }
@@ -565,12 +802,36 @@ internal sealed class TerrainMesher
         for (int f = 0; f < n; f++)
         {
             // Floors Spyro need not reach: fill between floors, a house's top and the top of a castle wall.
-            if (!stand[f] || Floors[f].Layer == TerrainPlan.Fill || Floors[f].Layer >= 0 && SpyroPlanner.IsBuilt(_plan.Zones[Floors[f].Layer].Kind)) continue;
+            if (!stand[f] || swim[f] || Floors[f].Layer == TerrainPlan.Fill || Floors[f].Layer >= 0 && SpyroPlanner.IsBuilt(_plan.Zones[Floors[f].Layer].Kind)) continue;
             required++;
             if (!reached[f]) unreached++; else if (!returns[f]) noWayBack++;
             if (!reached[f] || !returns[f]) { var c = Floors[f].Piece.Corners; bad.Add((c.Average(p => p.X), c.Average(p => p.Y))); }
         }
-        return (required, unreached, noWayBack, bad);
+        int swimRegions = 0, strandedSwim = 0;
+        var checkedWater = new bool[n];
+        var water = new Queue<int>();
+        // The sea can occupy several separate pockets on the same mesh layer.
+        for (int f = 0; f < n; f++)
+        {
+            if (!stand[f] || !swim[f] || checkedWater[f]) continue;
+            swimRegions++;
+            bool roundTrip = false;
+            water.Enqueue(f);
+            checkedWater[f] = true;
+            while (water.TryDequeue(out int face))
+            {
+                roundTrip |= reached[face] && returns[face];
+                if (waterEdges[face] is not { } neighbors) continue;
+                foreach (int next in neighbors)
+                {
+                    if (checkedWater[next]) continue;
+                    checkedWater[next] = true;
+                    water.Enqueue(next);
+                }
+            }
+            if (!roundTrip) strandedSwim++;
+        }
+        return (required, unreached, noWayBack, bad, swimRegions, strandedSwim);
     }
 
     private double WallLight(double t, Vector3f p) =>

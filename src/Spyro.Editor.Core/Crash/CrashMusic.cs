@@ -115,6 +115,48 @@ public static class CrashMusic
 
     private static readonly int[,] Filters = { { 0, 0 }, { 60, 0 }, { 115, -52 }, { 98, -55 }, { 122, -60 } };
 
+    /// <summary>Encode a mono SPU one-shot, choosing the predictor and scale of each 28-sample block.</summary>
+    internal static byte[] EncodeOneShot(ReadOnlySpan<short> pcm)
+    {
+        int blocks = (pcm.Length + 27) / 28;
+        byte[] result = new byte[16 * blocks];
+        int s1 = 0, s2 = 0;
+        Span<byte> trial = stackalloc byte[14];
+        for (int block = 0; block < blocks; block++)
+        {
+            Span<byte> output = result.AsSpan(16 * block, 16);
+            int best1 = 0, best2 = 0;
+            long bestError = long.MaxValue;
+            for (int filter = 0; filter < Filters.GetLength(0); filter++)
+            for (int shift = 0; shift <= 12; shift++)
+            {
+                int unit = 1 << (12 - shift), prev1 = s1, prev2 = s2;
+                long error = 0;
+                for (int i = 0; i < 28; i++)
+                {
+                    int at = block * 28 + i, sample = at < pcm.Length ? pcm[at] : 0;
+                    int prediction = (prev1 * Filters[filter, 0] + prev2 * Filters[filter, 1] + 32) >> 6;
+                    int code = Math.Clamp((int)Math.Round((double)(sample - prediction) / unit), -8, 7);
+                    int decoded = Math.Clamp(prediction + code * unit, short.MinValue, short.MaxValue);
+                    int delta = sample - decoded;
+                    error += (long)delta * delta;
+                    if ((i & 1) == 0) trial[i / 2] = (byte)(code & 15);
+                    else trial[i / 2] |= (byte)((code & 15) << 4);
+                    prev2 = prev1; prev1 = decoded;
+                }
+                if (error >= bestError) continue;
+                bestError = error;
+                best1 = prev1; best2 = prev2;
+                output[0] = (byte)((filter << 4) | shift);
+                trial.CopyTo(output[2..]);
+                if (error == 0) break;
+            }
+            s1 = best1; s2 = best2;
+            output[1] = (byte)(block == blocks - 1 ? 1 : 0);
+        }
+        return result;
+    }
+
     /// <summary>SPU ADPCM: 16-byte blocks of 28 samples; flag 1 ends the sample, 2 with it repeats from the last block
     /// flagged 4.</summary>
     public static (short[] Pcm, int LoopStart, bool Looped) DecodeAdpcm(ReadOnlySpan<byte> data)

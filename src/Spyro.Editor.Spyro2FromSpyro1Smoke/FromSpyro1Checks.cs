@@ -27,6 +27,7 @@ internal static class FromSpyro1Checks
             EditsFile();
             Catalog();
             Whole();
+            Sizes();
             Console.WriteLine($"SPYRO2_FROM_SPYRO1_FREE_OK checks={_checks}");
             return 0;
         }
@@ -198,6 +199,46 @@ internal static class FromSpyro1Checks
         bool refused = false;
         try { _ = Spyro2ModelWriter.Write(spec with { Faces = many }, steps); } catch (InvalidDataException e) { refused = e.Message.Contains("128 colours"); }
         Check(refused, "writer: more than 128 colours is refused (the converter reduces them first)");
+        // The far count (a header's sixth byte): the game draws a far-off model from its first this-many vertices only, so a
+        // model of more than 128 vertices (Spyro the Dragon's small gnorc has 147) must count every vertex its far faces use.
+        // Capped at 128, the far faces used vertices the game had not placed: Year of the Dragon froze as Sunny Villa loaded
+        // (a face sorted past the end of its depth table; emulator, 2026-11-29). The game's own models: none breaks it.
+        var wide = Enumerable.Range(0, 150).Select(i => (X: (i % 10) * 12 - 60, Y: (i / 10 % 5) * 12 - 30, Z: -(i / 50) * 40)).ToArray();
+        List<Spyro2ModelFace> wideFaces = [];
+        for (int i = 0; i + 2 < 150; i += 3) wideFaces.Add(new([i, i + 1, i + 2], [(10, 20, 30), (40, 50, 60), (70, 80, 90)], false, null));
+        byte[] wideModel = Spyro2ModelWriter.Write(new Spyro2ModelSpec([new([wide], [1], [-1]), new([wide, wide], [2, 2], [-1, -1])], wideFaces, slots, (60, 0, 80)), steps);
+        var use = Spyro2ModelWriter.FarFaceUse(wideModel);
+        Check(use.Count == 2 && use.All(u => u.Highest == 149 && u.FarCount == 150), $"writer: a 150-vertex model's far count covers every vertex its far faces use ({string.Join(", ", use)})");
+        Check(Spyro2ModelWriter.FarFaceUse(model).All(u => u.Highest < u.FarCount && u.FarCount == 30), "writer: a small model's far count is its vertices (as before)");
+        // The points the games' creatures read from their models (0x80055FA4: the k-th word of the frame's vertex stream): every
+        // frame starts on a whole word with its first four vertices in full, so a word read there is never half a word in
+        // (Charmed Ridge with Spyro the Dragon's dockworkers faulted on an odd address as it loaded, emulator 2026-11-29).
+        bool aligned = true, points = true;
+        foreach (var bytes in new[] { model, wideModel })
+        {
+            int count = I32(bytes, 0x00), data = I32(bytes, 0x38);
+            for (int a = 0; a < count; a++)
+            {
+                int h = I32(bytes, 0x3C + 4 * a), frames = bytes[h], stream = data + I32(bytes, h + 0x20);
+                var decoded = YearOfTheDragonModels.FromBlock(bytes, new byte[0x80000], steps).Animated(0)[a];
+                for (int f = 0; f < frames; f++)
+                {
+                    uint w0 = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(h + 0x24 + 8 * f));
+                    int at = stream + (int)(w0 & 0xFFFF) * 2;
+                    aligned &= at % 4 == 0 && (w0 >> 25 & 1) == 1;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        uint w = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 4 * k));
+                        int px = (int)w >> 21, py = (int)(w << 10) >> 21, pz = (int)(w << 20) >> 20;
+                        var v = decoded.Frames[f][k];
+                        int shift = decoded.Shift;
+                        points &= Math.Abs((px << shift) - v.X) <= 2 << shift && Math.Abs((py << shift) - v.Y) <= 2 << shift && Math.Abs((pz << shift) - v.Z) <= 4 << shift;
+                    }
+                }
+            }
+        }
+        Check(aligned, "writer: every frame's vertices start on a whole word, the first in full");
+        Check(points, "writer: the first 4 words of every frame are its first vertices, as the games' creatures read them");
         // Each gem colour is an animation drawing the same faces in other colours.
         var gem = new Spyro2ModelSpec([.. Enumerable.Range(0, 3).Select(c => new Spyro2ModelAnimation([rest], [1], [-1]) { Recolour = s => ((byte)(c * 50), s.G, s.B) })], faces, slots, null);
         var gemBack = YearOfTheDragonModels.FromBlock(Spyro2ModelWriter.Write(gem, steps), new byte[0x80000], steps).Animated(0);
@@ -456,6 +497,29 @@ internal static class FromSpyro1Checks
         var (pe, po, pr) = Spyro2Spyro1Import.Apply(glimmer, bEntry, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20);
         Check(po.SequenceEqual(bOverlay) && pr.OverlayGrowth == 0 && pr.Kinds[0].HostClass == 0, "whole: props alone leave the program as it was");
 
+        // A host whose code makes more of its own kind (Scorch's and Colossus' hooded swordsman, class 279, does: the creature
+        // whose job Spyro the Dragon's creatures take in the 11 levels with none of their own): followed once, not for ever.
+        // (Followed for ever, the stack overflowed and the editor closed while Add Object listed Spyro the Dragon's kinds for
+        // Summer Forest: the owner's crash of 2026-11-24.)
+        var selfOverlay = Overlay([(201, 0x21, 307), (307, 0x37, 307)], 307);
+        Spyro2SourceLevel SelfSource(Spyro2Level l) => l.Index == 3 ? Spyro2SourceLevel.From(l, aEntry, selfOverlay) : Spyro2SourceLevel.From(l, bEntry, bOverlay);
+        var chestOnly = new Spyro2Spyro1Edits();
+        chestOnly.Add(0x0C3, "stonehill", new Vector3f(320, 400, 50), 0, 2);
+        (byte[] Entry, byte[] Overlay, Spyro2Spyro1Report Report)? self = null;
+        string? selfRefusal = null;
+        var worker = new Thread(() =>
+        {
+            try { self = Spyro2Spyro1Import.Apply(glimmer, bEntry, bOverlay, release, null, chestOnly, Spyro1, SelfSource, steps, 1 << 20); }
+            catch (InvalidDataException e) { selfRefusal = e.Message; }
+        }, 256 * 1024);
+        worker.Start();
+        worker.Join();
+        Check(selfRefusal == null && self is { } made && made.Report.Kinds.Count == 1 && made.Report.Kinds[0].HostClass == 201 && made.Report.Kinds[0].HostLevel == "Colossus",
+            $"whole: a host whose code makes more of the kind it makes is followed once and builds (on a small stack){(selfRefusal != null ? ": " + selfRefusal : "")}");
+        var selfCopied = self!.Value.Report.Code?.Sources.SelectMany(x => x.Classes).ToList() ?? [];
+        Check(selfCopied.Count(c => c == 307) == 1 && selfCopied.Contains(201) && self.Value.Overlay.Length > bOverlay.Length, "whole: the piece it makes gets its own code once, the chest the vase's");
+        Check(Spyro2Spyro1Import.MaxDependencyDepth is >= 64 and <= 1024, "whole: what a host's code makes is followed only so deep (a refusal, never the editor's stack)");
+
         // Refusals, in words.
         bool Refused(Func<object> f, string words)
         {
@@ -466,9 +530,16 @@ internal static class FromSpyro1Checks
         byte[] full = new byte[0x80000];
         Array.Fill(full, (byte)1);
         var fullEntry = SourceFree.Entry(full, SourceFree.Bank(2), 2, [(1, SourceFree.StaticModel()), (100, SourceFree.StaticModel())], [(1, new byte[24], [])]);
-        Check(Refused(() => Spyro2Spyro1Import.Apply(glimmer, fullEntry, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20), "texture memory has no room"), "refused: no texture room");
-        var many = SourceFree.Entry(bvram, SourceFree.Bank(2), 2, [.. Enumerable.Range(400, 62).Select(c => (c, SourceFree.StaticModel()))], [(100, new byte[24], [])]);
-        Check(Refused(() => Spyro2Spyro1Import.Apply(glimmer, many, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20), "no room for more kinds of objects"), "refused: no model slots left");
+        // A level whose texture memory is full: the kind comes in its pictures' colours (no picture, no palette), with a word said.
+        var (_, _, plainReport) = Spyro2Spyro1Import.Apply(glimmer, fullEntry, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20);
+        Check(plainReport.TextureHalfwords == 0 && plainReport.Palettes == 0 && plainReport.Warnings.Any(w => w.Contains("plain colours")), "no texture room: drawn in plain colours instead of refused");
+        var lastSlot = SourceFree.Entry(bvram, SourceFree.Bank(2), 2, [.. Enumerable.Range(400, 60).Select(c => (c, SourceFree.StaticModel()))], [(100, new byte[24], [])]);
+        var (filledSlots, _, _) = Spyro2Spyro1Import.Apply(glimmer, lastSlot, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20);
+        Check(Spyro2Models.Registered(filledSlots).Count == 63 &&
+              BinaryPrimitives.ReadInt32LittleEndian(filledSlots.AsSpan(Spyro2Models.RegistrationOffsets + 63 * 4)) == 0,
+            "whole: a crossover prop in the last object model slot leaves a zero offset for the native loader");
+        var many = SourceFree.Entry(bvram, SourceFree.Bank(2), 2, [.. Enumerable.Range(400, 61).Select(c => (c, SourceFree.StaticModel()))], [(100, new byte[24], [])]);
+        Check(Refused(() => Spyro2Spyro1Import.Apply(glimmer, many, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20), "no room for more kinds of objects"), "refused: a crossover model cannot use the zero offset slot");
         var unknown = new Spyro2Spyro1Edits();
         unknown.Objects.Add(new Spyro2Spyro1Object { Id = 1, Class = 0x1FF, Position = new Vector3f(1, 1, 1) });
         Check(Refused(() => Spyro2Spyro1Import.Apply(glimmer, bEntry, bOverlay, release, null, unknown, Spyro1, Source, steps, 1 << 20), "does not know what it would do"), "refused: a class the editor has no job for");
@@ -488,6 +559,52 @@ internal static class FromSpyro1Checks
         Check(noDisc, "refused: building without the Spyro the Dragon disc says to open it");
         var nothing = Spyro2Spyro1Import.Write(null!, new Spyro2LevelWriteResult(glimmer, bEntry, 2, 0, 0, 2, 2, 2, 0, 1 << 20), new Spyro2LevelEdits { Level = 1 }, null);
         Check(ReferenceEquals(nothing.Entry, bEntry), "whole: no objects from Spyro the Dragon, nothing changed (and no disc needed)");
+    }
+
+    /// <summary>Sizes (the owner, 2026-11-24: "make sure all objects from all games are the size they are from the original
+    /// game"; then "resized to match" for gems): a Spyro the Dragon model converted for Spyro 2 or for Year of the Dragon is, as
+    /// that game decodes it, the size Spyro the Dragon draws it, and a gem the host's own gem's size (its still models at twice their stored bytes, its animated ones at their decoded size;
+    /// Spyro stands as high in all three games): a gem, a creature and a prop, into each game.</summary>
+    private static void Sizes()
+    {
+        var steps = Steps();
+        static (int H, int W) Ext(IEnumerable<(int X, int Y, int Z)> v)
+        {
+            var a = v.ToList();
+            return (a.Max(p => p.Z) - a.Min(p => p.Z), Math.Max(a.Max(p => p.X) - a.Min(p => p.X), a.Max(p => p.Y) - a.Min(p => p.Y)));
+        }
+        static bool Near(int got, int want) => Math.Abs(got - want) <= Math.Max(8, want / 20);
+        byte[] s1vram = new byte[0x80000];
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 4; x++) BinaryPrimitives.WriteUInt16LittleEndian(s1vram.AsSpan((y * 512 + 256 + x) * 2), (ushort)(0x1234 + x + y));
+        for (int i = 0; i < 16; i++) BinaryPrimitives.WriteUInt16LittleEndian(s1vram.AsSpan((300 * 512 + 32 + i) * 2), (ushort)(0x0421 * i + 1));
+        foreach (var (what, package, role) in new[] { ("a gem", GemPackage(), Spyro2Spyro1Role.Gem), ("a creature", Spyro1Package(), Spyro2Spyro1Role.Enemy), ("a prop", Spyro1Package(), Spyro2Spyro1Role.Prop) })
+            foreach (var (host, radiusUnit) in new[] { ("Spyro 2", 16), ("Year of the Dragon", 8) })
+            {
+                var m = Spyro1Models.Read(package);
+                var own = m.Animations.Select(a => Ext(a.Frames[0])).ToList();
+                byte[] dest = new byte[0x80000];
+                var spec = Spyro2Spyro1Convert.Spec(m, s1vram, new Spyro2TextureSpace(dest), dest, Spyro2PaletteStacks.Read(dest, []), new Spyro2Spyro1Kind(0x55, what, role),
+                    null, steps, what, host, out _, out _, out _);
+                var decoded = YearOfTheDragonModels.FromBlock(Spyro2ModelWriter.Write(spec, steps, radiusUnit), dest, steps).Animated(0);
+                var got = Ext(decoded[0].Frames[0]);
+                if (role == Spyro2Spyro1Role.Gem)
+                {
+                    // Gems: each colour at the host's own gem of that value (the owner: "resized to match"), the mean of
+                    // height and width within 5%.
+                    static double Mean((int H, int W) e) => Math.Sqrt((double)e.H * e.W);
+                    var sizes = Spyro2Spyro1Convert.Spyro2GemSizes;
+                    Check(decoded.Count == 5 && decoded.Select((a, c) => Math.Abs(Mean(Ext(a.Frames[0])) / Mean(sizes[c]) - 1) <= 0.05).All(x => x),
+                        $"sizes: Spyro the Dragon's gems in {host} at the host's own gem size, value by value ({string.Join(", ", decoded.Select(a => $"{Ext(a.Frames[0]).H}x{Ext(a.Frames[0]).W}"))})");
+                    Check(spec.Capsule is { } cap && cap.Radius >= 48 && cap.High >= cap.Low, $"sizes: the resized gem's capsule follows its new size ({spec.Capsule})");
+                    continue;
+                }
+                Check(Near(got.H, own[0].H) && Near(got.W, own[0].W),
+                    $"sizes: {what} of Spyro the Dragon in {host} is the size Spyro the Dragon draws it ({got.H}x{got.W}, own {own[0].H}x{own[0].W})");
+            }
+        // A still model of Spyro 2 (or Year of the Dragon) brought into Year of the Dragon: drawn at twice its stored size there
+        // as in its own game.
+        var part = new Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2StaticPart([(0, 0, 0), (60, 0, 0), (0, 40, -90)], [new Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2StaticFace([0, 1, 2], [(128, 128, 128), (128, 128, 128), (128, 128, 128)], null, 0)]);
+        Check(YearOfTheDragonForeignWriter.StillFrame(part).SequenceEqual([(0, 0, 0), (120, 0, 0), (0, 80, -180)]), "sizes: Spyro 2's still models come into Year of the Dragon at twice their stored size, as both games draw them");
     }
 
     /// <summary>The bytes of a registered model of a level entry.</summary>

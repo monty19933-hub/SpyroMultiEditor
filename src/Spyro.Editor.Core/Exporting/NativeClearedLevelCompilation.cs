@@ -15,12 +15,23 @@ public interface INativeAuthoredCompilation
 public sealed class NativeClearedLevelCompilation : INativeAuthoredCompilation
 {
     private readonly byte[] _body, _overlay, _exe;
-    private readonly string _baseline;
+    private readonly IReadOnlyList<(long Offset, int Length)> _protectedVram;
     internal NativeFreshRewardFallbackResources RewardFallbacks { get; }
-    private NativeClearedLevelCompilation(SceneDocument document, LevelDefinition target, string baseline,
-        byte[] body, byte[] overlay, byte[] exe, NativeFreshRewardFallbackResources rewardFallbacks, NativeHubPortals? portals,
-        NativeAuthoredMeshRenderer.DrawPlan? drawPlan, NativeSuperchargeAnimations? supercharge)
-    { Document=document; Target=target; _baseline=baseline; _body=body; _overlay=overlay; _exe=exe; RewardFallbacks=rewardFallbacks; Portals=portals; DrawPlan=drawPlan; Supercharge=supercharge; }
+    private NativeClearedLevelCompilation(SceneDocument document, LevelDefinition target, byte[] body, byte[] overlay,
+        byte[] exe, IReadOnlyList<(long Offset, int Length)> protectedVram, NativeFreshRewardFallbackResources rewardFallbacks,
+        NativeHubPortals? portals, NativeAuthoredMeshRenderer.DrawPlan? drawPlan, NativeSuperchargeAnimations? supercharge)
+    {
+        Document = document;
+        Target = target;
+        _body = body;
+        _overlay = overlay;
+        _exe = exe;
+        _protectedVram = protectedVram;
+        RewardFallbacks = rewardFallbacks;
+        Portals = portals;
+        DrawPlan = drawPlan;
+        Supercharge = supercharge;
+    }
     /// <summary>Spyro's supercharge animations, carried when the scene has supercharge ground (null otherwise): the
     /// rebuilt body is the kernel's, whose player stream is Town Square's whatever the slot had.</summary>
     internal NativeSuperchargeAnimations? Supercharge { get; }
@@ -35,8 +46,11 @@ public sealed class NativeClearedLevelCompilation : INativeAuthoredCompilation
     public byte[] CopyOverlay() => _overlay.ToArray();
     public byte[] CopyExecutable() => _exe.ToArray();
 
+    /// <summary>Capture the verified host body and its texture ownership. Keep the baseline image when the caller
+    /// also needs a standalone fixture disc; object placement and the project exporter use the captured data.</summary>
     public static async Task<NativeClearedLevelCompilation> CaptureAsync(string originalUSA, SceneDocument document,
-        LevelCatalog catalog, string scratchBaselinePath, CancellationToken token=default, Func<int,byte[]?>? destinationSky=null)
+        LevelCatalog catalog, string scratchBaselinePath, CancellationToken token=default,
+        Func<int,byte[]?>? destinationSky=null, bool keepBaseline=true)
     {
         ExportArtifactTransaction.RequireSourceSeparation(originalUSA,null,scratchBaselinePath);
         NativeAuthoredSpawn.RequirePortalArrivalSupported(document);
@@ -80,9 +94,16 @@ public sealed class NativeClearedLevelCompilation : INativeAuthoredCompilation
             if(!read.Exe.AsSpan().SequenceEqual(exe)||!read.EntryBytes(target.SourceWadEntry).AsSpan().SequenceEqual(body)||
                 !read.EntryBytes(target.SourceWadEntry-1).AsSpan().SequenceEqual(overlay))
                 throw new InvalidDataException("The rebuilt retail level failed independent disc readback.");
-            ExportArtifactTransaction.RequireSourceSeparation(originalUSA,null,scratchBaselinePath);
-            File.Move(stage,scratchBaselinePath,true);
-            return new(document,target,scratchBaselinePath,body,overlay,exe,kernel.RewardFallbacks,portals,kernel.DrawPlan,kernel.Supercharge);
+            // Every palette trial uses these same texture ranges. Capture them while the verified staged disc exists.
+            var protectedVram = UniversalMobyExport.DefaultProtectedVram(stage, target)
+                .Concat(kernel.Supercharge?.ProtectedVram ?? []).ToArray();
+            token.ThrowIfCancellationRequested();
+            if (keepBaseline)
+            {
+                ExportArtifactTransaction.RequireSourceSeparation(originalUSA, null, scratchBaselinePath);
+                File.Move(stage, scratchBaselinePath, true);
+            }
+            return new(document, target, body, overlay, exe, protectedVram, kernel.RewardFallbacks, portals, kernel.DrawPlan, kernel.Supercharge);
         }
         finally {if(File.Exists(stage))File.Delete(stage);if(File.Exists(kernelPath))File.Delete(kernelPath);}
     }
@@ -100,6 +121,14 @@ public sealed class NativeClearedLevelCompilation : INativeAuthoredCompilation
         byte[] executable,Func<string,UniversalSpecialAsset?>? special=null)
     {
         placements=KeepOwnDragonIdentities(donors,placements);
+        if (Document.Ledger.Extension is { } extension)
+        {
+            var safe = UniversalSaveIdentities.ForReplacement(donors, Target.Key);
+            if (safe == null || safe.NativePrefixRows != extension.NativePrefixRows || !safe.Rows.SequenceEqual(extension.Rows))
+                throw new InvalidDataException("The level's reusable save identities do not match the original disc.");
+            placements = placements.Select(p => !p.Retired && p.SaveIdentity == null && p.PersistentSlot is int slot
+                ? p with { SaveIdentity = Document.Ledger.ReusedIdentity(slot) } : p).ToArray();
+        }
         // A homeworld's doorways: their objects come after the scene's own, then each record names its path object's row.
         if(Portals!=null)
         {
@@ -234,7 +263,7 @@ public sealed class NativeClearedLevelCompilation : INativeAuthoredCompilation
             try
             {
                 composed=UniversalMobyComposer.Compose(Target,prepared,_overlay,executable,donors.Get,donors.SharedClasses,
-                    UniversalMobyExport.DefaultProtectedVram(_baseline,Target).Concat(Supercharge?.ProtectedVram??[]),placements,special,
+                    _protectedVram,placements,special,
                     sharedModelPackage:donors.SharedModelPackage,playerAnimationSource:donors.PlayerAnimations,
                     persistentNativePrefixRows:Document.TargetBinding!.NativePrefixRows,nativeDestinationOwner:nativeOwner,nativeOriginalExecutable:donors.Disc.Exe,
                     dependencyClasses:dependencies,releasedNativeClasses:keep.Count>0?keep:null,releasedSourceKey:guests?.SourceKey);

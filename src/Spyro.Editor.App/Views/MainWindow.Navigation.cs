@@ -22,13 +22,27 @@ public sealed partial class MainWindow
         {
             if (ReferenceEquals(action, MenuSeparator)) { menu.Items.Add(new Separator()); continue; }
             var item = new MenuItem { Header = action.Label };
+            if (action.Unavailable is { } why)
+            {
+                // What this game can't do yet: greyed, saying why (as the windows grey what can't be chosen).
+                item.IsEnabled = false;
+                ToolTip.SetTip(item, why);
+                ToolTip.SetShowOnDisabled(item, true);
+                menu.Items.Add(item);
+                continue;
+            }
             item.Click += async (_, _) =>
             {
+                // Menu commands go in the session log as buttons do (a refusal or failure can then be traced).
+                EditorDiagnostics.RecordAction($"Menu: {action.Label}");
                 try { await action.Execute(); }
                 catch (Exception ex)
                 {
                     EditorDiagnostics.RecordException(action.Label, ex);
-                    _statusText.Text = $"Could not complete {action.Label}: {ex.Message}";
+                    // Said on the game shown (Spyro the Dragon's status line is hidden on the Spyro 2 tab).
+                    if (_editorGame == EditorGame.Spyro2) await ShowSpyro2NoticeAsync($"{action.Label.TrimEnd('…')} could not finish", ex.Message);
+                    else if (_editorGame == EditorGame.YearOfTheDragon) await ShowYotdNoticeAsync($"{action.Label.TrimEnd('…')} could not finish", ex.Message);
+                    else _statusText.Text = $"Could not complete {action.Label}: {ex.Message}";
                 }
             };
             menu.Items.Add(item);
@@ -47,6 +61,8 @@ public sealed partial class MainWindow
         e.Handled = true;
         // With Spyro 2 shown, Spyro the Dragon's hidden level is never saved by a keystroke.
         if (_editorGame == EditorGame.Spyro2) { if (SaveSpyro2Edits()) _spyro2Status.Text = "Your Spyro 2 changes are saved."; return; }
+        // The Year of the Dragon tab saves its own changes, never Spyro the Dragon's hidden level.
+        if (_editorGame == EditorGame.YearOfTheDragon) { if (SaveYotdEdits()) _yotdStatus.Text = "Your Year of the Dragon changes are saved."; return; }
         await SaveFromToolbarAsync();
     }
 
@@ -193,7 +209,7 @@ public sealed partial class MainWindow
             message.Contains(". New Game starts in ", StringComparison.Ordinal))
         {
             int at = message.IndexOf(". New Game starts in ", StringComparison.Ordinal) + 2;
-            int end = message.IndexOf('.', at);
+            int end = PlainSentences.End(message, at);
             string start = end > at ? message[at..(end + 1)] : "";
             return $"Game exported{file}. {start} Open the CUE in your emulator.{find}{flight}";
         }

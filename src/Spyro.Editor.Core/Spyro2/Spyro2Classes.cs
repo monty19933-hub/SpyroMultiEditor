@@ -50,7 +50,7 @@ public static class Spyro2Classes
         new(16, "Butterfly", F, M + ": a yellow-pink butterfly; registered in every level with fodder; never placed (fodder turns into it)"),
         new(272, "Zoe (checkpoint fairy)", N, M + ": the fairy; placed 1-3 per level in 20 levels (checkpoints)"),
         new(648, "Zoe (boss arenas)", N, M + ": the fairy; placed once in each boss arena"),
-        new(426, "Exit vortex frame (likely)", P, M + ": a stone arch; placed exactly once in each of the 18 levels a homeworld leads to"),
+        new(426, "Exit vortex", P, M + ": the arch Spyro enters to return to the homeworld"),
         new(1031, "Level controller (likely)", X, "placed once in every level (twice in Metropolis); no model"),
         new(1026, "Speedway controller (likely)", X, "placed once in each of the four speedways and nowhere else; no model"),
 

@@ -10,17 +10,20 @@ static class Build
 {
     /// <summary>layout: {"level": key, "objects": [{"kind": id, "x", "y", "z" (editor units), "yaw"?, "reward"? (hex byte)}],
     /// "native": [{"level": key, "row": n, "x","y","z"}] (Spyro the Dragon objects placed with them, for comparison)}.</summary>
+    /// <remarks>A kind "yotd:&lt;id&gt;" is a Year of the Dragon kind (<see cref="YotdIntoSpyro1"/>; YOTD_DISC names the disc).</remarks>
     public static void Run(string usa, string catalogRoot, string spyro2, string output, string layoutPath)
     {
         var catalog = LevelCatalog.Load(catalogRoot);
         var lib = new UniversalSourceLibrary(usa, catalog);
-        Spyro2IntoSpyro1.Attach(lib, new Spyro2Disc(spyro2));
+        if (spyro2 != "-") Spyro2IntoSpyro1.Attach(lib, new Spyro2Disc(spyro2));
+        if (Environment.GetEnvironmentVariable("YOTD_DISC") is { Length: > 0 } yotd) YotdIntoSpyro1.Attach(lib, new Spyro.Editor.Core.Music.YearOfTheDragonDisc(yotd));
         using var layout = JsonDocument.Parse(File.ReadAllBytes(layoutPath));
         string levelKey = layout.RootElement.GetProperty("level").GetString()!;
         List<UniversalMobyPlacement> placements = [];
         foreach (var o in layout.RootElement.GetProperty("objects").EnumerateArray())
         {
-            var kind = Spyro2IntoSpyro1.Find(o.GetProperty("kind").GetString()) ?? throw new ArgumentException("unknown kind " + o.GetProperty("kind").GetString());
+            string id = o.GetProperty("kind").GetString()!;
+            var kind = (id.StartsWith(YotdIntoSpyro1.KeyPrefix, StringComparison.Ordinal) ? YotdIntoSpyro1.Find(id) : Spyro2IntoSpyro1.Find(id)) ?? throw new ArgumentException("unknown kind " + id);
             byte? reward = o.TryGetProperty("reward", out var r) ? Convert.ToByte(r.GetString(), 16) : null;
             placements.Add(Spyro2IntoSpyro1.Placement(kind, o.GetProperty("x").GetInt32() * 16, o.GetProperty("y").GetInt32() * 16, o.GetProperty("z").GetInt32() * 16,
                 o.TryGetProperty("yaw", out var yaw) ? yaw.GetInt32() : null, reward));

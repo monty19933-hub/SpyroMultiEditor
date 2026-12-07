@@ -135,7 +135,7 @@ public sealed partial class MainWindow
         _eggThiefLevelDisc = disc;
         int entry = _retailCatalog.FindByKey("stonehill")?.SourceWadEntry ?? 0;
         if (entry <= 0) return;
-        _ = Task.Run(() =>
+        Task.Run(() =>
         {
             try
             {
@@ -149,7 +149,7 @@ public sealed partial class MainWindow
             _eggThiefLevel = task.Result;
             if (_eggThiefLevel == null) _eggThiefPreviewNote.Text = "A thief can't be drawn from this disc; the colour still works.";
             ShowEggThiefPreview(_eggThiefColour);
-        }), TaskScheduler.Default);
+        }), TaskScheduler.Default).Forget("reading the egg thief preview's level");
     }
 
     // ---- The run: a selected egg thief's (or any routed object's) route, shaped with buttons as well as by hand ----
@@ -335,7 +335,7 @@ public sealed partial class MainWindow
         if (level == null) return;
         if (_eggThiefPreviewBusy) { _eggThiefPreviewPending = (true, colour); return; }
         _eggThiefPreviewBusy = true;
-        _ = Task.Run(() =>
+        Task.Run(() =>
         {
             try { return NativeEggThiefColours.PreviewModel(level, colour) is { } model ? UniversalMobyModelPreview.Decode(model.Package, model.Vram).Pixels : null; }
             catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException or OverflowException) { return null; }
@@ -353,6 +353,6 @@ public sealed partial class MainWindow
                 old?.Dispose();
             }
             if (_eggThiefPreviewPending.Set) { var next = _eggThiefPreviewPending.Colour; _eggThiefPreviewPending = default; ShowEggThiefPreview(next); }
-        }), TaskScheduler.Default);
+        }), TaskScheduler.Default).Forget("drawing the egg thief preview");
     }
 }

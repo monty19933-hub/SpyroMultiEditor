@@ -196,16 +196,9 @@ internal static class Program
             EditorDiagnostics.RecordException("an unhandled runtime operation", exception, fatal: eventArgs.IsTerminating);
         };
 
-        TaskScheduler.UnobservedTaskException += (_, eventArgs) =>
-        {
-            EditorDiagnostics.RecordException("an unobserved background task", eventArgs.Exception);
-            eventArgs.SetObserved();
-        };
-
-        Dispatcher.UIThread.UnhandledException += (_, eventArgs) =>
-        {
-            EditorDiagnostics.RecordException("a user-interface operation", eventArgs.Exception, fatal: true);
-        };
+        // Background work nobody waited for, and steps on the window's thread, that fail: logged and said in a notice, and
+        // the editor keeps running (BackgroundWork).
+        BackgroundWork.Register();
     }
 
     private static AppBuilder BuildAvaloniaApp()

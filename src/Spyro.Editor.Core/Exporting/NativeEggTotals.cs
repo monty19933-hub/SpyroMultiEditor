@@ -62,14 +62,16 @@ public static class NativeEggTotals
     public static int OverlayEntry(int levelIndex) => 9 + 2 * levelIndex;
 
     /// <summary>The egg thieves a level's data holds: rows whose model is an egg thief's (whatever class number the
-    /// level gives it), not hidden away and still carrying their egg.</summary>
+    /// level gives it), not hidden away and still carrying their egg; and the Year of the Dragon eggs placed in it
+    /// (<see cref="Objectives.ObjectiveCollectibles"/>), each one of the game's eggs, counted where a thief's egg is.</summary>
     public static int ThievesIn(byte[] levelData)
     {
         try
         {
             var classes = NativeEggThiefColours.ThiefClasses(levelData);
-            if (classes.Count == 0) return 0;
             var data = new UniversalLevelData(levelData);
+            int placedEggs = Objectives.ObjectiveCollectibles.EggsIn(data);
+            if (classes.Count == 0) return placedEggs;
             int rows = data.Scene().RowCount, count = 0;
             for (int i = 0; i < rows; i++)
             {
@@ -79,7 +81,7 @@ public static class NativeEggTotals
                 if (BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(0x0C)) <= -400000) continue;
                 count++;
             }
-            return count;
+            return count + placedEggs;
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException or OverflowException) { return 0; }
     }
@@ -173,7 +175,7 @@ public static class NativeEggTotals
         if (count.IsRetail && !touched) return null;
         int total = count.Total;
         if (total > MaxTotal)
-            throw new InvalidDataException($"This game would have {total} dragon eggs (one for every egg thief), and the inventory can show {MaxTotal}. Take out {total - MaxTotal} egg thieves and Create BIN again.");
+            throw new InvalidDataException($"This game would have {total} dragon eggs (one for every egg thief and Year of the Dragon egg), and the inventory can show {MaxTotal}. Take out {total - MaxTotal} egg thieves or eggs and Create BIN again.");
 
         // Where the eggs of levels without a place of their own are counted.
         int bucket = -1;

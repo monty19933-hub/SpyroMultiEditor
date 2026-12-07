@@ -18,9 +18,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 PRECONDITIONS = "src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_reset_preconditions_oracle.py"
-PRECONDITIONS_SHA = "8fda30564e5d1ad8f8262a77375dc6bbdc0b846be137ce842e5b90b4d4def6c8"
+PRECONDITIONS_SHA = "d3cd9dafd5dbf65b8ea5a3011ea748867c92110452fa86cc3202b41f3250239c"
 CONTINUATION = "src/Spyro.Editor.NativeFreshWizardHostSmoke/source_fresh_chest_continuation_oracle.py"
-CONTINUATION_SHA = "4f407c80de5ae78642f94bf727dd113384ba3ad5baa62da308e9b4407a946b8a"
+CONTINUATION_SHA = "d3f38ebfcf5b9b85261d2327a4bb682d133da408c403df9488751549f8ab3355"
 COPY_ENTRY, COPY_BYTES = 0x80017700, 0x28
 COPY_SHA = "7c1af3c5556925409e78330cd5a9bfa66cdf2a0ef040af9aa3f7d8a062aca56e"
 COPY_WORDS = (0x8CA10000, 0x8CA20004, 0x8CA30008, 0xAC810000,

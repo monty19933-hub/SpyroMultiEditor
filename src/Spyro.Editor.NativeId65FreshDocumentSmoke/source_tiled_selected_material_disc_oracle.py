@@ -18,11 +18,11 @@ HELPERS = {
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_tiled_selected_material_oracle.py":
         "7b58886dccebb1c03fe6b7d37dc23cb609d56db223f9f572e821a93a4508a715",
     "src/Spyro.Editor.NativeId65FreshDocumentSmoke/source_tiled_material_disc_oracle.py":
-        "df21767a87bf9b7c4a355bb1bf659c5d08364e8606e16bddd98cef79b3fc1f90",
+        "c8ebf5cde8f8ad776ad18227c36702f4f99f3b4055f601c9c82161de0e5d85de",
     "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_oracle.py":
-        "f93780c582df180f378a4121a824d01dec6f13e3c5da68a61af571772e732608",
+        "e5e6e2b020467c6681442457cf90f125b838a0df89f12ab8ad311d9eb2bd7903",
     "src/Spyro.Editor.NativeId65FreshDiscSmoke/source_fresh_disc_body.py":
-        "e69619f391814c270c9c28bc588f432f79f8a6cd3f61301e3a1c483a8645ad07",
+        "872ab6176bfeb91d65aa588d6ad10c1bc14803a6e568f94a18a17231c04055ec",
 }
 
 

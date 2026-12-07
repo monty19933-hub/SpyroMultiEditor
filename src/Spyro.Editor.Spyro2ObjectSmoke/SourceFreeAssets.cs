@@ -116,7 +116,8 @@ internal static partial class SourceFree
     private static void Sounds()
     {
         byte[] sub1 = [.. new byte[64], .. SoundTable(3)];
-        byte[] sub0 = [.. new byte[0x80000], .. Bank(3)];
+        byte[] sub0 = [.. new byte[0x86000], .. Bank(3)];
+        sub0[0x80101] = 1; // The separate SPU upload comes before the level bank.
         var table = Spyro2SoundTable.Read(sub1, sub0, "synthetic");
         Check(table.Count == 3 && table.TableAt == 64, "sounds: the table at the end of sub-file 1");
         Check(table.Sample(1).Length == 32 && table.Sample(1)[0] == 17, "sounds: a sample runs to its block flagged last");

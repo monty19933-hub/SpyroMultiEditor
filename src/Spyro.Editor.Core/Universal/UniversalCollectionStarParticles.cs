@@ -105,6 +105,13 @@ public static class UniversalCollectionStarParticles
   var tables=Tables.Single(p=>p.Key==dst.Key);int length=tables.InitLength;
   if(Spyro.Editor.Core.Exporting.NativePortalRouteFreshBinding.TryRead(executable,destinationLevelId,out _))
   {if(dst.Key!="townsquare"||initializer!=Spyro.Editor.Core.Exporting.NativePortalRouteFreshBinding.Address)throw new InvalidDataException("Collection stars lost the issued fresh Town initializer.");length=Spyro.Editor.Core.Exporting.NativePortalRouteFreshBinding.Length;}
+  else if(Spyro.Editor.Core.Exporting.NativeClearedRetailBinding.IsStub(executable,initializer,out _))
+  {
+   // A level made anew in a short place: its own start-up sets the callbacks Town Square's copy would (and shares that
+   // copy's other setters), its particle spawn setter where Town Square's is.
+   if(dst.Key!="townsquare"||initializer!=destination.Bindings[UniversalExeBindings.ParticleSpawnGlobal].LuiAddress-48)throw new InvalidDataException("Collection stars need the complete start-up of the level made anew.");
+   Spyro.Editor.Core.Exporting.NativeClearedRetailBinding.RequireSharedTails(executable);length=Spyro.Editor.Core.Exporting.NativeClearedRetailBinding.StubLength;
+  }
   else if(initializer!=destination.Bindings[UniversalExeBindings.ParticleSpawnGlobal].LuiAddress-48||Hash(executable.AsSpan(checked((int)(initializer-UniversalExeBindings.ExeBase)),length))!=tables.InitSha)
    throw new InvalidDataException("Collection stars need their complete native destination initializer owner.");
   return new(sourceKey,dst.Key,new UniversalOverlay(destination.Bytes.ToArray(),destination.Bindings.ToDictionary()),destinationLevelId,initializer,executable.AsSpan((int)(initializer-UniversalExeBindings.ExeBase),length).ToArray());

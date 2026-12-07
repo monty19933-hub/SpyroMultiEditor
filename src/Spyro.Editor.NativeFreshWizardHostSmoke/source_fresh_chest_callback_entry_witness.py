@@ -23,8 +23,8 @@ REWARD_ISA = "_local/research/dark-wizard-native-closure-20260906/town-repeat-re
 JALR_ISA = "_local/research/dark-wizard-native-closure-20260906/town-number-reward-r01.SYHobQ/number_scalar.py"
 ISA_CONTROLS = "_local/research/dark-wizard-native-closure-20260906/town-number-reward-r01.SYHobQ/source_number_oracle.py"
 PINS = {
-    INSPECTOR: "31158f24efafd7e597ef491021963612cf77d7f0f365a83385f0a49afbebbe3d",
-    MACHINE: "75f6762822c79520176bb3127e9b426822fb7b007b2ba6da931e4822cb43f283",
+    INSPECTOR: "79b1a40323d60fa3566d863d100873085b6d30e05b76c93dd099cc5c27843054",
+    MACHINE: "16d738191a1871d22cc9b79127192e85890d67922751dfb5f42a6e68f3d9aa63",
     REWARD_ISA: "d31d78c011e57632bc727131850f66404fa9d05585aef3aef6ecd794a54c386a",
     JALR_ISA: "3342f868df504fcfc3c72093efe9b03fc36ce7d36a5edde566bd3d20d55b94d8",
     ISA_CONTROLS: "ec0d022215667cef8cd274e7557d8b16364036e11e16970f466a50c02e587431",

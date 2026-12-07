@@ -41,8 +41,8 @@ internal static class ThiefEggCases
         check(NativeClearedLevelCompilation.KeepOwnIdentities("townsquare", 107, [thief with { Retired = true }], Original)[0].SaveIdentity == null, "retired thief takes no identity");
     }
 
-    /// <summary>Town Square rebuilt from scratch with its own thief (row 88), alone and next to Stone Hill's thief. The
-    /// cleared host image it composes onto (a full disc image in <paramref name="artifacts"/>) is deleted afterwards.</summary>
+    /// <summary>Town Square rebuilt from scratch with its own thief (row 88), alone and next to Stone Hill's thief.
+    /// The composition uses the captured host after its temporary disc image has been removed.</summary>
     internal static async Task RunSource(string original, LevelCatalog catalog, UniversalSourceLibrary donors, string artifacts, Action<bool, string> check)
     {
         string host = Path.Combine(artifacts, "thief-host.bin");
@@ -58,7 +58,9 @@ internal static class ThiefEggCases
         check(ownRow == 88, "Town Square's thief is row 88");
         var binding = new SceneTargetBinding(town.Level.Key, town.Level.LevelId, town.Level.SourceWadEntry, town.Level.SourceWadEntry - 1, UniversalSourceLibrary.OriginalUsaSha256, prefix);
         var document = SceneDocument.New("Blank Town Square") with { TargetBinding = binding };
-        var cleared = await NativeClearedLevelCompilation.CaptureAsync(original, document, catalog, host);
+        var cleared = await NativeClearedLevelCompilation.CaptureAsync(original, document, catalog, host, keepBaseline: false);
+        check(!Directory.EnumerateFiles(Path.GetDirectoryName(host)!, Path.GetFileName(host) + "*").Any(),
+            "transient host leaves no full disc image before composing the thief and egg");
         var stone = donors.Get("stonehill");
         int stoneRow = Enumerable.Range(0, stone.Data.Scene().RowCount).Single(r => ClassOf(stone.Data, r) == Thief);
         int x = 560 * 16, y = 560 * 16, z = 544 * 16;

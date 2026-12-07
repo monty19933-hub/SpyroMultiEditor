@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by the release build and verifier (after ROOT_DIR is set): which app is packaged. SPYRO_PRODUCT is
 # SpyroEditor (the default: every value below is what these scripts always used) or MultiEditor (Spyro Multi-Editor,
-# the multi-game beta; tools/Build-SpyroMultiEditorRelease.sh and tools/Verify-SpyroMultiEditorRelease.sh set it).
+# the three-game editor; tools/Build-SpyroMultiEditorRelease.sh and tools/Verify-SpyroMultiEditorRelease.sh set it).
 # The same values live in src/Spyro.Editor.Core/Product/ProductIdentity.cs; the MSBuild switch is -p:SpyroProduct.
 SPYRO_PRODUCT="${SPYRO_PRODUCT:-SpyroEditor}"
 case "$SPYRO_PRODUCT" in

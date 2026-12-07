@@ -16,6 +16,11 @@ public sealed class Spyro2ImportedObject
     public int Heading { get; set; }
     /// <summary>Gem value for a gem or gem holder; null keeps the source's.</summary>
     public int? GemValue { get; set; }
+    /// <summary>Words of the copy's own data to set (word index to value): a power-up gate's power, time and enemies
+    /// (<see cref="Powers.Spyro2Powers"/>); null keeps the source's.</summary>
+    public Dictionary<int, int>? OwnWords { get; set; }
+    /// <summary>A power shrine: the power it gives for good and what it asks for first (<see cref="Powers.Spyro2Powers"/>).</summary>
+    public Powers.PowerShrine? Shrine { get; set; }
 }
 
 /// <summary>A level's objects brought from other levels (hung off <see cref="Spyro2LevelEdits.Imported"/>). They follow

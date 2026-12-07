@@ -35,7 +35,7 @@ Primitive slack is only the sampled `limit-cursor-0x400`. It is `null` with a re
 
 Read-only source extraction verified the original EXE SHA `a533d75cab8afaae6107ec35a02a9a5fe979a92c7c955f9cf1ee50f693a1b998`. Original whole-BIN authority remains SHA `fc866b2a02e010a6658f8af2de28bb3001eb33513e5924af014e35643c6dee37` in the candidate factory, not in this observer.
 
-- `8003CC30+0x20` (EXE offset2D430), SHA `2b99e9cee5b15975753d57b867d14096d518ce125e7bd22fdc1f65ec9b716411`: loads state at80078AD0, indexes table8006C470, then stores the selected byte at80078A71. Exact bytes: `0880053cd08aa58c0780023c70c442242130a2000000c2900880013c718a22a0`.
+- `8003CC30+0x20` (EXE offset2D430), SHA `2b99e9cee5b15975753d57b867d14096d518ce125e7bd22fdc1f65ec9b716411`: loads state at80078AD0, indexes table8006C470, then stores the selected byte at80078A71. (The bytes are read from the disc; the repository keeps only this hash.)
 - Table8006C470 first8 bytes `0001020304050608`, SHA `bbfa8ae605ba3331a95204b71cb1d0454610815b50dd87334bce09124a38689f`: native state7 maps to animation8. The test decodes this exact instruction fixture; it does not emulate native CPU execution or prove animation rendering.
 - Moby loader80013F24+AC, SHA `6338caf975b0fa524052abe3e2b439292791273aac359dc5e6d78b90d0a37e33`; allocator/deletion800524C4+1E4, SHA `768e4181d81333e0e27bbe6419e8d94114096a9bd8e8556314af5f0e628327ff`, establish the row/property globals and cursor semantics.
 - Electric branch80040FB8+118, SHA `2c44899e9910a984a20a0d2ef03620d896df05f6cf9738c4c06f50dd59ca5c74`: low damage bit20 leads to map1F playback and state7. The intact bolt's20020 includes that bit. Shared selector rebinding still has the bounded consumer limitations documented by the resource plan.

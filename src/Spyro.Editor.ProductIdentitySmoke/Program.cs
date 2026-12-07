@@ -41,14 +41,14 @@ Check(editor.Id == "SpyroEditor" && editor.DisplayName == "Spyro Editor" && !edi
       editor.GitHubOwner == "monty19933-hub" && editor.GitHubRepository == "Spyro1Editor" && editor.FirstReleaseMajor == 1 &&
       editor.HasLegacyBetaChannel && !editor.OffersCopyFromSpyroEditor && editor.TitleSuffix == "",
     "Spyro Editor keeps every name it had");
-Check(multi.Id == "MultiEditor" && multi.DisplayName == "Spyro Multi-Editor" && multi.IsBeta && multi.FolderName == "Spyro Multi-Editor" &&
+Check(multi.Id == "MultiEditor" && multi.DisplayName == "Spyro Multi-Editor" && !multi.IsBeta && multi.FolderName == "Spyro Multi-Editor" &&
       multi.UnixFolderName == "spyro-multi-editor" && multi.PackagePrefix == "SpyroMultiEditor" && multi.MacAppBundleName == "Spyro Multi-Editor.app" &&
       multi.MacBundleIdentifier == "local.spyro.multieditor" && multi.WindowsLauncherName == "Launch Spyro Multi-Editor.bat" &&
       multi.GitHubOwner == "monty19933-hub" && multi.GitHubRepository == "SpyroMultiEditor" && multi.FirstReleaseMajor == 0 &&
       !multi.HasLegacyBetaChannel && multi.OffersCopyFromSpyroEditor,
     "Spyro Multi-Editor has names of its own");
-Check(multi.WindowTitle("Spyro Multi-Editor 0.1") == "Spyro Multi-Editor 0.1 (beta)" && editor.WindowTitle("Spyro Editor 2.5") == "Spyro Editor 2.5",
-    "the beta says so in its title; Spyro Editor's title is unchanged");
+Check(multi.WindowTitle("Spyro Multi-Editor 1.0") == "Spyro Multi-Editor 1.0" && editor.WindowTitle("Spyro Editor 2.5") == "Spyro Editor 2.5",
+    "neither title says beta (the Multi-Editor is out of beta from 1.0); Spyro Editor's title is unchanged");
 Check(ProductIdentity.All.Count == 2 && ProductIdentity.All.Select(p => p.FolderName).Distinct().Count() == 2 &&
       ProductIdentity.All.Select(p => p.MacBundleIdentifier).Distinct().Count() == 2 && ProductIdentity.All.Select(p => p.GitHubRepository).Distinct().Count() == 2 &&
       ProductIdentity.All.Select(p => p.PackagePrefix).Distinct().Count() == 2,

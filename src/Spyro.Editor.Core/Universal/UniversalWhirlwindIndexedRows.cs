@@ -39,9 +39,7 @@ public static class UniversalWhirlwindIndexedRows
         var trace = UniversalDispatchAnalysis.Trace(overlay, sw.TreeStart, 0x12C, sw.Seeds, sw.ClassRegister);
         var owned = UniversalDispatchAnalysis.Closure(overlay, sw.Function, [trace.Stop], new HashSet<uint> { sw.TreeStart }).Instructions;
         uint start = proof.ClassReadPc - 0x30;
-        uint[] packet = [0x10400025, 0, 0x8E230010, 0, 0x00031040, 0x00431021,
-            0x00021080, 0x00431023, 0x3C038007, 0x8C635828, 0x000210C0, 0x00432021,
-            0x84830036, 0x240200AD, 0x1462000E];
+        uint[] packet = overlay.Expect(start, new(60, 0x2EC73F6A0BC776CBUL)); // the level's own words, known by hash only
         for (int i = 0; i < packet.Length; i++)
             if (!owned.Contains(start + (uint)i * 4) || overlay.Word(start + (uint)i * 4) != packet[i])
                 throw new InvalidDataException("Whirlwind indexed-row consumer packet is changed or not owned by class12C.");

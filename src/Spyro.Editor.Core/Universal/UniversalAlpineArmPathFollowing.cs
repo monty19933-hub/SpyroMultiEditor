@@ -19,11 +19,9 @@ internal static class UniversalAlpineArmPathFollowing
     private static string PC(uint pc) => $"alpine_cohort_path_pc_{pc:X8}";
     private static Function Load()
     {
-        using var s = typeof(UniversalAlpineArmPathFollowing).Assembly.GetManifestResourceStream("Spyro.Editor.Core.Universal.PrivateMagicPathFollowingSource.json")
-            ?? throw new InvalidDataException("Missing original native path schema");
-        using var b = new MemoryStream(); s.CopyTo(b); var bytes = b.ToArray();
-        Require(H(bytes) == "59e4c4b98b5e32e281d785e5e15a9e706ea5aa6256244fc3c06bcfceecb2f2d4", "complete immutable schema changed");
-        var f = JsonSerializer.Deserialize<Function>(bytes) ?? throw new InvalidDataException("Invalid native path schema");
+        // Spyro the Dragon's own path routine: read from the user's disc (RetailCode), checked by its SHA-256.
+        const string Sha256 = "87bf3554f489b3b84623027b279df666cc11c7d0b022f5dfc9fe3fde4c6c1f43";
+        var f = new Function(Entry, End, Sha256, Spyro.Editor.Core.Exporting.RetailCode.Spyro1Words(Entry, End));
         Require(f.Entry == Entry && f.End == End && f.Words.Count * 4 == End - Entry, "whole native function extent changed");
         byte[] packet = new byte[f.Words.Count * 4];
         for (int i = 0; i < f.Words.Count; i++) BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(i * 4), f.Words[i]);

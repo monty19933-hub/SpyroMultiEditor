@@ -67,6 +67,36 @@ public static class Spyro2Music
 
     private static int Offset(uint address) => Spyro2Names.Offset(address);
 
+    /// <summary>SPEECH.STR's XA file number, and the coding byte of its music (stereo, 37.8 kHz, 4-bit).</summary>
+    public const int FileNumber = 1, StereoCoding = 0x01;
+
+    /// <summary>How many sectors of its own channel a song has (the game plays one sector in eight of the file from its
+    /// start to its end).</summary>
+    public static int SlotSectors(Spyro2Song song) => song.Sectors / 8;
+
+    /// <summary>A song's XA sectors as the game plays them, from the user's disc: the data of every eighth sector from its
+    /// start (2,324 bytes each, Mode 2 Form 2 without the EDC), checked to be the song's (file 1, its channel, stereo
+    /// audio). Nothing is written to the disc.</summary>
+    public static byte[][] SongSectors(Spyro2Disc disc, Spyro2Song song)
+    {
+        const int raw = 2352, data = 2324;
+        int count = SlotSectors(song);
+        using var fs = File.OpenRead(disc.ImagePath);
+        byte[] sector = new byte[raw];
+        var result = new byte[count][];
+        for (int i = 0; i < count; i++)
+        {
+            long at = (long)(SpeechLba + song.StartSector + 8 * i) * raw;
+            if (at + raw > fs.Length) throw new InvalidDataException($"{song.Name}'s music is missing from this Spyro 2 disc image (it is too short).");
+            fs.Position = at;
+            fs.ReadExactly(sector);
+            if (sector[16] != FileNumber || sector[17] != song.Channel || (sector[18] & 0x04) == 0 || sector[19] != StereoCoding)
+                throw new InvalidDataException($"{song.Name}'s music is not where Spyro 2: Ripto's Rage! (USA) keeps it on this disc.");
+            result[i] = sector.AsSpan(24, data).ToArray();
+        }
+        return result;
+    }
+
     /// <summary>The songs as the release has them (no disc needed).</summary>
     public static IReadOnlyList<Spyro2Song> All { get; } = Build(ReleaseTable, ReleaseLevelSongs);
 

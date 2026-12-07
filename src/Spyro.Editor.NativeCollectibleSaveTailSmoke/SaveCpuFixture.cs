@@ -5,6 +5,7 @@ using F = AttemptFixtures;
 
 // Real emitted admission and guarded pickup; only native card service and
 // CD/model loading boundaries are supplied. No emulator, card or disc writes.
+// The game's own poll and retirement routines are read from the Spyro the Dragon disc (RetailCode), not carried here.
 internal sealed class SaveCpuFixture
 {
     internal const uint Live = 0x801FF600, Stop = 0x80010000, Stack = 0x801FFCA0;
@@ -20,7 +21,7 @@ internal sealed class SaveCpuFixture
         Authored = F.Authored(); Lifecycle = NativeJapaneseEggLifecycleOverlayPlan.FixtureGuarded(Authored,manifest,0,mappings,F.Predicate());
         var card = NativeCollectibleCardAdmissionPlan.CreateFixture(); var c = Cpu;
         c.Copy(0x8000F800,card.CopyExecutable()); c.Copy(0x8007AA38,card.CopyOverlay());
-        c.Copy(NativeCollectibleCardLoadPlan.PollPc,Convert.FromHexString("0780023c505b42240000428c0000000006004014000000000780023c585b428c0000000030004010ffff02240780083c505b08250000078d0780033c545b638c0c008014000000000780023c585b428c0000000013004014080003250000628c00000000fdff401000000000b39d0108000000000780023c585b428c0000000008004014000000000200c010000000000000c3ac1400a01021100000c49d01080000a7ac0600c010000000000780023c985b42240000428c000000000000c2ac0600a010000000000780023c945b42240000428c000000000000a2ac0780013c585b20ac010002240800e00300000000"));
+        c.Copy(NativeCollectibleCardLoadPlan.PollPc,RetailCode.Spyro1(0x80067628, new RetailBytes(240, 0x0A5CAC3807A4C49EUL)));
         c.Copy(NativeCollectibleCardLoadPlan.ReadPc,F.Words(0x3C088007,0x24090003,0xAD095B50,0xAD005B58,0x24020001,0x03E00008,0));
         c.Copy(NativeCollectibleCardLoadPlan.ShutdownPc,F.Words(0x03E00008,0));
         byte[] prefix = new byte[0x1400]; new Random(728).NextBytes(prefix); prefix[0x7E] = 0xCD; prefix[0x7F] = 0xAB;
@@ -46,9 +47,7 @@ internal sealed class SaveCpuFixture
         foreach (var (a,v) in Lifecycle.LiveGuard!.ExpectedSceneGlobals) c.Put(a,v);
         c.Put(0x800756CC,1); c.Put(0x800756C4,1); c.Put(0x80075778,0);
         foreach (uint a in new uint[] { 0x80078C4C,0x80078AD0,0x80078AD4,0x80078A58,0x80078A5C,0x80078A60 }) c.Put(a,0);
-        c.Copy(0x80052568,F.Words(0x84850034,0x3C018007,0x24215778,0x04A0000C,0x8C210000,0x00052880,0x00A12820,
-            0x20A2FFFC,0x20450004,0x8CA20000,0,0x1444FFFC,0,0x8C820004,0,0xACA20000,0x3C018007,
-            0x24215890,0x8C210000,0,0x00240822,0x18200003,0x2002FFFD,0x03E00008,0xA0820048));
+        c.Copy(0x80052568,RetailCode.Spyro1(0x80052568, new RetailBytes(100, 0xFC8F5E26C9BCA4ECUL)));
     }
     internal void Pickup(int index)
     {

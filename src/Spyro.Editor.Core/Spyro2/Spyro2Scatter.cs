@@ -45,7 +45,31 @@ public sealed record Spyro2ScatterOptions
     /// also counts the places the game's own gems stand at, and what is walked from them, as reachable: the game reaches
     /// them, some only after Spyro has paid Moneybags or learnt a move. A new ground always uses the walk from the start.</summary>
     public bool FromStartOnly { get; init; }
+    /// <summary>Use round trips from the real start when sampling candidate sites for collectibles.</summary>
+    public bool RequireReturn { get; init; }
+    /// <summary>Objects from both games: Spyro the Dragon's kinds the level can take (<see cref="Spyro2Spyro1Catalog.ForLevel"/>;
+    /// null or empty: the level's own only, as before). Its creatures join the level's own in the game's groups (a few
+    /// enemies and animals), and a share of the treasure groups (<see cref="Spyro1Share"/>) become Spyro the Dragon's gems,
+    /// baskets and chests holding the same gems as the level's own they stand in for, so the level's gems still add up.</summary>
+    public IReadOnlyList<Spyro2Spyro1Choice>? Spyro1 { get; init; }
+    /// <summary>The share (0-1) of the arranged groups of gems and holders that become Spyro the Dragon's.</summary>
+    public double Spyro1Share { get; init; } = 0.35;
+    /// <summary>Which of Spyro the Dragon's jobs come in (for the back-off when the level has no room for them all).</summary>
+    public bool Spyro1Gems { get; init; } = true;
+    public RandomGemSource GemSource { get; init; }
+    internal double? GemImportShare { get; init; }
+    public bool Spyro1Holders { get; init; } = true;
+    public bool Spyro1Enemies { get; init; } = true;
+    public bool Spyro1Fodder { get; init; } = true;
+    /// <summary>A few of the level's loose gems on the bottoms of its deep water, next to where Spyro walks (a random level's
+    /// lakes): only a dive reaches them. Off (the default): every gem on dry floor, as before.</summary>
+    public bool UnderWater { get; init; }
 }
+
+/// <summary>A Spyro the Dragon object Random objects brings into a Spyro 2 level (both games): its class, the level its
+/// model comes from, where it stands, which way it faces, the gems it is or holds, its group, and the level's own gem or
+/// holder it stands in for (null: an added creature).</summary>
+public sealed record Spyro2ScatterBrought(int Spyro1Class, string SourceLevel, Vector3f Position, int Heading, int? GemValue, int Group, int? Replaces);
 
 /// <summary>One object placed by <see cref="Spyro2Scatter.Arrange"/> (index in the level's object list, release
 /// numbering): where, which way it faces, its gem value (null: not a gem or holder), and the kind of place it went to.</summary>
@@ -56,6 +80,10 @@ public sealed record Spyro2ScatterPlacement(int Index, int Class, Spyro2ScatterR
 public sealed record Spyro2ScatterResult(Spyro2Level Level, IReadOnlyList<Spyro2ScatterPlacement> Placed, IReadOnlyList<int> TakenOut,
     IReadOnlyList<int> Kept, int Gems, int Groups, IReadOnlyList<string> Words)
 {
+    /// <summary>Spyro the Dragon's objects brought in (both games); the level's own that some of them stand in for are
+    /// taken out (<see cref="Spyro2ScatterBrought.Replaces"/>).</summary>
+    public IReadOnlyList<Spyro2ScatterBrought> Brought { get; init; } = [];
+
     /// <summary>The placed objects as moves, turns and gem values (creatures with their homes and paths), and the
     /// creatures taken out, in <paramref name="edits"/> (the edits the arrangement was made from).</summary>
     public void ApplyTo(Spyro2LevelEdits edits)
@@ -71,6 +99,21 @@ public sealed record Spyro2ScatterResult(Spyro2Level Level, IReadOnlyList<Spyro2
             change.PlacesFollow = p.Role is Spyro2ScatterRole.Enemy or Spyro2ScatterRole.Fodder ? true : null;
         }
         foreach (int i in TakenOut) edits.Remove(i);
+        if (Brought.Count > 0)
+        {
+            var mine = edits.FromSpyro1 ??= new Spyro2Spyro1Edits();
+            foreach (var b in Brought)
+            {
+                if (b.Replaces is int own)
+                {
+                    // The level's own one keeps the place and gems it was dealt (so, put back, the level still adds up).
+                    var change = edits.Change(own);
+                    change.Position = b.Position; change.Heading = b.Heading; change.GemValue = b.GemValue; change.Removed = true;
+                }
+                var added = mine.Add(b.Spyro1Class, b.SourceLevel, b.Position, b.Heading, b.GemValue);
+                added.Random = true; added.Replaces = b.Replaces;
+            }
+        }
     }
 }
 
@@ -138,12 +181,28 @@ public static partial class Spyro2Scatter
     /// <summary>Groups keep this far apart (editor units), measured from their places: Spyro 2's own gems lie 134 units
     /// from the next (half of them), its groups a few hundred.</summary>
     public const float GroupsApart = 300;
+    /// <summary>Where along the walk from the start Spyro 2's levels have their gems, holders and enemies: the share in
+    /// each tenth of the walk, pooled over its 18 ordinary levels (study/insomniac.py, 2026-11-21). Used on a new ground
+    /// (Random Level Here), which has no treasure of its own to follow.</summary>
+    public static readonly double[] NewGroundAlong = [0.07, 0.08, 0.12, 0.12, 0.10, 0.14, 0.15, 0.11, 0.07, 0.04];
+    /// <summary>On a new ground enemies stand at least this far from Spyro's start (the game's own nearest enemy is a
+    /// walk of 520 to 650 from the start in most of its levels).</summary>
+    public const float NewGroundEnemyRoom = 520;
+    /// <summary>On a new ground (since 2026-11-28) gems lie at least this far from Spyro's start: the game's own first gem
+    /// is a walk of about 320 from the start and four lie within 900 of it, where a new ground had twelve.</summary>
+    public const float NewGroundGemRoom = 400;
+    /// <summary>On a new ground (since 2026-11-30) no more than this many gems lie within <see cref="NearStartCells"/> of
+    /// the start along the walk: Spyro 2's own levels have four within a walk of 900 of it (median of 21), where a new
+    /// ground had ten (its walk is shorter than the game's, so the first tenth of it lay round the start).</summary>
+    public const int NearStartGems = 4;
+    /// <summary>The walk (in 32-unit cells, about 900 units) counted as near the start.</summary>
+    public const int NearStartCells = 30;
     /// <summary>Nothing goes nearer Spyro's start than this, nor nearer a character than <see cref="PeopleRoom"/>.</summary>
     public const float StartRoom = 180, PeopleRoom = 130, ThingRoom = 70;
 
     /// <summary>Arranges the level's movable objects (see the class summary) over its ground as <paramref name="edits"/>
     /// leave it (null: the level as the game has it). Nothing is changed until <see cref="Spyro2ScatterResult.ApplyTo"/>.</summary>
-    public static Spyro2ScatterResult Arrange(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits? edits, Spyro2ScatterOptions? options = null)
+    public static Spyro2ScatterResult Arrange(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits? edits, Spyro2ScatterOptions? options = null, Universal.UniversalSourceLibrary? spyro1 = null)
     {
         options ??= new();
         if (Refusal(level) is { } no) throw new InvalidDataException(no);
@@ -151,7 +210,7 @@ public static partial class Spyro2Scatter
         byte[] entry = Spyro2Levels.ReadEntry(disc, level);
         var release = Spyro2LevelData.Parse(level, entry);
         Spyro2LevelData now;
-        try { now = edits is null || edits.IsEmpty ? release : Spyro2Export.Preview(disc, level, edits).Level; }
+        try { now = edits is null || edits.IsEmpty ? release : Spyro2Export.Preview(disc, level, edits, spyro1).Level; }
         catch (InvalidDataException e) { throw new InvalidDataException($"{level.Name}'s changes can't be written as they are, so there is no ground to arrange on yet: {e.Message}"); }
         var movers = Spyro2TerrainCompiler.MovingClasses(level, Spyro2Levels.ReadOverlay(disc, level));
         return Arrange(level, release, now, edits, options, movers, Spyro2ScatterPlaces.Of(level, entry));
@@ -169,8 +228,8 @@ public static partial class Spyro2Scatter
         var rnd = new LevelRandom(options.Seed ^ (level.Index * 7919L));
         bool newGround = edits?.NewGround is { IsEmpty: false };
         var floor = Spyro2ScatterFloor.From(now);
-        var seeds = newGround || options.FromStartOnly ? null : release.Objects.Where(o => o.Gems > 0).Select(o => o.Position).ToList();
-        var survey = floor.Survey(now.Start, seeds);
+        var seeds = newGround || options.FromStartOnly || options.RequireReturn ? null : release.Objects.Where(o => o.Gems > 0).Select(o => o.Position).ToList();
+        var survey = floor.Survey(now.Start, seeds, options.RequireReturn);
         if (survey.Walk.Count == 0) throw new InvalidDataException($"{name} has no floor under Spyro's start, so there is nowhere to arrange its objects.");
         List<string> words = [];
 
@@ -198,7 +257,10 @@ public static partial class Spyro2Scatter
             if (role != Spyro2ScatterRole.Fixed && moving.Contains(o.Class)) role = Spyro2ScatterRole.Fixed;
             if (role == Spyro2ScatterRole.Fixed) { fixedObjects.Add(o); continue; }
             var under = floor.Under(o.Position, up: 16, down: 96 + lift.GetValueOrDefault(o.Class));
-            bool standing = under is { } u && floor.IsPlain(u);
+            // (On a new ground every gem, holder and creature is placed afresh: where the ground's compiler left one
+            // that no longer stood on it says nothing of the level's design, and many may wait in a heap at the edge
+            // nearest where they stood before.)
+            bool standing = newGround || under is { } u && floor.IsPlain(u);
             if (!standing)
             {
                 fixedObjects.Add(o);
@@ -223,6 +285,29 @@ public static partial class Spyro2Scatter
         }
         Creatures(enemies, options.Enemies, "enemies");
         Creatures(fodder, options.Fodder, "fodder creatures");
+        // Both games: a few of Spyro the Dragon's enemies and animals join the level's own in the game's groups. They are
+        // placed as the level's own are (they stand for numbers below 0 until they are brought in), each doing the job
+        // of the Spyro 2 kind whose behaviour it takes.
+        var bring = new LevelRandom(options.Seed ^ 0x5331_4252 ^ level.Index);
+        var spyro1Creatures = new Dictionary<int, Spyro2Spyro1Choice>();
+        if (options.Spyro1 is { Count: > 0 } offered)
+        {
+            void Join(List<Spyro2Object> pool, Spyro2ScatterCreatures how, Spyro2Spyro1Role role, int stand, int count)
+            {
+                if (how != Spyro2ScatterCreatures.Arrange || count <= 0) return;
+                var kinds = offered.Where(c => c.CanAdd && c.Kind.Role == role && c.HostClass > 0).OrderBy(c => c.Kind.Class).ToList();
+                bring.Shuffle(kinds);
+                kinds = [.. kinds.Take(2)];
+                for (int k = 0; k < count && kinds.Count > 0; k++)
+                {
+                    int index = -1 - spyro1Creatures.Count;
+                    spyro1Creatures[index] = kinds[k % kinds.Count];
+                    pool.Add(new Spyro2Object(index, stand, now.Start, 0, new byte[Spyro2Object.RecordBytes]));
+                }
+            }
+            if (options.Spyro1Enemies) Join(enemies, options.Enemies, Spyro2Spyro1Role.Enemy, StandInEnemy, Math.Clamp(enemies.Count / 4 + 1, 1, 3));
+            if (options.Spyro1Fodder) Join(fodder, options.Fodder, Spyro2Spyro1Role.Fodder, StandInFodder, Math.Clamp(fodder.Count / 3 + 1, 2, 4));
+        }
         int keepTreasure = (int)Math.Round(options.KeepTreasure * treasure.Count);
         if (keepTreasure > 0)
         {
@@ -281,6 +366,9 @@ public static partial class Spyro2Scatter
         var spotsByTenth = spotsAt.Values.SelectMany(l => l).GroupBy(s => Tenth(s.C)).ToDictionary(g => g.Key, g => g.Count());
         var wantByTenth = new double[10];
         Array.Fill(wantByTenth, 1);
+        // A new ground: the share Spyro 2's own levels have in each tenth of their walk (NewGroundAlong), not an even
+        // one, so the start is not crowded and the far end is not bare.
+        if (newGround) wantByTenth = [.. NewGroundAlong];
         if (seeds is not null)
             foreach (var o in release.Objects.Where(o => o.Gems > 0))
                 if (floor.Under(o.Position, 16, 120) is { } u && survey.Reached(u)) wantByTenth[Tenth(u)] += 1;
@@ -311,10 +399,15 @@ public static partial class Spyro2Scatter
         double Hardness(Spyro2ScatterFloor.Place c, Spyro2ScatterWhere at) =>
             (survey.Raised(c) ? 0.6 : 0) + 0.7 * survey.Depth(c) + (at == Spyro2ScatterWhere.Corner ? 0.15 : 0) + (survey.Openness(c) <= 1 ? 0.15 : 0);
         Vector3f Stand(Spyro2Object o, float x, float y, float z) => new(x, y, z + lift.GetValueOrDefault(o.Class));
+        // (A new ground's gems near the start: no more than the game's own levels have there.)
+        bool nearCap = newGround && LevelFeel.On;
+        int nearGems = 0;
+        bool NearStart(Vector3f at) => nearCap && floor.Under(at with { Z = at.Z + 16 }, 16, 64) is { } nu && survey.Walk.TryGetValue(nu, out int nw) && nw <= NearStartCells;
         bool Clear(Vector3f at, char kind) => kind switch
         {
-            'g' => !floor.WallNear(at, 20, 6, 60) && Free(at, 50),
-            'E' => !floor.WallNear(at, 48, 10, 80) && Free(at, 110),
+            'g' => !floor.WallNear(at, 20, 6, 60) && Free(at, 50) && (!newGround || !TrueSpyro.On || Dist2(at, now.Start) >= NewGroundGemRoom * NewGroundGemRoom)
+                && (!nearCap || nearGems < NearStartGems || !NearStart(at)),
+            'E' => !floor.WallNear(at, 48, 10, 80) && Free(at, 110) && (!newGround || Dist2(at, now.Start) >= NewGroundEnemyRoom * NewGroundEnemyRoom),
             'A' => !floor.WallNear(at, 40, 10, 80) && Free(at, 90),
             _ => !floor.WallNear(at, 30, 10, 70) && Free(at, ThingRoom),
         };
@@ -340,6 +433,7 @@ public static partial class Spyro2Scatter
         void Put(Spyro2Object o, Vector3f p, int heading, Spyro2ScatterWhere at, int g, double hard)
         {
             placed.Add((o, p, heading, at, g, hard));
+            if (nearCap && Role(o.Class) == Spyro2ScatterRole.Gem && NearStart(p)) nearGems++;
             gemPool.Remove(o); holderPool.Remove(o); enemyPool.Remove(o); fodderPool.Remove(o);
             taken.Add((p, Role(o.Class) switch { Spyro2ScatterRole.Gem => 40, Spyro2ScatterRole.Enemy => 120, Spyro2ScatterRole.Fodder => 80, _ => 60 }));
         }
@@ -348,6 +442,60 @@ public static partial class Spyro2Scatter
             'g' => gemPool.Count / (double)Math.Max(1, gem0), 'E' => enemyPool.Count / (double)Math.Max(1, enemy0),
             'A' => fodderPool.Count / (double)Math.Max(1, fodder0), _ => holderPool.Count / (double)Math.Max(1, holder0),
         };
+        // Treasure under water (asked for): a few loose gems on pool bottoms deep enough to dive to, by water Spyro walks
+        // into, apart from each other; with their own random numbers.
+        if (options.UnderWater && gemPool.Count >= 6)
+        {
+            var deep = new LevelRandom(options.Seed ^ 0x53574D2L ^ level.Index);
+            var reachedColumns = survey.Walk.Keys.GroupBy(c => (c.X, c.Y)).ToDictionary(g => g.Key, g => g.Select(c => floor.Point(c).Z).ToList());
+            bool ByShore(Spyro2ScatterFloor.Place b, float water)
+            {
+                for (int dx = -40; dx <= 40; dx += 4)
+                    for (int dy = -40; dy <= 40; dy += 4)
+                        if (reachedColumns.TryGetValue((b.X + dx, b.Y + dy), out var zs) && zs.Any(z => Math.Abs(z - water) <= 60)) return true;
+                return false;
+            }
+            var bottoms = floor.PoolBottoms(70).Where(b => b.Bottom.X % 2 == 0 && b.Bottom.Y % 2 == 0 && Free(floor.Point(b.Bottom), ThingRoom) && ByShore(b.Bottom, b.Water)).ToList();
+            deep.Shuffle(bottoms);
+            int want = Math.Min(4, gemPool.Count / 6), made = 0;
+            foreach (var (b, water) in bottoms.OrderByDescending(b => b.Water - floor.Point(b.Bottom).Z > 120 ? 1 : 0))
+            {
+                if (made >= want || gemPool.Count == 0) break;
+                var at = floor.Point(b);
+                if (placed.Any(p => p.At == Spyro2ScatterWhere.Open && p.Hard >= 2 && Dist2(p.P, at) < 240 * 240)) continue;
+                Put(gemPool[0], Stand(gemPool[0], at.X, at.Y, at.Z), deep.Next(256), Spyro2ScatterWhere.Open, group++, 2.5);
+                made++;
+            }
+            if (made > 0) words.Add($"{made} gem{(made == 1 ? "" : "s")} on the bottom of its deep water, where only a dive reaches.");
+        }
+        // A new ground's dead ends (its side branches: a path out to a nook, an alcove, a perch): a gem waits at each, as
+        // Insomniac rewards the ends of its levels' branches. The walk's own ends (no floor within 256 units farther
+        // along), from the farthest, apart from each other; no random numbers of their own, so the rest is as it was.
+        if (newGround && gemPool.Count >= 8)
+        {
+            var byColumn = survey.Order.GroupBy(c => (c.X, c.Y)).ToDictionary(g => g.Key, g => g.ToList());
+            List<Vector3f> ends = [];
+            int want = Math.Min(14, gemPool.Count / 6), made = 0;
+            foreach (var c in survey.Order.Where(c => survey.Depth(c) >= 0.15).OrderByDescending(c => survey.Walk[c]).ThenBy(c => c.X).ThenBy(c => c.Y).ThenBy(c => c.Layer))
+            {
+                if (made >= want || gemPool.Count == 0) break;
+                var at = floor.Point(c);
+                if (ends.Any(e => Dist2(e, at) < 640 * 640 && Math.Abs(e.Z - at.Z) < 300)) continue;
+                int w = survey.Walk[c];
+                bool end = true;
+                for (int dx = -8; dx <= 8 && end; dx++)
+                    for (int dy = -8; dy <= 8 && end; dy++)
+                        if (byColumn.TryGetValue((c.X + dx, c.Y + dy), out var list))
+                            foreach (var n in list)
+                                if (Math.Abs(floor.Point(n).Z - at.Z) < 90 && survey.Walk[n] > w) { end = false; break; }
+                if (!end) continue;
+                ends.Add(at);
+                if (!Free(at, ThingRoom)) continue;
+                Put(gemPool[0], Stand(gemPool[0], at.X, at.Y, at.Z), Facing(at, now.Start), Spyro2ScatterWhere.Corner, group++, 2.2);
+                made++;
+            }
+            if (made > 0) words.Add($"{made} gem{(made == 1 ? "" : "s")} at the ends of its side ways, where the walk ends.");
+        }
         // The kinds of place groups stand at, as often as the game's groups stand there.
         var share = Enum.GetValues<Spyro2ScatterWhere>().Select(w => (w, (double)Spyro2Arrangements.By[w].Count())).Where(x => x.Item2 > 0).ToList();
         for (int tries = 0; tries < 1500 && gemPool.Count + holderPool.Count + enemyPool.Count + fodderPool.Count > 0; tries++)
@@ -396,6 +544,7 @@ public static partial class Spyro2Scatter
             List<(Spyro2Arrangements.Member, Vector3f)> fitted = [];
             int wanted = 0;
             var claimed = new Dictionary<char, int>();
+            int nearHere = 0;
             foreach (var m in a.Members)
             {
                 char k = m.Kind is 'B' or 'V' or 'C' ? 'B' : m.Kind;
@@ -405,6 +554,7 @@ public static partial class Spyro2Scatter
                 float u = mirror ? -m.U : m.U, v = (float)(m.V - middle);
                 float x = baseX + u * tx + v * ox, y = baseY + u * ty + v * oy;
                 if (Ground(x, y, spot.P.Z) is not { } at || !Clear(at, m.Kind) || fitted.Any(f => Dist2(f.Item2, at) < 40 * 40)) continue;
+                if (m.Kind == 'g' && nearCap && NearStart(at)) { if (nearGems + nearHere >= NearStartGems) continue; nearHere++; }
                 fitted.Add((m, at));
                 claimed[k] = claimed.GetValueOrDefault(k) + 1;
             }
@@ -435,7 +585,7 @@ public static partial class Spyro2Scatter
                 Put(o, p, kind == 'E' ? Facing(p, Coming(p)) : kind == 'g' ? release.Objects[o.Index].Heading : rnd.Next(256), s.At, group++, Hardness(c, s.At));
             }
         }
-        foreach (var o in gemPool.Concat(holderPool).Concat(enemyPool).Concat(fodderPool)) { kept.Add(o.Index); Stay("no room left for them", o); }
+        foreach (var o in gemPool.Concat(holderPool).Concat(enemyPool).Concat(fodderPool).Where(o => o.Index >= 0)) { kept.Add(o.Index); Stay("no room left for them", o); }
 
         // Gem values: the level's own, dealt out again (so the total stays exactly), the better ones to the harder groups.
         var values = new Dictionary<int, int>();
@@ -445,7 +595,44 @@ public static partial class Spyro2Scatter
         int after = now.Objects.Take(count).Where((o, i) => !removed.Contains(i)).Sum(o => values.TryGetValue(o.Index, out int v) ? v : o.Gems);
         if (before != after) throw new InvalidOperationException($"Random objects changed {name}'s gems from {before} to {after}.");
 
-        var result = placed.Select(p => new Spyro2ScatterPlacement(p.O.Index, p.O.Class, Role(p.O.Class), p.P, p.Heading,
+        // Both games: a share of the treasure groups become Spyro the Dragon's, each gem or holder the same gems as the
+        // level's own one it stands in for (which is taken out), so the total stays as it is.
+        List<Spyro2ScatterBrought> brought = [];
+        var replaced = new HashSet<int>();
+        if (options.Spyro1 is { Count: > 0 } kindsOffered && options.Spyro1Share > 0)
+        {
+            Spyro2Spyro1Choice? Offer(int cls) => kindsOffered.FirstOrDefault(c => c.Kind.Class == cls && c.CanAdd);
+            var gemDraw = new LevelRandom(options.Seed ^ 0x47454D53);
+            foreach (var g in placed.Where(p => p.O.Index >= 0 && Role(p.O.Class) is Spyro2ScatterRole.Gem or Spyro2ScatterRole.Holder).GroupBy(p => p.Group).OrderBy(g => g.Key))
+            {
+                bool holders = bring.Chance(options.Spyro1Share);
+                bool importGems = options.GemSource switch
+                {
+                    RandomGemSource.SpyroTheDragon => gemDraw.Chance(options.GemImportShare ?? 1),
+                    RandomGemSource.Mixed => gemDraw.Chance(Math.Min(0.5, options.Spyro1Share)),
+                    RandomGemSource.MatchObjects => holders,
+                    _ => false,
+                };
+                if (!importGems && !holders) continue;
+                foreach (var p in g)
+                {
+                    int value = values.TryGetValue(p.O.Index, out int dealt) ? dealt : p.O.Gems;
+                    bool gem = Role(p.O.Class) == Spyro2ScatterRole.Gem;
+                    if (value is not (1 or 2 or 5 or 10 or 25) || (gem ? !options.Spyro1Gems || !importGems : !options.Spyro1Holders || !holders)) continue;
+                    if ((gem ? Spyro1GemClass(value) : Spyro1HolderClass(p.O.Class)) is not int cls || Offer(cls) is not { } choice) continue;
+                    replaced.Add(p.O.Index);
+                    brought.Add(new(cls, choice.SourceLevel, p.P, p.Heading, value, p.Group, p.O.Index));
+                }
+            }
+        }
+        foreach (var p in placed.Where(p => p.O.Index < 0))
+        {
+            var choice = spyro1Creatures[p.O.Index];
+            brought.Add(new(choice.Kind.Class, choice.SourceLevel, new Vector3f(p.P.X, p.P.Y, p.P.Z - lift.GetValueOrDefault(p.O.Class)), p.Heading, null, p.Group, null));
+        }
+        int replacedGems = replaced.Sum(i => values.TryGetValue(i, out int v1) ? v1 : now.Objects[i].Gems), broughtGems = brought.Sum(b => b.GemValue ?? 0);
+        if (replacedGems != broughtGems) throw new InvalidOperationException($"Random objects would change {name}'s gems by {broughtGems - replacedGems}.");
+        var result = placed.Where(p => p.O.Index >= 0 && !replaced.Contains(p.O.Index)).Select(p => new Spyro2ScatterPlacement(p.O.Index, p.O.Class, Role(p.O.Class), p.P, p.Heading,
             values.TryGetValue(p.O.Index, out int v) ? v : null, p.At, p.Group)).OrderBy(p => p.Index).ToList();
 
         // In words: what was placed, what stays and why.
@@ -455,6 +642,13 @@ public static partial class Spyro2Scatter
             + now.Objects.Skip(count).Where(o => !o.Removed).Sum(o => o.Gems);
         var byRole = result.GroupBy(p => p.Role).ToDictionary(g => g.Key, g => g.Count());
         words.Insert(0, $"{name}: {byRole.GetValueOrDefault(Spyro2ScatterRole.Gem)} gems, {byRole.GetValueOrDefault(Spyro2ScatterRole.Holder)} baskets, vases and chests, {byRole.GetValueOrDefault(Spyro2ScatterRole.Enemy)} enemies and {byRole.GetValueOrDefault(Spyro2ScatterRole.Fodder)} fodder placed afresh in {groups} groups, the way Spyro 2's own levels place them. Its gems still add up to {gems}.");
+        if (brought.Count > 0)
+        {
+            string Kind(int cls) => Spyro2Spyro1Catalog.Find(cls)?.Name.ToLowerInvariant() ?? $"object 0x{cls:X3}";
+            words.Insert(1, $"From Spyro the Dragon, in the same groups: {string.Join(", ", brought.GroupBy(b => b.Spyro1Class).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} × {Kind(g.Key)}"))}" +
+                (replaced.Count > 0 ? $"; its gems and chests hold the {broughtGems} gems of the level's own {replaced.Count} they stand in for, so the level still adds up to {gems}." : "."));
+        }
+        else if (options.Spyro1 is { Count: > 0 }) words.Insert(1, "No Spyro the Dragon objects came in this time.");
         if (newGround || options.FromStartOnly) words.Add($"Everything is where Spyro walks or glides to from his start ({reachedShare:0}% of the level's floor).");
         else words.Add($"Everything is where Spyro walks or glides to from his start or from the places the game's own gems stood (some of those only after paying Moneybags or learning a move); {reachedShare:0}% of the level's floor.");
         var why = new List<string>();
@@ -478,7 +672,31 @@ public static partial class Spyro2Scatter
         words.Add("Left where they are: " + string.Join("; ", why) + ".");
         foreach (var (reason, names) in stays.OrderBy(s => s.Key))
             words.Add($"Also left where they are, {reason}: {string.Join(", ", names.GroupBy(n => n).Select(g => g.Count() > 1 ? $"{g.Count()} × {g.Key}" : g.Key).Take(8))}.");
-        return new(level, result, takenOut, kept, gems, groups, words);
+        return new(level, result, takenOut, kept, gems, groups, words) { Brought = brought };
+    }
+
+    /// <summary>The Spyro 2 classes the placement stands Spyro the Dragon's creatures in for while it arranges them (a
+    /// Glimmer lizard's job for an enemy, a sheep's for an animal); they are brought in as their own kinds.</summary>
+    internal const int StandInEnemy = 496, StandInFodder = 300;
+
+    /// <summary>Spyro the Dragon's gem of a value (red 0x53 … purple 0x57).</summary>
+    public static int? Spyro1GemClass(int value) => value switch { 1 => 0x53, 2 => 0x54, 5 => 0x55, 10 => 0x56, 25 => 0x57, _ => null };
+
+    /// <summary>The Spyro the Dragon holder that does a Spyro 2 holder's job: a basket (flame or charge) for a basket, a
+    /// charge chest for a vase, a three-flame strong chest (a charge opens it in Spyro 2) for a chest.</summary>
+    public static int? Spyro1HolderClass(int spyro2Class) => spyro2Class switch { 200 => 0x0C2, 201 => 0x0C3, 207 => 0x186, _ => null };
+
+    /// <summary>Takes out what an earlier arrangement with both games brought from Spyro the Dragon and puts back the
+    /// level's own gems and holders they stood in for (the next arrangement places them again).</summary>
+    public static void TakeOutBrought(Spyro2LevelEdits edits)
+    {
+        if (edits.FromSpyro1 is not { } mine) return;
+        foreach (var b in mine.Objects.Where(o => o.Random == true).ToList())
+        {
+            if (b.Replaces is int own && edits.Find(own) is { } change) change.Removed = false;
+            mine.Remove(b.Id);
+        }
+        edits.Tidy();
     }
 
     /// <summary>The gem values of <paramref name="items"/> dealt out again among them: the same values (so the same

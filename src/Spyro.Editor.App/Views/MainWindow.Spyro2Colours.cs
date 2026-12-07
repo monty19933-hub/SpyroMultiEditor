@@ -34,14 +34,14 @@ public partial class MainWindow
         if (_spyro2ColourKinds.TryGetValue(level.Index, out var kinds)) return kinds;
         if (_spyro2ColourKindsLoading == level.Index) return null;
         _spyro2ColourKindsLoading = level.Index;
-        _ = Task.Run(() => Spyro2CreatureColours.Kinds(level, Spyro2Levels.ReadEntry(disc, level))).ContinueWith(t =>
+        Task.Run(() => Spyro2CreatureColours.Kinds(level, Spyro2Levels.ReadEntry(disc, level))).ContinueWith(t =>
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 _spyro2ColourKindsLoading = -1;
                 _spyro2ColourKinds[level.Index] = t.IsFaulted ? [] : t.Result;
                 if (t.IsFaulted) _spyro2Status.Text = "This level's colours could not be read: " + t.Exception!.InnerException!.Message;
                 if (CurrentSpyro2Level()?.Index == level.Index) RefreshSpyro2Panels();
-            }), TaskScheduler.Default);
+            }), TaskScheduler.Default).Forget("reading the Spyro 2 level's colours");
         return null;
     }
 

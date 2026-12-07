@@ -27,6 +27,18 @@ def load(path,name):
     return value
 N=load(TOOLS/'Observe-SpyroFreshWizardSeparatedP1.py','separated_observer_tests')
 F=load(TOOLS/'tests/test_fresh_wizard_p1_observer.py','separated_unchanged_memory_fixtures')
+sys.path.insert(0,str(TOOLS))
+import spyro_retail_code as retail  # noqa: E402
+# The observer keeps the game's code windows as hashes (2026-12-06). The synthetic memory holds the game's own bytes
+# when SPYRO_EDITOR_RETAIL_IMAGE names the user's Spyro the Dragon disc (Town's level code at WAD.WAD+0x118E800), else
+# same-length stand-ins whose hashes the observer is given in their place for these tests.
+REAL_ABSENCE=N.ABSENCE_CODE_WINDOWS
+def _absence_bytes(at,n,digest):
+    data=(retail.spyro1(at,n,sha256=digest) if at<0x8007AA38 else
+          retail.spyro1_file('WAD.WAD',0x118E800+at-0x8007AA38,n,sha256=digest))
+    return data if data is not None else (hashlib.sha256(b'stand-in %x'%at).digest()*(n//32+1))[:n]
+ABSENCE_BLOBS={at:_absence_bytes(at,n,d) for at,n,d in REAL_ABSENCE}
+N.ABSENCE_CODE_WINDOWS=tuple((at,n,N._hash(ABSENCE_BLOBS[at])) for at,n,_ in REAL_ABSENCE)
 
 def profile(**changes):
     values=dict(directory='/synthetic/candidate',receipt_length=100,receipt_sha256='a'*64,
@@ -55,7 +67,7 @@ def absent_fixture(health=0,count=1):
     m.blob(N.L.RESERVE+0x48,b'\xff')
     # Added independently source-bound fingerprints will be installed here once
     # the new arm exists. This synthetic memory is never source/runtime proof.
-    for at,b in getattr(N,'ABSENCE_CODE_WINDOWS',()):m.blob(at,b)
+    for at,_,_ in N.ABSENCE_CODE_WINDOWS:m.blob(at,ABSENCE_BLOBS[at])
     return m
 
 class AbsentCompanionTests(unittest.TestCase):
@@ -65,8 +77,8 @@ class AbsentCompanionTests(unittest.TestCase):
             0x80087248:(0x30,'bb460ef160eeb33d5c7f722ed97a4055ea58fb4aecf05f960fe3d28f2cfd85d8'),
             0x80052568:(0x130,'5f7a95466d261fadeee8641fe17e0b94c81692cfafb8be376eb613016a3a16af'),
             0x80040F68:(0xF8,'20b8910053abca1f5a3bfb052c241d4b242a851add580b50ce44894fc50456f6')},
-            {at:(len(b),N._hash(b)) for at,b in N.ABSENCE_CODE_WINDOWS})
-        self.assertEqual(4,len(N.ABSENCE_CODE_WINDOWS))
+            {at:(n,d) for at,n,d in REAL_ABSENCE})
+        self.assertEqual(4,len(REAL_ABSENCE))
 
     def test_fresh_closed_health_set_without_zero_page_or_old_refusal_upgrade(self):
         for health in (0,-1):
@@ -107,8 +119,8 @@ class AbsentCompanionTests(unittest.TestCase):
                 self.assertNotIn((N.L.PLACED,88),m.reads)
 
     def test_all_code_first_last_byte_and_reread_mutations(self):
-        for at,b in (*N.L.CODE_WINDOWS,*N.ABSENCE_CODE_WINDOWS):
-            for offset in (0,len(b)-1):
+        for at,n in (*((a,len(b)) for a,b in N.L.CODE_WINDOWS),*((a,n) for a,n,_ in N.ABSENCE_CODE_WINDOWS)):
+            for offset in (0,n-1):
                 m=absent_fixture();m.data[at+offset]^=1
                 with self.subTest(at=hex(at),offset=offset):
                     r=N.capture(m,'code');self.assertFalse(r['payload_valid'])
@@ -212,10 +224,10 @@ class AbsentCompanionTests(unittest.TestCase):
             overlay=logical(candidate,53875*2048,0x11000);issuedexe=logical(candidate,54958*2048,0x66000)
             self.assertEqual('ad6d952cbf70ab8b1eab53f7637ffd0235271b7b20696956c9406f36f714fa7e',N._hash(overlay))
             self.assertEqual('a0eb46c2735355c05d66cc33492ed70c6c2174e77e8e8eb6c2ca8fae0f3fc8dc',N._hash(issuedexe))
-            self.assertEqual([0x80083178,0x80087248,0x80052568,0x80040F68],[at for at,b in N.ABSENCE_CODE_WINDOWS])
-            for at,b in N.ABSENCE_CODE_WINDOWS:
+            self.assertEqual([0x80083178,0x80087248,0x80052568,0x80040F68],[at for at,n,d in REAL_ABSENCE])
+            for at,n,d in REAL_ABSENCE:
                 base,source,issued=(0x8007AA38,town,overlay) if at>=0x8007AA38 else (0x8000F800,exe,issuedexe)
-                self.assertEqual(b,source[at-base:at-base+len(b)]);self.assertEqual(b,issued[at-base:at-base+len(b)])
+                self.assertEqual(d,N._hash(source[at-base:at-base+n]));self.assertEqual(d,N._hash(issued[at-base:at-base+n]))
             def word(data,base,at):return struct.unpack_from('<I',data,at-base)[0]
             literal={0x80083178:0x3C058008,0x8008317C:0x24A58BBC,0x80083180:0x8CA20000,
                 0x80083184:0,0x80083188:0x1C40000E,0x8008318C:0,0x800831B4:0x3C018007,

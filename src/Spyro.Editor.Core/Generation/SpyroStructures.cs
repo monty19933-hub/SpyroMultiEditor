@@ -64,9 +64,32 @@ internal static partial class SpyroStructures
         foreach (var door in L.Doors)
             for (double t = -door.Behind; t <= door.Front; t += 130)
                 placed.Add((door.X - door.Dx * t, door.Y - door.Dy * t, Math.Abs(t) < 200 ? 200 : 130));
+        // The games' own buildings are named as they stand ("house 2", "tower 3": a group the editor selects whole).
+        var named = new Dictionary<string, int>(StringComparer.Ordinal);
+        string Name(string what) => $"{what} {(named[what] = named.GetValueOrDefault(what) + 1)}";
         // Roofs, doors and windows on the houses, battlements and towers on the castle walls; nothing else stands there.
-        pieces.AddRange(Buildings(L, style, rnd, features, placed, ref towers));
+        // (Where the games' own buildings were stood on the houses' blocks, those.)
+        pieces.AddRange(Buildings(L, style, rnd, features, placed, ref towers, real, Name));
         bool Room(double x, double y, double r) => placed.All(p => (p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y) >= (p.R + r + 60) * (p.R + r + 60));
+        // One of the games' own buildings at (x, y) on a layer's ground, turned to face (fx, fy) (null: any way), when its
+        // faces fit the budget, it has room and the ground under it is not too steep: stood there, sunk a little.
+        // A random of its own, so a level made without the games' buildings is the one it always was.
+        var turns = new LevelRandom((long)Math.Round(L.Start.X) * 7919 + (long)Math.Round(L.Start.Y) * 104729 + L.Areas.Count);
+        string? Real(SceneryPiece? piece, double x, double y, int layer, double sink, (double X, double Y)? face, string what, double clear = 0)
+        {
+            if (real == null || piece == null) return "no building of the look";
+            if (real.BuildingFacesUsed + piece.Faces.Count > real.BuildingFaceBudget) return "no faces left";
+            if (!Room(x, y, Math.Max(clear, piece.Radius * 0.9))) return "no room";
+            // Never on a trodden path (as laid, or as first planned).
+            if (layer >= 0 && plan.Decals.Concat(plan.KeepClear).Any(dl => dl.Sdf(x, y, plan.Noise) < piece.Trunk + 40)) return "no room";
+            double angle = face is { } f ? Math.Atan2(f.Y - y, f.X - x) - (piece.Front ?? 0) : turns.NextDouble() * 6.2832;
+            if (Under(plan, layer, piece, x, y, angle) is not { } ground) return "too steep";
+            pieces.AddRange(PlaceReal(piece, x, y, ground, angle, sink, Name(what)));
+            real.Used[piece.Id] = real.Used.GetValueOrDefault(piece.Id) + 1;
+            real.BuildingFacesUsed += piece.Faces.Count;
+            placed.Add((x, y, piece.Radius));
+            return null;
+        }
         // A prop is used only while the level has room for its faces and its textures.
         LevelProp? Pick(List<LevelProp> from)
         {
@@ -78,12 +101,31 @@ internal static partial class SpyroStructures
             pieces.AddRange(LevelProps.Place(prop, x, y, ground, Range(rnd, 0, 6.2832), sink));
             faces += prop.Faces.Count; textures.UnionWith(prop.Textures); placed.Add((x, y, prop.Radius)); things++;
         }
-        void Stand(double x, double y, double height)
+        void Stand(double x, double y, double height, (double X, double Y) mouth)
         {
             if (plan.Land(x, y) < 70) return;
             double ground = plan.Height(TerrainPlan.Enclosure, x, y), floor = plan.Base(x, y);
+            // One of the games' towers (its front to the path), else the look's own, else a round tower. Where the bank
+            // is too steep for it there, a little further up it, where it levels out.
+            string? why = real == null ? null : "no building of the look";
+            if (real?.Towers.Count > 0)
+            {
+                // The level's own tower mostly (a game repeats its towers), now and then another of its set; the one with
+                // fewest faces when the level's buildings are near their budget.
+                var tower = turns.Chance(0.7) ? real.Towers[0] : real.Towers[turns.Next(real.Towers.Count)];
+                if (real.BuildingFacesUsed + tower.Faces.Count > real.BuildingFaceBudget) tower = real.Towers.MinBy(t => t.Faces.Count)!;
+                double ox = x - mouth.X, oy = y - mouth.Y, ol = Math.Max(1, Math.Sqrt(ox * ox + oy * oy));
+                for (int k = 0; k < 3; k++)
+                {
+                    double tx = x + ox / ol * 90 * k, ty = y + oy / ol * 90 * k;
+                    if (k > 0 && plan.Land(tx, ty) < 70) break;
+                    if ((why = Real(tower, tx, ty, TerrainPlan.Enclosure, 40, mouth, "tower")) == null) { towers++; return; }
+                    if (why is not ("too steep" or "no room")) break;
+                }
+            }
             if (Pick(tall) is { } prop && Room(x, y, prop.Radius)) { Use(prop, x, y, ground, 50); return; }
             if (!Room(x, y, 110) || tall.Count > 0 && rnd.Chance(0.5)) return;
+            if (why != null) real!.MadeOne("tower", why);
             placed.Add((x, y, 110)); towers++;
             pieces.AddRange(Tower(x, y, ground - 60, Math.Max(ground + 150, floor + height), castle ? 112 : 100, castle ? 150 : 200));
         }
@@ -92,9 +134,14 @@ internal static partial class SpyroStructures
         foreach (var mark in L.Landmarks)
         {
             double ground = plan.Height(mark.Zone, mark.X, mark.Y);
+            // One of the games' landmarks (a tower, a temple, a keep, a great statue) that fits the high place.
+            string? why = real == null ? null : real.Landmarks.Count + real.Towers.Count == 0 ? "no building of the look" : "too big for the place";
+            if (real?.Landmarks.Concat(real.Towers).FirstOrDefault(p => p.Radius <= mark.Room - 60) is { } landmark)
+                if ((why = Real(landmark, mark.X, mark.Y, mark.Zone, 20, null, "landmark")) == null) { L.Count("landmark"); continue; }
             var fitting = tall.Where(p => p.Radius <= mark.Room - 95).ToList();
             if (Pick(fitting) is { } prop && Room(mark.X, mark.Y, prop.Radius)) { Use(prop, mark.X, mark.Y, ground, 20); continue; }
             if (mark.Room < 190 || style == LevelStyle.Caverns || !Room(mark.X, mark.Y, 100)) continue;
+            if (why != null) real!.MadeOne("landmark", why);
             placed.Add((mark.X, mark.Y, 100)); towers++;
             pieces.AddRange(Tower(mark.X, mark.Y, ground - 20, ground + Range(rnd, 300, 430), Math.Min(104, mark.Room - 96), castle ? 150 : 200));
         }
@@ -102,29 +149,54 @@ internal static partial class SpyroStructures
         // Hollow's castle, Artisans' keep). Where the plan asked for none, the deepest big room gets one at its back,
         // against its edge and away from its ways in: the look's own tallest thing that fits, else a keep of towers.
         if (L.Landmarks.Count == 0 && L.Cuts.Count == 0 && style != LevelStyle.Caverns) Centrepiece();
+        // Spyro starts looking at the centrepiece when it stands near the way he faces (within 65 degrees) and in view.
+        void Face(double x, double y)
+        {
+            if (!TrueSpyro.On || !InView(L, x, y, plan.Height(plan.ZoneAt(x, y) is int z and >= 0 ? z : L.StartZone, x, y) + 320)) return;
+            double fx = L.Facing.X - L.Start.X, fy = L.Facing.Y - L.Start.Y, tx = x - L.Start.X, ty = y - L.Start.Y;
+            double fl = Math.Sqrt(fx * fx + fy * fy), tl = Math.Sqrt(tx * tx + ty * ty);
+            if (fl > 1 && tl > 1 && (fx * tx + fy * ty) / (fl * tl) >= 0.42) L.Facing = (x, y);
+        }
         void Centrepiece()
         {
             var rooms = L.Areas.Where(a => a.Kind is "clearing" or "start" && a.Zone.Kind == "room" && a.Zone.Roof <= 0 && a.R >= 440)
                 .OrderByDescending(a => a.Depth).ThenByDescending(a => a.R).Take(3).ToList();
+            // (Since 2026-11-28 one Spyro sees from where he starts, if any is: the games put the thing the level is
+            // known by in view at its start. Of the rooms in view, the deepest.)
+            bool view = TrueSpyro.On;
+            if (view)
+                rooms = [.. L.Areas.Where(a => a.Kind is "clearing" or "start" && a.Zone.Kind == "room" && a.Zone.Roof <= 0 && a.R >= 440)
+                    .OrderByDescending(a => InView(L, a.X, a.Y, plan.Height(a.Zone.Id, a.X, a.Y) + 320) ? 1 : 0).ThenByDescending(a => a.Depth).ThenByDescending(a => a.R).Take(3)];
             foreach (var a in rooms)
-                for (int k = 0; k < 16; k++)
+                for (int k = 0; k < (view ? 32 : 16); k++)
                 {
-                    var (dx, dy) = (SpyroPlanner.Cos(6.2832 * k / 16), SpyroPlanner.Sin(6.2832 * k / 16));
+                    // (In view: the first time round only spots Spyro sees from the start, then any.)
+                    bool seen = view && k < 16;
+                    var (dx, dy) = (SpyroPlanner.Cos(6.2832 * (k % 16) / 16), SpyroPlanner.Sin(6.2832 * (k % 16) / 16));
                     // Away from every way in and out of the room.
                     if (a.Taken.Any(t => t.X * dx + t.Y * dy > 0.35)) continue;
                     double at = a.R * 0.72, x = a.X + dx * at, y = a.Y + dy * at;
                     int zone = plan.ZoneAt(x, y);
                     if (zone != a.Zone.Id) continue;
                     double floor = plan.Height(zone, x, y);
+                    if (seen && !InView(L, x, y, floor + 320)) continue;
+                    // One of the games' landmarks, its front to the room's middle.
+                    if (real?.Landmarks.Concat(real.Towers).FirstOrDefault(p => p.Radius <= a.R * 0.38) is { } landmark
+                        && !plan.Zones.Any(z => z.Kind != "room" && z.Sdf(x, y, plan.Noise) < landmark.Radius + 80) && !SpyroPlanner.OnWay(L, a, x, y, landmark.Radius + 140)
+                        && Real(landmark, x, y, zone, 20, (a.X, a.Y), "centrepiece") == null)
+                    {
+                        L.Count("centrepiece"); L.Spots.Add(("landmark", x, y, zone, x, y, a.Id)); Face(x, y); return;
+                    }
                     var fitting = tall.Where(p => p.Radius <= a.R * 0.3 && p.Radius >= 90 && p.Height >= 380).OrderByDescending(p => p.Height).ToList();
                     if (fitting.Count > 0 && Pick(fitting.Take(2).ToList()) is { } prop && Room(x, y, prop.Radius))
                     {
                         if (plan.Zones.Any(z => z.Kind != "room" && z.Sdf(x, y, plan.Noise) < prop.Radius + 80) || SpyroPlanner.OnWay(L, a, x, y, prop.Radius + 140)) continue;
-                        Use(prop, x, y, floor, 20); L.Count("centrepiece"); L.Spots.Add(("landmark", x, y, zone, x, y, a.Id)); return;
+                        Use(prop, x, y, floor, 20); L.Count("centrepiece"); L.Spots.Add(("landmark", x, y, zone, x, y, a.Id)); Face(x, y); return;
                     }
                     // A keep: a tall tower with three lower ones round it.
                     double keep = 210;
                     if (!Room(x, y, keep) || plan.Zones.Any(z => z.Kind != "room" && z.Sdf(x, y, plan.Noise) < keep + 80) || SpyroPlanner.OnWay(L, a, x, y, keep + 140)) continue;
+                    real?.MadeOne("landmark", real.Landmarks.Count == 0 ? "no building of the look" : "too big for the place");
                     pieces.AddRange(Tower(x, y, floor - 30, floor + Range(rnd, 420, 520), 112, castle ? 160 : 210));
                     double turn = Range(rnd, 0, 6.2832);
                     for (int n = 0; n < 3; n++)
@@ -132,7 +204,7 @@ internal static partial class SpyroStructures
                         double ang = turn + 6.2832 * n / 3;
                         pieces.AddRange(Tower(x + SpyroPlanner.Cos(ang) * 150, y + SpyroPlanner.Sin(ang) * 150, floor - 30, floor + Range(rnd, 250, 320), 64, castle ? 110 : 150, 6));
                     }
-                    placed.Add((x, y, keep)); towers += 4; L.Count("centrepiece"); L.Spots.Add(("landmark", x, y, zone, x, y, a.Id)); return;
+                    placed.Add((x, y, keep)); towers += 4; L.Count("centrepiece"); L.Spots.Add(("landmark", x, y, zone, x, y, a.Id)); Face(x, y); return;
                 }
         }
         if (!free && style is not (LevelStyle.Canyon or LevelStyle.Caverns))
@@ -152,8 +224,8 @@ internal static partial class SpyroStructures
                         double tx = s[i].X - s[before].X, ty = s[i].Y - s[before].Y, tl = Math.Sqrt(tx * tx + ty * ty);
                         if (tl <= 0) break;
                         double off = zone.HalfWidth + (castle ? 150 : 170), height = plan.Rise + Range(rnd, 110, 200);
-                        Stand(s[i].X - ty / tl * off, s[i].Y + tx / tl * off, height);
-                        Stand(s[i].X + ty / tl * off, s[i].Y - tx / tl * off, height);
+                        Stand(s[i].X - ty / tl * off, s[i].Y + tx / tl * off, height, (s[i].X, s[i].Y));
+                        Stand(s[i].X + ty / tl * off, s[i].Y - tx / tl * off, height, (s[i].X, s[i].Y));
                         count++;
                         break;
                     }
@@ -199,6 +271,27 @@ internal static partial class SpyroStructures
                     }
                 }
             }
+        // The games' arches, pillars and statues: a few just inside the rooms' edges, off the ways through them.
+        if (real?.Small.Count > 0)
+            foreach (var a in L.Areas.Where(a => a.Kind is "clearing" or "start" && a.Zone.Kind == "room" && a.Zone.Roof <= 0 && a.R >= 420 && a.Want != "cut"))
+            {
+                if (!turns.Chance(0.45)) continue;
+                var thing = real.Small[turns.Next(real.Small.Count)];
+                for (int k = 0; k < 6; k++)
+                {
+                    double angle = turns.NextDouble() * 6.2832, dx = SpyroPlanner.Cos(angle), dy = SpyroPlanner.Sin(angle);
+                    double at = -1;
+                    for (double t = a.R * 0.3; t < a.R * 1.6; t += 16)
+                        if (plan.Land(a.X + dx * t, a.Y + dy * t) > -(thing.Radius + 90)) { at = t - 16; break; }
+                    if (at < 0) continue;
+                    double x = a.X + dx * at, y = a.Y + dy * at;
+                    int zone = plan.ZoneAt(x, y);
+                    if (zone != a.Zone.Id || plan.Zones.Any(z => z.Kind != "room" && z.Sdf(x, y, plan.Noise) < thing.Radius + 150)) continue;
+                    if (plan.KeepClear.Any(d => d.Sdf(x, y, plan.Noise) < thing.Radius + 60)) continue;
+                    if ((x - L.Start.X) * (x - L.Start.X) + (y - L.Start.Y) * (y - L.Start.Y) < 480 * 480 || SpyroPlanner.OnWay(L, a, x, y, thing.Radius + 130)) continue;
+                    if (Real(thing, x, y, zone, 10, (a.X, a.Y), thing.Name, thing.Radius + 40) == null) { L.Count(thing.Name); break; }
+                }
+            }
         // Trees and rocks, made here: every look has them, whatever its own level has standing free.
         Scenery(L, style, look, rnd.Fork("scenery"), pieces, placed, real);
         if (towers > 0) L.Count("tower", towers);
@@ -207,4 +300,42 @@ internal static partial class SpyroStructures
     }
 
     private static double Range(LevelRandom rnd, double a, double b) => a + (b - a) * rnd.NextDouble();
+
+    /// <summary>Whether Spyro, where he starts (his camera's eye, 190 over his floor), sees the point (x, y, z): no land of
+    /// the plan rises over the line between them.</summary>
+    internal static bool InView(PlannedLevel L, double x, double y, double z)
+    {
+        var plan = L.Plan;
+        double sx = L.Start.X, sy = L.Start.Y, sz = plan.Height(L.StartZone, sx, sy) + 190;
+        double dist = Math.Sqrt((x - sx) * (x - sx) + (y - sy) * (y - sy));
+        int steps = Math.Max(2, (int)(dist / 48));
+        for (int k = 2; k < steps - 1; k++)
+        {
+            double t = k / (double)steps, px = sx + (x - sx) * t, py = sy + (y - sy) * t;
+            int layer = plan.Classify(px, py);
+            if (layer == TerrainPlan.None) continue;
+            if (plan.Height(layer, px, py) > sz + (z - sz) * t) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Where a piece's foot goes on a layer's ground at (x, y), turned by <paramref name="angle"/>: the lowest ground
+    /// under its footprint (the rest of it sinks into the higher ground, as the games' own buildings sit into their
+    /// slopes), or null where the ground under it rises too much for that (more than a fifth of its height, or 90).</summary>
+    private static double? Under(TerrainPlan plan, int layer, SceneryPiece piece, double x, double y, double angle)
+    {
+        double c = SpyroPlanner.Cos(angle), s = SpyroPlanner.Sin(angle), lo = double.MaxValue, hi = double.MinValue;
+        // Under its foot (what stands on the ground), not under what overhangs.
+        double depth = Math.Max(24, Math.Min(piece.HalfDepth > 0 ? piece.HalfDepth : piece.Trunk, piece.Trunk) * 0.9), width = Math.Max(24, Math.Min(piece.HalfWidth > 0 ? piece.HalfWidth : piece.Trunk, piece.Trunk) * 0.9);
+        for (int k = -1; k < 8; k++)
+        {
+            double u = k < 0 ? 0 : SpyroPlanner.Cos(k * 0.7854) * depth, v = k < 0 ? 0 : SpyroPlanner.Sin(k * 0.7854) * width;
+            double z = plan.Height(layer, x + u * c - v * s, y + u * s + v * c);
+            lo = Math.Min(lo, z); hi = Math.Max(hi, z);
+        }
+        // A tower or a keep on a bank's slope sinks into it on its uphill side (a third of it at most); anything else
+        // stands on fairly level ground.
+        double most = piece.Kind is SceneryKind.Tower or SceneryKind.Castle ? Math.Clamp(0.5 * piece.Height, 80, 260) : Math.Min(90, Math.Max(30, 0.2 * piece.Height));
+        return hi - lo > most ? null : lo;
+    }
 }

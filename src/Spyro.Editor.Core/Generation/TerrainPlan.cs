@@ -120,17 +120,33 @@ internal sealed class TerrainZone
     public double NoiseX, NoiseY;
     public SurfaceRole Floor = SurfaceRole.Ground;
     public AuthoredSurfaceKind? Liquid;
+    /// <summary>A liquid's floor (water, lava, ooze: level, lit as liquid); not a supercharge track's, which is ground
+    /// with a kind of its own and lies on the land like a path.</summary>
+    public bool IsLiquid => Liquid != null && Liquid != AuthoredSurfaceKind.Supercharge;
     /// <summary>The outline is a line of the mesh (a wall foot, a shore, a path's edge).</summary>
     public bool Crisp;
     /// <summary>The area this zone belongs to (rooms count as areas; paths and parts belong to one).</summary>
     public int Area = -1;
     /// <summary>The floor's own ripple is switched off (liquids, bridges).</summary>
     public bool Flat;
+    /// <summary>A natural landform: a hill of terraces and the ramp up it, a stepped mound, a hollow, an islet, a stepping
+    /// stone. Its sides and slopes take the look's natural textures (rock, earth, grass) even in a castle, where built walls
+    /// take its stonework (<see cref="TerrainPlan.NaturalWall"/>).</summary>
+    public bool Natural;
     /// <summary>Under a rock roof this far above the floor (0: open sky).</summary>
     public double Roof;
     /// <summary>A part of one of the game's levels stands here (<see cref="LevelCuts"/>): the zone is its floor and the
     /// seam round it, out to <see cref="LevelCuts.Margin"/> past its floor's edge; its height is the edge's.</summary>
     public PlacedCut? Cut;
+    /// <summary>A lake to swim in (<see cref="AuthoredSurfaceKind.SwimWater"/>): how deep its water is at most, over the
+    /// ground of its bed (<see cref="TerrainPlan.BedAt"/>); 0: no bed (a pool, a marsh, a river or a moat).</summary>
+    public double Depth;
+    /// <summary>A lake: how far out round it the floor slopes down to its water. An islet in a lake: how far in from its
+    /// edge its floor rises out of the water (0: the shores of a pool, 90 units, and an islet's upright edge).</summary>
+    public double Beach;
+    public bool IsLake => Depth > 0;
+    /// <summary>A lake: how far in from its shore its middle lies (its bed's shelf and slope fit inside that).</summary>
+    public double Inner;
     public bool IsPath => Spine.Count > 0;
 
     public (double X, double Y) Centre => Cut != null ? (Cut.X, Cut.Y) : IsPath
@@ -141,7 +157,11 @@ internal sealed class TerrainZone
     {
         if (Cut != null) return Cut.Sdf(x, y) - LevelCuts.Margin;
         double d;
-        if (IsPath) d = SpineDistance(x, y, out _) - HalfWidth;
+        if (IsPath)
+        {
+            d = SpineDistance(x, y, out double along);
+            d -= StartHalfWidth > HalfWidth && TaperLength > 0 ? HalfWidthAt(along * Length) : HalfWidth;
+        }
         else
         {
             d = double.MaxValue;
@@ -161,6 +181,15 @@ internal sealed class TerrainZone
         if (Wobble > 0) d += Wobble * noise.At(x / WobbleScale + NoiseX, y / WobbleScale + NoiseY);
         return d;
     }
+
+    /// <summary>A trodden path that carries on a wider way into a room: its half width where it starts (at the room's
+    /// edge, as wide as the way coming in), narrowing to <see cref="HalfWidth"/> over <see cref="TaperLength"/> units, so
+    /// the way does not end at the room's edge in a step of width. 0: as wide all along.</summary>
+    public double StartHalfWidth, TaperLength;
+
+    /// <summary>The half width <paramref name="run"/> units along the line.</summary>
+    public double HalfWidthAt(double run) => StartHalfWidth <= HalfWidth || TaperLength <= 0 ? HalfWidth
+        : HalfWidth + (StartHalfWidth - HalfWidth) * TerrainPlan.Smooth(1 - run / TaperLength);
 
     /// <summary>Distance to the path's line, and how far along it the nearest point is (0-1).</summary>
     public double SpineDistance(double x, double y, out double along)
@@ -227,10 +256,19 @@ internal sealed class TerrainPlan
     /// <summary>Layers that are not zones: the enclosure outside the floors, open water, nothing, and floor that fills
     /// the rounded corners where zones meet.</summary>
     public const int Enclosure = -1, Sea = -2, None = -3, Fill = -4;
+    /// <summary>Not a layer of the sheet: the faces of a lake's bed (<see cref="BedAt"/>), under its water.</summary>
+    public const int Bed = -5;
 
     public readonly List<TerrainZone> Zones = [];
     /// <summary>Strips painted over the floors they cross (trodden paths): a surface, not a floor of their own.</summary>
     public readonly List<TerrainZone> Decals = [];
+    /// <summary>The surface the level's paths are laid in (the look's path as a rule; paving for paved roads): its lone
+    /// scraps are mended into the ground round them (<see cref="TerrainMesher"/>).</summary>
+    public SurfaceRole RouteFloor = SurfaceRole.Path;
+    /// <summary>The trodden paths as earlier versions of the generator laid them (narrower, the whole way along their
+    /// bends): the trees and rocks the generator stands keep clear of these, so a seed's scenery stands where it always
+    /// did; any that the paths as now laid (<see cref="Decals"/>) would reach are then taken out.</summary>
+    public readonly List<TerrainZone> KeepClear = [];
     public required TerrainNoise Noise;
     public EnclosureKind Kind = EnclosureKind.Bank;
     /// <summary>How high the enclosure stands over the floor, how far out it reaches that height (banks), how far the top
@@ -246,6 +284,113 @@ internal sealed class TerrainPlan
     public double Fillet = 60;
     public SurfaceRole LiquidRole = SurfaceRole.Water;
     public AuthoredSurfaceKind LiquidKind = AuthoredSurfaceKind.Water;
+
+    /// <summary>Whether the land between the level's parts is low enough to see over (<see cref="SeeOverAt"/>): the
+    /// games' levels open on to their other parts (a low wall, a hedge, a bank a little over Spyro's head, with the next
+    /// part of the level beyond it), where the generator's rooms stood in bowls of banks and cliffs as high as the
+    /// level's edge (measured, 2026-11-28: from inside the games' levels Spyro sees 2,160 units on the middle, from
+    /// inside ours 860). Off for caves (under rock) and floating or sea-girt land (nothing between).</summary>
+    public bool Overlooks = true;
+    /// <summary>How far over the higher of two parts' floors the land between them stands: over a held jump's reach
+    /// (64 at a wall, 81 at the top of a jump) by a margin, under the camera's eye (about 150 over the floor).</summary>
+    public const double SeeOver = 112;
+    /// <summary>The level's own: <see cref="SeeOver"/> in Spyro the Dragon; higher for Spyro 2's and Year of the Dragon's
+    /// new grounds, whose Spyro pulls himself up onto ledges.</summary>
+    public double SeeOverHeight = SeeOver;
+    /// <summary>Whether stretches of the level's edge are low too, to look out over (<see cref="SeeOverAt"/>): in Spyro
+    /// the Dragon only (there no jump or glide from any floor carries Spyro over them; Spyro 2's and Year of the Dragon's
+    /// Spyro climbs ledges, and beyond the edge there is nothing).</summary>
+    public bool Vistas = true;
+    /// <summary>Land between parts this far apart (or nearer) is low all the way; between parts farther apart it rises
+    /// back to the enclosure's height (a hill's worth of land between them stands as it was).</summary>
+    public const double OverlookGap = 900, OverlookGapMost = 1400;
+    /// <summary>The same since 2026-11-30 (<see cref="LevelFeel"/>): measured, from inside the levels Spyro still saw 820
+    /// units against the games' 2,160, so land between parts farther apart is low too.</summary>
+    public const double OverlookGapFeel = 1250, OverlookGapMostFeel = 1850;
+    /// <summary>Places the enclosure keeps its whole height round (doorways' backs).</summary>
+    public readonly List<(double X, double Y, double R)> Walled = [];
+
+    /// <summary>The enclosure's height at a point that lies between two of the level's parts (land each way, across a gap
+    /// of up to <see cref="OverlookGapMost"/>): no more than <see cref="SeeOver"/> over the higher of their floors, its
+    /// steep lower band kept (still too steep to climb, too high to jump on). <paramref name="full"/>: the height it
+    /// would have. Not round a cave's or tunnel's roof, nor at a doorway's back.</summary>
+    internal double SeeOverAt(double x, double y, double full)
+    {
+        // (Cliffs keep their walls: their tops cut down between parts left notches in them that looked wrong, tried
+        // 2026-11-30, and the games' canyons are walled as ours are: Dry Canyon's sight 658, ours 625.)
+        if (Kind is not (EnclosureKind.Bank or EnclosureKind.Peaks)) return full;
+        bool feel = LevelFeel.On;
+        double gapFrom = feel ? OverlookGapFeel : OverlookGap, gapTo = feel ? OverlookGapMostFeel : OverlookGapMost;
+        double d = Land(x, y);
+        if (d <= 0) return full;
+        double share = 1;
+        foreach (var w in Walled)
+        {
+            double r = Math.Sqrt((x - w.X) * (x - w.X) + (y - w.Y) * (y - w.Y));
+            share = Math.Min(share, Smooth((r - w.R) / 220));
+        }
+        foreach (var z in Zones)
+            if (z.Roof > 0) share = Math.Min(share, Smooth((z.Sdf(x, y, Noise) - 140) / 260));
+        if (share <= 0) return full;
+        // Which way the nearest land lies, and land the other way across the gap (traced out: each step no longer than
+        // the way to the nearest land, so none is stepped over).
+        const double e = 24;
+        double gx = Land(x + e, y) - Land(x - e, y), gy = Land(x, y + e) - Land(x, y - e), gl = Math.Sqrt(gx * gx + gy * gy) / (2 * e);
+        double gap;
+        if (gl < 0.3) gap = 2 * d; // on the ridge between two lands
+        else
+        {
+            gx /= gl * 2 * e; gy /= gl * 2 * e;
+            gap = double.MaxValue;
+            for (double t = 0; t < gapTo; )
+            {
+                double step = Land(x + gx * t, y + gy * t);
+                if (step < 12) { gap = d + t; break; }
+                t += Math.Max(step, 24);
+            }
+        }
+        double between = 1 - Smooth((gap - gapFrom) / (gapTo - gapFrom));
+        if (between < 1 && !Vistas) share *= between;
+        else if (between < 1)
+        {
+            // The level's edge: in stretches (most of it), low enough to look out over to the sky and what lies far off
+            // in it, as from the games' levels' edges; high where the noise raises hills. Never low enough for a jump
+            // and glide from any floor near to carry Spyro over it.
+            // (Since 2026-11-30 most of it: the games' levels look out over much of their edge.)
+            double vista = Smooth((Noise.At(x / 1500 + 41, y / 1500 + 17) + (feel ? 0.42 : 0.15)) / 0.45);
+            double floor = Base(x, y), glide = SeeOverHeight;
+            foreach (var z in Zones)
+            {
+                if (z.Liquid != null || z.Kind is "stone" or "house" or "cut" or "bridge") continue;
+                glide = Math.Max(glide, Math.Max(z.Z, z.Z1) - floor + 81 + 40 - Math.Max(0, z.Sdf(x, y, Noise) - 100) / 3.3);
+            }
+            double rim = floor + glide + RippleAt(x, y);
+            double low = full - Math.Max(0, full - rim);
+            double betweenCap = full;
+            if (between > 0)
+            {
+                double hi = double.MinValue;
+                foreach (var z in Zones)
+                {
+                    if (z.Kind is "pond" or "stone" or "bridge" or "house" or "rampart") continue;
+                    if (z.Sdf(x, y, Noise) <= Math.Min(gap, gapTo) + 40) hi = Math.Max(hi, z.FloorAt(x, y));
+                }
+                if (hi != double.MinValue) betweenCap = full - Math.Max(0, full - (hi + SeeOverHeight + RippleAt(x, y)));
+            }
+            double mixed = between * betweenCap + (1 - between) * (full + vista * (low - full));
+            return full + share * (mixed - full);
+        }
+        // The higher of the floors either side (of the parts within reach of the gap).
+        double high = double.MinValue;
+        foreach (var z in Zones)
+        {
+            if (z.Kind is "pond" or "stone" or "bridge" or "house" or "rampart") continue;
+            if (z.Sdf(x, y, Noise) <= Math.Min(gap, gapTo) + 40) high = Math.Max(high, z.FloorAt(x, y));
+        }
+        if (high == double.MinValue) return full;
+        double cap = high + SeeOverHeight + RippleAt(x, y);
+        return full - share * Math.Max(0, full - cap);
+    }
 
     public static double SMin(double a, double b, double k)
     {
@@ -307,9 +452,18 @@ internal sealed class TerrainPlan
         {
             EnclosureKind.Sky => None,
             EnclosureKind.Sea => d < SeaWidth ? Sea : None,
+            // A coast: the sea on its sea side, banks behind.
+            _ when Coast && Seaward(x, y) > 0 => d < SeaWidth ? Sea : None,
             _ => d < TrimDistance ? Enclosure : None,
         };
     }
+
+    /// <summary>A coast (a bank- or cliff-enclosed level with the sea along one side, <see cref="LevelStyle.Coast"/>): the
+    /// sea's side (unit) and the line beyond which it lies.</summary>
+    public bool Coast;
+    public double CoastX, CoastY, CoastOffset;
+    /// <summary>How far a point lies on the sea's side of a coast's line (negative: inland).</summary>
+    public double Seaward(double x, double y) => x * CoastX + y * CoastY - CoastOffset + 240 * Noise.At(x / 1100 + 71, y / 1100 + 29);
 
     /// <summary>The floor height all round a point: the zones' floors weighted by nearness (a zone's own floor inside it).</summary>
     public double Base(double x, double y)
@@ -390,11 +544,15 @@ internal sealed class TerrainPlan
             case Enclosure:
             {
                 double floor = Base(x, y);
-                return floor + RippleAt(x, y) + Profile(Math.Max(Land(x, y), 0.01), x, y, Kind is EnclosureKind.Sea or EnclosureKind.Sky ? 0 : Lift(x, y, floor));
+                double bank = floor + RippleAt(x, y) + Profile(Math.Max(Land(x, y), 0.01), x, y, Kind is EnclosureKind.Sea or EnclosureKind.Sky ? 0 : Lift(x, y, floor));
+                // Between two of the level's parts the land stands only a little over the higher floor: Spyro sees over it.
+                if (Overlooks && TrueSpyro.On) bank = SeeOverAt(x, y, bank);
+                // A coast's banks come down to the sea at its line, as a hillside meets the shore.
+                return Coast ? SeaLevel + (bank - SeaLevel) * Smooth(-Seaward(x, y) / 350) : bank;
             }
         }
         var z = Zones[layer];
-        if (z.Liquid != null || z.Flat) return z.FloorAt(x, y);
+        if (z.IsLiquid || z.Flat) return z.FloorAt(x, y);
         double h = z.FloorAt(x, y) + RippleAt(x, y);
         // Round a part cut from one of the game's levels the floor comes to the height of the cut's own edge.
         foreach (var cut in Zones)
@@ -403,32 +561,115 @@ internal sealed class TerrainPlan
             double d = cut.Sdf(x, y, Noise);
             if (d < CutBlend) h += (cut.FloorAt(x, y) - h) * Smooth(1 - d / CutBlend);
         }
-        // A pond's shore: the floor round it dips to the water.
+        // A pond's shore: the floor round it dips to the water (a lake's in a wide, gentle beach Spyro walks out on).
         foreach (var pond in Zones)
         {
             if (pond.Kind != "pond" || pond.Area != z.Area || z.Kind == "islet") continue;
-            double d = pond.Sdf(x, y, Noise);
-            if (d < 90) h += (pond.Z - h) * Smooth(1 - d / 90);
+            double d = pond.Sdf(x, y, Noise), beach = pond.Beach > 0 ? pond.Beach : 90;
+            if (d < beach) h += (pond.Z - h) * Smooth(1 - d / beach);
         }
-        return z.Kind is "stone" or "bridge" ? h : Shore(h, x, y);
+        // An islet in a lake rises out of the water from its edge, so Spyro swims up to it and walks out.
+        if (z.Kind == "islet" && z.Beach > 0 && LakeOf(z) is { } water)
+        {
+            double inside = -z.Sdf(x, y, Noise);
+            if (inside < z.Beach) h += (water.Z - h) * Smooth(1 - Math.Max(0, inside) / z.Beach);
+        }
+        // (A coast's paths keep their height across the water, as causeways: a beach would sink them.)
+        return z.Kind is "stone" or "bridge" || Coast && z.IsPath ? h : Shore(h, x, y);
+    }
+
+    /// <summary>The lake an islet stands in (null: none).</summary>
+    public TerrainZone? LakeOf(TerrainZone islet)
+    {
+        var (cx, cy) = islet.Centre;
+        return Zones.FirstOrDefault(p => p.IsLake && p.Area == islet.Area && p.Sdf(cx, cy, Noise) < 0);
+    }
+
+    /// <summary>A lake's bed under its water: a shelf from the shore (as gentle as a ramp Spyro walks: he wades out on it
+    /// and walks back up it out of the water), then a slope down to the deep floor, which rolls a little. Shallow round an
+    /// islet in it too.</summary>
+    public const double ShelfWidth = 150, ShelfSlope = 0.24, DropWidth = 200;
+    public double BedAt(int layer, double x, double y)
+    {
+        var lake = Zones[layer];
+        double from = -lake.Sdf(x, y, Noise);
+        foreach (var islet in Zones)
+            if (islet.Kind == "islet" && islet.Area == lake.Area && islet.Beach > 0 && LakeOf(islet) == lake) from = Math.Min(from, islet.Sdf(x, y, Noise));
+        var (shelfWidth, dropWidth) = LakeProfile(lake);
+        return lake.Z - BedDepth(Math.Max(0, from), shelfWidth, dropWidth, lake.Depth, x, y);
+    }
+
+    /// <summary>A lake's shelf and slope widths: as wide as a big lake's, narrower in a small one so its middle still lies
+    /// deep enough to dive.</summary>
+    public static (double Shelf, double Drop) LakeProfile(TerrainZone lake)
+    {
+        if (lake.Inner <= 0) return (ShelfWidth, DropWidth);
+        double shelf = Math.Min(ShelfWidth, Math.Max(100, 0.42 * lake.Inner));
+        return (shelf, Math.Clamp(0.85 * lake.Inner - shelf, 70, DropWidth));
+    }
+
+    private double BedDepth(double from, double shelfWidth, double dropWidth, double deepest, double x, double y)
+    {
+        double shelf = shelfWidth * ShelfSlope, depth;
+        if (from < shelfWidth) depth = from * ShelfSlope;
+        else
+        {
+            double t = Smooth((from - shelfWidth) / dropWidth);
+            depth = shelf + (deepest - shelf) * t + 12 * t * Noise.Fbm(x / 300 + 17, y / 300 + 41);
+        }
+        return Math.Max(0, depth);
     }
 
     /// <summary>Beside open water the land runs down to it in a beach.</summary>
     private double Shore(double h, double x, double y)
     {
-        if (Kind != EnclosureKind.Sea || Beach <= 0) return h;
+        if (Kind != EnclosureKind.Sea && !Coast || Beach <= 0) return h;
         double d = -Land(x, y);
-        return d >= Beach ? h : SeaLevel + (h - SeaLevel) * Smooth(d / Beach);
+        if (d >= Beach) return h;
+        double shore = SeaLevel + (h - SeaLevel) * Smooth(d / Beach);
+        // A coast's beaches are on its sea side; inland the land keeps its height (its banks rise behind it).
+        if (Coast) shore += (h - shore) * (1 - Smooth((Seaward(x, y) + 300) / 300));
+        // A sea to swim in: its islands' beaches run down to the water, but not under a bridge's end (the bridge comes
+        // onto the island at the island's own height).
+        if (SeaDepth > 0 || Coast)
+            foreach (var bridge in Zones)
+            {
+                // (On a coast, its paths' ends too.)
+                if (!(bridge.Kind == "bridge" || Coast && bridge.IsPath) || bridge.Spine.Count < 2) continue;
+                foreach (var end in new[] { bridge.Spine[0], bridge.Spine[^1] })
+                {
+                    double near = Math.Sqrt((x - end.X) * (x - end.X) + (y - end.Y) * (y - end.Y));
+                    if (near < 260) shore += (h - shore) * Smooth(1 - (near - 120) / 140);
+                }
+            }
+        return shore;
     }
 
-    public AuthoredSurfaceKind? KindOf(int layer) => layer == Sea ? LiquidKind : layer >= 0 ? Zones[layer].Liquid : null;
+    /// <summary>A sea to swim in round the islands (0: the sea costs a life, as in Spyro the Dragon's own island levels):
+    /// how deep it is at most over its bed (<see cref="SeaBedAt"/>).</summary>
+    public double SeaDepth;
+
+    /// <summary>The sea's bed: a shelf out from the coast, a slope down, then the deep floor (as a lake's, <see cref="BedAt"/>).</summary>
+    public double SeaBedAt(double x, double y)
+    {
+        // (A coast's sea is shallow too where its banks come down to its line.)
+        double from = Math.Max(0, Land(x, y));
+        if (Coast) from = Math.Min(from, Math.Max(0, Seaward(x, y)));
+        return SeaLevel - BedDepth(from, ShelfWidth, DropWidth, SeaDepth, x, y);
+    }
+
+    /// <summary>How far out from the coast a sea's bed is drawn (beyond it lies its deep floor, undrawn: nothing is seen
+    /// there from above the water, and the level draws fewer faces).</summary>
+    public double SeaBedDrawn => ShelfWidth + DropWidth + 60;
+
+    public AuthoredSurfaceKind? KindOf(int layer) => layer == Sea ? (SeaDepth > 0 ? AuthoredSurfaceKind.SwimWater : LiquidKind) : layer >= 0 ? Zones[layer].Liquid : null;
 
     /// <summary>The surface of a face: <paramref name="nz"/> is how far it faces up (1 flat, 0 upright).</summary>
     public SurfaceRole Role(int layer, double x, double y, double nz)
     {
         switch (layer)
         {
-            case Sea: return LiquidRole;
+            case Sea: return SeaDepth > 0 ? SurfaceRole.Water : LiquidRole;
             case Enclosure:
                 if (Kind == EnclosureKind.Cliff) return CapRole;
                 // One rock from a bank's foot to over its top, and mountains to their peaks: patches of grass or of a
@@ -439,10 +680,42 @@ internal sealed class TerrainPlan
         var z = Zones[layer];
         if (z.Liquid != null) return z.Floor;
         if (Kind == EnclosureKind.Sea && Beach > 0 && z.Kind is "room" or "path" && -Land(x, y) < Beach * 0.45) return SurfaceRole.Sand;
-        if (z.Kind is "room" or "path")
-            foreach (var decal in Decals)
-                if (decal.Sdf(x, y, Noise) < 0) return decal.Floor;
-        return z.Floor;
+        // (A face of the floor that dips steeply at a corner, down to a shore, is left the floor's own.)
+        return (nz >= TrailUp ? Worn(layer, x, y) : null) ?? z.Floor;
+    }
+
+    /// <summary>How far a face must face up to be worn by a trodden path (about 25 degrees of slope at most).</summary>
+    public const double TrailUp = 0.9;
+
+    /// <summary>The surface of the trodden path a point of a room's or a path's floor lies on (<see cref="Decals"/>), when
+    /// it is not the floor's own; null otherwise. The mesh follows these lines as it follows the floors' edges.</summary>
+    /// <summary>A trodden path wears only the floor at its own room's height (2026-11-22; false: also a lower room's floor
+    /// beyond a step it runs up to, as before, for the tests that compare with levels made before).</summary>
+    [ThreadStatic] internal static bool TrailsOnOtherFloors;
+    private static bool TrailsOwnHeight => !TrailsOnOtherFloors;
+    public SurfaceRole? Worn(int layer, double x, double y)
+    {
+        if (layer < 0 || Decals.Count == 0) return null;
+        var z = Zones[layer];
+        if (z.Liquid != null || z.Kind is not ("room" or "path")) return null;
+        if (Kind == EnclosureKind.Sea && Beach > 0 && -Land(x, y) < Beach * 0.45) return null;
+        foreach (var decal in Decals)
+        {
+            if (decal.Sdf(x, y, Noise) >= 0) continue;
+            // (Only on its own room's floor's height: where it runs up to a step, the lower floor beyond keeps its own.)
+            if (TrailsOwnHeight && Zones.FirstOrDefault(r => r.Kind == "room" && r.Area == decal.Area) is { } room && z.Kind == "room" && Math.Abs(z.Z - room.Z) > 1) continue;
+            return decal.Floor == z.Floor || Steep(layer, x, y) ? null : decal.Floor;
+        }
+        return null;
+    }
+
+    /// <summary>Whether a floor slopes more steeply at a point than a trodden path is laid on (a pool's or the sea's
+    /// shore, the foot of a bank): about 22 degrees.</summary>
+    public bool Steep(int layer, double x, double y)
+    {
+        const double d = 16;
+        double gx = (Height(layer, x + d, y) - Height(layer, x - d, y)) / (2 * d), gy = (Height(layer, x, y + d) - Height(layer, x, y - d)) / (2 * d);
+        return gx * gx + gy * gy > 0.4 * 0.4;
     }
 
     /// <summary>The surface of a wall between a lower and a higher layer; its top band has the fringe of the floor above.</summary>
@@ -451,11 +724,39 @@ internal sealed class TerrainPlan
         if (high >= 0 && Zones[high].Kind == "bridge") return SurfaceRole.Wood;
         // A house's walls and a castle wall are built of the look's stone or brick, top to foot.
         if (high >= 0 && Zones[high].Kind is "house" or "rampart") return SurfaceRole.Brick;
+        // A natural landform's side (a hill's, a mound's, a hollow's, an islet's) is rock even in a castle, whose own walls
+        // and steps are its stonework.
+        if (Built && !TextureNature.RuleOff && (high >= 0 && Zones[high].Natural || low >= 0 && Zones[low].Natural)) return top ? SurfaceRole.CliffTop : SurfaceRole.Cliff;
+        // So is a pond's, a river's, a marsh's or the sea's bank, down to the liquid: a castle's water lies in rock, not in
+        // its yards' stonework (a house or a rampart standing in it keeps its own walls).
+        if (Built && LiquidBank(low)) return top ? SurfaceRole.CliffTop : SurfaceRole.Cliff;
         return top ? WallTop : WallFace;
     }
 
+    /// <summary>Whether a wall down to <paramref name="low"/> is a liquid's bank (TextureNature's liquid rule on).</summary>
+    private bool LiquidBank(int low) => !TextureNature.LiquidOff && (low == Sea || low >= 0 && Zones[low].IsLiquid);
+
     /// <summary>The surfaces of walls (their top band and the rest), of the enclosure's top, and of rock ceilings.</summary>
     public SurfaceRole WallTop = SurfaceRole.CliffTop, WallFace = SurfaceRole.Cliff, CapRole = SurfaceRole.Rock;
+
+    /// <summary>A castle's (and a temple town's) walls are built: its yards are walled in stone and stepped up in stone.</summary>
+    public bool Built => WallFace == SurfaceRole.Brick;
+
+    /// <summary>Whether a wall between a lower and a higher floor is a natural landform's side (a bank, a cliff, a hill's or
+    /// a mound's side, a hollow's rim) rather than a built wall (a castle's yard walls and steps, a rampart, a house, a
+    /// bridge): in the open every step between floors is rock; in a castle only a natural landform's is.</summary>
+    public bool NaturalWall(int low, int high)
+    {
+        if (high >= 0 && Zones[high].Kind is "bridge" or "house" or "rampart") return false;
+        if (high >= 0 && Zones[high].Natural || low >= 0 && Zones[low].Natural) return true;
+        // (A liquid's banks too.)
+        if (LiquidBank(low)) return true;
+        return !Built;
+    }
+
+    /// <summary>Whether a floor is a natural landform's (a hill's terraces, a mound's steps, a hollow, an islet, a stepping
+    /// stone; the level's banks and peaks round it, and a canyon's rim, but not a castle's walls).</summary>
+    public bool NaturalFloor(int layer) => layer == Enclosure ? !Built : layer >= 0 && Zones[layer].Natural && !Zones[layer].IsLiquid;
 
     /// <summary>How high the rock roof is over a layer's floor at a point (0: open sky): a roof's height over the floor
     /// grows from its edge inwards, so caves are domes and tunnels low.</summary>
@@ -497,7 +798,7 @@ internal sealed class TerrainPlan
                 return Math.Clamp(0.22 + 0.5 * h + 0.14 * drift, 0, 1);
             }
         }
-        if (layer >= 0 && Zones[layer].Liquid != null)
+        if (layer >= 0 && Zones[layer].IsLiquid)
         {
             double d = -Zones[layer].Sdf(x, y, Noise);
             return Math.Clamp(0.8 - 0.45 * Smooth(d / 260) + 0.1 * drift, 0, 1);
@@ -508,27 +809,40 @@ internal sealed class TerrainPlan
         return Math.Clamp(0.66 + 0.26 * drift - shade - roof, 0, 1);
     }
 
-    /// <summary>The lines the mesh follows: the land's edge, crisp zones' outlines, and the enclosure's far edge.</summary>
-    public IEnumerable<(Func<double, double, double> Field, double Weight)> Curves()
+    /// <summary>The lines the mesh follows: the land's edge, crisp zones' outlines, and the enclosure's far edge. The
+    /// trodden paths' edges are of two sets (<see cref="CurveSet"/>): the paths as laid and as first planned
+    /// (<see cref="KeepClear"/>), which the mesher follows where a level must stay as it was.</summary>
+    public IEnumerable<(Func<double, double, double> Field, double Weight, CurveSet Set)> Curves()
     {
-        yield return ((x, y) => Land(x, y), 1);
+        yield return ((x, y) => Land(x, y), 1, CurveSet.Both);
         foreach (var z in Zones)
-            if (z.Crisp) { var zone = z; yield return ((x, y) => zone.Sdf(x, y, Noise), 1.1); }
+            if (z.Crisp) { var zone = z; yield return ((x, y) => zone.Sdf(x, y, Noise), 1.1, CurveSet.Both); }
         // A room's outline where a path runs into it: the line where the path's surface ends.
         foreach (var z in Zones)
-            if (z.Kind == "room" && !z.Crisp) { var zone = z; yield return ((x, y) => zone.Sdf(x, y, Noise), 2); }
-        foreach (var d in Decals) { var decal = d; yield return ((x, y) => decal.Sdf(x, y, Noise), 1.6); }
+            if (z.Kind == "room" && !z.Crisp) { var zone = z; yield return ((x, y) => zone.Sdf(x, y, Noise), 2, CurveSet.Both); }
+        foreach (var d in KeepClear) { var decal = d; yield return ((x, y) => decal.Sdf(x, y, Noise), 1.6, CurveSet.AsPlanned); }
+        foreach (var d in Decals) { var decal = d; yield return ((x, y) => decal.Sdf(x, y, Noise), 1.6, CurveSet.AsLaid); }
         if (Kind is EnclosureKind.Bank or EnclosureKind.Peaks)
-            yield return ((x, y) => Land(x, y) - BankWidth, 1.8);
+            yield return ((x, y) => Land(x, y) - BankWidth, 1.8, CurveSet.Both);
         if (Kind is not EnclosureKind.Sky)
-            yield return ((x, y) => Land(x, y) - TrimDistance, 3);
+            yield return ((x, y) => Land(x, y) - TrimDistance, 3, CurveSet.Both);
     }
 
-    public (double X0, double Y0, double X1, double Y1) Bounds()
+    /// <summary>Which trodden paths a line of the mesh belongs to: every mesh's (the land's and the floors' edges), the
+    /// paths as laid, or the paths as first planned.</summary>
+    public enum CurveSet { Both, AsLaid, AsPlanned }
+
+    /// <summary>The zones laid before the side branches (<see cref="SpyroPlanner"/>): the level is placed and its mesh's
+    /// lines laid by them, so a level with branches is the level without them with the branches added.</summary>
+    public int BaseZones = int.MaxValue;
+
+    /// <param name="baseOnly">Only the zones laid before the side branches (<see cref="BaseZones"/>).</param>
+    public (double X0, double Y0, double X1, double Y1) Bounds(bool baseOnly = false)
     {
         double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
         foreach (var z in Zones)
         {
+            if (baseOnly && z.Id >= BaseZones) continue;
             foreach (var (cx, cy, r) in z.Discs) { x0 = Math.Min(x0, cx - r); y0 = Math.Min(y0, cy - r); x1 = Math.Max(x1, cx + r); y1 = Math.Max(y1, cy + r); }
             foreach (var b in z.Boxes) { double r = Math.Sqrt(b.HalfX * b.HalfX + b.HalfY * b.HalfY); x0 = Math.Min(x0, b.X - r); y0 = Math.Min(y0, b.Y - r); x1 = Math.Max(x1, b.X + r); y1 = Math.Max(y1, b.Y + r); }
             foreach (var h in z.Hulls)
@@ -536,7 +850,7 @@ internal sealed class TerrainPlan
             foreach (var (sx, sy) in z.Spine) { x0 = Math.Min(x0, sx - z.HalfWidth); y0 = Math.Min(y0, sy - z.HalfWidth); x1 = Math.Max(x1, sx + z.HalfWidth); y1 = Math.Max(y1, sy + z.HalfWidth); }
             if (z.Cut != null) { double r = z.Radius; x0 = Math.Min(x0, z.Cut.X - r); y0 = Math.Min(y0, z.Cut.Y - r); x1 = Math.Max(x1, z.Cut.X + r); y1 = Math.Max(y1, z.Cut.Y + r); }
         }
-        double m = TrimDistance + 160;
+        double m = Math.Max(TrimDistance, Coast ? SeaWidth : 0) + 160;
         return (x0 - m, y0 - m, x1 + m, y1 + m);
     }
 }

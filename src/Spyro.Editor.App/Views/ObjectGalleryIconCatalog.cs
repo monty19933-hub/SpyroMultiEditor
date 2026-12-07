@@ -127,6 +127,7 @@ internal static class ObjectGalleryIconCatalog
             ["spring chest"] = Icon("spring-chest", CoreAtlas, 6),
             ["firework chest"] = Icon("firework-chest", CoreAtlas, 7),
             ["super flame chest"] = Icon("super-flame-chest", CoreAtlas, 8),
+            ["metal chest"] = Icon("super-flame-chest", CoreAtlas, 8),
             ["3x flame chest"] = Icon("three-hit-chest", CoreAtlas, 9),
             ["lamp scenery"] = Icon("lamp-scenery", CoreAtlas, 13),
 

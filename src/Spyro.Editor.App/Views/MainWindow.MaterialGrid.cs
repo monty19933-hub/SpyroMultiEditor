@@ -166,7 +166,7 @@ public sealed partial class MainWindow
             note.Text = $"{source.DisplayName}: {Count(grid.Children.Count, "texture", "textures")}. Click one to paint the selected tiles with it, then click more tiles in the view. " +
                 "Only the look changes; the Ground card and Tile Type… set what Spyro finds on a tile.";
         }
-        level.SelectionChanged += async (_, _) => await Fill();
+        level.SelectionChanged += (_, _) => Fill().Forget("listing the ground pictures");
         Button cancel = NewButton("Cancel", () => dialog.Close());
         cancel.Name = "BuiltTextureCancel";
         dialog.Content = new StackPanel
@@ -180,7 +180,7 @@ public sealed partial class MainWindow
             }
         };
         dialog.Closed += (_, _) => { revision++; foreach (var b in bitmaps) b.Dispose(); };
-        _ = Fill();
+        Fill().Forget("listing the ground pictures");
         await dialog.ShowDialog(owner ?? this);
         return result;
     }

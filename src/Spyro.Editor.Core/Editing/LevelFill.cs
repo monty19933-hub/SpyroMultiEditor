@@ -212,7 +212,8 @@ public static class LevelFill
     /// to <paramref name="spot"/>: the same shape, shrunk until it fits. A walking route stays on plain floor within 64
     /// units of the spot's height; a flying one (every point well above its owner) stays over the level's floors at
     /// its own height above them. Null when even a quarter-size route doesn't fit.</summary>
-    public static IReadOnlyList<Vector3f>? FitRoute(FloorGrid grid, Vector3f home, IReadOnlyList<Vector3f> route, Vector3f spot)
+    public static IReadOnlyList<Vector3f>? FitRoute(FloorGrid grid, Vector3f home, IReadOnlyList<Vector3f> route, Vector3f spot,
+        Func<IReadOnlyList<Vector3f>, bool>? accepts = null)
     {
         bool flying = route.All(p => p.Z > home.Z + 150);
         foreach (float scale in new[] { 1f, 0.75f, 0.5f, 0.35f, 0.25f })
@@ -231,7 +232,7 @@ public static class LevelFill
                     !grid.Floors(x, y).Any(f => f.Plain && Math.Abs(f.Z - z) < 1)) break;
                 fitted.Add(new(x, y, z));
             }
-            if (fitted.Count == route.Count) return fitted;
+            if (fitted.Count == route.Count && (accepts == null || accepts(fitted))) return fitted;
         }
         return null;
     }
@@ -254,35 +255,33 @@ public static class LevelFill
         private readonly Dictionary<(int, int), List<(float Z, bool Plain)>> _cells = [];
         /// <summary>Floors that slope too much to stand things on (cell, height in fours).</summary>
         private readonly HashSet<(int, int, int)> _steep = [];
-        /// <summary>Water floors (cell, height in fours); plain floors under special ground (cell, layer), and those only
-        /// under water.</summary>
-        private readonly HashSet<(int, int, int)> _water = [], _covered = [], _underWater = [];
+        // Only SwimWater carries the swim controller. A level can have both a lake and deadly water.
+        private readonly HashSet<(int, int, int)> _water = [], _covered = [];
         private readonly bool _coveredOutOfReach;
         public FloorGrid(SceneDocument scene)
         {
-            _coveredOutOfReach = scene.SourceGame != null;
-            // Water, and the swim water of a level made for a game where Spyro swims (NativeSwimming): neither is floor.
-            static bool Water(AuthoredSurfaceKind? k) => k is { Type: 0, Param2: 0 } || k == AuthoredSurfaceKind.SwimWater;
+            _coveredOutOfReach = scene.SourceGame != null || scene.Swimming;
+            // Supercharge ground is floor Spyro walks and charges on like any other (a supercharge track and what lies
+            // beyond it are reached on foot).
+            static bool Plain(AuthoredSurfaceKind? k) => k == null || k == AuthoredSurfaceKind.Supercharge;
             foreach (var s in scene.Surfaces)
             {
                 var v = s.Vertices;
                 // A face Spyro falls through is no floor (water laid out to the horizon, a bridge's underside).
                 if (v.Length < 3 || s.NoCollision) continue;
-                for (int t = 1; t + 1 < v.Length; t++) Add(v[0], v[t], v[t + 1], s.Kind == null, s.TwoSided ? 0 : s.FrontReversed ? -1 : 1, Water(s.Kind));
+                for (int t = 1; t + 1 < v.Length; t++) Add(v[0], v[t], v[t + 1], Plain(s.Kind), s.TwoSided ? 0 : s.FrontReversed ? -1 : 1, s.Kind == AuthoredSurfaceKind.SwimWater);
             }
             // Undrawn floors Spyro stands on too (an imported level's collision where nothing is drawn); hazard ones are not plain.
             foreach (var f in scene.CollisionFaces ?? [])
-                for (int t = 1; t + 1 < f.Vertices.Length; t++) Add(f.Vertices[0], f.Vertices[t], f.Vertices[t + 1], f.Kind == null, 0, Water(f.Kind));
+                for (int t = 1; t + 1 < f.Vertices.Length; t++) Add(f.Vertices[0], f.Vertices[t], f.Vertices[t + 1], Plain(f.Kind), 0, f.Kind == AuthoredSurfaceKind.SwimWater);
             foreach (var list in _cells.Values) list.Sort((a, b) => a.Z.CompareTo(b.Z));
             if (_coveredOutOfReach)
                 foreach (var ((x, y), list) in _cells)
                     for (int i = 0; i < list.Count; i++)
                     {
                         if (!list[i].Plain) continue;
-                        var over = list.Where(e => !e.Plain && e.Z > list[i].Z + 4 && e.Z <= list[i].Z + 200).ToList();
-                        if (over.Count == 0) continue;
-                        _covered.Add((x, y, i));
-                        if (over.All(e => _water.Contains((x, y, (int)MathF.Round(e.Z / 4))))) _underWater.Add((x, y, i));
+                        if (list.Any(e => !e.Plain && e.Z > list[i].Z + 4 && e.Z <= list[i].Z + 200))
+                            _covered.Add((x, y, i));
                     }
         }
         /// <summary><paramref name="side"/>: 1 the front is the anticlockwise side, -1 the clockwise side, 0 both
@@ -360,10 +359,9 @@ public static class LevelFill
             return best < 0 ? null : new Place(x, y, best);
         }
 
-        /// <summary>Plain floor (not under special ground, in an imported level), or when swimming also a water surface and
-        /// the floor under water.</summary>
+        /// <summary>Plain floor, or a swimmable surface. The bed is reached by diving from the surface, not by walking.</summary>
         private bool Reachable(int x, int y, int layer, (float Z, bool Plain) e, bool swim) => e.Plain
-            ? !_coveredOutOfReach || !_covered.Contains((x, y, layer)) || swim && _underWater.Contains((x, y, layer))
+            ? !_covered.Contains((x, y, layer))
             : swim && _water.Contains((x, y, (int)MathF.Round(e.Z / 4)));
 
         /// <summary>Whether a place is plain floor under water, lava or other special ground in a level imported from
@@ -376,10 +374,12 @@ public static class LevelFill
 
         /// <summary>Every floor walkable from <paramref name="start"/>, with its walking distance in cells.</summary>
         /// <param name="from">Filled, when given, with the place each place was first reached from (for study).</param>
-        /// <param name="swim">Also across water surfaces and the floors under them (as a game where Spyro swims lets him).</param>
-        public Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from = null, bool swim = false)
+        /// <param name="swim">Also across swimmable surfaces.</param>
+        /// <param name="requireReturn">Keep only places from which the walk can return to the start.</param>
+        public Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from = null, bool swim = false, bool requireReturn = false)
         {
             Dictionary<Place, int> seen = [];
+            Dictionary<Place, List<Place>>? incoming = requireReturn ? [] : null;
             var first = At((int)MathF.Floor(start.X / Cell), (int)MathF.Floor(start.Y / Cell), start.Z, 8, 400, swim);
             if (first is not { } s) return seen;
             var queue = new Queue<Place>();
@@ -388,13 +388,17 @@ public static class LevelFill
             {
                 var c = queue.Dequeue();
                 float z = _cells[(c.X, c.Y)][c.Layer].Z;
+                bool onWater = swim && IsWater(c);
+                float up = onWater ? (float)Generation.TerrainMesher.SwimJumpOut : StepUp;
+                float down = onWater ? (float)Generation.TerrainMesher.SwimJumpOut : StepDown;
                 for (int dx = -1; dx <= 1; dx++)
                     for (int dy = -1; dy <= 1; dy++)
                     {
                         if (dx == 0 && dy == 0) continue;
                         // The next cell, or (over a crack or a gap Spyro jumps) the one after it when the next has no floor.
                         int step = 1;
-                        var n = At(c.X + dx, c.Y + dy, z, StepUp, StepDown, swim);
+                        var n = At(c.X + dx, c.Y + dy, z, up, down, swim);
+                        if (onWater && n == null) continue;
                         if (n == null && !_cells.ContainsKey((c.X + dx, c.Y + dy))) { n = At(c.X + 2 * dx, c.Y + 2 * dy, z, StepUp, StepDown, swim); step = 2; }
                         if (n is not { } next)
                         {
@@ -414,13 +418,48 @@ public static class LevelFill
                             }
                             if (step == 0) continue;
                         }
+                        if (incoming != null)
+                        {
+                            if (!incoming.TryGetValue(next, out var previous)) incoming[next] = previous = [];
+                            previous.Add(c);
+                        }
                         if (seen.ContainsKey(next)) continue;
                         from?.TryAdd(next, c);
                         seen[next] = seen[c] + step;
                         queue.Enqueue(next);
                     }
             }
+            if (incoming == null) return seen;
+
+            HashSet<Place> canReturn = [s];
+            queue.Enqueue(s);
+            while (queue.TryDequeue(out var current))
+                if (incoming.TryGetValue(current, out var previous))
+                    foreach (var next in previous)
+                        if (canReturn.Add(next)) queue.Enqueue(next);
+            foreach (var place in seen.Keys.Where(p => !canReturn.Contains(p)).ToArray())
+            {
+                seen.Remove(place);
+                from?.Remove(place);
+            }
             return seen;
+        }
+
+        /// <summary>The bed under a reachable swim surface, deep enough for Spyro to dive from that surface.</summary>
+        internal float? DiveBed(float x, float y, float expectedBed, IReadOnlyDictionary<Place, int> swimRoute)
+        {
+            int cx = (int)MathF.Floor(x / Cell), cy = (int)MathF.Floor(y / Cell);
+            if (!_cells.TryGetValue((cx, cy), out var floors)) return null;
+            float minDepth = Exporting.NativeSwimming.SwimDepth + Exporting.NativeSwimming.DiveMinDepth / 16f;
+            for (int i = 1; i < floors.Count; i++)
+            {
+                var surface = new Place(cx, cy, i);
+                var bed = floors[i - 1];
+                if (bed.Plain && MathF.Abs(bed.Z - expectedBed) <= 20 && floors[i].Z - bed.Z >= minDepth &&
+                    IsWater(surface) && swimRoute.ContainsKey(surface))
+                    return bed.Z;
+            }
+            return null;
         }
 
         /// <summary>Plain floor within <paramref name="radius"/> cells all round, within 12 units of this one's height.</summary>

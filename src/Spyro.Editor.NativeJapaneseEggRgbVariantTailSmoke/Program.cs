@@ -3,6 +3,9 @@ using System.Reflection;
 using Spyro.Editor.Core.Analysis;
 using Spyro.Editor.Core.Exporting;
 
+// The checks run the game's own routines, read from the USA disc (the last argument) or SPYRO_EDITOR_RETAIL_IMAGE.
+if(args.Length>=3)RetailCode.Read(args[^1]);
+if(!RetailCode.LoadFromEnvironment()){Console.WriteLine("JP_EGG_RGB_VARIANT_TAIL_SOURCE_FREE_OK checks=0 skipped: the checks run the game's own code (needs SPYRO_EDITOR_RETAIL_IMAGE).");return;}
 int checks=0;
 void Check(bool condition,string reason){if(!condition)throw new Exception(reason);checks++;}
 void Refuse(Action action,string reason){try{action();}catch(InvalidDataException){checks++;return;}catch(ArgumentException){checks++;return;}throw new Exception("Expected refusal: "+reason);}

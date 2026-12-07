@@ -150,13 +150,14 @@ public sealed partial class MainWindow
         { _statusText.Text="Save rows are freed in a level you emptied with Start Blank or built with New Level. Open one first.";return; }
         var level=_currentLevel;string root=_workspace.RootPath;
         var before=CaptureFreshScene();
-        int prefix=before.TargetBinding?.NativePrefixRows??0,deleted=before.Ledger.Entries.Count-before.Objects.Count(o=>!o.Value.IsRemoved);
+        int free=before.Ledger.SaveCapacity(before.TargetBinding?.NativePrefixRows??0)-before.Ledger.Entries.Count;
+        int deleted=before.Ledger.Entries.Count-before.Objects.Count(o=>!o.Value.IsRemoved);
         if(deleted<=0){_statusText.Text=$"{level.DisplayName} has no save rows held by deleted objects.";return;}
         var content=new StackPanel{Margin=new Thickness(22),Spacing=12};
         content.Children.Add(new TextBlock{Text="Free the save rows of deleted objects?",FontSize=20,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap});
         content.Children.Add(new TextBlock{Name="FreeSaveRowsExplanation",TextWrapping=TextWrapping.Wrap,Text=
             $"The game saves what you've collected in {level.DisplayName} in 256 rows. Every object you add takes one, and a deleted object keeps its row so an older save never marks a different object as collected. "+
-            $"{Count(deleted,"row is","rows are")} held by deleted objects, and {Math.Max(0,256-prefix-before.Ledger.Entries.Count)} free.\n"+
+            $"{Count(deleted,"row is","rows are")} held by deleted objects, and {free} free.\n"+
             "Freeing them lets you add that many more objects. Play this level from a new game afterwards: a memory card that already played it from an earlier export can show some gems, eggs or dragons as already collected."});
         var dialog=new Window{Name="FreeSaveRowsDialog",Title="Free Deleted Objects' Save Rows",Width=520,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=content};
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,HorizontalAlignment=HorizontalAlignment.Right};

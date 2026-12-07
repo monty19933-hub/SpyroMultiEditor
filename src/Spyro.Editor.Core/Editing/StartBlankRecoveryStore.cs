@@ -203,8 +203,11 @@ public static class StartBlankRecoveryStore
         var prior=saved?.Ledger??UniversalPlacementLedger.Empty;prior.Validate();
         for(int i=0;i<Math.Min(prior.Entries.Count,current.Entries.Count);i++)
             if(prior.Entries[i]!=current.Entries[i])throw new InvalidDataException("The before-clear collectible identities diverged; no slots were reused.");
-        var merged=prior.Entries.Count>current.Entries.Count?prior:current;
-        if(nativePrefixRows+merged.Entries.Count>256)throw new InvalidDataException("The native collectible identity rows are full.");
+        if(prior.Extension is {} old && current.Extension is {} next &&
+            (old.NativePrefixRows!=next.NativePrefixRows || !old.Rows.SequenceEqual(next.Rows)))
+            throw new InvalidDataException("The level's reusable save identities diverged.");
+        var merged=(prior.Entries.Count>current.Entries.Count?prior:current) with { Extension=prior.Extension??current.Extension };
+        if(merged.Entries.Count>merged.SaveCapacity(nativePrefixRows))throw new InvalidDataException("The native collectible identity rows are full.");
         return merged;
     }
     public static UniversalPlacementLedger SaveLifetime(string root,string key,UniversalPlacementLedger current,int nativePrefixRows)
@@ -219,7 +222,7 @@ public static class StartBlankRecoveryStore
     public static void ReplaceLifetime(string root,string key,UniversalPlacementLedger ledger,int nativePrefixRows)
     {
         ledger.Validate();
-        if(nativePrefixRows+ledger.Entries.Count>256)throw new InvalidDataException("The native collectible identity rows are full.");
+        if(ledger.Entries.Count>ledger.SaveCapacity(nativePrefixRows))throw new InvalidDataException("The native collectible identity rows are full.");
         string path=LifetimePath(root,key),temporary=path+".pending-"+Guid.NewGuid().ToString("N");
         try{File.WriteAllBytes(temporary,JsonSerializer.SerializeToUtf8Bytes(new Lifetime(1,key,nativePrefixRows,ledger)));File.Move(temporary,path,true);}
         finally{if(File.Exists(temporary))File.Delete(temporary);}

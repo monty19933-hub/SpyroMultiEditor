@@ -92,6 +92,8 @@ internal static class DiscImage
             absolute += toRead;
         }
 
+        // The games' own code is read from the user's disc, never carried (RetailCode).
+        if (fileOffset == 0) RetailCode.Notice(result);
         return result;
     }
 

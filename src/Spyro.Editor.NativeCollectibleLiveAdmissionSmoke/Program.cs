@@ -15,7 +15,12 @@ var manifest = DetachedCollectibleManifest.CreateNew(Guid.Parse("12345678-1234-5
     [Guid.Parse("11111111-1111-1111-1111-111111111111"),Guid.Parse("22222222-2222-2222-2222-222222222222")]);
 byte[] envelope = DetachedCollectibleSaveCodec.Serialize(DetachedCollectibleSave.CreateNew(manifest)
     .WithCollected(0,Guid.Parse("11111111-1111-1111-1111-111111111111")));
-byte[] poll = Convert.FromHexString("0780023c505b42240000428c0000000006004014000000000780023c585b428c0000000030004010ffff02240780083c505b08250000078d0780033c545b638c0c008014000000000780023c585b428c0000000013004014080003250000628c00000000fdff401000000000b39d0108000000000780023c585b428c0000000008004014000000000200c010000000000000c3ac1400a01021100000c49d01080000a7ac0600c010000000000780023c985b42240000428c000000000000c2ac0600a010000000000780023c945b42240000428c000000000000a2ac0780013c585b20ac010002240800e00300000000");
+// The game's own card poll routine runs in the CPU checks below: it is read from the Spyro the Dragon disc given as the
+// argument or named by SPYRO_EDITOR_RETAIL_IMAGE (the editor carries none of the game's code); without one they are skipped.
+if (args.Length == 1) RetailCode.Read(args[0]);
+bool game = RetailCode.LoadFromEnvironment();
+var pollCode = new RetailBytes(240, 0x0A5CAC3807A4C49EUL);
+byte[] poll = game ? RetailCode.Spyro1(NativeCollectibleCardLoadPlan.PollPc, pollCode) : [];
 byte[] Words(params uint[] words)
 { byte[] b = new byte[words.Length*4]; for (int i=0;i<words.Length;i++) BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(i*4),words[i]); return b; }
 byte[] Snapshot(RenderProbeCpu c,uint at,int n) => Enumerable.Range(0,n).Select(i => (byte)c.Get(at+(uint)i,1)).ToArray();
@@ -128,7 +133,8 @@ void Verify(NativeCollectibleCardAdmissionPlan p)
 var fixture=NativeCollectibleCardAdmissionPlan.CreateFixture();
 Check(!fixture.SourceCertified,"Fixture cannot become retail ancestry.");
 Refuse(fixture.RequireSourceComposition,"fixture cannot grant source authority");
-Verify(fixture);
+if (game) Verify(fixture);
+else Console.WriteLine("Live admission CPU checks skipped: they run the game's own poll routine (needs SPYRO_EDITOR_RETAIL_IMAGE).");
 if(args.Length==1)
 {
     using var source=NativeRegionalSourceSession.Open(args[0],NativeDiscRevision.UsaScus94228);

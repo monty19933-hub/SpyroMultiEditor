@@ -97,14 +97,36 @@ public static class NativeClearedRetailBinding
         byte[] neutral = originalExe.AsSpan(TownInitializerOffset, FullLength).ToArray();
         RequireUnchanged(originalExe, stagedExe, CommonTailOffset - 8, 0x20, "normal initializer tail");
         RequireGoalConsumers(originalExe, stagedExe);
-        // The short initializer is never rewritten, and no other level may have been moved onto it.
+        // No other level may have been moved onto the short initializer.
         int shortAt = checked((int)(profile.InitializerAddress - UniversalExeBindings.ExeBase));
+        if (profile.InitializerByteLength != StubLength)
+            throw new InvalidDataException("Start Blank's short initializer differs from the native four-setter length.");
+        for (int id = 0; id < 66; id++)
+            if (id != target.LevelId && Word(stagedExe, JumpTableOffset + id * 4) is uint other && other >= profile.InitializerAddress &&
+                other < profile.InitializerAddress + StubLength)
+                throw new InvalidDataException("Start Blank would change a short initializer also entered by another staged level.");
+        // Already a level made anew here with its own start-up (an exact neutral one): nothing more to change.
+        if (current == original && IsStub(stagedExe, profile.InitializerAddress, out uint ownTail) &&
+            stagedExe.AsSpan(shortAt, StubLength).SequenceEqual(BuildStub(originalExe, ownTail)))
+            return ResetGoals(stagedExe.ToArray());
+        // Otherwise the short initializer is still the game's own.
         RequireUnchanged(originalExe, stagedExe, shortAt, profile.InitializerByteLength, "short initializer");
         uint slot;
         if (current == original)
         {
             uint? free = RelocationSlots.Cast<uint?>().FirstOrDefault(s => SlotIsRetail(s!.Value) && !Entered(s.Value));
-            slot = free ?? throw new InvalidDataException("Every Start Blank initializer slot for levels like this one is already in use in this game.");
+            if (free == null)
+            {
+                // Both spare slots hold full copies: this level's own short initializer becomes its start-up, sharing
+                // the four setters every copy has in common (and the jump to the common tail) with the first copy.
+                uint tail = RelocationSlots.Where(s => Entered(s) && SlotTailIsTown(s)).Select(s => s + StubTailOffset)
+                    .Cast<uint?>().FirstOrDefault() ?? throw new InvalidDataException(
+                        "Every Start Blank initializer slot for levels like this one is already in use in this game, and none holds the game's full start-up to share.");
+                byte[] stubbed = stagedExe.ToArray();
+                BuildStub(originalExe, tail).CopyTo(stubbed.AsSpan(shortAt, StubLength));
+                return ResetGoals(stubbed);
+            }
+            slot = free.Value;
         }
         else if (RelocationSlots.Contains(current) && SlotIsNeutral(current)) slot = current;
         else throw new InvalidDataException("Start Blank conflicts with an already edited initializer entry for this level.");
@@ -114,20 +136,114 @@ public static class NativeClearedRetailBinding
         byte[] result = stagedExe.ToArray();
         neutral.CopyTo(result.AsSpan(checked((int)(slot - UniversalExeBindings.ExeBase)), FullLength));
         Put(result, entryAt, slot);
-        Reset(0x5FC14 + index, 1, "dragon");
-        Reset(0x5FC38 + index * 2, 2, "treasure");
-        if (index < 18) Reset(0x5FC80 + index, 1, "retail egg");
-        return result;
+        return ResetGoals(result);
 
         bool SlotIsRetail(uint s) { int o = checked((int)(s - UniversalExeBindings.ExeBase)); return stagedExe.AsSpan(o, FullLength).SequenceEqual(originalExe.AsSpan(o, FullLength)); }
         bool SlotIsNeutral(uint s) => stagedExe.AsSpan(checked((int)(s - UniversalExeBindings.ExeBase)), FullLength).SequenceEqual(neutral);
         bool Entered(uint s) => Enumerable.Range(0, 66).Any(id => Word(stagedExe, JumpTableOffset + id * 4) is uint e && e >= s && e < s + FullLength);
-        void Reset(int at, int length, string goal)
+        bool SlotTailIsTown(uint s) => stagedExe.AsSpan(checked((int)(s + StubTailOffset - UniversalExeBindings.ExeBase)), FullLength - StubTailOffset)
+            .SequenceEqual(neutral.AsSpan(StubTailOffset));
+        byte[] ResetGoals(byte[] result)
         {
-            var value = stagedExe.AsSpan(at, length);
-            if (!value.SequenceEqual(originalExe.AsSpan(at, length)) && value.ContainsAnyExcept((byte)0))
-                throw new InvalidDataException($"Start Blank conflicts with the staged {goal} goal; authored/imported totals cannot be discarded silently.");
-            result.AsSpan(at, length).Clear();
+            Reset(0x5FC14 + index, 1, "dragon");
+            Reset(0x5FC38 + index * 2, 2, "treasure");
+            if (index < 18) Reset(0x5FC80 + index, 1, "retail egg");
+            return result;
+            void Reset(int at, int length, string goal)
+            {
+                var value = stagedExe.AsSpan(at, length);
+                if (!value.SequenceEqual(originalExe.AsSpan(at, length)) && value.ContainsAnyExcept((byte)0))
+                    throw new InvalidDataException($"Start Blank conflicts with the staged {goal} goal; authored/imported totals cannot be discarded silently.");
+                result.AsSpan(at, length).Clear();
+            }
+        }
+    }
+
+    // A level made anew in a short place once both spare slots are taken: its own 80-byte short initializer (entered
+    // only through its own jump-table entry, which stays) becomes its start-up. It sets the five callbacks a level's
+    // composition may change (copy buffer, init, update and both particle callbacks, Town Square's to begin with: the
+    // first three in the game's own four-word form, the particle pair storing through the same $at) and jumps to the
+    // last 0x48 bytes of the first full copy in a spare slot: Town Square's four other setters, then the common tail.
+    // That shared part is never changed for one level: UniversalExeBindings.Patch refuses its setters once a start-up
+    // shares it, and RequireSharedTails checks it before an image is written.
+    public const int StubLength = ShortLength, StubTailOffset = 0x50;
+    private static readonly uint[] StubFixed = [0, 0, 0x3C018008, 0xAC2285D8, 0, 0, 0x3C018007, 0xAC2258CC, 0, 0, 0x3C018007, 0xAC225734,
+        0, 0, 0xAC2258E4, 0, 0, 0xAC2256BC];
+    private static readonly int[] StubPairs = [0, 4, 8, 12, 15];   // lui/addiu word pairs of copy, init, update, particle spawn, particle update
+    private static readonly uint[] StubGlobals = [0x800785D8, 0x800758CC, 0x80075734, 0x800758E4, 0x800756BC];
+    // Town Square's original initializer from +0x50: four setters (0x800757A0, 0x800758A8, 0x8007574C, 0x800758D8),
+    // the jump to the common tail and its delay slot.
+    private static readonly RetailBytes TownTail = new RetailBytes(72, 0x6E0F7FCD6C433DBAUL);
+
+    private static byte[] BuildStub(byte[] originalExe, uint tail)
+    {
+        var town = UniversalExeBindings.Read(originalExe, 13);
+        byte[] stub = new byte[StubLength];
+        for (int i = 0; i < StubFixed.Length; i++) Put(stub, i * 4, StubFixed[i]);
+        for (int k = 0; k < StubPairs.Length; k++)
+        {
+            uint value = town[StubGlobals[k]].Value;
+            Put(stub, StubPairs[k] * 4, UniversalMips.EncodeI(15, 0, 2, UniversalMips.Hi(value)));
+            Put(stub, StubPairs[k] * 4 + 4, UniversalMips.EncodeI(9, 2, 2, UniversalMips.Lo(value)));
+        }
+        Put(stub, 18 * 4, UniversalMips.EncodeJ(2, tail));
+        return stub;
+    }
+
+    /// <summary>Whether the 80 bytes at <paramref name="address"/> are a short place's own start-up made by Start Blank
+    /// (whatever callback values its setters hold), and which shared tail it jumps to.</summary>
+    public static bool IsStub(ReadOnlySpan<byte> exe, uint address, out uint tail)
+    {
+        tail = 0;
+        long at = (long)address - UniversalExeBindings.ExeBase;
+        if (exe.Length != 0x66000 || at < 0x800 || at + StubLength > exe.Length) return false;
+        uint[] words = new uint[StubLength / 4];
+        for (int i = 0; i < words.Length; i++) words[i] = BinaryPrimitives.ReadUInt32LittleEndian(exe[((int)at + i * 4)..]);
+        uint W(int i) => words[i];
+        for (int i = 0; i < StubFixed.Length; i++)
+            if (StubFixed[i] != 0 && W(i) != StubFixed[i]) return false;
+        foreach (int p in StubPairs)
+            if (W(p) >> 16 != 0x3C02 || W(p + 1) >> 16 != 0x2442) return false;
+        if (UniversalMips.Op(W(18)) != 2 || W(19) != 0) return false;
+        uint target = UniversalMips.BranchTarget(W(18), address + 72);
+        if (!RelocationSlots.Any(s => s + StubTailOffset == target)) return false;
+        tail = target;
+        return true;
+    }
+
+    /// <summary>Whether <paramref name="exe"/>'s initializer for <paramref name="levelId"/> is such a start-up.</summary>
+    public static bool IsStubLevel(ReadOnlySpan<byte> exe, int levelId) =>
+        exe.Length == 0x66000 && levelId is >= 0 and < 100 &&
+        IsStub(exe, BinaryPrimitives.ReadUInt32LittleEndian(exe[(JumpTableOffset + levelId * 4)..]), out _);
+
+    /// <summary>The shared tails the start-ups of <paramref name="exe"/> jump to.</summary>
+    public static IReadOnlySet<uint> SharedTails(ReadOnlySpan<byte> exe)
+    {
+        HashSet<uint> tails = [];
+        if (exe.Length != 0x66000) return tails;
+        for (int id = 0; id < 66; id++)
+            if (IsStub(exe, BinaryPrimitives.ReadUInt32LittleEndian(exe[(JumpTableOffset + id * 4)..]), out uint tail)) tails.Add(tail);
+        return tails;
+    }
+
+    /// <summary>Whether the instruction at <paramref name="address"/> lies in a tail start-ups share (none of its setters
+    /// may change for one level).</summary>
+    public static bool InSharedTail(ReadOnlySpan<byte> exe, uint address) =>
+        SharedTails(exe).Any(t => address >= t && address < t + (uint)TownTail.Length);
+
+    /// <summary>Refuses an image whose start-ups jump to a tail that no longer holds Town Square's four setters and the
+    /// jump to the common tail exactly, or whose tail is no longer a spare slot's full copy entered by a level.</summary>
+    public static void RequireSharedTails(ReadOnlySpan<byte> exe)
+    {
+        foreach (uint tail in SharedTails(exe))
+        {
+            if (!TownTail.MatchesAt(exe, checked((int)(tail - UniversalExeBindings.ExeBase))))
+                    throw new InvalidDataException($"The start-up shared by levels made anew (0x{tail:X8}) was changed; Create BIN cannot go on.");
+            uint slot = tail - StubTailOffset;
+            bool entered = false;
+            for (int id = 0; id < 66 && !entered; id++)
+                entered = BinaryPrimitives.ReadUInt32LittleEndian(exe[(JumpTableOffset + id * 4)..]) == slot;
+            if (!entered) throw new InvalidDataException($"The start-up shared by levels made anew (0x{tail:X8}) is no longer a level's own.");
         }
     }
 

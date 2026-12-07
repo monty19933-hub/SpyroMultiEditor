@@ -198,7 +198,8 @@ public static class UniversalCrashBoxes
 
     /// <summary>A copy of Dark Hollow's data whose first sound descriptors and SPU bank hold the given Crash sounds,
     /// so the editor's ordinary sound import copies them into the destination like any imported object's sounds.</summary>
-    internal static UniversalLevelData SoundSource(UniversalLevelData dark, IReadOnlyList<byte[]> samples, IReadOnlyList<int>? pitches = null)
+    internal static UniversalLevelData SoundSource(UniversalLevelData dark, IReadOnlyList<byte[]> samples,
+        IReadOnlyList<int>? pitches = null, int? loopingSlot = null)
     {
         if (pitches != null && (pitches.Count != samples.Count || pitches.Any(p => p is <= 0 or > 0x3FFF)))
             throw new ArgumentException("One SPU pitch per sound.");
@@ -226,8 +227,13 @@ public static class UniversalCrashBoxes
             BinaryPrimitives.WriteUInt16LittleEndian(d[10..], pitches == null ? SoundPitch : (ushort)pitches[i < samples.Count ? i : 0]);
         }
         var check = new Spyro.Editor.Core.Exporting.NativeLevelSoundLayout(data);
-        if (check.Sound.Descriptors.Take(samples.Count).Any(d => !d.IsSupportedOneShot))
-            throw new InvalidDataException("The Crash sounds did not become native one-shot sounds.");
+        foreach (var d in check.Sound.Descriptors.Take(samples.Count))
+        {
+            if (d.Index != loopingSlot && !d.IsSupportedOneShot)
+                throw new InvalidDataException("The sound source contains a sample other than a native one-shot.");
+            if (d.Index == loopingSlot && (d.Sample.FrameFlags[^1] != 3 || !d.Sample.FrameFlags.Contains((byte)6)))
+                throw new InvalidDataException("The looping sample is missing its ADPCM repeat markers.");
+        }
         return new UniversalLevelData(data);
     }
 
