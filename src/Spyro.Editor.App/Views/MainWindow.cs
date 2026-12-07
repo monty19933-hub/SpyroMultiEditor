@@ -10600,7 +10600,7 @@ public sealed partial class MainWindow : Window
         IReadOnlyList<string>? currentBuildSafetyArtifacts = null)
     {
         List<string> paths = [];
-        string finalPrefix = Path.Combine(outputDirectory, "Spyro Editor - All Saved Edits");
+        string finalPrefix = CreatedGameFiles.Prefix(outputDirectory, CreatedGameFiles.Kind.AllSavedEdits);
         AddIfFile(paths, $"{finalPrefix}.combined-export-summary.json");
         AddIfFile(paths, $"{finalPrefix}.skipped-edits.txt");
         foreach (string path in currentBuildSafetyArtifacts ?? [])
@@ -13790,6 +13790,9 @@ public sealed partial class MainWindow : Window
             sourceImage, outputDir, targets, result, targetSummary, currentBuildSafetyReport);
         _statusText.Text += NativeEggTotals.DescribeGame(result.OutputImagePath) + NativeDragonTotals.DescribeGame(result.OutputImagePath) + objectivesNote + MemoryModeExportNote(memory) + LeftOutNote();
         _createdGameCue = result.OutputCuePath;
+        // (Spyro Multi-Editor 1.0.1 names its games after itself: the one an earlier release made under Spyro Editor's
+        // name in this folder was the previous game, which Create BIN used to write over.)
+        CreatedGameFiles.RemoveOlderNamed(outputDir, CreatedGameFiles.Kind.AllSavedEdits);
         try
         {
             _statusText.Text += _quietCreate ? $" Output folder: {outputDir}" : OpenContainingFolderStatus(result.OutputCuePath);
@@ -13994,7 +13997,7 @@ public sealed partial class MainWindow : Window
             flightIntent?.RequiresRebuild==true && ExportTargets().Any(HasOrdinarySavedEdits));
 
         string tempDir = Path.Combine(outputDir, "_combined-build", $"run-{Guid.NewGuid():N}");
-        string finalPrefix = Path.Combine(outputDir, "Spyro Editor - All Saved Edits");
+        string finalPrefix = CreatedGameFiles.Prefix(outputDir, CreatedGameFiles.Kind.AllSavedEdits);
         string finalImage = $"{finalPrefix}.bin";
         string finalCue = $"{finalPrefix}.cue";
         string finalSummary = $"{finalPrefix}.combined-export-summary.json";

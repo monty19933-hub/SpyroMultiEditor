@@ -249,6 +249,9 @@ public sealed partial class MainWindow
         var rnd = new Random();
         RandomLevelResult? preview = null;
         RandomLevelOptions? previewOptions = null;
+        // The name the seed made for the level shown (the window fills the name box with it): the box holds a name of the
+        // user's own only when it says something else, so the same seed and choices always make the same name.
+        string? madeUpName = null;
         var pictures = new Dictionary<SurfaceRole, string>();
         CancellationTokenSource? running = null;
 
@@ -636,7 +639,7 @@ public sealed partial class MainWindow
         RandomLevelOptions Read()
         {
             long seed = long.TryParse(seedBox.Text?.Trim(), out long s) ? s : 1;
-            string? name = (nameBox.Text ?? "").Trim().ToUpperInvariant();
+            string? name = RandomLevelTypedName(nameBox.Text, madeUpName);
             return new RandomLevelOptions
             {
                 Seed = seed, Style = RandomLevelKinds[Math.Max(0, kind.SelectedIndex)].Style, Kinds = RandomLevelKinds[Math.Max(0, kind.SelectedIndex)].Games,
@@ -662,7 +665,9 @@ public sealed partial class MainWindow
         {
             running?.Cancel();
             var cancelSource = running = new CancellationTokenSource();
-            var options = Read() with { Name = keepName ? Read().Name : null };
+            // (The level is made under the seed's own name; a name typed in the box is put on it after: it changes nothing else.)
+            string? typed = keepName ? Read().Name : null;
+            var options = Read() with { Name = null };
             busy.IsVisible = true; summary.Text = "Making a level…"; make.IsEnabled = false;
             try
             {
@@ -688,14 +693,23 @@ public sealed partial class MainWindow
                 if (cancelSource.IsCancellationRequested) return;
                 preview = result; previewOptions = options;
                 map.Source = MapBitmap(result);
-                if (!keepName) nameBox.Text = result.Scene.Name;
-                summary.Text = result.Report.Summary + (result.Report.Notes.Count > 0 ? "\n" + string.Join("\n", result.Report.Notes.Take(3)) : "");
+                madeUpName = result.Scene.Name;
+                if (typed == null) nameBox.Text = madeUpName;
+                ShowPreviewSummary();
             }
             catch (OperationCanceledException) { }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException)
             { summary.Text = "This one could not be made: " + e.Message + " Try another seed."; preview = null; }
             finally { if (running == cancelSource) { busy.IsVisible = false; make.IsEnabled = what.SelectedIndex != 1 || places.Count > 0; } }
         }
+        // The plan described under the name the level will have: the one typed in the box, else the seed's own.
+        void ShowPreviewSummary()
+        {
+            if (preview == null) return;
+            var named = preview.Named(RandomLevelTypedName(nameBox.Text, madeUpName));
+            summary.Text = named.Report.Summary + (named.Report.Notes.Count > 0 ? "\n" + string.Join("\n", named.Report.Notes.Take(3)) : "");
+        }
+        nameBox.TextChanged += (_, _) => ShowPreviewSummary();
         bool OwnLevel() => place.SelectedIndex >= 0 && place.SelectedIndex < places.Count && places[place.SelectedIndex].Place is RandomLevelPlace.NewLevel or RandomLevelPlace.World;
         if (!hosted) ShowMusic(OwnLevel());
         ShowSwimming();
@@ -736,8 +750,8 @@ public sealed partial class MainWindow
             p.Secrets == final.Secrets && p.Rivers == final.Rivers && p.Houses == final.Houses && p.Walls == final.Walls && p.Cuts == final.Cuts && p.Liquid == final.Liquid &&
             p.PaintedSky == final.PaintedSky && p.Difficulty == final.Difficulty && p.Doorways == final.Doorways && p.Music == final.Music && p.Swimming == final.Swimming &&
             p.SceneryFrom == final.SceneryFrom && p.Looks == final.Looks && p.TextureMix == final.TextureMix && p.Paths == final.Paths;
-        if (same && final.Name is { } typed && NewWorldDocument.IsValidName(typed) && typed.All(c => !char.IsDigit(c)) && typed != preview!.Scene.Name)
-            preview = preview with { Scene = preview.Scene with { Name = typed } };
+        // (A typed name is the level's name everywhere: its scene and the plan's description, which starts with it.)
+        if (same) preview = preview!.Named(final.Name);
         return (new RandomLevelChoice(final, chosen.Place, chosen.World, fill.IsChecked == true)
         {
             Spyro2Objects = objects.SelectedIndex == 1 ? Spyro2ObjectsOnNewGround.ClearAll : Spyro2ObjectsOnNewGround.KeepStanding,
@@ -754,6 +768,15 @@ public sealed partial class MainWindow
             Orbs = orbCount?.IsEnabled == true ? CountValue(orbCount) : null,
             Eggs = eggCount?.IsEnabled == true ? CountValue(eggCount) : null,
         }, same ? preview : null);
+    }
+
+    /// <summary>The name typed in the Random Level window's name box, or null when the box is empty or still shows the name
+    /// the seed made (<paramref name="madeUp"/>): that one belongs to the seed shown, and a level made from another seed is
+    /// named by its own.</summary>
+    internal static string? RandomLevelTypedName(string? box, string? madeUp)
+    {
+        string name = (box ?? "").Trim().ToUpperInvariant();
+        return name.Length == 0 || name == madeUp ? null : name;
     }
 
     /// <summary>Reads a look's level from the project's level cache (the untouched original terrain), so the generator

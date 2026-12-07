@@ -322,7 +322,7 @@ internal static class MemoryModeUiCases
             Find<RadioButton>(window, "MemoryModeEmulator8MB").IsChecked = true; Pump(10);
             Check(GameMemorySettings.Load(workspace) == GameMemoryMode.Emulator8MB, "Emulator (8 MB RAM) is chosen");
             string created = CreateBin(window);
-            string image = Path.Combine(workspace, "output", "Spyro Editor - Authored Level.bin");
+            string image = Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(workspace,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AuthoredLevel)+".bin";
             File.WriteAllText(Path.Combine(outDir, "status-authored-8mb.txt"), created + "\n");
             Check(created.StartsWith("Created ", StringComparison.Ordinal) && File.Exists(image), "the authored export publishes the game: " + created);
             Check(created.Contains(" Memory: ", StringComparison.Ordinal), "the status says what the game needs: " + created);

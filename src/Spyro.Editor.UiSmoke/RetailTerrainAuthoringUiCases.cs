@@ -31,7 +31,7 @@ internal static class RetailTerrainAuthoringUiCases
             Check(face.TerrainVertexXYDeltas().All(p=>p.X==160&&p.Y==0),"normal viewport drag moves a staged source copy");
             Console.WriteLine("RETAIL_TERRAIN_UI saving staged terrain");RunTask((Task)Invoke(window,"SaveCurrentTerrainEditsAsync")!);Console.WriteLine("RETAIL_TERRAIN_UI creating native BIN");Create(window);
             string root=window.CaptureEditorShellSessionSnapshotForTesting().Workspace.RootPath;
-            string output=Path.Combine(root,"output","Spyro Editor - All Saved Edits.bin");
+            string output=Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(root,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AllSavedEdits)+".bin";
             Check(File.Exists(output),"normal Create BIN publishes terrain copy: "+Get<TextBlock>(window,"_statusText").Text);
             var copy=UniversalDiscImage.Read(output);Check(new UniversalLevelData(copy.EntryBytes(artisans.SourceWadEntry)).Scene().RowCount>0,"retail actors remain native");
             var undoClock=Stopwatch.StartNew();RunTask((Task)Invoke(window,"UndoSelectedTerrainAsync")!);Console.WriteLine("RETAIL_TERRAIN_UI Undo seconds="+undoClock.Elapsed.TotalSeconds.ToString("F2"));

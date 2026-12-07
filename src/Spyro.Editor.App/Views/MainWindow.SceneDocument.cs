@@ -392,7 +392,7 @@ public sealed partial class MainWindow
             RequireOwner();
         }
         ReportCreateBinProgress("Building levels…","Create BIN: rebuilding geometry, collision, objects and assets…");
-        string output=Path.Combine(outputFolder,"Spyro Editor - Authored Level.bin");
+        string output=CreatedGameFiles.Prefix(outputFolder,CreatedGameFiles.Kind.AuthoredLevel)+".bin";
         var crash=ResolveUniversalCrashDisc();
         var yotd=ResolveYearOfTheDragonDisc();
         // Songs from other games in the whole game (the retail levels' saved music too), and Spyro 2's disc for its songs.
@@ -431,6 +431,7 @@ public sealed partial class MainWindow
         string objectivesNote=await ApplyProjectEndGoalAsync(output);
         _statusText.Text=$"Created {Path.ChangeExtension(output,".cue")}. New Game starts in {startName}. {included}"+NewLevelWayInNote(saved,portalSnapshot.Document,startLevelId)+worldNote+flightNote+placedEntrance+NativeEggTotals.DescribeGame(output)+NativeDragonTotals.DescribeGame(output)+objectivesNote+PreservedResearchExportNote()+MemoryModeExportNote(memory)+HoverFlapNote()+SpyroLookExportNote()+SwimAnimationsExportNote()+skippedNote+LeftOutNote()+_createBinLogicLine;
         _createdGameCue=Path.ChangeExtension(output,".cue");
+        CreatedGameFiles.RemoveOlderNamed(outputFolder,CreatedGameFiles.Kind.AuthoredLevel);
         }
         // The merged retail image is a working copy for this export only.
         finally{if(retailStage!=null)ExportScratchSpace.Delete(retailStage);}

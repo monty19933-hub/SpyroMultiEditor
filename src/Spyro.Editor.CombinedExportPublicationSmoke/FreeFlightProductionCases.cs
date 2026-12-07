@@ -21,7 +21,7 @@ internal static class FreeFlightProductionCases
         var method = typeof(MainWindow).GetMethod("CreateAllSavedEditsTestAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var target = typeof(MainWindow).GetNestedType("EditedLevelExportTarget", BindingFlags.NonPublic)!;
         var targets = Array.CreateInstance(target, 0);
-        string image = Path.Combine(output, "Spyro Editor - All Saved Edits.bin");
+        string image = Path.Combine(output, Spyro.Editor.Core.Exporting.CreatedGameFiles.BaseName(Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AllSavedEdits) + ".bin");
         string cue = Path.ChangeExtension(image, ".cue");
         var saved = NativeFreeFlightSettingsStore.Save(NativeFreeFlightSettingsStore.Capture(workspace), 14, true);
         byte[] onSettings = File.ReadAllBytes(saved.Path);

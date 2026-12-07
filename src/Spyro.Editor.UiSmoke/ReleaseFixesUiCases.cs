@@ -1,4 +1,5 @@
 using Spyro.Editor.App.Views;
+using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Levels;
@@ -10,7 +11,8 @@ using Spyro.Editor.Core.Universal;
 /// <summary>The fixes for what filming the 1.0 tutorial found (2026-12-06), without a disc: the welcome card's product name,
 /// Create BIN's plain refusal and Fix It For Me's repair when an added object finds no texture room, Fix It's halves search
 /// when leaving everything out makes nothing, Spyro 2's full-level note, the export check's fitting additions, and a Random
-/// Game place left without its dragons.</summary>
+/// Game place left without its dragons. 1.0.1 (fix101): a typed Random Level name everywhere, the made-up name from the seed
+/// alone, the export check's notes, Create BIN's game files named after the app, and Add Object's source and disc words.</summary>
 internal static class ReleaseFixesUiCases
 {
     internal static void Run()
@@ -100,6 +102,70 @@ internal static class ReleaseFixesUiCases
         Check(MainWindow.KeptOwnLevel(record.Made[2]), "the dragons note reads as keeping the game's own level");
         Check(MainWindow.MayBeLeftOut(new RandomGameMade { Notes = [MainWindow.MayLeaveOutNote + "63 max"] }) && !MainWindow.MayBeLeftOut(record.Made[0]),
             "a level Create BIN may refuse takes nothing more from the game's logic");
+
+        // 1.0.1, Random Level: a typed name is the level's name in its plan's description too, not only its title.
+        var made = new RandomLevelResult(SceneDocument.New("RED BLUFFS"), new RandomLevelReport { Summary = "RED BLUFFS: clearings among the hills, 4,268 faces." }, [], []) { Map = [], MapWidth = 0, MapHeight = 0 };
+        var named = made.Named("Meadow Fields");
+        Check(named.Scene.Name == "MEADOW FIELDS" && named.Report.Summary == "MEADOW FIELDS: clearings among the hills, 4,268 faces.", $"typed name in the description: {named.Report.Summary}");
+        Check(ReferenceEquals(made.Named(null), made) && made.Named("RED 2").Scene.Name == "RED BLUFFS", "no name, or one the game can't show, leaves the level as made");
+        // 1.0.1, Random Level: the name box shows the seed's made-up name (the window opens on a random seed); only a name
+        // that says something else is the user's, so a level made from another seed is named by that seed alone.
+        Check(MainWindow.RandomLevelTypedName("RED BLUFFS", "RED BLUFFS") == null && MainWindow.RandomLevelTypedName("  ", "RED BLUFFS") == null,
+            "the box still showing the seed's own name is no typed name");
+        Check(MainWindow.RandomLevelTypedName("meadow fields", "RED BLUFFS") == "MEADOW FIELDS", "a name of the user's own is kept");
+
+        // 1.0.1, the export check: only notes says there is nothing to fix, the notes under a heading of their own.
+        var note = new MobyBuildSafetyIssue("source-row-append", MobyBuildSafetyStatus.Stable, "This added object fits.", "artisans", "Artisans", 300, "Red Gem");
+        var review = note with { Code = "skipped-edit", Status = MobyBuildSafetyStatus.Review };
+        var onlyNotes = MainWindow.ExportCheckLevelWords([note]);
+        Check(onlyNotes.Lead.StartsWith("Nothing to fix.", StringComparison.Ordinal) && onlyNotes.IssuesHeading == null &&
+              onlyNotes.NotesHeading == "Notes — double-click an object to locate it", $"only notes: {onlyNotes}");
+        var mixed = MainWindow.ExportCheckLevelWords([note, review]);
+        Check(mixed.Lead.StartsWith("Review the items below", StringComparison.Ordinal) && mixed.IssuesHeading!.StartsWith("Issues", StringComparison.Ordinal) &&
+              mixed.NotesHeading!.StartsWith("Notes", StringComparison.Ordinal), "a level with something to look at keeps its issues, notes apart");
+        Check(MainWindow.ExportCheckLevelWords([]).Lead.StartsWith("All saved edits", StringComparison.Ordinal), "a level with nothing to say");
+
+        // 1.0.1, Add Object's list: each object names the game it comes from, and a missing disc is the right one.
+        var objectives = Spyro.Editor.Core.Objectives.ObjectiveCollectibles.CatalogEntries(false, false);
+        var objectiveOrb = objectives.Single(e => e.ClassId == Spyro.Editor.Core.Objectives.ObjectiveCollectibles.OrbClass);
+        var objectiveEgg = objectives.Single(e => e.ClassId == Spyro.Editor.Core.Objectives.ObjectiveCollectibles.EggClass);
+        var powers = Spyro.Editor.Core.Powers.Spyro1Powers.CatalogEntries(false);
+        var japanese = UniversalSpecialCatalog.Entries(false);
+        Check(MainWindow.AddObjectSourceGame(objectiveOrb.Default) == "Spyro 2: Ripto's Rage!" && MainWindow.AddObjectSourceGame(objectiveEgg.Default) == "Spyro: Year of the Dragon",
+            $"the orb and egg name their games: {MainWindow.AddObjectSourceGame(objectiveOrb.Default)} / {MainWindow.AddObjectSourceGame(objectiveEgg.Default)}");
+        Check(powers.Count == 2 && powers.All(p => MainWindow.AddObjectSourceGame(p.Default) == "Spyro 2: Ripto's Rage!"), "the power-ups name Spyro 2");
+        Check(japanese.Where(e => e.Name is "Dragonfly Egg" or "Sign").All(e => MainWindow.AddObjectSourceGame(e.Default) == "Japanese version of the game") &&
+              japanese.Count(e => MainWindow.AddObjectSourceGame(e.Default) == "Japanese version of the game") == 2, "only the dragonfly egg and sign are the Japanese version's");
+        Check(MainWindow.AddObjectRestrictedStatus(objectiveOrb.Default, objectiveOrb.RestrictionReason!) == "Needs your Spyro 2 disc" &&
+              MainWindow.AddObjectRestrictedStatus(objectiveEgg.Default, objectiveEgg.RestrictionReason!) == "Needs your Year of the Dragon disc" &&
+              powers.All(p => MainWindow.AddObjectRestrictedStatus(p.Default, p.RestrictionReason!) == "Needs your Spyro 2 disc") &&
+              japanese.Where(e => e.Name is "Dragonfly Egg" or "Sign").All(e => MainWindow.AddObjectRestrictedStatus(e.Default, e.RestrictionReason!) == "Needs your Japanese disc"),
+            "each missing disc is named right");
+        Check(MainWindow.AddObjectRestrictedStatus(objectiveOrb.Default, Spyro.Editor.Core.Objectives.ObjectiveCollectibles.Refusal(70, Spyro.Editor.Core.Objectives.ObjectiveKind.Orb)!) == "See placement details",
+            "an orb refused in a new world's level asks for the details, not a disc");
+
+        // 1.0.1, Create BIN's games: named after the app (Spyro Editor's names unchanged); both names are found in a project.
+        var all = CreatedGameFiles.Kind.AllSavedEdits;
+        Check(CreatedGameFiles.BaseName(all, ProductIdentity.SpyroEditor) == "Spyro Editor - All Saved Edits" &&
+              CreatedGameFiles.BaseName(CreatedGameFiles.Kind.AuthoredLevel, ProductIdentity.SpyroEditor) == "Spyro Editor - Authored Level", "Spyro Editor keeps its names");
+        Check(CreatedGameFiles.BaseName(all, ProductIdentity.MultiEditor) == "Spyro Multi-Editor - All Saved Edits" &&
+              CreatedGameFiles.BaseName(CreatedGameFiles.Kind.AuthoredLevel, ProductIdentity.MultiEditor) == "Spyro Multi-Editor - Authored Level", "the Multi-Editor's names");
+        string folder = Directory.CreateTempSubdirectory("fix101-output-").FullName;
+        try
+        {
+            string older = Path.Combine(folder, "Spyro Editor - All Saved Edits"), newer = Path.Combine(folder, "Spyro Multi-Editor - All Saved Edits");
+            foreach (var suffix in new[] { ".bin", ".cue", ".build-safety.json" }) File.WriteAllText(older + suffix, "1.0's game");
+            Check(CreatedGameFiles.Find(folder, all, ".cue", ProductIdentity.MultiEditor) == older + ".cue", "a 1.0 project's game is found under its old name");
+            Check(CreatedGameFiles.RemoveOlderNamed(folder, all, ProductIdentity.MultiEditor).Count == 0 && File.Exists(older + ".bin"),
+                "nothing is removed before the new game is made");
+            File.WriteAllText(newer + ".bin", "1.0.1's game"); File.WriteAllText(newer + ".cue", "its cue");
+            Check(CreatedGameFiles.Find(folder, all, ".cue", ProductIdentity.MultiEditor) == newer + ".cue", "the app's own name is found first");
+            Check(CreatedGameFiles.RemoveOlderNamed(folder, all, ProductIdentity.SpyroEditor).Count == 0 && File.Exists(older + ".cue"),
+                "Spyro Editor's own game is never taken for an older one");
+            Check(CreatedGameFiles.RemoveOlderNamed(folder, all, ProductIdentity.MultiEditor).Count == 3 && !File.Exists(older + ".bin") && File.Exists(newer + ".bin"),
+                "after the new game is made, the previous one under the old name is replaced");
+        }
+        finally { Directory.Delete(folder, recursive: true); }
         Console.WriteLine($"RELEASE_FIXES_UI_OK checks={checks}");
     }
 }

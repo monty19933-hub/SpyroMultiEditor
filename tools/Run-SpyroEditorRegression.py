@@ -618,7 +618,7 @@ ADDITIONAL_CORE_CASES = (
     ("UiSmoke", "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
     # What filming the 1.0 tutorial found (no disc): the welcome card's product name, texture-room refusal + Fix It, Spyro 2's
     # full-level note, the export check's fitting additions, a Random Game place short of dragons.
-    ("UiSmoke", "RELEASE_FIXES_UI_OK checks=22", ["--release-fixes-ui"]),
+    ("UiSmoke", "RELEASE_FIXES_UI_OK checks=41", ["--release-fixes-ui"]),
     ("UiSmoke", "PORTAL_ROUTE_UI_OK checks=18",
      ["--portal-routes-ui-only"]),
     # File ▾ › Level Links… on a throwaway project with no disc: doorways sent to levels (the way back follows), Return

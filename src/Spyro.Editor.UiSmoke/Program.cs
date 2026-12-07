@@ -12365,7 +12365,7 @@ void AssertBuildSafetyInspection(MainWindow owner)
     FindButton(dialog, "Open Report Folder");
     Button close = FindButton(dialog, "Close");
 
-    string reportPrefix = Path.Combine(workspace, "output", "Spyro Editor - All Saved Edits.build-safety");
+    string reportPrefix = Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(workspace, "output"), Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AllSavedEdits) + ".build-safety";
     string jsonPath = $"{reportPrefix}.json";
     string markdownPath = $"{reportPrefix}.md";
     AssertTextAbsent(dialog, "true source-row append");

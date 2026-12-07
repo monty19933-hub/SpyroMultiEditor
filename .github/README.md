@@ -1,9 +1,9 @@
 # Spyro Multi-Editor
 
-**Current release: Spyro Multi-Editor 1.0.** Download it from this repository's
-[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V1.0-osx-arm64.zip`
-for an Apple Silicon Mac, `SpyroMultiEditor-V1.0-win-x64.zip` for Windows x64. Spyro Multi-Editor 0.1 offers it under
-**Check for Updates**.
+**Current release: Spyro Multi-Editor 1.0.1.** Download it from this repository's
+[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V1.0.1-osx-arm64.zip`
+for an Apple Silicon Mac, `SpyroMultiEditor-V1.0.1-win-x64.zip` for Windows x64. Spyro Multi-Editor 1.0 and 0.1 offer it
+under **Check for Updates**.
 
 Spyro Multi-Editor is [Spyro Editor](https://github.com/monty19933-hub/Spyro1Editor), the level editor for the
 PlayStation game *Spyro the Dragon*, for all three games. It has everything Spyro Editor 2.6 has, and adds:
@@ -92,8 +92,8 @@ This repository is the same code as Spyro Editor; a build-time switch makes the 
 
 ```sh
 dotnet build src/Spyro.Editor.App/Spyro.Editor.App.csproj -c Release -p:SpyroProduct=MultiEditor
-SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0
-SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0
+SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.1
+SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.1
 ```
 
 Without `-p:SpyroProduct=MultiEditor` the same code builds Spyro Editor. Every name, folder and repository of each app

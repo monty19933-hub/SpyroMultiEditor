@@ -228,7 +228,7 @@ public sealed partial class MainWindow
             sourceImage);
         report = await AddTerrainShapeBuildSafetyAsync(report, targets, sourceImage);
         if (_releaseMode) report = FittingAddsAsNotes(report);
-        string reportPrefix = Path.Combine(outputDirectory, "Spyro Editor - All Saved Edits.build-safety");
+        string reportPrefix = CreatedGameFiles.Prefix(outputDirectory, CreatedGameFiles.Kind.AllSavedEdits) + ".build-safety";
         MobyBuildSafetyWriteResult written = await MobyBuildSafetyReportWriter.WriteAsync(
             report,
             $"{reportPrefix}.json",
@@ -1114,17 +1114,33 @@ public sealed partial class MainWindow
         }
         else
         {
+            // Only notes (an added object that fits): nothing to fix, said plainly, and the notes under a heading of their own.
+            var words = ExportCheckLevelWords(level.Issues);
             content.Children.Add(new TextBlock
             {
-                Text = level.Issues.Count == 0
-                    ? "All saved edits in this level passed the available safety checks."
-                    : "Review the items below before creating a BIN.",
+                Name = "ExportCheckLevelLead",
+                Text = words.Lead,
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 12,
                 Foreground = new SolidColorBrush(ModernInk)
             });
+            foreach (var (heading, part) in new[] { (words.IssuesHeading, level.Issues.Where(i => i.Status != MobyBuildSafetyStatus.Stable)),
+                         (words.NotesHeading, level.Issues.Where(i => i.Status == MobyBuildSafetyStatus.Stable)) })
+            {
+                if (heading == null) continue;
+                content.Children.Add(new TextBlock
+                {
+                    Text = heading,
+                    Margin = new Thickness(0, 5, 0, 1),
+                    FontWeight = FontWeight.SemiBold,
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(ModernInk)
+                });
+                foreach (MobyBuildSafetyIssue issue in part)
+                    content.Children.Add(BuildBuildSafetyIssueRow(dialog, issue));
+            }
         }
-        if (level.Issues.Count > 0)
+        if (!_releaseMode && level.Issues.Count > 0)
         {
             content.Children.Add(new TextBlock
             {
@@ -1176,6 +1192,21 @@ public sealed partial class MainWindow
         };
     }
 
+    /// <summary>The plain export check's words for one level: the line under its name, the heading over what is worth a
+    /// look (null: nothing is), and the heading over the notes (null: none). A level with only notes has nothing to fix.</summary>
+    internal static (string Lead, string? IssuesHeading, string? NotesHeading) ExportCheckLevelWords(IReadOnlyList<MobyBuildSafetyIssue> issues)
+    {
+        var problems = issues.Where(i => i.Status != MobyBuildSafetyStatus.Stable).ToList();
+        var notes = issues.Where(i => i.Status == MobyBuildSafetyStatus.Stable).ToList();
+        static string Heading(string words, IReadOnlyList<MobyBuildSafetyIssue> part) =>
+            part.Any(i => i.CanNavigate && IsTerrainBuildSafetyIssue(i)) ? words + " — double-click an object or terrain section to locate it"
+            : part.Any(i => i.CanNavigate) ? words + " — double-click an object to locate it" : words;
+        string lead = issues.Count == 0 ? "All saved edits in this level passed the available safety checks."
+            : problems.Count == 0 ? "Nothing to fix." + (notes.Count == 1 ? " A note about one of your changes is below." : " Notes about your changes are below.")
+            : "Review the items below before creating a BIN.";
+        return (lead, problems.Count > 0 ? Heading("Issues", problems) : null, notes.Count > 0 ? Heading("Notes", notes) : null);
+    }
+
     private Control BuildBuildSafetyIssueRow(Window dialog, MobyBuildSafetyIssue issue)
     {
         TextBlock target = new()
@@ -1213,9 +1244,11 @@ public sealed partial class MainWindow
             DataContext = issue,
             Background = new SolidColorBrush(issue.Status == MobyBuildSafetyStatus.Blocked
                 ? Color.FromRgb(255, 244, 244)
+                : _releaseMode && issue.Status == MobyBuildSafetyStatus.Stable ? Color.FromRgb(244, 248, 246)
                 : Color.FromRgb(255, 249, 238)),
             BorderBrush = new SolidColorBrush(issue.Status == MobyBuildSafetyStatus.Blocked
                 ? Color.FromRgb(231, 184, 184)
+                : _releaseMode && issue.Status == MobyBuildSafetyStatus.Stable ? Color.FromRgb(196, 214, 204)
                 : Color.FromRgb(232, 207, 164)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),

@@ -54,6 +54,11 @@ ABOUT = f"""## Spyro Multi-Editor and Spyro Editor
   has a project under is refused. The games it made stay where they are unless you tick
   **Also copy the games it made**. While the Multi-Editor has no project with work in it, a bar
   at the top of the window offers the same.
+- **Its own game files.** **Create BIN** names the Spyro the Dragon games it makes after the
+  Multi-Editor: `Spyro Multi-Editor - All Saved Edits.cue` (and `.bin`), or
+  `Spyro Multi-Editor - Authored Level.cue` for a game with levels of your own, in the project's
+  `output` folder. Before 1.0.1 they were called `Spyro Editor - …`; a project that still has one
+  keeps it until the next Create BIN makes the new one in its place.
 - **Its own updates.** **Check for Updates** reads only the releases of
   `github.com/monty19933-hub/SpyroMultiEditor` ("Spyro Multi-Editor X.Y"). Spyro Editor never
   offers the Multi-Editor, and the Multi-Editor never offers a Spyro Editor release.

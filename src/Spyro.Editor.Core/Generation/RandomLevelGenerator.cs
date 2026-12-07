@@ -98,6 +98,18 @@ public sealed record DoorwaySpot(Vector3f Position, int Heading, bool Plaza)
 public sealed record RandomLevelResult(SceneDocument Scene, RandomLevelReport Report, IReadOnlyList<RandomLevelPicture> Pictures,
     IReadOnlyList<AuthoredMaterial> Materials)
 {
+    /// <summary>The same level under <paramref name="name"/> (a name typed in the Random Level window) wherever it is named:
+    /// its scene and the summary that describes it (which starts with the name). A name the game's level window cannot show
+    /// (<see cref="RandomLevelGenerator.IsLevelName"/>) leaves the level as it is.</summary>
+    public RandomLevelResult Named(string? name)
+    {
+        if (name == null || !RandomLevelGenerator.IsLevelName(name)) return this;
+        string upper = name.Trim().ToUpperInvariant(), old = Scene.Name;
+        if (upper == old) return this;
+        string summary = Report.Summary.StartsWith(old + ":", StringComparison.Ordinal) ? upper + Report.Summary[old.Length..] : Report.Summary;
+        return this with { Scene = Scene with { Name = upper }, Report = Report with { Summary = summary } };
+    }
+
     /// <summary>A homeworld's doorway places (<see cref="RandomLevelOptions.Doorways"/>), the plaza's first and then
     /// from the nearest room to the farthest; fewer than asked for when the level had no room for more.</summary>
     public IReadOnlyList<DoorwaySpot> Doorways { get; init; } = [];
@@ -960,6 +972,8 @@ public static class RandomLevelGenerator
     }
 
     private static bool TextTargetName(string s) => NewWorldDocument.IsValidName(s.Trim().ToUpperInvariant()) && s.Trim().All(c => !char.IsDigit(c));
+    /// <summary>Whether a typed name can name a random level (the game's level window shows it: letters, at most 15).</summary>
+    public static bool IsLevelName(string s) => TextTargetName(s);
 
     /// <summary>A made-up name no longer than the game's level window shows (15 letters): a homeworld made in a new
     /// world's place gives the world its name, and Create BIN refuses a longer one.</summary>

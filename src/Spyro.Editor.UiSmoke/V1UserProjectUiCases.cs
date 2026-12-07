@@ -45,7 +45,7 @@ internal static class V1UserProjectUiCases
         var research=Hashes(Path.Combine(clone,"_research"));
         if(resume!=null&&!retryDruid&&!druidOnly)
         {
-            var stored=UniversalDiscImage.Read(Path.Combine(clone,"output","Spyro Editor - Authored Level.bin"));
+            var stored=UniversalDiscImage.Read(Spyro.Editor.Core.Exporting.CreatedGameFiles.Find(Path.Combine(clone,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AuthoredLevel,".bin")!);
             CheckStart(stored,0x2402000A);CheckNativeContents(stored,LevelCatalog.Load(clone).FindByKey("artisans")!,before,terrainRows,clone);
             Console.WriteLine("V1_EXISTING_ARTISANS_READBACK_OK");
         }
@@ -63,7 +63,7 @@ internal static class V1UserProjectUiCases
             string? jp=Environment.GetEnvironmentVariable("SPYRO_UNIVERSAL_JAPAN_IMAGE");if(!string.IsNullOrWhiteSpace(jp))UniversalJapaneseDiscLocator.Configure(state.Workspace,jp);
             Check(((List<UniversalMobyPlacement>)Invoke(window,"CurrentUniversalPlacements")!).Count(p=>!p.Retired)==(retryDruid?9:8),"saved imports load once");
             if(retryDruid||druidOnly){AddDruid(window,artisans,terrainRows,clone,artifacts,research,retryDruid);return;}
-            string output=Path.Combine(clone,"output","Spyro Editor - Authored Level.bin");
+            string output=Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(clone,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AuthoredLevel)+".bin";
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);byte[] sentinel={1,8,3,9};
             if(resume==null)
             {
@@ -176,7 +176,7 @@ internal static class V1UserProjectUiCases
         var rows=UniversalPlacementReader.Read(Path.Combine(clone,"artisans-native-edits.json"));
         Check(rows.Count(p=>!p.Retired)==9&&rows.Single(p=>p.SourceLevelKey==sourceKey&&p.SourceRowIndex==sourceRow).PersistentSlot==8,"Druid adds one source-correct stable ledger slot");
         Check(UniversalPlacementReader.ReadRemovedNativeRows(Path.Combine(clone,"artisans-native-edits.json")).Order().SequenceEqual(ExpectedDruidRemovedRows()),"exact advised additional removals");
-        string output=Path.Combine(clone,"output","Spyro Editor - Authored Level.bin");var disc=UniversalDiscImage.Read(output);CheckStart(disc,0x2402000A);CheckNativeContents(disc,artisans,rows,terrainRows,clone,ExpectedDruidRemovedRows().Length);
+        string output=Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(clone,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AuthoredLevel)+".bin";var disc=UniversalDiscImage.Read(output);CheckStart(disc,0x2402000A);CheckNativeContents(disc,artisans,rows,terrainRows,clone,ExpectedDruidRemovedRows().Length);
         Check(Signatures(previousPlacements.Where(p=>p.PersistentSlot<8)).SequenceEqual(Signatures(rows.Where(p=>p.PersistentSlot<8))),"all eight original imported identities/transforms/overrides preserved by candidate addition");
         Keep(output,artifacts,"v1-artisans-druid-start");AssertHashes(Path.Combine(clone,"_research"),research,"Druid export preserves experimental documents");
         Console.WriteLine($"V1_USER_PROJECT_DRUID_UI_OK source={sourceKey} row={sourceRow} class=0x{sourceClass:X3} extraRemoved={string.Join(",",additionalRemoved)} nativeRuntime=false");

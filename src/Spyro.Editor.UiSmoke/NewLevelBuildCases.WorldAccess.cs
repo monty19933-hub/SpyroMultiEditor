@@ -117,7 +117,7 @@ internal static partial class NewLevelBuildCases
         }
 
         // The game Create BIN made.
-        string bin = Path.Combine(root, "output", "Spyro Editor - Authored Level.bin");
+        string bin = Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(root,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AuthoredLevel)+".bin";
         if (!File.Exists(bin)) throw new InvalidOperationException("No game was made: " + bin);
         foreach (string key in NewWorldDocument.HomeworldKeys)
         {

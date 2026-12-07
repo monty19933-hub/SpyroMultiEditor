@@ -35,7 +35,7 @@ internal static class PublishedDiagnosticsCases
             byte[] original = BuildMusicFixture();
             File.WriteAllBytes(sourceImage, original);
             File.WriteAllText(sourceCue, "FILE \"synthetic-music.bin\" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n");
-            string finalPrefix = Path.Combine(output, "Spyro Editor - All Saved Edits");
+            string finalPrefix = Path.Combine(output, Spyro.Editor.Core.Exporting.CreatedGameFiles.BaseName(Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AllSavedEdits));
             foreach (string extension in new[] { ".bin", ".cue", ".build-safety.json", ".build-safety.md" })
                 File.WriteAllText(finalPrefix + extension, "historical unrelated artifact " + extension);
             string[] historicalSafetyHashes = new[] { ".build-safety.json", ".build-safety.md" }
@@ -55,7 +55,7 @@ internal static class PublishedDiagnosticsCases
             BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(20 * 2048 + 0x900), selectedTrack);
             Require(publishedImage.AsSpan().SequenceEqual(expected), "Successful coordinator changed bytes beyond the selected music-table value.");
             Require(File.ReadAllBytes(sourceImage).AsSpan().SequenceEqual(original), "Successful coordinator changed its original source image.");
-            Require(publishedCue.Contains("FILE \"Spyro Editor - All Saved Edits.bin\" BINARY", StringComparison.Ordinal), "Final CUE does not reference the published image.");
+            Require(publishedCue.Contains($"FILE \"{Spyro.Editor.Core.Exporting.CreatedGameFiles.BaseName(Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AllSavedEdits)}.bin\" BINARY", StringComparison.Ordinal), "Final CUE does not reference the published image.");
 
             List<string> failures = [];
             IReadOnlyList<string> artifacts = (IReadOnlyList<string>)Invoke(window,

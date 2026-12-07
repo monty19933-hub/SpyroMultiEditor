@@ -91,7 +91,7 @@ try
             string output = Directory.CreateDirectory(Path.Combine(fixtureRoot, aliasCue ? "source-cue-alias" : "source-bin-alias")).FullName;
             var previous = SeedPreviousOutput(output);
             string alias = Path.Combine(fixtureRoot, aliasCue ? "chosen-cue-alias.cue" : "chosen-bin-alias.bin");
-            File.CreateSymbolicLink(alias, Path.Combine(output, "Spyro Editor - All Saved Edits" + (aliasCue ? ".cue" : ".bin")));
+            File.CreateSymbolicLink(alias, Path.Combine(output, Spyro.Editor.Core.Exporting.CreatedGameFiles.BaseName(Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AllSavedEdits) + (aliasCue ? ".cue" : ".bin")));
             Exception? failure = null;
             try { Complete((Task)build.Invoke(window, [aliasCue ? sourceImage : alias, aliasCue ? alias : sourceCue,
                 output, Array.CreateInstance(targetType, 0)])!); }
@@ -122,7 +122,7 @@ static Dictionary<string, string> SeedPreviousOutput(string directory)
     Dictionary<string, string> originals = [];
     foreach (string suffix in new[] { ".bin", ".cue", ".combined-export-summary.json", ".skipped-edits.txt", ".diagnostics.txt", ".diagnostics.zip" })
     {
-        string path = Path.Combine(directory, "Spyro Editor - All Saved Edits" + suffix);
+        string path = Path.Combine(directory, Spyro.Editor.Core.Exporting.CreatedGameFiles.BaseName(Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AllSavedEdits) + suffix);
         string content = "previous verified artifact " + suffix;
         File.WriteAllText(path, content);
         originals.Add(path, content);

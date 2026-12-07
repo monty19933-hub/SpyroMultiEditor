@@ -75,8 +75,20 @@ internal static class UniversalMobyUiCases
             browser = Owned(window, "Add object — Artisans");
             list = Find<ListBox>(browser, "UniversalMobyList");
             Wait(() => Items(list).Length > 150, "browser reopens after cancellation", 240);
-            list.SelectedItem = Items(list).Single(e => e.ClassId == 0x1CF);
+            var teal = Items(list).Single(e => e.ClassId == 0x1CF);
+            list.SelectedItem = teal;
             Wait(() => Find<Button>(browser, "UniversalMobyAddHere").IsEnabled, "teal gem still passes the real export check", 120);
+            // 1.0.1: the row says what the side panel says as soon as the check is done, not when every object is checked.
+            Check(Find<TextBlock>(browser, "UniversalMobySummary").Text!.Contains("Checking which objects fit"),
+                "the whole-list check is still running (so the row's answer comes from the selection's own check)");
+            Wait(() => RowWords(list, teal).Contains("Can be added", StringComparison.Ordinal), "teal gem row shows its answer: " + RowWords(list, teal), 5);
+            // 1.0.1: the Objectives orb and egg name their own games, not the Japanese version.
+            var orb = Items(list).Single(e => e.ClassId == Spyro.Editor.Core.Objectives.ObjectiveCollectibles.OrbClass);
+            var egg = Items(list).Single(e => e.ClassId == Spyro.Editor.Core.Objectives.ObjectiveCollectibles.EggClass);
+            Check(RowWords(list, orb).Contains("Objectives · Spyro 2: Ripto's Rage!", StringComparison.Ordinal) && !RowWords(list, orb).Contains("Japanese", StringComparison.Ordinal),
+                "orb row names Spyro 2: " + RowWords(list, orb));
+            Check(RowWords(list, egg).Contains("Objectives · Spyro: Year of the Dragon", StringComparison.Ordinal) && !RowWords(list, egg).Contains("Japanese", StringComparison.Ordinal),
+                "egg row names Year of the Dragon: " + RowWords(list, egg));
             Click(Find<Button>(browser, "UniversalMobyClose"));
             Console.WriteLine($"UNIVERSAL_SELECTION_RESPONSIVENESS_OK checks={_checks}");
         }
@@ -576,6 +588,13 @@ internal static class UniversalMobyUiCases
         return m.Invoke(m.IsStatic ? null : w, args);
     }
     private static T Get<T>(MainWindow w, string name) => (T)typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+    /// <summary>The words a list row shows (scrolled into view first: rows are made only when seen).</summary>
+    private static string RowWords(ListBox list, UniversalMobyCatalogEntry entry)
+    {
+        list.ScrollIntoView(entry); Pump();
+        return list.ContainerFromItem(entry) is Control row
+            ? string.Join(" | ", row.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text)) : "";
+    }
     private static UniversalMobyCatalogEntry[] Items(ListBox list) => list.ItemsSource?.Cast<UniversalMobyCatalogEntry>().ToArray() ?? [];
     private static Window Owned(Window owner, string title) { Wait(() => owner.OwnedWindows.Any(w => w.Title == title), title); return owner.OwnedWindows.Last(w => w.Title == title); }
     private static T Find<T>(Control root, string name) where T : Control =>

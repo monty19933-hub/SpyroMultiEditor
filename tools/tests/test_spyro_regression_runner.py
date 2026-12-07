@@ -1231,7 +1231,7 @@ class RunnerOptionsTests(unittest.TestCase):
                     (name, "MENUS_UNIFIED_UI_OK checks=48", ["--menus-unified-ui"]),
                     (name, "OBJECTS_EVERYWHERE_UI_OK checks=19", ["--objects-everywhere-ui"]),
                     (name, "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
-                    (name, "RELEASE_FIXES_UI_OK checks=22", ["--release-fixes-ui"]),
+                    (name, "RELEASE_FIXES_UI_OK checks=41", ["--release-fixes-ui"]),
                     (name, "PORTAL_ROUTE_UI_OK checks=18", ["--portal-routes-ui-only"]),
                     (name, "LEVEL_LINKS_UI_OK checks=38", ["--level-links-ui-only"]),
                     (name, "START_BLANK_UI_OK checks=27", ["--start-blank-ui-only"]),

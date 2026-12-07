@@ -309,6 +309,30 @@ public sealed partial class MainWindow
         UniversalMobyExport.SpecialProvider(japanese, library, ResolveUniversalCrashDisc(), ResolveYearOfTheDragonDisc());
 
     private static bool IsCrashVariant(UniversalMobyVariant v) => v.SourceLevelKey == UniversalCrashBoxes.SourceKey;
+
+    /// <summary>Add Object's words for the game an object comes from when it isn't a row of a USA Spyro the Dragon level
+    /// (null then). The Objectives orb and the power-ups are Spyro 2's, the Objectives egg is Year of the Dragon's; only
+    /// the dragonfly eggs and signs come from the Japanese version.</summary>
+    internal static string? AddObjectSourceGame(UniversalMobyVariant v) =>
+        v.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant"
+        : IsCrashVariant(v) ? "Crash Bandicoot: Warped"
+        : IsYotdVariant(v) ? "Spyro: Year of the Dragon (Lost Fleet)"
+        : IsYotdKindVariant(v) ? "Spyro: Year of the Dragon"
+        : IsSpyro2Variant(v) ? "Spyro 2: Ripto's Rage!"
+        : v.SourceLevelKey == Spyro.Editor.Core.Objectives.ObjectiveCollectibles.SourceKey
+            ? v.ClassId == Spyro.Editor.Core.Objectives.ObjectiveCollectibles.EggClass ? "Spyro: Year of the Dragon" : "Spyro 2: Ripto's Rage!"
+        : v.SourceLevelKey == Spyro.Editor.Core.Powers.Spyro1Powers.SourceKey ? "Spyro 2: Ripto's Rage!"
+        : v.SourceLevelKey == UniversalSpecialCatalog.SourceKey ? "Japanese version of the game"
+        : null;
+
+    /// <summary>Add Object's list words for an object it can't offer here: the disc it needs, or (an orb in a new world's
+    /// level, a source copy that can't be read) "See placement details", where the side panel says why.</summary>
+    internal static string AddObjectRestrictedStatus(UniversalMobyVariant v, string restriction) =>
+        IsCrashVariant(v) ? "Needs your Crash disc"
+        : IsYotdVariant(v) || restriction == Spyro.Editor.Core.Objectives.ObjectiveCollectibles.NoYotd ? "Needs your Year of the Dragon disc"
+        : restriction is Spyro.Editor.Core.Objectives.ObjectiveCollectibles.NoSpyro2 or Spyro.Editor.Core.Powers.Spyro1Powers.NoSpyro2 ? "Needs your Spyro 2 disc"
+        : v.SourceLevelKey == UniversalSpecialCatalog.SourceKey ? "Needs your Japanese disc"
+        : "See placement details";
     private static bool IsYotdVariant(UniversalMobyVariant v) => v.SourceLevelKey == UniversalCrashEnemies.YotdSourceKey;
     /// <summary>A Spyro 2 kind (its Spyro 2 model and pictures on a Spyro the Dragon object's behaviour).</summary>
     private static bool IsSpyro2Variant(UniversalMobyVariant v) => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.IsKey(v.SourceLevelKey);
@@ -745,6 +769,7 @@ public sealed partial class MainWindow
                 dryRuns[variant] = result;
                 listDry[variant] = (null, result.Error);
                 if (result.Error == null) fittingVariants[entry] = variant;
+                ShowRowStatus(entry);
             }
             catch (OperationCanceledException) when (browserCancellation.IsCancellationRequested) { }
             finally { pendingDetails.Remove(variant); }
@@ -753,27 +778,45 @@ public sealed partial class MainWindow
                 Equals(variants.SelectedItem as UniversalMobyVariant ?? entry.Default, variant)) RefreshDetails();
         }
 
-        list.ItemTemplate = new FuncDataTemplate<UniversalMobyCatalogEntry>((entry, _) =>
+        (string Text, Color Colour) RowStatus(UniversalMobyCatalogEntry entry)
         {
-            if (entry == null) return new TextBlock();
             var statusVariant = fittingVariants.TryGetValue(entry,out var fitVersion) ? fitVersion : entry.Default;
             var e = Est(statusVariant);
             bool known = listDry.TryGetValue(statusVariant, out var dr);
             bool fitsNow = known ? dr.Error == null : e.Fits;
-            string status = entry.RestrictionReason != null ? (IsCrashVariant(entry.Default) ? "Needs your Crash disc" : IsYotdVariant(entry.Default) ? "Needs your Year of the Dragon disc" : UniversalSpecialCatalog.IsSpecial(entry.Default) ? "Needs your Japanese disc" : "See placement details")
+            string status = entry.RestrictionReason != null ? AddObjectRestrictedStatus(entry.Default, entry.RestrictionReason)
                 : !known ? "Checking whether it fits…" : fitsNow ? e.Native && statusVariant.RewardByte == null ? "Already in this level" : "Can be added"
                 : UniversalFitFailureSummary(dr.Error!, destination.DisplayName, compact: true);
             Color statusColor = entry.RestrictionReason == null && !e.Native && !known ? ModernMutedInk
                 : entry.RestrictionReason != null || !fitsNow ? ModernRed : e.Native ? ModernBlue : ModernGreen;
+            return (status, statusColor);
+        }
+
+        // The status line of each row on show. The list is rebuilt only when a filter changes, so a check that finishes
+        // (the whole-list check, or the selected object's own) updates its row here, as soon as the side panel knows.
+        Dictionary<UniversalMobyCatalogEntry, TextBlock> rowStatus = new(ReferenceEqualityComparer.Instance);
+        void ShowRowStatus(UniversalMobyCatalogEntry entry)
+        {
+            if (browserCancellation.IsCancellationRequested || !rowStatus.TryGetValue(entry, out var line)) return;
+            var (text, colour) = RowStatus(entry);
+            line.Text = text; line.Foreground = new SolidColorBrush(colour);
+        }
+
+        list.ItemTemplate = new FuncDataTemplate<UniversalMobyCatalogEntry>((entry, _) =>
+        {
+            if (entry == null) return new TextBlock();
+            var (status, statusColor) = RowStatus(entry);
+            TextBlock statusLine = new() { Text = status, FontSize = 11, Foreground = new SolidColorBrush(statusColor) };
+            rowStatus[entry] = statusLine;
             StackPanel words = new()
             {
                 Margin = new Thickness(0, 4), Spacing = 3,
                 Children =
                 {
                     new TextBlock { Text = entry.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
-                    new TextBlock { Text = $"{FriendlyCategory(entry.Category)}{(entry.SubCategory.Length > 0 ? " › " + entry.SubCategory : "")} · {(entry.Default.SourceLevelKey == UniversalHighValueGems.SourceKey ? "USA gem variant" : IsCrashVariant(entry.Default) ? "Crash Bandicoot: Warped" : IsYotdVariant(entry.Default) ? "Spyro: Year of the Dragon (Lost Fleet)" : IsYotdKindVariant(entry.Default) ? "Spyro: Year of the Dragon" : IsSpyro2Variant(entry.Default) ? "Spyro 2: Ripto's Rage!" : UniversalSpecialCatalog.IsSpecial(entry.Default) ? "Japanese version of the game" : "found in " + string.Join(", ", entry.SourceLevels.Take(3).Select(LevelName)) + (entry.SourceLevels.Count > 3 ? $" and {entry.SourceLevels.Count - 3} more" : ""))}",
+                    new TextBlock { Text = $"{FriendlyCategory(entry.Category)}{(entry.SubCategory.Length > 0 ? " › " + entry.SubCategory : "")} · {AddObjectSourceGame(entry.Default) ?? "found in " + string.Join(", ", entry.SourceLevels.Take(3).Select(LevelName)) + (entry.SourceLevels.Count > 3 ? $" and {entry.SourceLevels.Count - 3} more" : "")}",
                         FontSize = 11, Foreground = new SolidColorBrush(ModernMutedInk), TextTrimming = TextTrimming.CharacterEllipsis },
-                    new TextBlock { Text = status, FontSize = 11, Foreground = new SolidColorBrush(statusColor) }
+                    statusLine
                 }
             };
             Grid row = new() { ColumnDefinitions = new ColumnDefinitions("72,*"), Margin = new Thickness(4), ColumnSpacing = 6 };
@@ -792,7 +835,7 @@ public sealed partial class MainWindow
         variants.ItemTemplate = new FuncDataTemplate<UniversalMobyVariant>((v, _) =>
             v != null && UniversalDragonflyEggs.IsEggClass(v.ClassId)
                 ? BuildEggColourChoice(UniversalSpecialCatalog.SpecialIdForClass(v.ClassId)!, UniversalSpecialCatalog.DisplayName(v.ClassId))
-                : new TextBlock { Text = v == null ? "" : IsSpyro2Variant(v) ? Spyro2KindName(v) : IsYotdKindVariant(v) ? YotdKindName(v) : v.SourceLevelKey == UniversalHighValueGems.SourceKey || IsCrashVariant(v) || IsYotdVariant(v) ? UniversalSpecialCatalog.DisplayName(v.ClassId) : UniversalSpecialCatalog.IsSpecial(v) ? "Japanese sign" : VersionName(v), TextWrapping = TextWrapping.Wrap });
+                : new TextBlock { Text = v == null ? "" : IsSpyro2Variant(v) ? Spyro2KindName(v) : IsYotdKindVariant(v) ? YotdKindName(v) : v.SourceLevelKey == UniversalHighValueGems.SourceKey || IsCrashVariant(v) || IsYotdVariant(v) ? UniversalSpecialCatalog.DisplayName(v.ClassId) : v.SourceLevelKey == UniversalSpecialCatalog.SourceKey ? "Japanese sign" : UniversalSpecialCatalog.IsSpecial(v) ? UniversalSpecialCatalog.DisplayName(v.ClassId) : VersionName(v), TextWrapping = TextWrapping.Wrap });
 
         string VersionName(UniversalMobyVariant v)
         {
@@ -805,6 +848,11 @@ public sealed partial class MainWindow
         string DisplaySourceName(UniversalMobyCatalogEntry entry, UniversalMobyVariant v) => UniversalSourceObjectName(entry,v)
             .Replace("; roster identity", "", StringComparison.Ordinal)
             .Replace("(identity unverified)", "(name unknown)", StringComparison.Ordinal);
+
+        // The Objectives orb and egg and the power-ups share a source key each, so their game is told by the object.
+        string FromName(UniversalMobyVariant v) =>
+            v.SourceLevelKey is Spyro.Editor.Core.Objectives.ObjectiveCollectibles.SourceKey or Spyro.Editor.Core.Powers.Spyro1Powers.SourceKey
+                ? AddObjectSourceGame(v)! : LevelName(v.SourceLevelKey);
 
         string LevelName(string key) => Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2IntoSpyro1.IsKey(key) ? "Spyro 2: Ripto's Rage! (on a Spyro the Dragon object's behaviour)" : Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.IsKey(key) ? "Spyro: Year of the Dragon (on a Spyro the Dragon object's behaviour)" : key == UniversalHighValueGems.SourceKey ? "USA gem variants" : key == UniversalCrashBoxes.SourceKey ? "Crash Bandicoot: Warped" : key == UniversalCrashEnemies.YotdSourceKey ? "Spyro: Year of the Dragon" : key == UniversalSpecialCatalog.SourceKey ? "Spyro the Dragon (Japan)" : _retailCatalog.FindByKey(key)?.DisplayName ?? key;
 
@@ -906,7 +954,7 @@ public sealed partial class MainWindow
             // The heading already names the object; repeat the source's own name only when it differs.
             string sourceName = DisplaySourceName(entry, v);
             details.Text = (string.Equals(sourceName, title.Text, StringComparison.OrdinalIgnoreCase) ? "" : sourceName + "\n") +
-                $"From {LevelName(v.SourceLevelKey)}.\n" +
+                $"From {FromName(v)}{(FromName(v).EndsWith('!') ? "" : ".")}\n" +
                 ((isSpecial || v.RewardByte != null) && entry.Notes is { Length: > 0 } friendly ? friendly :
                     e.Native ? "This object already belongs to this level." : "Its appearance and game behavior are copied when you create the BIN. Playtest your exported level to check it in its new surroundings.");
             if (UniversalDreamWeaversCannonRows.IsCannonRow(v.SourceLevelKey, v.SourceRow))
@@ -923,12 +971,12 @@ public sealed partial class MainWindow
                 $"Source identity: {UniversalSourceObjectName(entry,v)}\n" +
                 $"Object type {entry.ClassHex} · {FriendlyCategory(entry.Category)}{(entry.SubCategory.Length > 0 ? " › " + entry.SubCategory : "")}\n" +
                 (UniversalSpecialCatalog.IsSpecial(v)
-                    ? $"Source: {LevelName(v.SourceLevelKey)} (local source model; native USA behavior)\n"
+                    ? $"Source: {FromName(v)} (local source model; native USA behavior)\n"
                     : $"Source: {LevelName(v.SourceLevelKey)} row T{v.SourceRow} ({entry.Variants.Count} native placement(s) across {entry.SourceLevels.Count} level(s))\n") +
                 $"Model: {(v.SharedModel ? "shared game-wide model" : v.HasLocalModel ? $"{v.ModelBytes / 1024.0:0.0} KB level model with textures and sounds" : "no visible model (controller/trigger)")}\n" +
                 $"Behavior: {(UniversalSpecialCatalog.IsSpecial(v) ? $"native USA-engine routine added by the editor ({v.BehaviorBytes / 1024.0:0.0} KB)" : v.HasBehavior ? $"native code from {LevelName(v.SourceLevelKey)} ({v.BehaviorBytes / 1024.0:0.0} KB)" : "engine default")}\n" +
                 $"Variants: {entry.Variants.Count} placement(s) across {entry.SourceLevels.Count} level(s)\n" +
-                $"Found in: {string.Join(", ", entry.SourceLevels.Select(LevelName))}" +
+                $"Found in: {string.Join(", ", entry.SourceLevels.Select(k => k == v.SourceLevelKey ? FromName(v) : LevelName(k)))}" +
                 (!isSpecial && v.RewardByte == null && entry.Notes is { Length: > 0 } notes ? "\n" + notes : "") +
                 (v.RewardByte is int reward ? $"\nGives: {(reward == UniversalHighValueRewards.TealReward ? "Teal gem (50)" : "Rainbow gem (100)")} (reward byte 0x{reward:X2}); the gem's model and pickup code are added with the first one" : "");
             if (magicArtisans && !IsMagicArtisansPairChoice(v))
@@ -948,7 +996,8 @@ public sealed partial class MainWindow
             }
             if (restriction != null)
             {
-                fit.Text = isSpecial ? (IsCrashVariant(v) ? "Choose your Crash Bandicoot: Warped disc above to add this object." : IsYotdVariant(v) ? "Choose your Spyro: Year of the Dragon disc (Look › Music → Year of the Dragon disc…) to add this creature." : "Choose your Japanese disc above to add this object.")
+                fit.Text = isSpecial ? (IsCrashVariant(v) ? "Choose your Crash Bandicoot: Warped disc above to add this object." : IsYotdVariant(v) ? "Choose your Spyro: Year of the Dragon disc (Look › Music → Year of the Dragon disc…) to add this creature."
+                        : v.SourceLevelKey == UniversalSpecialCatalog.SourceKey ? "Choose your Japanese disc above to add this object." : restriction)
                     : "This source version cannot be placed here. Try another version if available; see Technical details for the reason.";
                 technical.Text += "\nPlacement restriction: " + restriction;
                 fit.Foreground = new SolidColorBrush(ModernRed); return;
@@ -965,6 +1014,7 @@ public sealed partial class MainWindow
             }
             listDry[v] = (null, dry.Error);
             if (dry.Error == null) fittingVariants[entry] = v;
+            ShowRowStatus(entry);
             if (dry.Error != null)
             {
                 fit.Text = UniversalFitFailureSummary(dry.Error, destination.DisplayName, compact: false) +
@@ -1383,6 +1433,7 @@ public sealed partial class MainWindow
                                 if (alternate.Error != null) continue;
                                 dryRuns[alternative] = alternate; fittingVariants[x] = alternative; break;
                             }
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowRowStatus(x));
                     });
                 if (browserCancellation.IsCancellationRequested) return;
                 checking = false;

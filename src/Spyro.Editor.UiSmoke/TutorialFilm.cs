@@ -125,6 +125,7 @@ internal static partial class ShowcaseFilm
             case "t2lib": T2Lib(); return true;
             case "t2noegg": T2NoEgg(); return true;
             case "t2obj": T2Obj(Env("SHOWCASE_OBJ", "Orb"), Env("SHOWCASE_OBJ_LEVEL", "artisans")); return true;
+            case "t2fit": T2Fit(Env("SHOWCASE_OBJ_LEVEL", "artisans")); return true;
             case "t3": T3(); return true;
             case "t3bin": T3Bin(); return true;
             case "t2s2": T2S2(); return true;
@@ -375,11 +376,23 @@ internal static partial class ShowcaseFilm
                 var list = Find<ListBox>(library, "UniversalMobyList");
                 WaitFor(() => list.ItemCount > 0, 300); Settle(8);
                 Say("objectives: " + string.Join(" | ", list.Items.Cast<object?>().Select(i => i?.ToString())));
-                var entry1 = list.Items.Cast<object?>().FirstOrDefault(i => i?.ToString()?.Contains(word, StringComparison.OrdinalIgnoreCase) == true) ?? list.Items.Cast<object?>().First();
+                // (By the entry's name: its whole record text matched "Orb" in the egg's "BehaviorBytes", so the first take
+                // checked the egg twice and called the orb refused.)
+                static string EntryName(object? e) => e?.GetType().GetProperty("Name")?.GetValue(e) as string ?? "";
+                var entry1 = list.Items.Cast<object?>().FirstOrDefault(i => EntryName(i).Contains(word, StringComparison.OrdinalIgnoreCase)) ?? list.Items.Cast<object?>().First();
                 Point(list.ContainerFromItem(entry1!) as Control ?? list, library);
                 list.SelectedItem = entry1; Settle(10);
                 Shot(2.6, caption, click: true);
                 var add = Find<Button>(library, "UniversalMobyAddHere");
+                // (1.0: Add is off while the level is checked, and stays off for what the level has no room for.)
+                var fit = Find<TextBlock>(library, "UniversalMobyFitText");
+                WaitFor(() => fit.Text?.StartsWith("Checking", StringComparison.Ordinal) != true, 300); Settle(4);
+                if (!add.IsEnabled)
+                {
+                    Say($"not added ({word}): {fit.Text}");
+                    library.Close(); WaitTask(shown, 60); Settle(4);
+                    return;
+                }
                 Point(add, library);
                 Shot(0.9, caption, click: true);
                 add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -606,6 +619,27 @@ internal static partial class ShowcaseFilm
         Auto();
     }
 
+    /// <summary>1.0.1 check (not filmed): Add Object's fit answer for each of Collectibles › Objectives in a level, without
+    /// adding anything, so it can be asked before and after a Create BIN.</summary>
+    private static void T2Fit(string levelKey)
+    {
+        OpenSpyro1(levelKey);
+        static string NameOf(object? e) => e?.GetType().GetProperty("Name")?.GetValue(e) as string ?? "";
+        var shown = (Task)Invoke(_w, "ShowUniversalMobyLibraryAsync", _w, "Collectibles", "Objectives")!;
+        var library = WaitWindow(w => w.Title?.StartsWith("Add object", StringComparison.Ordinal) == true, 300);
+        var list = Find<ListBox>(library, "UniversalMobyList");
+        WaitFor(() => list.ItemCount > 0, 300); Settle(8);
+        foreach (var item in list.Items.Cast<object?>().ToList())
+        {
+            list.SelectedItem = item; Settle(10);
+            var add = Find<Button>(library, "UniversalMobyAddHere");
+            var fitText = Find<TextBlock>(library, "UniversalMobyFitText");
+            WaitFor(() => fitText.Text?.StartsWith("Checking", StringComparison.Ordinal) != true, 300); Settle(4);
+            Say($"fit {NameOf(item)}: {fitText.Text} (Add enabled: {add.IsEnabled})");
+        }
+        library.Close(); WaitTask(shown, 60); Settle(4);
+    }
+
     private static void T2Bin()
     {
         _chapter = "2";
@@ -661,6 +695,8 @@ internal static partial class ShowcaseFilm
         WaitPreview(dialog, "RandomLevel");
         Say("preview: " + Find<TextBlock>(dialog, "RandomLevelSummary").Text);
         Shot(4.0, "The plan: rooms, paths, the lake, the track");
+        // (A re-take can keep the name an earlier take made: the same seed makes the same level, its made-up name aside.)
+        if (Env("SHOWCASE_S1_NAME", "") is { Length: > 0 } levelName) { Find<TextBox>(dialog, "RandomLevelName").Text = levelName; Settle(2); }
         var place = Find<ComboBox>(dialog, "RandomLevelPlace");
         int p = Enumerable.Range(0, place.ItemCount).FirstOrDefault(i => place.Items[i]?.ToString()?.Contains("Stone Hill", StringComparison.Ordinal) == true, 0);
         Point(place, dialog);

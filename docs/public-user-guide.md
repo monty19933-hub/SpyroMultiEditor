@@ -1039,8 +1039,10 @@ objects and enemies yourself.
   under **What it has** asks for one or leaves them out.
 - **Named like them:** each random level and homeworld gets a made-up name of at
   most 15 letters, the most the game's level window shows (so a homeworld made in
-  your world's place can always give the world its name). Change it on the Look
-  tab.
+  your world's place can always give the world its name). The name comes from the
+  seed and choices, like the rest of the level, so the same seed always gives the
+  same name. Type another in the window's name box and the level has it everywhere,
+  the plan's description included; change it later on the Look tab.
 
 The choices:
 

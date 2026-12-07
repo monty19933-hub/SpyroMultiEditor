@@ -35,7 +35,7 @@ internal static class FreshMainUiCases
             Set(window,"_selectedMoby",removedInterior);Invoke(window,"RemoveSelectedMoby");
             RunTask((Task)Invoke(window,"SaveCurrentEditsAsync",new object?[]{null})!);
             CreateBin(window);
-            string deleteOnlyOutput=Path.Combine(window.CaptureEditorShellSessionSnapshotForTesting().Workspace.RootPath,"output","Spyro Editor - All Saved Edits.bin");
+            string deleteOnlyOutput=Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(window.CaptureEditorShellSessionSnapshotForTesting().Workspace.RootPath,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AllSavedEdits)+".bin";
             Check(File.Exists(deleteOnlyOutput),"normal retail delete-only Create BIN produces an image: "+Get<TextBlock>(window,"_statusText").Text);
             var deleteOnly=UniversalDiscImage.Read(deleteOnlyOutput);
             Check(new UniversalLevelData(deleteOnly.EntryBytes(toasty.SourceWadEntry)).Scene().RowCount==toasty.SourceRecordCount-1,"normal retail delete-only export compacts the native actor row");
@@ -94,7 +94,7 @@ internal static class FreshMainUiCases
             Wait(()=>Find<Button>(untexturedBrowser,"UniversalMobyAddHere").IsEnabled,"untextured fresh scene admits default sheep",180);
             Click(Find<Button>(untexturedBrowser,"UniversalMobyAddHere"));
             CreateBin(window);
-            string untexturedOutput=Path.Combine(window.CaptureEditorShellSessionSnapshotForTesting().Workspace.RootPath,"output","Spyro Editor - Authored Level.bin");
+            string untexturedOutput=Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(window.CaptureEditorShellSessionSnapshotForTesting().Workspace.RootPath,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AuthoredLevel)+".bin";
             var untexturedRead=UniversalDiscImage.Read(untexturedOutput);var untexturedData=new UniversalLevelData(untexturedRead.EntryBytes(80));
             var untexturedSubfile=untexturedData.Subfiles()[1];
             Check(untexturedData.Scene().RowCount==1&&untexturedData.Registrations().Any(r=>r.ClassId==0x00A)&&
@@ -179,7 +179,7 @@ internal static class FreshMainUiCases
             RunTask((Task)Invoke(window,"RefreshFreshMaterialPreviewAsync")!);
             Snapshot(window,Path.Combine(outputDirectory,"fresh-main-authored-material.png"));
             CreateBin(window);
-            string emptyOutput=Path.Combine(root,"output","Spyro Editor - Authored Level.bin");
+            string emptyOutput=Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(root,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AuthoredLevel)+".bin";
             Check(File.Exists(emptyOutput)&&new UniversalLevelData(UniversalDiscImage.Read(emptyOutput).EntryBytes(80)).Scene().RowCount==0,"ordinary Create BIN handles a neutral scene without imported actors: "+Get<TextBlock>(window,"_statusText").Text);
             Click(Find<Button>(window,"UniversalMobyLibraryButton"));
             Wait(()=>window.OwnedWindows.Any(w=>w.Title=="Add object — AUTHORED TEST"),"main global browser opens");
@@ -207,7 +207,7 @@ internal static class FreshMainUiCases
             Check(window.CaptureEditorShellSessionSnapshotForTesting().CurrentMobys.Single().UniversalPlacementId==id,"normal Save/Open preserves source placement identity");
             Console.WriteLine("fresh main: normal Create BIN with saved flight " + (flightOn?"ON":"OFF"));
             CreateBin(window);
-            string output=Path.Combine(root,"output","Spyro Editor - Authored Level.bin");
+            string output=Spyro.Editor.Core.Exporting.CreatedGameFiles.Prefix(Path.Combine(root,"output"),Spyro.Editor.Core.Exporting.CreatedGameFiles.Kind.AuthoredLevel)+".bin";
             Check(File.Exists(output),"ordinary Create BIN emits authored native image: "+Get<TextBlock>(window,"_statusText").Text);
             var read=UniversalDiscImage.Read(output);var level=new UniversalLevelData(read.EntryBytes(80));
             Check(BinaryPrimitives.ReadUInt32LittleEndian(read.Exe.AsSpan(0x2F80))==0x24020041&&
