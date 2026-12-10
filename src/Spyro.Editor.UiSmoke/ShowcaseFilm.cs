@@ -127,7 +127,7 @@ internal static partial class ShowcaseFilm
                     case "y3bin2": Y3Bin(); break;
                     case "y3game2": Y3Game2(); break;
                     case "s1game2": S1Game2(); break;
-                    default: if (Tutorial(step)) break; throw new ArgumentException("Unknown step " + step);
+                    default: if (Tutorial(step) || Tutorial101(step) || FixEdit(step)) break; throw new ArgumentException("Unknown step " + step);
                 }
                 Say($"STEP {step} done in {clock.Elapsed.TotalMinutes:0.0} min");
             }
@@ -1003,6 +1003,7 @@ internal static partial class ShowcaseFilm
         if (_dialogRect is { } dr) line["dlg"] = R(dr);
         if (_menuRect is { } mr) line["menu"] = R(mr);
         if (_chapter is { } ch) line["chapter"] = ch;
+        Tag101(line);
         _shots!.WriteLine(JsonSerializer.Serialize(line));
     }
 

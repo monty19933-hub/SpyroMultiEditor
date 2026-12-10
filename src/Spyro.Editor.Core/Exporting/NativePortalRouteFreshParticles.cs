@@ -24,20 +24,22 @@ public static partial class NativePortalRouteFreshBinding
     // The old three-override packet remains byte-for-byte unchanged. This fourth
     // setter runs only for65. The branch-delay LUI is dead on the Town path:
     // CommonTail first overwrites v0, then loads its native copy pointer.
-    private static byte[] BuildOwnedParticles(uint copy,uint init,uint update,uint particle,uint townCopy,uint townUpdate)
+    private static byte[] BuildOwnedParticles(uint copy,uint init,uint update,uint particle,uint townCopy,uint townUpdate,uint townInit=RetailTownInit)
     {
-        if(new[]{copy,init,update,particle,townCopy,townUpdate}.Any(v=>!Pointer(v)))
+        if(new[]{copy,init,update,particle,townCopy,townUpdate,townInit}.Any(v=>!Pointer(v)))
             throw new InvalidDataException("Fresh owned callbacks must remain aligned resident addresses.");
         var p=new UniversalAsmPart();void I(int op,int rs,int rt,int imm)=>p.Emit(UniversalMips.EncodeI(op,rs,rt,imm));
         I(15,0,1,0x8008);I(9,1,1,-32768);I(15,0,3,0x8008);
         foreach(var(global,retailValue) in Retail)
         {
-            uint value=global==UniversalExeBindings.CopyBufferGlobal?townCopy:global==UniversalExeBindings.UpdateGlobal?townUpdate:retailValue;
+            uint value=global==UniversalExeBindings.CopyBufferGlobal?townCopy:global==UniversalExeBindings.UpdateGlobal?townUpdate:
+                global==UniversalExeBindings.InitGlobal?townInit:retailValue;
             long delta=(long)value-0x80080000;
             if(delta>=short.MinValue&&delta<=short.MaxValue)I(9,3,2,(int)delta);
             else if((value>>16)==0x8008)I(13,3,2,(int)(value&0xFFFF));
             else if(global is UniversalExeBindings.CopyBufferGlobal or UniversalExeBindings.UpdateGlobal)
             {I(15,0,2,UniversalMips.Hi(value));I(9,2,2,UniversalMips.Lo(value));}
+            else if(global==UniversalExeBindings.InitGlobal)throw new InvalidDataException(TownInitOutOfReach);
             else throw new InvalidDataException("Fresh retail callback escaped its exact source literal base.");
             I(43,1,2,checked((short)((long)global-GlobalBase)));
         }
@@ -96,7 +98,7 @@ public static partial class NativePortalRouteFreshBinding
             if(W(cursor)!=UniversalMips.EncodeI(43,1,2,checked((short)((long)global-GlobalBase))))throw new InvalidDataException("Fresh particle initializer owned store changed.");
             cursor+=4;owned.Add(global,value);previous=value;
         }
-        if(!owner.SequenceEqual(BuildOwnedParticles(owned[Overridden[0]],owned[Overridden[1]],owned[Overridden[2]],owned[UniversalExeBindings.ParticleUpdateGlobal],values[Overridden[0]],values[Overridden[2]])))
+        if(!owner.SequenceEqual(BuildOwnedParticles(owned[Overridden[0]],owned[Overridden[1]],owned[Overridden[2]],owned[UniversalExeBindings.ParticleUpdateGlobal],values[Overridden[0]],values[Overridden[2]],values[Overridden[1]])))
             throw new InvalidDataException("Fresh particle initializer differs from its complete canonical owner.");
         if(levelId==65)foreach(var(global,value) in owned)values[global]=value;
         bindings=values.ToDictionary(p=>p.Key,p=>new UniversalExeBinding(p.Key,0,0,p.Value));return true;
@@ -164,7 +166,7 @@ public static partial class NativePortalRouteFreshBinding
             throw new InvalidDataException("Fresh particle rebinding cannot replace another updater owner.");
         if(!TryRead(stagedExecutable,65,out _))RequireNativeParticleInitializer(stagedExecutable);
         RequireContinuation(stagedExecutable,finalOverlay,continuation);
-        byte[] code=BuildOwnedParticles(newCopyBuffer,newInit,newUpdate,continuation.Entry,town[Overridden[0]].Value,town[Overridden[2]].Value);
+        byte[] code=BuildOwnedParticles(newCopyBuffer,newInit,newUpdate,continuation.Entry,town[Overridden[0]].Value,town[Overridden[2]].Value,town[Overridden[1]].Value);
         code.CopyTo(stagedExecutable.AsSpan((int)(Address-UniversalExeBindings.ExeBase),Length));
         var result=new NativeFreshParticleBinding(continuation,code);RequireOwnedParticleDestination(originalExecutable,stagedExecutable,finalOverlay,result);return result;
     }
@@ -178,12 +180,12 @@ public static partial class NativePortalRouteFreshBinding
         RequireContinuation(executable,finalOverlay,binding.Continuation);
     }
     internal static NativeFreshParticleBinding RebindOwnedParticleTown(byte[] originalExecutable,byte[] executable,
-        UniversalOverlay freshOverlay,NativeFreshParticleBinding binding,uint townUpdate,uint townCopy)
+        UniversalOverlay freshOverlay,NativeFreshParticleBinding binding,uint townUpdate,uint townCopy,uint? townInit=null)
     {
         RequireOwnedParticleDestination(originalExecutable,executable,freshOverlay,binding);
         var fresh=UniversalExeBindings.Read(executable,65);
         byte[] code=BuildOwnedParticles(fresh[Overridden[0]].Value,fresh[Overridden[1]].Value,fresh[Overridden[2]].Value,
-            binding.ParticleUpdate,townCopy,townUpdate);
+            binding.ParticleUpdate,townCopy,townUpdate,townInit??UniversalExeBindings.Read(executable,13)[Overridden[1]].Value);
         code.CopyTo(executable.AsSpan((int)(Address-UniversalExeBindings.ExeBase),Length));
         var result=new NativeFreshParticleBinding(binding.Continuation,code);
         RequireOwnedParticleDestination(originalExecutable,executable,freshOverlay,result);return result;

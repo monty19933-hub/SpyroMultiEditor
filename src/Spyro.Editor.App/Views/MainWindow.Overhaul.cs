@@ -101,7 +101,7 @@ public sealed partial class MainWindow
         AddEditorPlace("Music", "Look", _modernLevelWorkspaceTab, _retailMusicDisclosure, "song track");
         AddEditorPlace("Sky and lighting", "Look", _modernLevelWorkspaceTab, _lookPlaces.Sky, "skybox colours sky import");
         AddEditorPlace("This level's colours", "Look", _modernLevelWorkspaceTab, _lookPlaces.Colours, "enemies chests dragons animals randomize");
-        AddEditorPlace("Doorways", "Links", _modernLinksWorkspaceTab, _terrainDoorwaysCard, "homeworld portal leads to shape");
+        AddEditorPlace("Doorways", "Links", _modernLinksWorkspaceTab, _terrainDoorwaysCard, "homeworld portal leads to shape", DoorwaysNotHere);
         AddEditorPlace("World entrance", "Links", _modernLinksWorkspaceTab, _terrainWorldEntranceCard, "new world doorway artisans");
         AddEditorPlace("Portals and Return Home", "Links", _modernLinksWorkspaceTab, _homeworldTextGroup, "return home vortex exit");
         AddEditorPlace("Spyro's colours", "Game", _modernGameWorkspaceTab, _modernGameWorkspaceTab?.Content as Control, "spyro colour skin");
@@ -226,13 +226,15 @@ public sealed partial class MainWindow
     private void AddEditorCommand(string title, string where, Func<Task> run) => _editorCommands.Add(new(title, where, run));
 
     /// <summary>A card of a tab the search can take the user to ("Doorways" → the Links tab, scrolled to it).</summary>
-    private void AddEditorPlace(string title, string tabName, TabItem? tab, Control? card, string keywords = "")
+    /// <param name="whyNot">When the card is hidden in the level open now: why, and what to do (said in the status).</param>
+    private void AddEditorPlace(string title, string tabName, TabItem? tab, Control? card, string keywords = "", Func<string?>? whyNot = null)
     {
         if (tab == null || card == null)
             return;
         _editorCommands.Add(new(title, tabName + " tab" + (keywords.Length > 0 ? " · " + keywords : ""), () =>
         {
             SelectEditorToolTab(tab);
+            if (!card.IsVisible && whyNot?.Invoke() is { } why) _statusText.Text = why;
             Avalonia.Threading.Dispatcher.UIThread.Post(() => card.BringIntoView(), Avalonia.Threading.DispatcherPriority.Background);
             return Task.CompletedTask;
         }));

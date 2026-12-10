@@ -12988,6 +12988,7 @@ public sealed partial class MainWindow : Window
             return false;
         }
 
+        string chosenSky = "That sky";
         try
         {
             _statusText.Text = $"Checking {capturedLevel.DisplayName}'s native sky layout...";
@@ -13023,6 +13024,7 @@ public sealed partial class MainWindow : Window
                     ?? throw new InvalidDataException($"No native sky block was found for {donor.DisplayName}.");
                 replacementByteLength = donorSky.ByteLength;
                 replacementName = donor.DisplayName;
+                chosenSky = $"{LevelLinks.Possessive(donor.DisplayName)} sky";
                 usesExpandedWad = donorSky.ByteLength > targetSky.ByteLength;
                 donorKey = donor.Key;
                 environmentGrade = ReadEnvironmentGradeControls(donor.Key);
@@ -13055,6 +13057,7 @@ public sealed partial class MainWindow : Window
                     ?? throw new InvalidDataException($"No native sky geometry was found for {donor.DisplayName}.");
                 replacementByteLength = donorSky.ByteLength;
                 replacementName = $"{originalPreset.DisplayName} ({donor.DisplayName} geometry)";
+                chosenSky = $"The {originalPreset.DisplayName} sky";
                 usesExpandedWad = donorSky.ByteLength > targetSky.ByteLength;
                 donorKey = donor.Key;
                 palettePresetId = originalPreset.Id;
@@ -13076,6 +13079,7 @@ public sealed partial class MainWindow : Window
                 byte[] normalized = Spyro1SkyBlockAnalyzer.NormalizeStandaloneSkyFile(raw);
                 replacementByteLength = normalized.Length;
                 replacementName = Path.GetFileName(resolvedPath);
+                chosenSky = "This sky file";
                 usesExpandedWad = normalized.Length > targetSky.ByteLength;
                 importHash = Convert.ToHexString(SHA256.HashData(raw));
             }
@@ -13139,7 +13143,12 @@ public sealed partial class MainWindow : Window
         {
             if (!IsCurrentEditorMutationSceneIdentity(capturedScene))
                 return false;
-            _statusText.Text = $"Could not save this skybox edit: {ex.Message}";
+            // A sky refused for its size or kind says so in plain words, with what to choose instead; the reason the
+            // checks give stays in the log and in Details.
+            if (Spyro1SkyRefusalWords(ex, capturedLevel.DisplayName, chosenSky, _nativeSkyReport?.Levels) is { } words)
+                ShowStatusWithTechnical(_statusText, words, ex.Message, "Look › Sky refused");
+            else
+                _statusText.Text = $"Could not save this skybox edit: {ex.Message}";
             return false;
         }
     }

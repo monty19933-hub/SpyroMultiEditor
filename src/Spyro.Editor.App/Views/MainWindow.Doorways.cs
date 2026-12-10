@@ -190,8 +190,17 @@ public sealed partial class MainWindow
         if (_doorwaysCard == null || _doorwaysNote == null || _doorwayList == null || _doorwayTools == null || _doorwayAddButton == null)
             return;
         var scene = _freshSceneDocument;
-        _doorwaysCard.IsVisible = scene != null;
-        if (scene == null) { _selectedDoorway = null; return; }
+        // The game's own homeworld: the card says why its doorways are not added here and what to do instead.
+        string? notHere = scene == null && OpenOriginalHomeworld() != null ? DoorwaysNotHere() : null;
+        _doorwaysCard.IsVisible = scene != null || notHere != null;
+        if (scene == null)
+        {
+            _selectedDoorway = null;
+            if (notHere == null) return;
+            _doorwaysNote.Text = notHere;
+            _doorwayList.IsVisible = _doorwayAddButton.IsVisible = _doorwayTools.IsVisible = false;
+            return;
+        }
         string? unavailable = SceneDoorways.Unavailable(scene, _retailCatalog);
         _doorwayList.IsVisible = _doorwayAddButton.IsVisible = unavailable == null;
         if (unavailable != null)
@@ -389,8 +398,25 @@ public sealed partial class MainWindow
 
     internal Task AddDoorwayForTestingAsync() => AddDoorwayAsync();
 
+    /// <summary>Why doorways are not added in the game level open now, and what to do instead (null in a level you build
+    /// or with no level open).</summary>
+    private string? DoorwaysNotHere()
+    {
+        if (_freshSceneDocument != null || _currentLevel is not { } level) return null;
+        string make = $"make a world of your own with Create › {ShellMenuWords.NewWorld}: its homeworld takes a doorway to each of its levels.";
+        if (OpenOriginalHomeworld() == null)
+            return $"{level.DisplayName} is one of the game's own levels: doorways go in a homeworld you build. Open a homeworld and rebuild it " +
+                   $"(Create › {ShellMenuWords.RandomHomeworld}, or ☰ › {ShellMenuWords.StartBlank}), or {make}";
+        bool world = WorldEntranceProject().World != null;
+        return $"{level.DisplayName} is the game's own homeworld: its doorways stay where they are, and Level Links… changes where each one leads. " +
+               $"To place doorways yourself, rebuild it first (Create › {ShellMenuWords.RandomHomeworld}, or ☰ › {ShellMenuWords.StartBlank}), or {make}" +
+               (world ? " A doorway from here into your new world goes in from World Entrance, below." : "");
+    }
+
     private async Task AddDoorwayAsync()
     {
+        // A game's own level (opened from the list or reached by a command): say why, never nothing.
+        if (_freshSceneDocument == null && DoorwaysNotHere() is { } notHere) { _statusText.Text = notHere; return; }
         if (_freshSceneDocument == null || _currentGeometry == null || _doorwayBusy) return;
         if (SceneDoorways.Unavailable(_freshSceneDocument, _retailCatalog) is { } why) { _statusText.Text = why; return; }
         var scene = CaptureFreshScene();
@@ -434,7 +460,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Where a new or moved doorway stands: on the middle of <paramref name="tile"/> (or, without one, on the ground
-    /// about 300 units in front of the 3D view's camera), turned so that its front faces the camera.</summary>
+    /// about 300 units in front of the 3D view's camera, or further on where the ground starts), turned so that its front
+    /// faces the camera.</summary>
     private bool TryDoorwaySpot(TerrainPolygon? tile, out Vector3f position, out int heading, out string where)
     {
         position = default; heading = 0; where = "";
@@ -452,7 +479,8 @@ public sealed partial class MainWindow
         {
             if (!camera) return false;
             x = cx + fx * 300; y = cy + fy * 300;
-            if (!TryFindTerrainZAt((float)x, (float)y, (float)cz, out z, preferTopSurface: false)) return false;
+            if (!TryFindTerrainZAt((float)x, (float)y, (float)cz, out z, preferTopSurface: false) &&
+                !TryDoorwayGroundAhead(cx, cy, cz, fx, fy, out x, out y, out z)) return false;
             where = "in front of the camera";
         }
         // Spyro walks in away from the camera (the doorway faces it); without a camera, along the level's start heading.
@@ -461,6 +489,26 @@ public sealed partial class MainWindow
             : SceneDoorways.Turn(_freshSceneDocument?.Heading ?? 0, 0);
         position = new((float)Math.Round(x), (float)Math.Round(y), MathF.Round(z));
         return true;
+    }
+
+    /// <summary>A camera standing back from the level (as New World leaves it, framing the balloonist from beyond the
+    /// level's edge) has no ground 300 in front of it: the doorway then goes on along the way the camera looks, to the
+    /// first spot with ground under it and ground for Spyro to walk up from on the camera's side.</summary>
+    private bool TryDoorwayGroundAhead(double cx, double cy, double cz, double fx, double fy, out double x, out double y, out float z)
+    {
+        const double Step = 32, WalkUp = 192, Reach = 2400, Rise = 160;
+        x = y = 0; z = 0;
+        for (double d = 300 + Step; d <= Reach; d += Step)
+        {
+            double ax = cx + fx * d, ay = cy + fy * d, bx = cx + fx * (d - WalkUp), by = cy + fy * (d - WalkUp);
+            if (!TryFindTerrainZAt((float)ax, (float)ay, (float)cz, out float at, preferTopSurface: false) ||
+                !TryFindTerrainZAt((float)bx, (float)by, at + 64, out float before, preferTopSurface: false) ||
+                Math.Abs(before - at) > Rise)
+                continue;
+            x = ax; y = ay; z = at;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>A texture from the texture grid as a frame material; textures that move in their level are refused.</summary>

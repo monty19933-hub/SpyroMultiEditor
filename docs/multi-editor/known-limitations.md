@@ -1,6 +1,6 @@
-# Spyro Multi-Editor 1.0.1 — supported scope and limitations
+# Spyro Multi-Editor 1.0.2 — supported scope and limitations
 
-- Spyro Multi-Editor 1.0.1 is made from Spyro Editor's code: it has everything of Spyro Editor 2.6, and what
+- Spyro Multi-Editor 1.0.2 is made from Spyro Editor's code: it has everything of Spyro Editor 2.6, and what
   it adds (the Spyro 2 and Year of the Dragon tabs, crossovers between the three games,
   Random Game on every tab, swimming, Spyro 2's Spyro, the games' own buildings, trees and
   rocks) is newer and less played than the rest. Keep copies of work you care about.

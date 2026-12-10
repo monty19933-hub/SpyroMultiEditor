@@ -17,7 +17,7 @@ public partial class MainWindow
         };
         TextBox message = new()
         {
-            Name = "StatusDetailsMessage", Text = _statusText.Text ?? "",
+            Name = "StatusDetailsMessage", Text = StatusDetailsText(_statusText),
             IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Stretch
         };

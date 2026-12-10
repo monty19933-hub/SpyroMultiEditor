@@ -619,12 +619,16 @@ ADDITIONAL_CORE_CASES = (
     # What filming the 1.0 tutorial found (no disc): the welcome card's product name, texture-room refusal + Fix It, Spyro 2's
     # full-level note, the export check's fitting additions, a Random Game place short of dragons.
     ("UiSmoke", "RELEASE_FIXES_UI_OK checks=41", ["--release-fixes-ui"]),
+    # What filming the 1.0.1 tutorial found (fixedit, no disc): the Edit dialog's Z box typed into as a person does, Return
+    # to Entry across a group boundary the floor runs over (Stone Hill), with no floor under the start, stopped by a step
+    # or a wall, Spyro 2's start; Look › Sky refusals in plain words; Add Object's words when the texture space is used up.
+    ("UiSmoke", "FIXEDIT_UI_OK checks=28", ["--fixedit-ui"]),
     ("UiSmoke", "PORTAL_ROUTE_UI_OK checks=18",
      ["--portal-routes-ui-only"]),
     # File ▾ › Level Links… on a throwaway project with no disc: doorways sent to levels (the way back follows), Return
     # Home set and set back to automatic, a rebuilt homeworld's stale link and its fix, Undo, refusals, the pinned foot,
     # and the world reached by balloon (its sentence, the balloonist it lacks, no doorway back asked for).
-    ("UiSmoke", "LEVEL_LINKS_UI_OK checks=38",
+    ("UiSmoke", "LEVEL_LINKS_UI_OK checks=41",
      ["--level-links-ui-only"]),
     ("UiSmoke", "START_BLANK_UI_OK checks=27",
      ["--start-blank-ui-only"]),
@@ -640,7 +644,7 @@ ADDITIONAL_CORE_CASES = (
      ["--memory-mode-ui-only"]),
     ("UiSmoke", "SPYRO_COLOURS_UI_OK checks=26",
      ["--spyro-colours-ui-only"]),
-    ("UiSmoke", "DOORWAYS_UI_OK checks=40",
+    ("UiSmoke", "DOORWAYS_UI_OK checks=52",
      ["--doorways-ui-only"]),
     # Terrain › World Entrance: balloon-only first (no doorway needed, Add a Doorway As Well…, Build It As Well), then the
     # doorway's own tools, Remove (balloon only again), and Fix It For Me's offers.
@@ -697,6 +701,11 @@ ADDITIONAL_CORE_CASES = (
     # dragons spread, Return Home at the far end, the thief's run on the floor, exact gem totals, routes that fit.
     ("YearOfTheDragonImportSmoke", "LEVEL_FILL_FREE_OK checks=",
      ["--level-fill"]),
+    # A look's colours are its level's daylight (2026-12-10, no disc): a made-up level measured as Spyro 2's and Year of
+    # the Dragon's looks are; its path lit only in a dark blue grotto (as Sunrise Spring Home's, which made the Random
+    # Game's new Sunny Villa dark blue all over) is painted with the level's daylight, the rest keep their own colours,
+    # lava its glow, the jobs and areas as before, both look libraries measured again (version 3).
+    ("RandomLevelSmoke", "LIT_APART_CASES_OK checks=7", ["--lit-apart-cases"]),
 )
 SOURCE_QA_CASES = (
     # Every catalogued Crash Bandicoot: Warped level decodes as the prototype found; Toad Village imports whole for Ice
@@ -727,6 +736,10 @@ SOURCE_QA_CASES = (
     ("BalloonTravelSmoke", "BALLOON_TRAVEL_SOURCE_OK checks=7134", ["--source"]),
     ("DarkParticleHostSmoke", "DARK_PROJECTILE_ALL_HOST_OWNERSHIP_OK", []),
     ("FreshParticleBindingSmoke", "FRESH_OWNED_PARTICLE_BINDING_OK", []),
+    # A New Level and an object from another level added to Town Square (its code wraps Town Square's, and the new level
+    # starts up through Town Square's start-up): the first Create BIN makes the game (it stopped with "No class switch was
+    # found"), the new level on its own callbacks, Town Square keeping its own; an unreachable start callback is refused.
+    ("FreshParticleBindingSmoke", "FRESH_TOWN_CALLBACKS_OK checks=14", ["--town-callbacks"]),
     ("CollectionStarSmoke", "COLLECTION_STAR_SOURCE_OWNERSHIP_OK", []),
     ("UniversalTwilightTrooperSmoke", "UNIVERSAL_TWILIGHT_TROOPER_OK", []),
     ("GreenDruidWorldOwnershipSmoke", "GREEN_DRUID_WORLD_OWNERSHIP_OK", []),
@@ -1227,6 +1240,7 @@ def main():
             ("--level-links-ui-only",): "-level-links-ui",
             ("--high-value-gems-ui-only",): "-high-value-gems-ui",
             ("--release-fixes-ui",): "-release-fixes-ui",
+            ("--fixedit-ui",): "-fixedit-ui",
             ("--start-blank-ui-only",): "-start-blank-ui",
             ("--free-flight-ui-only",): "-free-flight-ui",
             ("--memory-mode-ui-only",): "-memory-mode-ui",
@@ -1306,6 +1320,7 @@ def main():
                     ("--source-backed-route-surfaces",): "-route-surfaces",
                     ("--fresh-material-inspection-source",): "-fresh-material-inspection",
                     ("--locked-chest-source",): "-locked-chest",
+                    ("--town-callbacks",): "-town-callbacks",
                     ("--tiled-family-candidate-source",): "-tiled-family-candidate",
                 }.get(tuple(arguments), "")
                 if not execute("source-" + name + suffix,

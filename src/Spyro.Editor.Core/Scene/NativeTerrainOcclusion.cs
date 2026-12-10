@@ -57,6 +57,35 @@ public sealed class NativeTerrainOcclusionData
         return triangleIndex >= 0;
     }
 
+    /// <summary>True when the straight line between two points passes through any collision triangle (a wall, a ledge or
+    /// a rise in the floor between them).</summary>
+    public bool SegmentCrossesCollision(double x0, double y0, double z0, double x1, double y1, double z1)
+    {
+        double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+        foreach (NativeTerrainOcclusionTriangle t in CollisionTriangles)
+        {
+            double e1x = t.P2.X - t.P1.X, e1y = t.P2.Y - t.P1.Y, e1z = t.P2.Z - t.P1.Z;
+            double e2x = t.P3.X - t.P1.X, e2y = t.P3.Y - t.P1.Y, e2z = t.P3.Z - t.P1.Z;
+            double px = (dy * e2z) - (dz * e2y), py = (dz * e2x) - (dx * e2z), pz = (dx * e2y) - (dy * e2x);
+            double det = (e1x * px) + (e1y * py) + (e1z * pz);
+            if (Math.Abs(det) < 0.000001)
+                continue;
+            double sx = x0 - t.P1.X, sy = y0 - t.P1.Y, sz = z0 - t.P1.Z;
+            double u = ((sx * px) + (sy * py) + (sz * pz)) / det;
+            if (u < 0 || u > 1)
+                continue;
+            double qx = (sy * e1z) - (sz * e1y), qy = (sz * e1x) - (sx * e1z), qz = (sx * e1y) - (sy * e1x);
+            double v = ((dx * qx) + (dy * qy) + (dz * qz)) / det;
+            if (v < 0 || u + v > 1)
+                continue;
+            double along = ((e2x * qx) + (e2y * qy) + (e2z * qz)) / det;
+            if (along > 0 && along < 1)
+                return true;
+        }
+
+        return false;
+    }
+
     public IReadOnlySet<int>? VisibleSectorsForGroup(int groupIndex)
     {
         if (groupIndex < 0 || groupIndex >= EnvironmentGroups.Count)

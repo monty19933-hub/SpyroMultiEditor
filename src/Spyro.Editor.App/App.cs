@@ -22,6 +22,8 @@ public sealed class App : Application
     {
         // Every window that opens over another stays inside the free part of the screen (above the Dock).
         ScreenFit.Install();
+        // Tips never open over the pointer (they took the click meant for the button under them).
+        ToolTipPlacement.Install();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = StartupProblem != null
                 ? new StartupProblemWindow(StartupProblem, StartupLogFolder)

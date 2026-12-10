@@ -147,6 +147,27 @@ internal static class MultiEditorReleaseCases
             Check((await CheckAsync(editor, current, [Release(m101, m101Package, editorRepo), Release(m101, m101Package, multiRepo)], m101Package)).Update == null,
                 $"Spyro Editor {current.CanonicalVersion} is offered no Spyro Multi-Editor 1.0.1, in either repository");
 
+        // The patch release 1.0.2: 1.0.1, 1.0 and 0.1 are all offered 1.0.2 from the Multi-Editor's own list, past every
+        // stray and Spyro Editor's releases; 1.0.2 sees nothing newer (1.0.1, 1.0, 0.1 and Spyro Editor 2.6 are no newer
+        // for it); Spyro Editor (1.0 and 2.5) is offered no Multi-Editor 1.0.2 in either repository.
+        EditorStableReleaseVersion.TryParse("1.0.2", out var m102, multi);
+        Check(m102.CanonicalVersion == "1.0.2" && m102.CompareTo(m101) > 0 && m102.PackageStem == "SpyroMultiEditor-V1.0.2", "1.0.2 parses as the Multi-Editor's next release after 1.0.1");
+        byte[] m102Package = Package(m102, multiDll, multi);
+        object[] multi102List = [Release(m102, m102Package, multiRepo), Release(m101, m101Package, multiRepo), Release(m10, m10Package, multiRepo), Release(m01, Package(m01, multiDll, multi), multiRepo)];
+        foreach (var from in new[] { m101, m10, m01 })
+        {
+            var (offered102, listing102) = await CheckAsync(multi, from, [.. strays, .. editorList, .. multi102List], m102Package);
+            Check(offered102?.DisplayName == "Spyro Multi-Editor 1.0.2" && offered102.ReleaseTag == "v1.0.2" && offered102.PublicVersion == "1.0.2" && offered102.Channel == "stable" && !offered102.Prerelease &&
+                  offered102.Asset.Name == $"SpyroMultiEditor-V1.0.2-{platform}.zip" && offered102.Asset.DownloadUri.ToString() == $"{multiRepo}/download/v1.0.2/SpyroMultiEditor-V1.0.2-{platform}.zip" &&
+                  listing102.Requests.Single().StartsWith("https://api.github.com/repos/monty19933-hub/SpyroMultiEditor/releases?", StringComparison.Ordinal),
+                $"Multi-Editor {from.CanonicalVersion} is offered Multi-Editor 1.0.2");
+        }
+        Check((await CheckAsync(multi, m102, [.. strays, .. multi102List], m102Package)).Update == null, "Multi-Editor 1.0.2 sees nothing newer");
+        Check((await CheckAsync(multi, m102, [.. editorList], e26Package)).Update == null, "Multi-Editor 1.0.2 is offered no Spyro Editor release, 2.6 included");
+        foreach (var current in new[] { e10, e25 })
+            Check((await CheckAsync(editor, current, [Release(m102, m102Package, editorRepo), Release(m102, m102Package, multiRepo)], m102Package)).Update == null,
+                $"Spyro Editor {current.CanonicalVersion} is offered no Spyro Multi-Editor 1.0.2, in either repository");
+
         // The download: the Multi-Editor's package verifies; one with another product's README, manifest or app does not.
         string root = Path.Combine(Path.GetTempPath(), "spyro-multi-update-" + Guid.NewGuid().ToString("N"));
         try

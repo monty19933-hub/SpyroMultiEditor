@@ -19,8 +19,9 @@ namespace Spyro.Editor.Core.Generation;
 public sealed class YearOfTheDragonLooks
 {
     /// <summary>Raised whenever the measuring changes: a library of an older version is made again (2: each job takes only a
-    /// texture that is for it, <see cref="TextureRoles"/>).</summary>
-    public const int CurrentVersion = 2;
+    /// texture that is for it, <see cref="TextureRoles"/>; 3: a texture the level lights mostly with a light of its own is
+    /// painted with the level's daylight, <see cref="Spyro2Looks.LitApartDegrees"/>).</summary>
+    public const int CurrentVersion = 3;
     public const string FileName = "yotd-looks.json", PictureFolder = "pictures", SkyFolder = "skies";
 
     public int Version { get; init; } = CurrentVersion;

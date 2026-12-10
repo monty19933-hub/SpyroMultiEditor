@@ -59,7 +59,7 @@ public sealed partial class MainWindow
         LevelLinks? links = null;
         PortalRouteSnapshot? shown = null;
         Func<Task>? afterClose = null;
-        bool rendering = false, rendered = false;
+        bool rendering = false, rendered = false, shownEditable = false, waited = false;
 
         void Say(string text) { status.Text = text; _statusText.Text = text; }
         // As the Game Settings route controls, except that no level has to be open: the window is about the whole game.
@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         void Change(Func<PortalRouteDocument, PortalRouteDocument> change, string done)
         {
             // Refused: the lists go back to what is saved.
-            if (!CanEdit() || shown == null) { Say("The links can't be changed while the editor is busy."); Dispatcher.UIThread.Post(Render); return; }
+            if (!CanEdit() || shown == null) { Say($"Not changed yet: the editor is still {LevelLinksBusyWork()}. The links can be changed here as soon as it has finished."); Dispatcher.UIThread.Post(Render); return; }
             try
             {
                 var before = shown;
@@ -142,7 +142,7 @@ public sealed partial class MainWindow
                     RefreshUndo();
                     return;
                 }
-                bool editable = CanEdit();
+                bool editable = shownEditable = CanEdit();
 
                 // What the window was opened for (a level just made).
                 if (focusLevelId is int focus)
@@ -332,7 +332,10 @@ public sealed partial class MainWindow
                     if (markedWorld) focusTarget ??= content.Children[^1];
                 }
                 RefreshUndo();
-                if (!editable) Say("The links can't be changed while the editor is busy; close this window and try again in a moment.");
+                // Busy for a moment (a level still opening, a level just made, a save): the window waits and lets the
+                // links be changed by itself once the work is done (the watch below).
+                if (!editable) { Say($"Waiting for the editor to finish {LevelLinksBusyWork()}: the links can be changed here as soon as it has."); waited = true; }
+                else if (waited) { Say("The editor has finished: the links can be changed now."); waited = false; }
             }
             finally { rendering = false; }
             // Back where the reader was after a change; the marked level the first time.
@@ -366,11 +369,34 @@ public sealed partial class MainWindow
         };
         close.Click += (_, _) => dialog.Close();
         Render();
+        // When what kept the editor busy ends (or starts), the window follows without being closed and opened again.
+        bool open = true;
+        dialog.Closed += (_, _) => open = false;
+        async Task WatchAsync()
+        {
+            while (open)
+            {
+                await Task.Delay(250);
+                if (open && !rendering && shown != null && CanEdit() != shownEditable) Render();
+            }
+        }
+        _ = WatchAsync();
         LevelLinksWindowForTesting = dialog;
         try { await dialog.ShowDialog(this); }
         finally { LevelLinksWindowForTesting = null; }
         if (afterClose != null) await afterClose();
     }
+
+    /// <summary>What keeps the editor busy, in plain words, for Level Links while it waits.</summary>
+    private string LevelLinksBusyWork() =>
+        _createBinBusy ? "making your game (Create BIN)"
+        : _loadingLevel || _levelSelectionAsyncInFlight > 0 ? "opening " + ((_levelJumpBox.SelectedItem as Spyro.Editor.Core.Levels.LevelDefinition ?? _currentLevel)?.DisplayName ?? "a level")
+        : _startBlankBusy ? "making a level"
+        : _regularEditorPersistenceBusy || _workspaceTransitionBusy ? "saving"
+        : _buildSafetyBusy ? "checking for export issues"
+        : _buildingPortableCache ? "reading your game"
+        : _projectDataImportBusy ? "bringing in project data"
+        : "what it is doing";
 
     /// <summary>The project's levels and world as saved, with the open level as it is now (its name and objects), for
     /// Level Links. Whether a level has its Return Home vortex is read from the saved levels and the editor's object cache.</summary>

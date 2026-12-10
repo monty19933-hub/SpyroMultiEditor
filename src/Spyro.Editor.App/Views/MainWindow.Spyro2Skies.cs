@@ -88,6 +88,9 @@ public partial class MainWindow
 
     /// <summary>Gives the open level the chosen sky (a Year of the Dragon one read from its disc and checked against the level's
     /// memory first); refusals go to the status line and nothing changes.</summary>
+    /// <summary>Spyro 2's smallest skies (as the level writer names them when a Spyro 2 sky has no room).</summary>
+    internal static readonly string[] Spyro2SmallestSkies = ["Shady Oasis", "Mystic Marsh", "Aquaria Towers"];
+
     internal async Task ChooseSpyro2SkyAsync(Spyro2Level level, Spyro2SkyChoice chosen)
     {
         if (chosen.Spyro2Level is { } index)
@@ -137,7 +140,14 @@ public partial class MainWindow
             return;
         }
         if (CurrentSpyro2Level()?.Index != level.Index) return;
-        if (result.Refusal != null) { _spyro2Status.Text = $"{level.Name} keeps its sky: {result.Refusal}"; return; }
+        if (result.Refusal != null)
+        {
+            if (OtherGameSkyRefusalWords(level.Name, what, result.Refusal, "Spyro 2", Spyro2SmallestSkies) is { } plain)
+                ShowStatusWithTechnical(_spyro2Status, plain, result.Refusal, "Spyro 2: sky refused");
+            else
+                _spyro2Status.Text = $"{level.Name} keeps its sky: {result.Refusal}";
+            return;
+        }
         Spyro2OtherSkies.SetSky(_spyro2Edits, level, result.Sky);
         Spyro2Changed();
         ShowSpyro2Sky();

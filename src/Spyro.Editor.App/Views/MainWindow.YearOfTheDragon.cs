@@ -124,7 +124,7 @@ public partial class MainWindow
         Control navigator = BuildYotdNavigator();
         Control sidebar = BuildYotdSidebar();
         RefreshYotdActions();
-        var details = NewAsyncButton("Details", () => ShowShellStatusDetailsAsync(_yotdStatus.Text));
+        var details = NewAsyncButton("Details", () => ShowShellStatusDetailsAsync(StatusDetailsText(_yotdStatus)));
         details.Name = "YotdStatusDetails";
         return ShellRoot("YotdLayout", toolbar, null, ShellBody(navigator, _yotdViewport, null, sidebar), ShellStatusBar(_yotdStatus, MakeYotdShowGameButton(), details));
     }

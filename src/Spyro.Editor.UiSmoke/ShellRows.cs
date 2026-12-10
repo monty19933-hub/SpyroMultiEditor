@@ -14,5 +14,5 @@ internal static class ShellRows
     internal static List<Button> Shown(StackPanel rows) => [.. rows.Children.OfType<StackPanel>().Where(p => p.IsVisible).SelectMany(p => p.Children.OfType<Button>())];
 
     /// <summary>A row's words: the level's name, then its tags.</summary>
-    internal static string Words(Button row) => string.Join(" ", ((Grid)row.Content!).Children.OfType<TextBlock>().Select(t => t.Text).Where(t => !string.IsNullOrEmpty(t)));
+    internal static string Words(Button row) => string.Join(" ", ((Panel)row.Content!).Children.OfType<TextBlock>().Select(t => t.Text).Where(t => !string.IsNullOrEmpty(t)));
 }

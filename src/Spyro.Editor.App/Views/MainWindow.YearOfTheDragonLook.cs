@@ -231,7 +231,14 @@ public partial class MainWindow
                 return;
             }
             if (result.Sky == null) { _yotdStatus.Text = $"{chosen.Text} could not be read."; return; }
-            if (result.Refusal != null) { _yotdStatus.Text = $"{level.Name} keeps its sky: {result.Refusal}"; return; }
+            if (result.Refusal != null)
+            {
+                if (OtherGameSkyRefusalWords(level.Name, chosen.Text, result.Refusal, "Year of the Dragon", null) is { } plain)
+                    ShowStatusWithTechnical(_yotdStatus, plain, result.Refusal, "Year of the Dragon: sky refused");
+                else
+                    _yotdStatus.Text = $"{level.Name} keeps its sky: {result.Refusal}";
+                return;
+            }
         }
         PushYotdUndo(new(_yotdEdits.ToJson()));
         YearOfTheDragonSkies.SetSky(_yotdEdits, level, result.Sky);

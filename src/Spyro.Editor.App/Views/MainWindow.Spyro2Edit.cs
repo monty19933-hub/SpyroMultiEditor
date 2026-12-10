@@ -128,6 +128,11 @@ public partial class MainWindow
         {
             var start = edits?.Start;
             rows.Add(new Spyro2ObjectRow(Spyro2StartMarker, -1, "Spyro's start", "start", start?.Position ?? shown.Start, start?.Heading ?? shown.StartHeading));
+            // The Game Camera's entry view follows Spyro's start (Return to Entry).
+            var at = start?.Position ?? shown.Start;
+            _spyro2Viewport.SetLevelEntryPose(new Spyro.Editor.Core.Cache.PortableLevelEntryPose("spyro2-" + (_spyro2Level?.Index ?? -1),
+                _spyro2Level?.Name ?? "", -1, -1, 0, (int)Math.Round(at.X * 16), (int)Math.Round(at.Y * 16), (int)Math.Round(at.Z * 16),
+                (start?.Heading ?? shown.StartHeading) & 0xFF, 0));
         }
         _spyro2Rows = rows;
         _spyro2Markers = [.. rows.Select(Spyro2Marker)];

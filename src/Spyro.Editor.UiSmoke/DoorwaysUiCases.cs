@@ -2,9 +2,12 @@ using System.Diagnostics;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Spyro.Editor.App.Views;
 using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Levels;
@@ -16,7 +19,9 @@ using Spyro.Editor.Core.Universal;
 /// a doorway from the Add Doorway window's answers on the selected tile (saved with its frame), a frame face clicked in
 /// the view selects its doorway, then move, turn, Shape…, Leads To…, Front Texture… and Remove work through the card;
 /// the Add Doorway window offers the six shapes as pictures; a level in Stone Hill's place says why it has none; the new
-/// world's homeworld adds a doorway to its own level.</summary>
+/// world's homeworld adds a doorway to its own level. Fixes of 2026-12-10: a doorway in front of a camera that stands off
+/// the level's edge, a long name in Your game kept whole, a tip that no longer takes the press meant for its button, and
+/// the game's own homeworld saying why its doorways are not added there.</summary>
 internal static class DoorwaysUiCases
 {
     private static int _checks;
@@ -165,6 +170,74 @@ internal static class DoorwaysUiCases
             Run(window.AddDoorwayForTestingAsync(), "add the way back");
             Check(SceneDoorways.Find(window.FreshSceneForTesting!, 10)?.Shape == "stone-arch" && Status(window).Contains("Artisans"),
                 "the way back to Artisans is added: " + Status(window));
+
+            // Bug 12 (fixdoor 2026-12-10): New World frames its balloonist from beyond the level's edge, so the ground 300
+            // in front of the camera is missing; "in front of the camera" goes on to where the ground starts (with ground
+            // on the camera's side to walk up from) instead of refusing.
+            File.WriteAllText(NewWorldDocument.PathFor(root), "{\"schemaVersion\":1,\"name\":\"SKY ISLES\",\"entryHomeworldKey\":\"artisans\",\"levelIds\":[70,71,72],\"doorway\":true}");
+            Run((SceneDocument.New("MIST FALLS") with { WorldLevelId = 72 }).SaveAsync(SceneDocumentStore.PathForTarget(root, NewWorldDocument.KeyFor(72))), "save world level 72");
+            Get<EditorViewport>(window, "_viewport").LookFromForTesting(3000, 2744 - 420, 1500, 3000, 3000, 1000); Pump(5);
+            window.DoorwayChoiceForTesting = () => new(72, "stone-arch", 1f, null, true);
+            Run(window.AddDoorwayForTestingAsync(), "add at a camera standing off the level");
+            var atCamera = SceneDoorways.Find(window.FreshSceneForTesting!, 72);
+            Check(atCamera is { } c && c.Position.X == 3000 && c.Position.Y >= 2744 + 192 && c.Position.Y <= 3256 && c.Position.Z == 1000 &&
+                  Status(window).Contains("in front of the camera"),
+                "a camera standing off the level's edge still puts the doorway in front of it, where the ground starts: " + atCamera?.Position + " " + Status(window));
+
+            // Bug 10: a long name with "built · your world's homeworld" keeps its name whole (the tags go under it);
+            // a row that fits is laid out as before, tags at the right.
+            var navigator = Find<StackPanel>(window, "GameNavigatorRows");
+            var longRow = (Button)Invoke(window, "ShellNavigatorRow", "TestRowLong", "CRYSTAL PEAKS", "built · your world's homeworld", false, "Open CRYSTAL PEAKS.", false)!;
+            var shortRow = (Button)Invoke(window, "ShellNavigatorRow", "TestRowShort", "Artisans", "homeworld", false, "Open Artisans.", false)!;
+            navigator.Children.Add(longRow); navigator.Children.Add(shortRow); Pump(20);
+            static (TextBlock Name, TextBlock Tags) Parts(Button row) { var p = (Panel)row.Content!; return ((TextBlock)p.Children[0], (TextBlock)p.Children[1]); }
+            static double Natural(TextBlock t) { var copy = new TextBlock { Text = t.Text, FontSize = t.FontSize, FontWeight = t.FontWeight }; copy.Measure(Size.Infinity); return copy.DesiredSize.Width; }
+            var (longName, longTags) = Parts(longRow);
+            Check(longRow.Bounds.Width > 0 && longName.Bounds.Width >= Natural(longName) - 0.5 && longTags.Bounds.Width >= Natural(longTags) - 0.5 &&
+                  longTags.Bounds.Top >= longName.Bounds.Bottom - 0.5,
+                $"Your game: a long name stays readable with its tags under it (name {longName.Bounds.Width:0} of {Natural(longName):0}, row {longRow.Bounds.Width:0})");
+            var (shortName, shortTags) = Parts(shortRow);
+            Check(shortName.Bounds.Left == 0 && Math.Abs(shortTags.Bounds.Right - ((Control)shortRow.Content!).Bounds.Width) < 0.5 && Math.Abs(shortTags.Bounds.Center.Y - shortName.Bounds.Center.Y) < 0.5 &&
+                  Math.Abs(shortName.Bounds.Width - (((Control)shortRow.Content!).Bounds.Width - shortTags.Bounds.Width - 6)) < 0.5,
+                $"Your game: a row whose name and tags fit keeps them side by side, 6 apart, tags at the right (name {shortName.Bounds}, tags {shortTags.Bounds})");
+            navigator.Children.Remove(longRow); navigator.Children.Remove(shortRow);
+
+            // Bug 11: a tip that has to open above the pointer (no room under it at the foot of the screen) no longer lies
+            // over the pointer, so the press goes to the button and not to the tip.
+            int pressed = 0;
+            var foot = new Button { Name = "TipProbe", Content = "Add Doorway…", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 8) };
+            ToolTip.SetTip(foot, ToolTip.GetTip(Find<Button>(window, "DoorwayAdd")));
+            foot.Click += (_, _) => pressed++;
+            var probe = new Window { Width = 420, Height = 200, Content = foot };
+            probe.Show(); Pump(20);
+            var spot = foot.TranslatePoint(new Point(foot.Bounds.Width / 2, foot.Bounds.Height / 2), probe)!.Value;
+            probe.MouseMove(spot, RawInputModifiers.None); Pump(5);
+            ToolTip.SetIsOpen(foot, true); Pump(20);
+            var tip = probe.GetVisualDescendants().OfType<ToolTip>().FirstOrDefault();
+            var tipRect = tip == null ? default : new Rect(tip.TranslatePoint(default, probe)!.Value, tip.Bounds.Size);
+            Check(tip != null && tipRect.Bottom <= spot.Y - 19.5 && !tipRect.Contains(spot), $"a tip turned to open above the pointer stays clear of it (tip {tipRect}, pointer {spot})");
+            probe.MouseDown(spot, MouseButton.Left, RawInputModifiers.None); Pump(3);
+            probe.MouseUp(spot, MouseButton.Left, RawInputModifiers.None); Pump(5);
+            Check(pressed == 1, "the first press on a button with its tip open presses the button");
+            probe.Close(); Pump(5);
+
+            // Bug 2: in the game's own homeworld the card says why its doorways are not added here and what to do, and
+            // Add Doorway… says the same (it used to do nothing and say nothing); in another of the game's levels the
+            // Doorways command says why.
+            var catalogArtisans = catalog.FindByKey("artisans")!;
+            SetField(window, "_freshSceneDocument", null); SetField(window, "_currentLevel", catalogArtisans);
+            Invoke(window, "RefreshDoorwaysCard"); Pump(5);
+            Check(card.IsVisible && Text(window, "DoorwaysNote").StartsWith("Artisans is the game's own homeworld", StringComparison.Ordinal) &&
+                  Text(window, "DoorwaysNote").Contains("Random Homeworld…") && Text(window, "DoorwaysNote").Contains("World Entrance") && !Find<Button>(window, "DoorwayAdd").IsVisible,
+                "the game's own Artisans shows the Doorways card with why and what to do: " + Text(window, "DoorwaysNote"));
+            Run(window.AddDoorwayForTestingAsync(), "add doorway in the game's own homeworld");
+            Check(Status(window) == Text(window, "DoorwaysNote"), "Add Doorway… in the game's own homeworld says why instead of nothing: " + Status(window));
+            SetField(window, "_currentLevel", catalog.FindByKey("stonehill")!);
+            Invoke(window, "RefreshDoorwaysCard"); Pump(5);
+            var doorwaysCommand = ((System.Collections.IEnumerable)Invoke(window, "MatchEditorCommands", "doorways")!).Cast<object>().First(c => c.ToString() == "Doorways");
+            Run((Task)Invoke(window, "RunEditorCommandAsync", doorwaysCommand)!, "doorways command");
+            Check(!card.IsVisible && Status(window).StartsWith("Stone Hill is one of the game's own levels: doorways go in a homeworld you build.", StringComparison.Ordinal),
+                "the Doorways command in one of the game's levels says why there is no card: " + Status(window));
 
             Check(File.ReadAllText(Path.Combine(root, "unrelated-project-notes.txt")) == "protected" &&
                 !Directory.EnumerateFiles(parent, "*.bin", SearchOption.AllDirectories).Any(), "no other file is touched and no game is written");

@@ -1123,7 +1123,13 @@ public sealed partial class MainWindow
         ok.Click += (_, _) => dialog.Close();
         shown = dialog;
         await dialog.ShowDialog(this);
-        if (links && levelId is int focus) await ShowLevelLinksAsync(focus);
+        if (links && levelId is int focus)
+        {
+            // The level is made and saved: the maker's hold ends here, or Level Links would find the editor busy with
+            // the very level it was opened for and could change nothing.
+            _startBlankBusy = false;
+            await ShowLevelLinksAsync(focus);
+        }
     }
 
     /// <summary>Whether a homeworld doorway is sent to this level (portal routes).</summary>

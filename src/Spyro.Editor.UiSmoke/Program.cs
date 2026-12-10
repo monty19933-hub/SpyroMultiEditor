@@ -496,6 +496,14 @@ if (args.Contains("--release-fixes-ui", StringComparer.Ordinal))
     return 0;
 }
 
+if (args.Contains("--fixedit-ui", StringComparer.Ordinal))
+{
+    if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --fixedit-ui");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    FixEditUiCases.Run();
+    return 0;
+}
+
 if (args.Contains("--high-value-gems-ui-only", StringComparer.Ordinal))
 {
     if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --high-value-gems-ui-only");

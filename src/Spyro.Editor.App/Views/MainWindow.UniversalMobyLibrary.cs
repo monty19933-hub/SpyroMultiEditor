@@ -388,10 +388,30 @@ public sealed partial class MainWindow
         return c == "native colours" ? "Original colors" : c.Length > 0 ? char.ToUpperInvariant(c[0]) + c[1..] : c;
     }
 
+    /// <summary>Add Object's words when the chosen object does not fit: what is short and, when room could be made, what the
+    /// user can do. With no texture room left, the three ways out: Find space (a level of the game's own), removing an added
+    /// object, or another level (Artisans holds few more pictures: only four free spaces there are 32 rows tall).</summary>
+    internal static string UniversalFitFailureText(string error, string levelName, bool canFindSpace)
+    {
+        string summary = UniversalFitFailureSummary(error, levelName, compact: false);
+        if (!UniversalCapacityPlanner.IsCapacityFailure(error)) return summary;
+        if (IsTextureCapacityError(error))
+            return $"This won't fit in {levelName}: there is not enough texture space left for its pictures. Every object brought from " +
+                $"another level or game needs room for its own pictures, and what is left in {levelName} is used up or too small.\n" +
+                (canFindSpace
+                    ? $"What you can do: press Find space for this object… to see what to remove, remove an object you added to {levelName}, or add this one to another level."
+                    : $"What you can do: remove an object you added to {levelName}, choose another version of this object, or add it to another level.");
+        return summary + (canFindSpace
+            ? "\nUse Find space for this object to compare versions and removal plans."
+            : "\nRemove other objects or choose a different source version to make room.");
+    }
+
+    private static bool IsTextureCapacityError(string error) => error.Contains("texture", StringComparison.OrdinalIgnoreCase) &&
+        (error.Contains("space", StringComparison.OrdinalIgnoreCase) || error.Contains("memory", StringComparison.OrdinalIgnoreCase) || error.Contains("allocate", StringComparison.OrdinalIgnoreCase) || error.Contains("fit", StringComparison.OrdinalIgnoreCase));
+
     private static string UniversalFitFailureSummary(string error, string levelName, bool compact)
     {
-        bool textureCapacity = error.Contains("texture", StringComparison.OrdinalIgnoreCase) &&
-            (error.Contains("space", StringComparison.OrdinalIgnoreCase) || error.Contains("memory", StringComparison.OrdinalIgnoreCase) || error.Contains("allocate", StringComparison.OrdinalIgnoreCase) || error.Contains("fit", StringComparison.OrdinalIgnoreCase));
+        bool textureCapacity = IsTextureCapacityError(error);
         bool memory = error.Contains("RAM", StringComparison.OrdinalIgnoreCase) || error.Contains("memory", StringComparison.OrdinalIgnoreCase);
         if (textureCapacity) return compact ? "Won't fit: not enough texture space" : $"This won't fit in {levelName}: there is not enough texture space.";
         if (memory) return compact ? "Won't fit: not enough game memory" : $"This won't fit in {levelName}: there is not enough game memory.";
@@ -1017,12 +1037,7 @@ public sealed partial class MainWindow
             ShowRowStatus(entry);
             if (dry.Error != null)
             {
-                fit.Text = UniversalFitFailureSummary(dry.Error, destination.DisplayName, compact: false) +
-                    (UniversalCapacityPlanner.IsCapacityFailure(dry.Error)
-                        ? freshCompilation == null
-                            ? "\nUse Find space for this object to compare versions and removal plans."
-                            : "\nRemove other objects or choose a different source version to make room."
-                        : "");
+                fit.Text = UniversalFitFailureText(dry.Error, destination.DisplayName, canFindSpace: freshCompilation == null);
                 if (alpineArtisans)
                     fit.Text = removedRows.Any(r => !UniversalAlpineArtisansRemovalAdvice.RequiredRows.Contains(r))
                         ? "Undo other original-object removals first. This option needs exactly the listed 46 objects removed."

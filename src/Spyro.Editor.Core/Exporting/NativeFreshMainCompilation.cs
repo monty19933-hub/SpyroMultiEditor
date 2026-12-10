@@ -197,6 +197,9 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
         NativeFreshTreasureTarget.RequireZeroBaseline(donors.Disc.Exe,stagedExe);
         if(startLevelId is {} chosen) NativeClearedRetailBinding.ApplyNewGameStart(donors.Disc.Exe,stagedExe,chosen);
         else NativeFreshNewGameEntry.Apply(donors.Disc.Exe,stagedExe,startInAuthoredLevel);
+        // Saved changes to Town Square can give it callbacks of its own, while the new level still starts up through Town
+        // Square's: the new level is built on the original ones, and Town Square gets its own back once each has its half.
+        var townCallbacks=NativePortalRouteFreshBinding.TakeTownCallbacks(donors.Disc.Exe,stagedExe);
         bool liquids=UniversalLiquidSplashes.Liquids(Document.GroundKinds()).Count>0;
         var compose=placements.Count == 0 && !liquids ? null : ComposeWithExecutable(donors,placements,stagedExe,UniversalMobyExport.SpecialProvider(japanese,donors,crash,yotd));
         Dictionary<int,IReadOnlyList<NativePortalReturnClass>> returnClasses=retailReturnClasses?.ToDictionary(p=>p.Key,p=>p.Value)??[];
@@ -206,6 +209,8 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
         for(int i=0;i<placements.Count;i++)if(!placements[i].Retired&&placements[i].SpecialId is { } id&&UniversalSpecialCatalog.InColumn(id))
             eggs.Add((UniversalMobyExport.CollectedMaskIndex(Target),compose!.PlacementSaveRows[i],UniversalSpecialCatalog.ColumnColour(id)));
         byte[] exe=compose?.Executable ?? stagedExe;
+        var townParticles=townCallbacks==null?null:NativePortalRouteFreshBinding.GiveTownCallbacks(donors.Disc.Exe,exe,townCallbacks,
+            new(overlayData,UniversalExeBindings.Read(exe,65)),compose?.FreshParticleBinding);
         HashSet<string> signLevels=new(retailSignLevels??new HashSet<string>(),StringComparer.OrdinalIgnoreCase);
         if(placements.Any(p=>!p.Retired&&UniversalSpecialCatalog.NeedsRenderHook(p.SpecialId)))signLevels.Add(Target.Key);
         UniversalSpecialBehaviors.PatchExeCave(exe,donors.Disc.Exe,signLevels.Count>0,eggs,eggs.Count>0?japanese?.InventoryEggModel():null);
@@ -230,7 +235,7 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
         if(_flight?.Enabled==true)
             foreach(var level in nativeCatalog.Levels.Where(l=>NativeFreeFlightCompositionPlan.IsNormalLevel(l.LevelId) && _flight.IsLevelEnabled(l.LevelId)))
                 _=_flight.RequireFinalLevelClosure(level.LevelId,baseline.EntryBytes(level.SourceWadEntry),exe);
-        var freshParticleBinding=compose?.FreshParticleBinding;
+        var freshParticleBinding=townParticles??compose?.FreshParticleBinding;
         if(portalRoutes?.HasEdits==true)
             NativePortalRouteComposer.Apply(donors,new LevelCatalog(nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target)),
                 exe,replacements,baseline.EntryBytes,portalRoutes,includesFreshLevel:true,returnClasses:returnClasses, freshParticleBinding:freshParticleBinding, reportFreshParticleBinding:updated=>freshParticleBinding=updated);

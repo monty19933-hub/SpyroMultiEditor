@@ -175,7 +175,14 @@ internal static class LevelLinksUiCases
             dark = Doorway(12); dark.SelectedItem = dark.ItemsSource!.Cast<LevelLinkPlace>().Single(p => p.LevelId == 31); Pump(3);
             Check(PortalRouteStore.Capture(root).Fingerprint == kept && Picked(Doorway(12)) == "Dark Hollow" && !Doorway(12).IsEnabled,
                 "a busy editor changes nothing, and the list goes back to what is saved");
+            // Fixdoor 2026-12-10 (bug 3): the window says what it waits for (not "close this window and try again"), and
+            // once the work is done it lets the links be changed by itself.
+            Check(Find<TextBlock>(dialog, "LevelLinksStatus").Text!.StartsWith("Waiting for the editor to finish making a level: the links can be changed here as soon as it has.", StringComparison.Ordinal),
+                "busy: the window says what it waits for: " + Find<TextBlock>(dialog, "LevelLinksStatus").Text);
             Set(window, "_startBlankBusy", false);
+            Wait(() => Doorway(12).IsEnabled, "the window to follow the editor once it is no longer busy");
+            Check(Doorway(12).IsEnabled && Find<TextBlock>(dialog, "LevelLinksStatus").Text == "The editor has finished: the links can be changed now.",
+                "when the editor has finished, the links can be changed without closing the window");
 
             // Unreadable routes: the change is refused, then said, nothing offered, the file kept.
             File.WriteAllText(Path.Combine(root, PortalRouteStore.FileName), "broken");
@@ -190,6 +197,23 @@ internal static class LevelLinksUiCases
             Click(Find<Button>(dialog, "LevelLinksClose"));
             Wait(() => task.IsCompleted, "the window to close");
             Check(window.LevelLinksWindowForTesting == null && !Directory.EnumerateFiles(root, "*.bin", SearchOption.AllDirectories).Any(), "closed, and no disc image was made");
+
+            // Bug 3: Level Links… in a made level's ready window opens a window whose links can be changed (the maker's
+            // busy hold used to last until that window was closed, so all it could say was that the editor was busy).
+            File.Delete(Path.Combine(root, PortalRouteStore.FileName));
+            Set(window, "_startBlankBusy", true);
+            var ready = (Task)typeof(MainWindow).GetMethod("ShowRandomLevelReadyAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, ["MY LEVEL", "A test level.", "in your new level's place", true, 65])!;
+            Wait(() => window.OwnedWindows.Any(w => w.Name == "RandomLevelReadyDialog"), "the ready window");
+            Click(Find<Button>(window.OwnedWindows.First(w => w.Name == "RandomLevelReadyDialog"), "RandomLevelReadyLinks"));
+            Wait(() => window.LevelLinksWindowForTesting != null, "Level Links from the ready window");
+            var fromReady = window.LevelLinksWindowForTesting!; Pump(5);
+            string readyStatus = Find<TextBlock>(fromReady, "LevelLinksStatus").Text ?? "";
+            Check(Find<ComboBox>(fromReady, "LevelLinksDoorway11").IsEnabled && !readyStatus.Contains("busy") && !readyStatus.StartsWith("Waiting", StringComparison.Ordinal),
+                "Level Links… from a made level's ready window can change the links at once: " + readyStatus);
+            Click(Find<Button>(fromReady, "LevelLinksClose"));
+            Wait(() => ready.IsCompleted, "the ready window's Level Links to close");
+            Set(window, "_startBlankBusy", false);
             Console.WriteLine($"LEVEL_LINKS_UI_OK checks={checks} sourceOpened=false nativeOutputWritten=false fixtures={root}");
         }
         finally

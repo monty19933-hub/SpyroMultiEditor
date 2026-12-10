@@ -33,8 +33,9 @@ public sealed record Spyro2LookLevel(int Index, string Name, int Entry, IReadOnl
 public sealed class Spyro2Looks
 {
     /// <summary>Raised whenever the measuring changes: a library of an older version is made again (2: each job takes only a
-    /// texture that is for it, <see cref="TextureRoles"/>).</summary>
-    public const int CurrentVersion = 2;
+    /// texture that is for it, <see cref="TextureRoles"/>; 3: a texture the level lights mostly with a light of its own is
+    /// painted with the level's daylight, <see cref="LitApartDegrees"/>).</summary>
+    public const int CurrentVersion = 3;
     public const string FileName = "spyro2-looks.json", PictureFolder = "pictures", SkyFolder = "skies";
 
     public int Version { get; init; } = CurrentVersion;
@@ -116,13 +117,18 @@ public sealed class Spyro2Looks
         sky = null;
         int n = terrainTextures.Count;
         if (n == 0) return null;
-        var (floor, wall, ceiling, water, hot, sink, colours) = Areas(n, sectors, collision, groundKinds);
+        var (floor, wall, ceiling, water, hot, sink, colours) = Areas(n, sectors, collision, groundKinds, out var light);
         var textures = new List<Spyro2LookTexture>();
         for (int t = 0; t < n; t++)
         {
             if (floor[t] + wall[t] + ceiling[t] + water[t] + hot[t] + sink[t] <= 0) continue;
             var average = SceneryLibrary.AverageOf(picture(t, water[t] >= Math.Max(hot[t], sink[t]) ? SurfaceRole.Water : hot[t] >= sink[t] ? SurfaceRole.Lava : SurfaceRole.Goo));
-            textures.Add(new(t, average, Ramp(colours[t]), (int)(floor[t] / 16), (int)(wall[t] / 16), (int)(ceiling[t] / 16),
+            // (2026-12-10) A solid texture the level lights mostly with a light of one place of its own (Sunrise Spring Home's
+            // paths and cliffs lie in a dark blue grotto) is painted with the level's daylight: a look spreads the texture over a
+            // whole new level, and the grotto's blue with it (Year of the Dragon's new Sunny Villa came out dark blue all over).
+            // Liquids keep their own light (lava glows).
+            bool apart = light.Apart[t] > 0.5 * light.Plain[t] && light.Daylight.Count > 0 && TextureNature.MeasuredLiquid(floor[t], wall[t], ceiling[t], water[t], hot[t], sink[t]) == null;
+            textures.Add(new(t, average, Ramp(apart ? light.Daylight : colours[t]), (int)(floor[t] / 16), (int)(wall[t] / 16), (int)(ceiling[t] / 16),
                 (int)(water[t] / 16), (int)(hot[t] / 16), (int)(sink[t] / 16), terrainTextures[t].SeeThrough));
         }
         return Finish(index, name, entryNumber, textures, floor, water, hot, sink, skyBackground, readSky, out sky, roleOf);
@@ -133,14 +139,23 @@ public sealed class Spyro2Looks
     /// measures a look's: a hosted ground's liquids take only these (Spyro2TerrainCompiler).</summary>
     internal static SurfaceRole?[] LiquidKinds(int textures, IReadOnlyList<YotdSector> sectors, IReadOnlyList<YotdCollisionTriangle> collision, IReadOnlyList<YotdGroundKind> groundKinds)
     {
-        var (floor, wall, ceiling, water, hot, sink, _) = Areas(textures, sectors, collision, groundKinds);
+        var (floor, wall, ceiling, water, hot, sink, _) = Areas(textures, sectors, collision, groundKinds, out _);
         return [.. Enumerable.Range(0, textures).Select(t => TextureNature.MeasuredLiquid(floor[t], wall[t], ceiling[t], water[t], hot[t], sink[t]))];
     }
+
+    /// <summary>How far (degrees between colours) a face's light may turn from the level's own before it is a light of its
+    /// place (Sunrise Spring Home's grotto, 30°-40° from the level's light; the shading of daylit ground stays within 20°).</summary>
+    public const double LitApartDegrees = 25;
+
+    /// <summary>The level's light: each texture's area on plain ground (not water, burning or sinking ground), how much of
+    /// that is lit apart (<see cref="LitApartDegrees"/> from the level's light: the area-weighted mean of its plain faces'
+    /// colours), and the vertex colours of every plain face lit as the level is (its daylight).</summary>
+    internal sealed record LevelLight(double[] Plain, double[] Apart, List<ColorRgba> Daylight);
 
     /// <summary>How much of a level's floor, walls, ceilings and water, burning and sinking ground each of its textures covers
     /// (area; walls Spyro does not touch count half) and the vertex colours it is painted with.</summary>
     private static (double[] Floor, double[] Wall, double[] Ceiling, double[] Water, double[] Hot, double[] Sink, List<ColorRgba>[] Colours) Areas(int n,
-        IReadOnlyList<YotdSector> sectors, IReadOnlyList<YotdCollisionTriangle> collision, IReadOnlyList<YotdGroundKind> groundKinds)
+        IReadOnlyList<YotdSector> sectors, IReadOnlyList<YotdCollisionTriangle> collision, IReadOnlyList<YotdGroundKind> groundKinds, out LevelLight light)
     {
         var (pieces, _, _, _, _) = YearOfTheDragonLevelImport.Pieces(sectors);
         // The ground under each face: every collision triangle votes for the faces that have its three corners.
@@ -194,7 +209,34 @@ public sealed class Spyro2Looks
             else if (up < -0.6) ceiling[t] += area;
             else wall[t] += touched[i] ? area : area / 2;
         }
+        light = Light(n, pieces, ground);
         return (floor, wall, ceiling, water, hot, sink, colours);
+    }
+
+    private static LevelLight Light(int n, List<YearOfTheDragonLevelImport.Piece> pieces, char[] ground)
+    {
+        double[] plain = new double[n], apart = new double[n];
+        List<ColorRgba> daylight = [];
+        var lit = new List<(int Index, double Area, double R, double G, double B)>();
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var p = pieces[i];
+            if (p.Texture < 0 || p.Texture >= n || ground[i] != '\0' || p.Near.Length == 0) continue;
+            lit.Add((i, SceneryCutter.Area(p.Points), p.Near.Average(c => (double)c.R), p.Near.Average(c => (double)c.G), p.Near.Average(c => (double)c.B)));
+        }
+        double total = lit.Sum(x => x.Area);
+        if (total <= 0) return new(plain, apart, daylight);
+        double lr = lit.Sum(x => x.Area * x.R) / total, lg = lit.Sum(x => x.Area * x.G) / total, lb = lit.Sum(x => x.Area * x.B) / total, ll = Math.Sqrt(lr * lr + lg * lg + lb * lb);
+        foreach (var (i, area, r, g, b) in lit)
+        {
+            double l = Math.Sqrt(r * r + g * g + b * b);
+            double degrees = l < 1 || ll < 1 ? 0 : Math.Acos(Math.Clamp((r * lr + g * lg + b * lb) / (l * ll), -1, 1)) * 180 / Math.PI;
+            int t = pieces[i].Texture;
+            plain[t] += area;
+            if (degrees > LitApartDegrees) apart[t] += area;
+            else daylight.AddRange(pieces[i].Near);
+        }
+        return new(plain, apart, daylight);
     }
 
     private static Spyro2LookLevel? Finish(int index, string name, int entryNumber, List<Spyro2LookTexture> textures, double[] floor, double[] water, double[] hot, double[] sink,

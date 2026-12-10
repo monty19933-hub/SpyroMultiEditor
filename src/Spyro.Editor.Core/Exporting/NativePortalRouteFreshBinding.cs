@@ -25,6 +25,46 @@ public static partial class NativePortalRouteFreshBinding
         (0x800758A8,0x8007B068),(0x8007574C,0x8007B0AC),(0x800758D8,0x8007D04C)
     ];
     private static readonly uint[] Overridden=[UniversalExeBindings.CopyBufferGlobal,UniversalExeBindings.InitGlobal,UniversalExeBindings.UpdateGlobal];
+    private const uint RetailTownInit=0x800872A4;
+    private const string TownInitOutOfReach="Town Square's added objects start up from code that the start-up Town Square shares with the new level cannot reach. "+
+        "Leave out what was added to Town Square, or the new level.";
+
+    /// <summary>Town Square's own memory, start and update callbacks.</summary>
+    public sealed record TownCallbacks(uint CopyBuffer,uint Init,uint Update);
+
+    /// <summary>The new level (ID65) starts up through Town Square's initializer, and until the two are split they share
+    /// its memory, start and update callbacks. Saved changes to Town Square can give it callbacks of its own (objects from
+    /// another level or game bring code that runs before Town Square's: 2026-12-10, a Crash crate added to Town Square),
+    /// and the new level was then built on Town Square's code ("No class switch was found in the level update function").
+    /// Put the shared callbacks back to the original ones the new level is built on and return Town Square's own, for
+    /// <see cref="GiveTownCallbacks"/> once the new level has its half (null: Town Square's are the original ones).</summary>
+    public static TownCallbacks? TakeTownCallbacks(byte[] originalExecutable,byte[] stagedExecutable)
+    {
+        if(TryRead(stagedExecutable,65,out _))return null;
+        var source=UniversalExeBindings.Read(originalExecutable,13);var town=UniversalExeBindings.Read(stagedExecutable,13);
+        if(Overridden.All(g=>town.TryGetValue(g,out var b)&&b.Value==source[g].Value))return null;
+        RequireOwners(originalExecutable,stagedExecutable);
+        if(town.Count!=Retail.Length||Retail.Where(p=>!Overridden.Contains(p.Global)).Any(p=>!town.TryGetValue(p.Global,out var b)||b.Value!=p.Value))
+            throw new InvalidDataException("Town Square's saved changes alter a start-up callback it shares with the new level that only Town Square may have. Leave out what was added to Town Square, or the new level.");
+        var own=new TownCallbacks(town[UniversalExeBindings.CopyBufferGlobal].Value,town[UniversalExeBindings.InitGlobal].Value,town[UniversalExeBindings.UpdateGlobal].Value);
+        if(new[]{own.CopyBuffer,own.Init,own.Update}.Any(v=>!Pointer(v)))throw new InvalidDataException("Fresh callbacks must remain aligned resident PS1 addresses.");
+        foreach(uint global in Overridden)UniversalExeBindings.Patch(stagedExecutable,town[global],source[global].Value);
+        return own;
+    }
+
+    /// <summary>Give Town Square back its own callbacks (<see cref="TakeTownCallbacks"/>) with the new level's own in the other
+    /// half of the initializer; the new level's copied-particle route is kept (its issued binding is returned).</summary>
+    public static NativeFreshParticleBinding? GiveTownCallbacks(byte[] originalExecutable,byte[] executable,TownCallbacks town,
+        UniversalOverlay freshOverlay,NativeFreshParticleBinding? particles)
+    {
+        if(particles!=null)return RebindOwnedParticleTown(originalExecutable,executable,freshOverlay,particles,town.Update,town.CopyBuffer,town.Init);
+        var fresh=UniversalExeBindings.Read(executable,65);
+        Rebind(originalExecutable,executable,fresh[UniversalExeBindings.UpdateGlobal].Value,fresh[UniversalExeBindings.CopyBufferGlobal].Value,town);
+        var split=UniversalExeBindings.Read(executable,13);
+        if(split[UniversalExeBindings.CopyBufferGlobal].Value!=town.CopyBuffer||split[UniversalExeBindings.InitGlobal].Value!=town.Init||split[UniversalExeBindings.UpdateGlobal].Value!=town.Update)
+            throw new InvalidDataException("Town Square lost its own callbacks when the new level got its own.");
+        return null;
+    }
     private static bool Pointer(uint value)=>value>=UniversalOverlay.Base&&value<0x80200000&&(value&3)==0;
     public const int OrdinaryPortalHeightOffset=0x5F640;
 
@@ -62,19 +102,21 @@ public static partial class NativePortalRouteFreshBinding
             throw new InvalidDataException("Fresh portal arrival requires its canonical normal65 bootstrap.");
         BinaryPrimitives.WriteInt32LittleEndian(stagedExecutable.AsSpan(OrdinaryPortalHeightOffset),8192);
     }
-    private static byte[] Build(uint copy,uint init,uint update,uint townCopy=0x80089ECC,uint townUpdate=0x8007DA54)
+    private static byte[] Build(uint copy,uint init,uint update,uint townCopy=0x80089ECC,uint townUpdate=0x8007DA54,uint townInit=RetailTownInit)
     {
-        if(!Pointer(copy)||!Pointer(init)||!Pointer(update)||!Pointer(townCopy)||!Pointer(townUpdate))throw new InvalidDataException("Fresh callbacks must remain aligned resident PS1 addresses.");
+        if(!Pointer(copy)||!Pointer(init)||!Pointer(update)||!Pointer(townCopy)||!Pointer(townUpdate)||!Pointer(townInit))throw new InvalidDataException("Fresh callbacks must remain aligned resident PS1 addresses.");
         var p=new UniversalAsmPart();void I(int op,int rs,int rt,int imm)=>p.Emit(UniversalMips.EncodeI(op,rs,rt,imm));
         I(15,0,1,0x8008);I(9,1,1,-32768);I(15,0,3,0x8008);
         foreach(var (global,retailValue) in Retail)
         {
-            uint value=global==UniversalExeBindings.CopyBufferGlobal?townCopy:global==UniversalExeBindings.UpdateGlobal?townUpdate:retailValue;
+            uint value=global==UniversalExeBindings.CopyBufferGlobal?townCopy:global==UniversalExeBindings.UpdateGlobal?townUpdate:
+                global==UniversalExeBindings.InitGlobal?townInit:retailValue;
             long delta=(long)value-0x80080000;
             if(delta>=short.MinValue&&delta<=short.MaxValue)I(9,3,2,(int)delta);
             else if((value>>16)==0x8008)I(13,3,2,(int)(value&0xFFFF));
             else if(global is UniversalExeBindings.CopyBufferGlobal or UniversalExeBindings.UpdateGlobal)
             {I(15,0,2,UniversalMips.Hi(value));I(9,2,2,UniversalMips.Lo(value));}
+            else if(global==UniversalExeBindings.InitGlobal)throw new InvalidDataException(TownInitOutOfReach);
             else throw new InvalidDataException("Retail initializer callback escaped its proved literal base.");
             I(43,1,2,checked((short)((long)global-GlobalBase)));
         }
@@ -111,7 +153,7 @@ public static partial class NativePortalRouteFreshBinding
         }
     }
 
-    public static void Rebind(byte[] originalExecutable,byte[] stagedExecutable,uint newUpdate,uint newCopyBuffer)
+    public static void Rebind(byte[] originalExecutable,byte[] stagedExecutable,uint newUpdate,uint newCopyBuffer,TownCallbacks? ownTown=null)
     {
         RequireOwners(originalExecutable,stagedExecutable);
         ReadOnlySpan<byte> Owner(byte[] image,uint address,int length)=>image.AsSpan(checked((int)(address-UniversalExeBindings.ExeBase)),length);
@@ -134,7 +176,8 @@ public static partial class NativePortalRouteFreshBinding
             if(!Owner(stagedExecutable,Address,Length).SequenceEqual(expected))throw new InvalidDataException("The staged legacy Town Square initializer has an unowned change.");
         }
         var town=compact?UniversalExeBindings.Read(stagedExecutable,13):UniversalExeBindings.Read(originalExecutable,13);
-        byte[] code=Build(newCopyBuffer,current[UniversalExeBindings.InitGlobal].Value,newUpdate,town[UniversalExeBindings.CopyBufferGlobal].Value,town[UniversalExeBindings.UpdateGlobal].Value);
+        var keep=ownTown??new(town[UniversalExeBindings.CopyBufferGlobal].Value,town[UniversalExeBindings.InitGlobal].Value,town[UniversalExeBindings.UpdateGlobal].Value);
+        byte[] code=Build(newCopyBuffer,current[UniversalExeBindings.InitGlobal].Value,newUpdate,keep.CopyBuffer,keep.Update,keep.Init);
         code.CopyTo(stagedExecutable.AsSpan(checked((int)(Address-UniversalExeBindings.ExeBase)),Length));
     }
 
@@ -143,9 +186,9 @@ public static partial class NativePortalRouteFreshBinding
     {
         RequireOwners(originalExecutable,stagedExecutable);
         if(TryReadOwnedParticles(stagedExecutable,65,out _))throw new InvalidDataException("An owned particle route needs its issued binding when changing Town routing.");
-        if(!TryRead(stagedExecutable,65,out var fresh))throw new InvalidDataException("Town routing requires the complete canonical ID65 split initializer.");
+        if(!TryRead(stagedExecutable,65,out var fresh)||!TryRead(stagedExecutable,13,out var town))throw new InvalidDataException("Town routing requires the complete canonical ID65 split initializer.");
         byte[] code=Build(fresh[UniversalExeBindings.CopyBufferGlobal].Value,fresh[UniversalExeBindings.InitGlobal].Value,
-            fresh[UniversalExeBindings.UpdateGlobal].Value,newCopyBuffer,newUpdate);
+            fresh[UniversalExeBindings.UpdateGlobal].Value,newCopyBuffer,newUpdate,town[UniversalExeBindings.InitGlobal].Value);
         code.CopyTo(stagedExecutable.AsSpan(checked((int)(Address-UniversalExeBindings.ExeBase)),Length));
     }
 
@@ -179,7 +222,7 @@ public static partial class NativePortalRouteFreshBinding
         }
         cursor+=16; // current-level load, delayed selector and branch slot
         uint copy=PointerAt(owner,cursor),init=PointerAt(owner,cursor+12),update=PointerAt(owner,cursor+24);
-        if(!owner.SequenceEqual(Build(copy,init,update,values[UniversalExeBindings.CopyBufferGlobal],values[UniversalExeBindings.UpdateGlobal])))
+        if(!owner.SequenceEqual(Build(copy,init,update,values[UniversalExeBindings.CopyBufferGlobal],values[UniversalExeBindings.UpdateGlobal],values[UniversalExeBindings.InitGlobal])))
             throw new InvalidDataException("The compact fresh initializer differs from its canonical owner.");
         if(levelId==65){values[Overridden[0]]=copy;values[Overridden[1]]=init;values[Overridden[2]]=update;}
         bindings=values.ToDictionary(p=>p.Key,p=>new UniversalExeBinding(p.Key,0,0,p.Value));return true;

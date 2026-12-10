@@ -202,7 +202,7 @@ public partial class MainWindow
         var showGame = _spyro2ShowGameButton = NewButton("Show Game File", ShowSpyro2Game);
         showGame.Name = "Spyro2ShowGameButton"; showGame.IsVisible = false;
         ToolTip.SetTip(showGame, "Show the Spyro 2 game you last created in its folder. Open the CUE file in your emulator.");
-        var details = NewAsyncButton("Details", () => ShowShellStatusDetailsAsync(_spyro2Status.Text));
+        var details = NewAsyncButton("Details", () => ShowShellStatusDetailsAsync(StatusDetailsText(_spyro2Status)));
         details.Name = "Spyro2StatusDetails";
         return ShellRoot("Spyro2Layout", toolbar, null, ShellBody(navigator, _spyro2Viewport, null, sidebar), ShellStatusBar(_spyro2Status, showGame, details));
     }
@@ -739,6 +739,7 @@ public partial class MainWindow
         _spyro2Viewport.SetAuthoredTerrainTextureFiles(null);
         _spyro2Viewport.SetAuthoredSkyColor(null);
         _spyro2Viewport.SetSkyPanorama(null);
+        _spyro2Viewport.SetLevelEntryPose(null);
         _spyro2OriginalSpyroColours = null;
         _spyro2LevelTitle.Text = "";
         ShowSpyro2Selection(null);
@@ -788,6 +789,9 @@ public partial class MainWindow
                 faces[face.RuntimeKey] = image;
         _spyro2Viewport.SetAuthoredTerrainTextureFiles(faces);
         _spyro2Viewport.ResetView();
+        // Return to Entry and a level opened in the Game Camera: behind Spyro at his start, looking his way, as on the
+        // other two tabs (without his start the view fell back to a far look at the middle of the objects).
+        _spyro2Viewport.RefreshFlyCameraForLoadedLevel();
         ShowSpyro2Sky();
         LoadSpyro2Ground();
         _spyro2LevelTitle.Text = _spyro2Source?.Disc != null ? Spyro2NameOf(level) : level.Name;

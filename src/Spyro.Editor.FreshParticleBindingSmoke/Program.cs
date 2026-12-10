@@ -3,6 +3,8 @@ using System.Text.Json;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Universal;
 using Spyro.Editor.Core.Exporting;
+// --town-callbacks: a New Level with an object from another level added to Town Square (TownCallbackCases).
+if(args.Length>0&&args[0]=="--town-callbacks"){await TownCallbackCases.Run(args[1],args[2],Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[3]))!,"FreshParticleBindingSmoke-town-callbacks.json"));return;}
 var lib=new UniversalSourceLibrary(args[0],LevelCatalog.Load(args[1]));var town=lib.Get("townsquare");var source=lib.Get("darkpassage");int checks=0;void Check(bool b,string why){if(!b)throw new Exception(why);checks++;}void Refuse(Action a,string why){try{a();}catch(InvalidDataException){checks++;return;}throw new Exception("Accepted "+why);}
 List<object> cases=[];
 foreach(bool compact in new[]{false,true}){

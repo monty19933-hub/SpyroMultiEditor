@@ -36,11 +36,11 @@ class MultiEditorRelease(unittest.TestCase):
         r = select(SPYRO_PRODUCT="MultiEditor")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = r.stdout.splitlines()
-        self.assertEqual(lines[:10], ["stable", "Spyro Multi-Editor 1.0.1", "SpyroMultiEditor-V1.0.1", "1.0.1", "[Spyro Multi-Editor 1.0]", "stable:MultiEditor:1.0.1",
+        self.assertEqual(lines[:10], ["stable", "Spyro Multi-Editor 1.0.2", "SpyroMultiEditor-V1.0.2", "1.0.2", "[Spyro Multi-Editor 1.0.1]", "stable:MultiEditor:1.0.2",
                                       "Spyro Multi-Editor.app", "local.spyro.multieditor", "Launch Spyro Multi-Editor.bat",
                                       str(ROOT / "docs/multi-editor/CHANGELOG.md")])
         self.assertIn("-p:SpyroProduct=MultiEditor", lines[10])
-        self.assertIn("-p:StableReleaseVersion=1.0.1", lines[10])
+        self.assertIn("-p:StableReleaseVersion=1.0.2", lines[10])
 
     def test_multi_editor_has_no_beta_channel(self):
         r = select(SPYRO_PRODUCT="MultiEditor", SPYRO_EDITOR_RELEASE_CHANNEL="beta")
@@ -48,9 +48,10 @@ class MultiEditorRelease(unittest.TestCase):
         self.assertIn("no beta channel", r.stderr)
 
     def test_versions(self):
-        # (The previous release is 1.0: a version must come after it, and a patch release has three parts inside too.)
-        for public, internal, ok in [("1.0.1", "1.0.1", True), ("1.1", "1.1.0", True), ("2.0", "2.0.0", True), ("1.0", "1.0.0", False), ("0.2", "0.2.0", False),
-                                     ("1.0.1", "1.0.1.0", False), ("1.0.1", "1.0.0", False), ("1.0.0", "1.0.0", False), ("0.0", "0.0.0", False), ("0.1.0", "0.1.0", False), ("00.1", "0.1.0", False)]:
+        # (The previous release is 1.0.1: a version must come after it, and a patch release has three parts inside too.)
+        for public, internal, ok in [("1.0.2", "1.0.2", True), ("1.1", "1.1.0", True), ("2.0", "2.0.0", True), ("1.0.1", "1.0.1", False),
+                                     ("1.0", "1.0.0", False), ("0.2", "0.2.0", False), ("1.0.2", "1.0.2.0", False), ("1.0.2", "1.0.1", False), ("1.0.0", "1.0.0", False),
+                                     ("0.0", "0.0.0", False), ("0.1.0", "0.1.0", False), ("00.1", "0.1.0", False)]:
             with self.subTest(public=public):
                 r = select(SPYRO_PRODUCT="MultiEditor", SPYRO_EDITOR_STABLE_VERSION=public, SPYRO_EDITOR_STABLE_INTERNAL_VERSION=internal)
                 self.assertEqual(r.returncode == 0, ok, r.stderr)
@@ -62,9 +63,9 @@ class MultiEditorRelease(unittest.TestCase):
 
     def test_changelog_contract(self):
         lines = (ROOT / "docs/multi-editor/CHANGELOG.md").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines[0], "# Spyro Multi-Editor 1.0.1")
+        self.assertEqual(lines[0], "# Spyro Multi-Editor 1.0.2")
         self.assertEqual(lines[1], "")
-        self.assertEqual(lines[2], "## Changes since Spyro Multi-Editor 1.0")
+        self.assertEqual(lines[2], "## Changes since Spyro Multi-Editor 1.0.1")
         self.assertEqual(sum(l.startswith("# Spyro Multi-Editor ") for l in lines), 1)
         self.assertEqual(sum(l.startswith("# Spyro Editor ") for l in lines), 0)
         self.assertTrue(any(l.startswith("- ") for l in lines[3:]))
@@ -89,9 +90,9 @@ class MultiEditorRelease(unittest.TestCase):
         limits = (ROOT / "docs/multi-editor/known-limitations.md").read_text(encoding="utf-8")
         readme = (ROOT / ".github/README.md").read_text(encoding="utf-8")
         for text in (guide, limits, readme):
-            self.assertIn("Spyro Multi-Editor 1.0.1", text)
+            self.assertIn("Spyro Multi-Editor 1.0.2", text)
             self.assertNotRegex(text, r"/Users/|[A-Za-z]:\\Users\\")
-        self.assertIn("`1.0.1`", guide)
+        self.assertIn("`1.0.2`", guide)
         self.assertIn("Copy a Spyro Editor Project In", guide)
         self.assertNotIn("**Spyro Editor.app**", guide)
         self.assertIn("SpyroMultiEditor", readme)

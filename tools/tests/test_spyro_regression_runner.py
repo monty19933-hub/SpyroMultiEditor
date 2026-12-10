@@ -63,6 +63,18 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertNotIn(name,RUNNER.SOURCE_QA_CUE_CASES)
         self.assertIn(("MagicArtisansPairSmoke","MAGIC_ARTISANS_PAIR_SOURCE_OK",[]),RUNNER.SOURCE_QA_CASES)
 
+    def test_fresh_town_callbacks_source_registration(self):
+        name = "FreshParticleBindingSmoke"
+        self.assertIn((name, "FRESH_OWNED_PARTICLE_BINDING_OK", []), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "FRESH_TOWN_CALLBACKS_OK checks=14", ["--town-callbacks"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
+        self.assertIn(name, RUNNER.SOURCE_QA_REPORT_CASES)
+        self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
+
+    def test_lit_apart_looks_registration(self):
+        self.assertIn(("RandomLevelSmoke", "RANDOM_LEVEL_SMOKE_OK checks=2195"), RUNNER.CORE_CASES)
+        self.assertIn(("RandomLevelSmoke", "LIT_APART_CASES_OK checks=7", ["--lit-apart-cases"]), RUNNER.ADDITIONAL_CORE_CASES)
+
     def test_product_identity_registration(self):
         self.assertIn(("ProductIdentitySmoke", "PRODUCT_IDENTITY_OK checks=89"), RUNNER.CORE_CASES)
         self.assertIn(("UiSmoke", "COPY_PROJECT_IN_UI_OK checks=24", ["--copy-project-in-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
@@ -272,7 +284,7 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
-        self.assertIn(("UiSmoke", "DOORWAYS_UI_OK checks=40", ["--doorways-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "DOORWAYS_UI_OK checks=52", ["--doorways-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
         project = RUNNER.ROOT / "src" / ("Spyro.Editor." + name) / ("Spyro.Editor." + name + ".csproj")
         self.assertIn('ProjectReference Include="../Spyro.Editor.Core/Spyro.Editor.Core.csproj"', project.read_text())
 
@@ -1207,7 +1219,7 @@ class RunnerOptionsTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(0, RUNNER.main())
         lines = [line for line in output.getvalue().splitlines() if "Spyro.Editor.UiSmoke/" in line]
-        self.assertEqual(41, len(lines))
+        self.assertEqual(42, len(lines))
         self.assertTrue(any(flag + " | " + marker in line for line in lines))
 
     def test_aggregate_ui_is_an_additional_isolated_mode_not_a_source_or_default_alias(self):
@@ -1232,14 +1244,15 @@ class RunnerOptionsTests(unittest.TestCase):
                     (name, "OBJECTS_EVERYWHERE_UI_OK checks=19", ["--objects-everywhere-ui"]),
                     (name, "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
                     (name, "RELEASE_FIXES_UI_OK checks=41", ["--release-fixes-ui"]),
+                    (name, "FIXEDIT_UI_OK checks=28", ["--fixedit-ui"]),
                     (name, "PORTAL_ROUTE_UI_OK checks=18", ["--portal-routes-ui-only"]),
-                    (name, "LEVEL_LINKS_UI_OK checks=38", ["--level-links-ui-only"]),
+                    (name, "LEVEL_LINKS_UI_OK checks=41", ["--level-links-ui-only"]),
                     (name, "START_BLANK_UI_OK checks=27", ["--start-blank-ui-only"]),
                     (name, "FREE_FLIGHT_UI_OK", ["--free-flight-ui-only"]),
                     (name, "PLAY_AS_CRASH_UI_OK checks=", ["--play-as-crash-ui-only"]),
                     (name, "MEMORY_MODE_UI_OK checks=30", ["--memory-mode-ui-only"]),
                     (name, "SPYRO_COLOURS_UI_OK checks=26", ["--spyro-colours-ui-only"]),
-                    (name, "DOORWAYS_UI_OK checks=40", ["--doorways-ui-only"]),
+                    (name, "DOORWAYS_UI_OK checks=52", ["--doorways-ui-only"]),
                     (name, "WORLD_ENTRANCE_UI_OK checks=51", ["--world-entrance-ui-only"]),
                     (name, "CLEAR_PROJECT_UI_OK checks=23", ["--clear-project-ui-only"]),
                     (name, "COPY_PROJECT_IN_UI_OK checks=24", ["--copy-project-in-ui-only"]),
@@ -1263,7 +1276,7 @@ class RunnerOptionsTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(0, RUNNER.main())
         lines = [line for line in output.getvalue().splitlines() if "Spyro.Editor.UiSmoke/" in line]
-        self.assertEqual(41, len(lines))
+        self.assertEqual(42, len(lines))
         for _, marker, arguments in expected:
             self.assertTrue(any(arguments[0] + " | " + marker in line for line in lines))
 

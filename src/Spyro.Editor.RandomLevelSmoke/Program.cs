@@ -12,6 +12,14 @@ if (args.Length == 2 && args[0] == "--grounding-cases")
     Console.WriteLine(failed == 0 ? $"GROUNDING_CASES_OK checks={count}" : $"GROUNDING_CASES_FAILED failures={failed} checks={count}");
     return failed == 0 ? 0 : 1;
 }
+if (args.Length == 1 && args[0] == "--lit-apart-cases")
+{
+    // --lit-apart-cases: a look's colours are the level's daylight (LitApartCases, 2026-12-10; no disc, no catalog).
+    int count = 0, failed = 0;
+    LitApartCases.Run((ok, what) => { count++; if (!ok) failed++; Console.WriteLine((ok ? "ok   " : "FAIL ") + what); });
+    Console.WriteLine(failed == 0 ? $"LIT_APART_CASES_OK checks={count}" : $"LIT_APART_CASES_FAILED failures={failed} checks={count}");
+    return failed == 0 ? 0 : 1;
+}
 if (args.Length is 5 or 6 or 7 && args[0] == "--fingerprint")
 {
     // A level's fingerprint in a process of its own (the gate compares it with the one made in the gate's process).

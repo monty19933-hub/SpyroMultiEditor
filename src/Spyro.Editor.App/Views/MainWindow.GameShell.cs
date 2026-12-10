@@ -491,9 +491,8 @@ public sealed partial class MainWindow
             Text = tag, FontSize = 10,
             Foreground = new SolidColorBrush(current ? ModernBlue : ModernMutedInk), VerticalAlignment = VerticalAlignment.Center
         };
-        var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 6 };
+        var row = new ShellNavigatorRowPanel();
         row.Children.Add(label);
-        Grid.SetColumn(tags, 1);
         row.Children.Add(tags);
         var button = new Button
         {
@@ -516,6 +515,54 @@ public sealed partial class MainWindow
         }
         ToolTip.SetTip(button, tip);
         return button;
+    }
+
+    /// <summary>A row of Your game: the name on the left and its tags on the right, as two columns 6 apart; when both do
+    /// not fit (a long name with "built · your world's homeworld"), the tags go on a line of their own under the name so
+    /// the name is never squeezed out.</summary>
+    internal sealed class ShellNavigatorRowPanel : Panel
+    {
+        private const double Spacing = 6;
+
+        /// <summary>True when the tags stand under the name.</summary>
+        internal bool Stacked { get; private set; }
+
+        private Control? Label => Children.Count > 0 ? Children[0] : null;
+        private Control? Tags => Children.Count > 1 ? Children[1] : null;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (Label is not { } label || Tags is not { } tags) return default;
+            var free = new Size(double.PositiveInfinity, availableSize.Height);
+            tags.Measure(free);
+            label.Measure(free);
+            double nameWidth = label.DesiredSize.Width, tagWidth = tags.DesiredSize.Width;
+            Stacked = tagWidth > 0 && !double.IsInfinity(availableSize.Width) && nameWidth + Spacing + tagWidth > availableSize.Width + 0.5;
+            if (Stacked)
+            {
+                label.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+                return new Size(Math.Max(label.DesiredSize.Width, Math.Min(tagWidth, availableSize.Width)), label.DesiredSize.Height + tags.DesiredSize.Height);
+            }
+            double room = double.IsInfinity(availableSize.Width) ? double.PositiveInfinity : Math.Max(0, availableSize.Width - tagWidth - Spacing);
+            label.Measure(new Size(room, availableSize.Height));
+            return new Size(label.DesiredSize.Width + Spacing + tagWidth, Math.Max(label.DesiredSize.Height, tags.DesiredSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (Label is not { } label || Tags is not { } tags) return finalSize;
+            double tagWidth = Math.Min(tags.DesiredSize.Width, finalSize.Width);
+            if (Stacked)
+            {
+                double nameHeight = label.DesiredSize.Height;
+                label.Arrange(new Rect(0, 0, finalSize.Width, nameHeight));
+                tags.Arrange(new Rect(finalSize.Width - tagWidth, nameHeight, tagWidth, Math.Max(0, finalSize.Height - nameHeight)));
+                return finalSize;
+            }
+            label.Arrange(new Rect(0, 0, Math.Max(0, finalSize.Width - tagWidth - Spacing), finalSize.Height));
+            tags.Arrange(new Rect(finalSize.Width - tagWidth, 0, tagWidth, finalSize.Height));
+            return finalSize;
+        }
     }
 
     /// <summary>One world of Your game for Spyro 2 and Year of the Dragon: its key, title and levels.</summary>

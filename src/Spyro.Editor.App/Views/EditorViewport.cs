@@ -34,6 +34,9 @@ public sealed partial class EditorViewport : Control
     internal const int NativeEntryCameraElevationRaw = 0xA0;
     internal const int NativeEntryCameraRadiusRaw = 0xA00;
     internal const double NativeEntryCameraCoordinateScale = 16.0;
+    /// <summary>The most the floor may rise or drop between two samples where the Game Camera's step back from Spyro's start
+    /// crosses into another collision group and still count as one floor (editor units; Spyro stands about 22 above it).</summary>
+    internal const double EntryCameraContinuousFloorStep = 24.0;
     internal const double FlyGameViewFogNearDistance = NativeTerrainFarLod.LodDistanceEditorUnits;
     internal const double FlyGameViewFogFarDistance =
         NativeTerrainFarLod.ConservativeAllSectorCullingDistanceFixed16 / 32.0;
@@ -8985,13 +8988,16 @@ public sealed partial class EditorViewport : Control
         double cameraWorldY = focusY - (direction.Y * appliedBehind);
         double cameraWorldZ = focusZ + appliedRise;
 
+        // With no room at all behind Spyro the camera stands on the start itself: it still looks his way, tilted down
+        // as the game's camera is, not along the world's x axis with a level pitch.
+        bool onStart = appliedBehind < 1;
         SetFlyCameraLookingAt(
             ToFlyViewX(cameraWorldX),
             ToFlyViewY(cameraWorldY),
             cameraWorldZ,
-            ToFlyViewX(focusX),
-            ToFlyViewY(focusY),
-            focusZ);
+            ToFlyViewX(onStart ? focusX + (direction.X * desiredBehind) : focusX),
+            ToFlyViewY(onStart ? focusY + (direction.Y * desiredBehind) : focusY),
+            onStart ? focusZ - desiredRise : focusZ);
         _gameCameraEntrySnapshot = new GameCameraEntrySnapshot(
             PoseAvailable: true,
             Source: source,
@@ -9027,7 +9033,8 @@ public sealed partial class EditorViewport : Control
         const double maximumStep = 16.0;
         int steps = Math.Max(1, (int)Math.Ceiling(desiredBehind / maximumStep));
         int continuousGroup = -1;
-        double accepted = 0;
+        double accepted = 0, lastFloor = double.NaN;
+        bool crossedGroups = false;
         for (int step = 0; step <= steps; step++)
         {
             double behind = desiredBehind * step / steps;
@@ -9035,12 +9042,30 @@ public sealed partial class EditorViewport : Control
             double x = focusX - (direction.X * behind);
             double y = focusY - (direction.Y * behind);
             double z = focusZ + (desiredRise * scale);
-            if (!occlusion.TryResolveGroup(x, y, z, out int group, out _, out _) || group < 0)
+            if (!occlusion.TryResolveGroup(x, y, z, out int group, out _, out double floor) || group < 0)
+            {
+                // No floor under the start itself (Crystal Flight starts Spyro in the open air): nothing to keep the
+                // camera from its place behind him, as with no collision groups at all.
+                if (step == 0)
+                    return desiredBehind;
                 break;
+            }
             if (continuousGroup < 0)
                 continuousGroup = group;
             else if (group != continuousGroup)
+            {
+                // A group boundary the floor runs straight across is only the game's bookkeeping, not a wall or a
+                // drop (Stone Hill: Spyro starts on group 5 one step from group 49, the path 2 units higher), so the
+                // camera goes on back to its usual place. A step in the floor at the boundary still ends it.
+                if (Math.Abs(floor - lastFloor) > EntryCameraContinuousFloorStep)
+                    break;
+                continuousGroup = group;
+                crossedGroups = true;
+            }
+            // Past a boundary the camera must still see Spyro: no wall or ledge of the level's collision between them.
+            if (crossedGroups && occlusion.SegmentCrossesCollision(x, y, z, focusX, focusY, focusZ))
                 break;
+            lastFloor = floor;
 
             accepted = behind;
             collisionGroup = group;
