@@ -58,7 +58,7 @@ public static class TextureRoles
     {
         if (level == null || id < 0 || !TextureRoleTable.Levels.TryGetValue(level, out var letters) || id >= letters.Length) return TextureRole.Unknown;
         var role = Of(letters[id]);
-        if (TextureNature.IsReviewedBuilt($"{level}:{id}")) role = role switch { TextureRole.Ground => TextureRole.Path, TextureRole.Rock => TextureRole.Wall, _ => role };
+        if (TextureNature.IsReviewedBuilt($"{level}:{id}")) role = role switch { TextureRole.Ground => TextureRole.Path, TextureRole.Rock or TextureRole.Edge => TextureRole.Wall, _ => role };
         return role;
     }
 

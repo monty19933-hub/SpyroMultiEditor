@@ -27,7 +27,7 @@ public sealed class Spyro2ScatterFloor
     public const int FloorSign = -1;
 
     /// <summary>What ground a floor is.</summary>
-    public enum Ground : byte { Plain, Hazard, Water, Doorway }
+    public enum Ground : byte { Plain, Hazard, Water, Doorway, ChargeRun }
 
     /// <summary>A floor in a cell: the cell and the floor's index there (lowest first).</summary>
     public readonly record struct Place(int X, int Y, int Layer);
@@ -38,11 +38,11 @@ public sealed class Spyro2ScatterFloor
     private readonly Dictionary<(int, int), List<(float Lo, float Hi)>> _walls = [];
 
     /// <summary>The level's floors and walls (its collision as the edits leave it: <see cref="Spyro2Export.Preview"/>).</summary>
-    public static Spyro2ScatterFloor From(Spyro2LevelData data)
+    public static Spyro2ScatterFloor From(Spyro2LevelData data, bool allowTracks = false)
     {
         var kinds = data.GroundKinds;
         return new(data.Collision.Select(t => (t.A, t.B, t.C,
-            Classify(t.Water, t.Kind >= 0 && t.Kind < kinds.Count ? kinds[t.Kind].Type : null))));
+            Classify(t.Water, t.Kind >= 0 && t.Kind < kinds.Count ? kinds[t.Kind].Type : null, allowTracks))));
     }
 
     internal static Spyro2ScatterFloor From(Spyro2Collision collision, IReadOnlyList<Spyro2GroundKindRecord> kinds) =>
@@ -54,17 +54,24 @@ public sealed class Spyro2ScatterFloor
         }));
 
     // Nothing stands on sinking or burning ground, or on the way down a supercharge track.
-    private static Ground Classify(bool water, int? kind) => water ? Ground.Water : kind switch
+    private static Ground Classify(bool water, int? kind, bool allowTracks = false) => water ? Ground.Water : kind switch
     {
+        SuperchargeGround.KindType when allowTracks => Ground.ChargeRun,
         0 or 1 or SuperchargeGround.KindType => Ground.Hazard,
         6 => Ground.Doorway,
         _ => Ground.Plain,
     };
 
     /// <summary>Floors and walls from triangles (editor units) and what ground each is.</summary>
+    private readonly bool _hasDoorways;
+
     public Spyro2ScatterFloor(IEnumerable<(Vector3f A, Vector3f B, Vector3f C, Ground Ground)> triangles)
     {
-        foreach (var (a, b, c, ground) in triangles) Add(a, b, c, ground);
+        foreach (var (a, b, c, ground) in triangles)
+        {
+            if (ground == Ground.Doorway) _hasDoorways = true;
+            Add(a, b, c, ground);
+        }
         foreach (var list in _floors.Values) list.Sort((p, q) => p.Z.CompareTo(q.Z));
     }
 
@@ -82,12 +89,15 @@ public sealed class Spyro2ScatterFloor
             int y0 = (int)MathF.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y)) / Cell), y1 = (int)MathF.Floor(Math.Max(a.Y, Math.Max(b.Y, c.Y)) / Cell);
             float d = ux * vy - uy * vx;
             if (d == 0) return;
+            // A charge line can cross a steeper face than a standing pickup. Only
+            // the supercharge survey opts in. Normal placement keeps the track clear.
+            bool steep = up < (ground == Ground.ChargeRun ? MathF.Cos(SpyroMoves.MaxChargeSlopeDegrees * MathF.PI / 180) : 0.94f);
+            if (ground == Ground.ChargeRun) ground = Ground.Plain;
             bool any = false;
             void Put(int i, int j, float z)
             {
                 any = true;
                 if (!_floors.TryGetValue((i, j), out var list)) _floors[(i, j)] = list = [];
-                bool steep = up < 0.94f;
                 int near = list.FindIndex(e => Math.Abs(e.Z - z) < 4);
                 if (near < 0) list.Add(new(z, ground, steep));
                 else
@@ -165,6 +175,49 @@ public sealed class Spyro2ScatterFloor
             }
     }
 
+    // An adjacent reachable shore must connect to the SAME body of water. A nearby ledge
+    // across a wall or a different pool no longer counts as a way out after a dive.
+    public HashSet<Place> DiveSites(IReadOnlyDictionary<Place, int> walk)
+    {
+        HashSet<Place> wet = [], result = [];
+        Queue<Place> queue = new();
+        (int X, int Y)[] directions = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+        bool Open(int x, int y, float z) => !WallIn(x, y, z - 16, z + 64);
+        foreach (var ((x, y), list) in _floors)
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Ground != Ground.Water || !Open(x, y, list[i].Z)) continue;
+                float z = list[i].Z;
+                foreach (var (dx, dy) in directions)
+                {
+                    if (!_floors.TryGetValue((x + dx, y + dy), out var shore)) continue;
+                    for (int j = 0; j < shore.Count; j++)
+                        if (Math.Abs(shore[j].Z - z) <= 48 && walk.ContainsKey(new(x + dx, y + dy, j))
+                            && Open(x + dx, y + dy, z) && wet.Add(new(x, y, i))) queue.Enqueue(new(x, y, i));
+                }
+            }
+        while (queue.TryDequeue(out var at))
+        {
+            float z = F(at).Z;
+            if (at.Layer > 0)
+            {
+                var bed = at with { Layer = at.Layer - 1 };
+                var f = F(bed);
+                if (f.Ground == Ground.Plain && !f.Steep && z - f.Z is >= 70 and <= CoverReach &&
+                    !WallIn(at.X, at.Y, f.Z + 12, z)) result.Add(bed);
+            }
+            foreach (var (dx, dy) in directions)
+            {
+                int x = at.X + dx, y = at.Y + dy;
+                if (!_floors.TryGetValue((x, y), out var next)) continue;
+                for (int j = 0; j < next.Count; j++)
+                    if (next[j].Ground == Ground.Water && Math.Abs(next[j].Z - z) < 8 && Open(x, y, z)
+                        && wet.Add(new(x, y, j))) queue.Enqueue(new(x, y, j));
+            }
+        }
+        return result;
+    }
+
     /// <summary>How far over a floor water makes it a pool's bottom.</summary>
     public const float CoverReach = 400;
     /// <summary>Whether a place is level enough to stand a thing on (20° or less).</summary>
@@ -227,13 +280,16 @@ public sealed class Spyro2ScatterFloor
 
     /// <summary>The floor in cell (x, y) Spyro reaches from a floor at <paramref name="z"/> (the highest from
     /// <paramref name="down"/> below to <paramref name="up"/> above), on plain ground and clear of walls; null: none.</summary>
-    private Place? Step(int x, int y, float z, float up, float down)
+    private Place? Step(int x, int y, float z, float up, float down, bool stable)
     {
         if (!_floors.TryGetValue((x, y), out var list)) return null;
         for (int i = list.Count - 1; i >= 0; i--)
         {
             var f = list[i];
             if (f.Z > z + up || f.Z < z - down || f.Ground != Ground.Plain || Covered(x, y, i)) continue;
+            // A slippery bank or the underside of a bridge is not a second takeoff. Check the
+            // actual landing height too, even when the glide passes well above the obstruction.
+            if (stable && (f.Steep || Blocked(x, y, f.Z))) return null;
             if (Blocked(x, y, Math.Max(z, f.Z))) return null;
             return new(x, y, i);
         }
@@ -246,7 +302,10 @@ public sealed class Spyro2ScatterFloor
     /// game's own gems in a level's own ground: the game lets Spyro reach them, some only after he has paid Moneybags or
     /// learnt a move); what is reached only from them counts as farther along than anything reached from the start.</param>
     /// <param name="requireReturn">Keep only places with a route back to the actual start, for placed objectives.</param>
-    public Dictionary<Place, int> Walk(Vector3f start, IEnumerable<Vector3f>? also = null, bool requireReturn = false)
+    public Dictionary<Place, int> Walk(Vector3f start, IEnumerable<Vector3f>? also = null, bool requireReturn = false) =>
+        Walk(start, also, requireReturn, null);
+
+    internal Dictionary<Place, int> Walk(Vector3f start, IEnumerable<Vector3f>? also, bool requireReturn, Dictionary<Place, Place>? parents)
     {
         Dictionary<Place, int> seen = [];
         Dictionary<Place, List<Place>>? incoming = requireReturn ? [] : null;
@@ -256,12 +315,15 @@ public sealed class Spyro2ScatterFloor
             var (sx, sy) = CellOf(p.X, p.Y);
             if (_floors.TryGetValue((sx, sy), out var at))
                 for (int i = at.Count - 1; i >= 0; i--)
-                    if (at[i].Z <= p.Z + 16 && at[i].Z >= p.Z - 400 && at[i].Ground == Ground.Plain && !Covered(sx, sy, i)) return new(sx, sy, i);
+                    if (at[i].Z <= p.Z + 16 && at[i].Z >= p.Z - 400 && at[i].Ground == Ground.Plain && !Covered(sx, sy, i)
+                        && (!requireReturn || !at[i].Steep && !Blocked(sx, sy, at[i].Z))) return new(sx, sy, i);
             return null;
         }
         var first = Seed(start);
         if (first is { } s) { seen[s] = 0; queue.Enqueue(s); Spread(); }
-        if (also is not null)
+        // Retail reference points are useful for studying authored levels, but an isolated
+        // ledge with a one-way drop back to spawn is not reachable just because a gem is on it.
+        if (!requireReturn && also is not null)
         {
             int far = seen.Count == 0 ? 0 : seen.Values.Max();
             foreach (var p in also)
@@ -291,7 +353,7 @@ public sealed class Spyro2ScatterFloor
                 {
                     if (dx == 0 && dy == 0) continue;
                     int step = 1;
-                    var n = Step(c.X + dx, c.Y + dy, z, SpyroMoves.MaxLedge, StepDown);
+                    var n = Step(c.X + dx, c.Y + dy, z, SpyroMoves.MaxLedge, StepDown, requireReturn);
                     // Cornerwise only past two open sides (not through the corner of a wall).
                     if (n is { } diag && dx != 0 && dy != 0)
                     {
@@ -312,7 +374,11 @@ public sealed class Spyro2ScatterFloor
                             int x = c.X + k * dx, y = c.Y + k * dy;
                             if (_floors.TryGetValue((x, y), out var under) && under.Any(e => e.Z > height && e.Z < height + 140)) break;
                             if (WallIn(x, y, height + 4, height + 60)) break;
-                            if (k >= 2 && Step(x, y, height, 0, height - (z - StepDown)) is { } land) { next = land; step = k; break; }
+                            // A diagonal rejected by the walking check must not sneak through the
+                            // same corner via the glide fallback. Low railings can be jumped over.
+                            if (requireReturn && dx != 0 && dy != 0 &&
+                                (Blocked(x - dx, y, height) || Blocked(x, y - dy, height))) break;
+                            if (k >= 2 && Step(x, y, height, 0, height - (z - StepDown), requireReturn) is { } land) { next = land; step = k; break; }
                             if (height < z - StepDown) break;
                         }
                         if (step == 0) continue;
@@ -323,6 +389,7 @@ public sealed class Spyro2ScatterFloor
                         previous.Add(c);
                     }
                     if (seen.ContainsKey(next)) continue;
+                    if (parents != null) parents[next] = c;
                     seen[next] = seen[c] + step;
                     queue.Enqueue(next);
                 }
@@ -372,6 +439,7 @@ public sealed class Spyro2ScatterFloor
     /// doorways are part of its ground: nothing is put in them or in front of them).</summary>
     public bool NearDoorway(Vector3f p, float reach)
     {
+        if (!_hasDoorways) return false;
         int r = (int)MathF.Ceiling(reach / Cell);
         var (x, y) = CellOf(p.X, p.Y);
         for (int dx = -r; dx <= r; dx++)
@@ -403,6 +471,124 @@ public sealed class Spyro2ScatterSurvey
     /// <summary>The reached floors that are plain and level, in a fixed order (so a seed always gives the same level).</summary>
     public IReadOnlyList<Spyro2ScatterFloor.Place> Order { get; }
     public int Far { get; }
+    private readonly Dictionary<Spyro2ScatterFloor.Place, Spyro2ScatterFloor.Place> _parents = [];
+
+    /// <summary>Aim around a bend at the actual approach, without mistaking an earlier walk on a
+    /// different storey or on the other side of a wall for the direction Spyro arrives from.</summary>
+    public Vector3f Approach(Vector3f position)
+    {
+        if (Floor.Under(position, 24, 160) is not { } cell || !_walk.ContainsKey(cell)) return Start;
+        var here = cell;
+        for (int i = 0; i < 6 && _parents.TryGetValue(here, out var from); i++) here = from;
+        return here == cell ? Start : Floor.Point(here);
+    }
+    /// <summary>Face the visible stretch of the way in. A longer look back up the
+    /// path can put the aim on the other side of a corner or underneath a bridge.</summary>
+    public Vector3f Arrival(Vector3f position)
+    {
+        if (Floor.Under(position, 24, 160) is not { } here || !_walk.ContainsKey(here)) return Start;
+        var at = Floor.Point(here);
+        Vector3f? last = null;
+        for (int n = 0; n < 6 && _parents.TryGetValue(here, out var previous); n++)
+        {
+            var candidate = Floor.Point(previous);
+            if (!ClearWalk(at, candidate)) break;
+            last = candidate;
+            here = previous;
+        }
+        // A glide or jump has no continuous final walk. Face the takeoff in that case.
+        return last ?? (_parents.TryGetValue(here, out var takeoff) ? Floor.Point(takeoff) : Start);
+    }
+
+    // Leave a straight run in front of a conversation and enough room behind it
+    // for the home portal. Choose by actual route length, not distance across a ravine.
+    internal sealed record Finish(Vector3f Gate, Vector3f Speaker, Vector3f Guard, Vector3f Approach);
+    internal Finish? FindFinish(IReadOnlyCollection<Vector3f> occupied, Func<Vector3f, bool>? allowed = null)
+    {
+        if (Far < 20) return null;
+        static float D(Vector3f a, Vector3f b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
+        bool Free(Vector3f at) => allowed?.Invoke(at) != false && !Floor.NearDoorway(at, 280) && !Floor.WallNear(at, 60, 6, 112)
+            && occupied.All(p => Math.Abs(p.Z - at.Z) > 128 || D(p, at) >= 172 * 172);
+        // Try a late clearing first, saving the deepest corners for secrets. In
+        // particular, a large opening room should not get the exit by default.
+        var choices = Order.Where(c => Depth(c) >= 0.57 && D(Floor.Point(c), Start) >= 800 * 800 && Openness(c) >= 3)
+            .OrderBy(c => Math.Abs(Depth(c) - 0.83) - 0.018 * Openness(c));
+        foreach (var c in choices)
+        {
+            var gate = Floor.Point(c);
+            if (!Free(gate)) continue;
+            var back = c;
+            while (D(Floor.Point(back), gate) < 416 * 416 && _parents.TryGetValue(back, out var p)) back = p;
+            var from = Floor.Point(back);
+            float span = MathF.Sqrt(D(from, gate));
+            if (span < 384 || span > 480 || !ClearWalk(from, gate) || !Free(from)) continue;
+            float x = (from.X - gate.X) / span, y = (from.Y - gate.Y) / span;
+            Vector3f? Spot(float ahead, float side)
+            {
+                var at = new Vector3f(gate.X + ahead * x - side * y, gate.Y + ahead * y + side * x, gate.Z);
+                if (Floor.Under(at, 18, 18) is not { } cell || !Reached(cell) || Openness(cell) < 2) return null;
+                var q = Floor.Point(cell);
+                return Free(q) && ClearWalk(q, gate) ? q : null;
+            }
+            if (Spot(324, 0) is not { } guard || !ClearWalk(guard, from)) continue;
+            foreach (float side in new[] { 96f, -96f })
+                if (Spot(112, side) is { } speaker && D(speaker, guard) >= 180 * 180 && ClearWalk(speaker, guard) &&
+                    ClearWalk(from, speaker)) return new(gate, speaker, guard, from);
+        }
+        return null;
+    }
+
+    /// <summary>Snap the ends of planned detours to actual, clear floor. A marker on a
+    /// rounded edge may move slightly inward, never to the floor above or below a bridge.
+    /// Favour longer detours when only a few loose gems remain.</summary>
+    internal IEnumerable<Spyro2ScatterFloor.Place> Detours(IReadOnlyList<Editing.DesignSpot>? sites,
+        Func<Vector3f, bool> free)
+    {
+        if (sites is not { Count: > 0 }) yield break;
+        var candidates = new List<(Spyro2ScatterFloor.Place Cell, Vector3f At)>();
+        foreach (var site in sites.Where(m => m.Kind is "end" or "nook" or "top"))
+        {
+            var p = site.At;
+            float best = 160 * 160;
+            Spyro2ScatterFloor.Place? choice = null;
+            var (x, y) = Spyro2ScatterFloor.CellOf(p.X, p.Y);
+            for (int i = x - 5; i <= x + 5; i++)
+            for (int j = y - 5; j <= y + 5; j++)
+            {
+                var q = new Vector3f((i + 0.5f) * Spyro2ScatterFloor.Cell, (j + 0.5f) * Spyro2ScatterFloor.Cell, p.Z);
+                float d = (p.X-q.X)*(p.X-q.X) + (p.Y-q.Y)*(p.Y-q.Y);
+                if (d >= best || Floor.Under(q, 32, 32) is not { } c || !_walk.TryGetValue(c, out int steps) ||
+                    steps <= Spyro2Scatter.NearStartCells || Depth(c) < 0.15 || !Floor.IsLevel(c) || Openness(c) < 1) continue;
+                var at = Floor.Point(c);
+                d += 4 * (p.Z-at.Z)*(p.Z-at.Z);
+                if (d >= best || Floor.NearDoorway(at, 192) || Floor.WallNear(at, 32) || !free(at)) continue;
+                best = d;
+                choice = c;
+            }
+            if (choice.HasValue) candidates.Add((choice.Value, Floor.Point(choice.Value)));
+        }
+        List<Vector3f> used = [];
+        foreach (var (c, at) in candidates.OrderByDescending(k => _walk[k.Cell]))
+        {
+            if (used.Any(u => Math.Abs(u.Z-at.Z) < 96 && (u.X-at.X)*(u.X-at.X)+(u.Y-at.Y)*(u.Y-at.Y) < 420*420)) continue;
+            used.Add(at);
+            yield return c;
+        }
+    }
+
+    /// <summary>The shortest route to a distant part of the walk. Storeys remain distinct.</summary>
+    public IEnumerable<Spyro2ScatterFloor.Place> LongRoute()
+    {
+        if (Order.Count == 0) yield break;
+        var here = Order.MaxBy(c => _walk[c]);
+        yield return here;
+        while (_parents.TryGetValue(here, out var from))
+        {
+            yield return from;
+            here = from;
+        }
+    }
+
     private readonly Dictionary<Spyro2ScatterFloor.Place, int> _walk;
     private readonly HashSet<Spyro2ScatterFloor.Place> _raised = [];
     private readonly Dictionary<(int, int), float> _about = [];
@@ -412,7 +598,7 @@ public sealed class Spyro2ScatterSurvey
     internal Spyro2ScatterSurvey(Spyro2ScatterFloor floor, Vector3f start, IEnumerable<Vector3f>? also, bool requireReturn)
     {
         Floor = floor; Start = start;
-        _walk = floor.Walk(start, also, requireReturn);
+        _walk = floor.Walk(start, also, requireReturn, _parents);
         Order = [.. _walk.Keys.Where(p => floor.IsPlain(p) && floor.IsLevel(p)).OrderBy(c => c.X).ThenBy(c => c.Y).ThenBy(c => c.Layer)];
         Far = _walk.Count == 0 ? 0 : _walk.Values.Max();
         // Raised: half a jump or more over the middle height of the floor within about six hundred units (by squares of
@@ -458,6 +644,24 @@ public sealed class Spyro2ScatterSurvey
     }
 
     private bool Raised0(Spyro2ScatterFloor.Place c) => Floor.Point(c).Z - (_about.TryGetValue((c.X >> 3, c.Y >> 3), out var z) ? z : Floor.Point(c).Z) >= 50;
+
+    /// <summary>Short direct walk across the same layer. A leap across a gap or a detour
+    /// around a wall is valid for the level route but breaks a gem trail or a flame approach.</summary>
+    public bool ClearWalk(Vector3f from, Vector3f to)
+    {
+        float dx = to.X - from.X, dy = to.Y - from.Y;
+        int steps = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(dx * dx + dy * dy) / (Spyro2ScatterFloor.Cell / 2)));
+        float z = from.Z;
+        for (int i = 0; i <= steps; i++)
+        {
+            float t = (float)i / steps;
+            var at = new Vector3f(from.X + t * dx, from.Y + t * dy, z);
+            if (Floor.Under(at, 24, 24) is not { } under || !Reached(under) || !Floor.IsPlain(under) || !Floor.IsLevel(under)) return false;
+            z = Floor.Point(under).Z;
+            if (MathF.Abs(z - (from.Z + t * (to.Z - from.Z))) > 24 || Floor.WallNear(at with { Z = z }, 18, 6, 80)) return false;
+        }
+        return MathF.Abs(to.Z - z) <= 6;
+    }
 
     public bool Reached(Spyro2ScatterFloor.Place p) => _walk.ContainsKey(p);
     public bool Raised(Spyro2ScatterFloor.Place p) => _raised.Contains(p) || Raised0(p);

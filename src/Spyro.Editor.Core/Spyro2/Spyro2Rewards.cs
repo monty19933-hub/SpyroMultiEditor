@@ -115,6 +115,44 @@ public static class Spyro2Rewards
         return ids;
     }
 
+    /// <summary>Read the finished level, including replacements that the native gem counter cannot see.
+    /// Only run on playable random layouts. Partial previews are still needed while fitting missions.</summary>
+    public static void CheckRoute(Spyro2Level level, Spyro2LevelEdits edits, Spyro2LevelData data)
+    {
+        if (edits.NewGround is not { CheckCompletion: true }) return;
+        var floor = Spyro2ScatterFloor.From(data);
+        var walk = floor.Walk(data.Start, requireReturn: true);
+        HashSet<Spyro2ScatterFloor.Place>? dives = null;
+        void Require(Vector3f position, string what, bool dive = false)
+        {
+            if (floor.Under(position, 24, 96) is { } at && (walk.ContainsKey(at) ||
+                dive && (dives ??= floor.DiveSites(walk)).Contains(at))) return;
+            throw new InvalidDataException($"{level.Name} has no return route to {what} at ({position.X:0}, {position.Y:0}, {position.Z:0}). Move it onto accessible ground or try another seed.");
+        }
+        foreach (var o in data.Objects)
+        {
+            if (o.Removed) continue;
+            if (o.Gems > 0) Require(o.Position, $"treasure #{o.Index}", true);
+            if (o.Class == Spyro2RewardGround.ExitClass && o.Position.Z >= 0) Require(o.Position, "the exit");
+        }
+        foreach (var o in edits.FromSpyro1?.Objects ?? [])
+        {
+            if (o.Objective == true || Universal.CrossoverBonus.IsJapanese(o.Class)) Require(o.Position, $"guest collectible #{o.Id}");
+            else if (Spyro2Spyro1Catalog.Gems(o) > 0) Require(o.Position, $"imported treasure #{o.Id}", true);
+        }
+        foreach (var orb in edits.Imported?.Objects ?? [])
+            if (IsDonor(orb) && orb.OwnWords?.ContainsKey(OrbWord) == true) Require(orb.Position, $"orb #{orb.Id}");
+        foreach (var (l, index, _) in FreeOrbs)
+            if (l == level.TemplateIndex && edits.Find(index) is { Position: { } at, Removed: false }) Require(at, $"orb #{index}");
+        foreach (var arrival in Spyro2Homeworlds.Arrivals(edits.NewGround.Returns))
+            Require(arrival, "a homeworld return or load point");
+        if (level.IsExtraPlace) return;
+        var placed = Placed(level, edits);
+        var missing = Logic.Spyro2GameLogic.ToPlace(level, carried: NativeTasks(level, edits)).Where(id => !placed.Contains(id)).ToList();
+        if (missing.Count > 0)
+            throw new InvalidDataException($"{level.Name} needs replacements for {string.Join(", ", missing)} to reach 100%. Make this random level again.");
+    }
+
     /// <summary>Rewards the new terrain has preserved as original tasks.</summary>
     public static IReadOnlySet<string> NativeTasks(Spyro2Level level, Spyro2LevelEdits? edits) =>
         Spyro2GlimmerHunt.Active(level, edits) is not null && OrbId(level, 0) is { } hunt

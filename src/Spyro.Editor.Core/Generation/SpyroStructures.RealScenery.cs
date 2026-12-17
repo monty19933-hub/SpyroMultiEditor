@@ -144,7 +144,7 @@ internal sealed class SceneryPalette
         var ownGame = _options.SceneryHome ?? home;
         bool own = home == SceneryGame.Spyro2 && p.Game == SceneryGame.Spyro2 && string.Equals(p.Level, _options.HostLevel, StringComparison.OrdinalIgnoreCase);
         bool files = p.Game == SceneryGame.SpyroTheDragon || own || p.Pictures.All(t => Library.PicturePath(Library.Pictures[t]) is { } f && File.Exists(f));
-        bool game = p.Game == ownGame || from switch
+        bool game = _options.SceneryGames is { } games ? (games & RandomSources.Bit(p.Game)) != 0 : p.Game == ownGame || from switch
         {
             SceneryFrom.ThisGame => false,
             // As before Year of the Dragon came in: the other of the first two games.
@@ -550,21 +550,41 @@ internal static partial class SpyroStructures
     /// <summary>A piece of the games' own stood at (x, y) on <paramref name="ground"/> (its foot sunk
     /// <paramref name="sink"/> into it), turned by <paramref name="angle"/>: its faces as its level has them, its pictures named
     /// by the library (<see cref="TerrainPiece.Scenery"/>), solid where Spyro bumps into it in its own game.</summary>
-    public static IEnumerable<TerrainPiece> PlaceReal(SceneryPiece piece, double x, double y, double ground, double angle, double sink, string group)
+    public static IEnumerable<TerrainPiece> PlaceReal(SceneryPiece piece, double x, double y, double ground, double angle, double sink, string group,
+        LevelRandom? variation = null)
     {
         double c = SpyroPlanner.Cos(angle), s = SpyroPlanner.Sin(angle);
+        bool rock = piece.Kind == SceneryKind.Rock;
+        // A repeated tall stack reads like a row of towers. Give each a shoulder and
+        // an uneven, narrower summit. Keep the footprint, topology and collision mesh
+        // together. Never enlarge a piece beyond the space already tested for it.
+        bool shape = rock && piece.Height >= 180 && variation != null;
+        double height = shape ? 0.60 + 0.40 * variation!.NextDouble() : 1;
+        double taper = shape ? 0.22 + 0.38 * variation!.NextDouble() : 0;
+        double slope = shape ? (variation!.NextDouble() - 0.5) * 0.28 : 0;
+        Vector3f Position(Vector3f v)
+        {
+            double u = shape ? Math.Clamp(v.Z / piece.Height, 0, 1) : 0;
+            double size = 1 - taper * u * u;
+            if (!shape) return new((float)Math.Round(x + v.X * c - v.Y * s), (float)Math.Round(y + v.X * s + v.Y * c),
+                (float)Math.Round(ground - sink + v.Z));
+            double z = Math.Clamp(v.Z * height + slope * u * v.X, 0, piece.Height);
+            return new((float)Math.Round(x + (v.X * c - v.Y * s) * size),
+                (float)Math.Round(y + (v.X * s + v.Y * c) * size), (float)Math.Round(ground - sink + z));
+        }
+        if (shape && piece.Faces.Any(f => Degenerate(f.Corners.Select(Position).ToArray()))) shape = false;
         foreach (var f in piece.Faces)
         {
-            var corners = f.Corners.Select(v => new Vector3f((float)Math.Round(x + v.X * c - v.Y * s), (float)Math.Round(y + v.X * s + v.Y * c), (float)Math.Round(ground - sink + v.Z))).ToArray();
+            var corners = f.Corners.Select(Position).ToArray();
             if (corners.Distinct().Count() != corners.Length) continue;
             if (Degenerate(corners)) continue;
             // (A face painted with one of the level's own textures (SceneryPalette.Repaint): that surface, lit as it was.)
             if (f.Picture < 0)
                 yield return new TerrainPiece(corners, (SurfaceRole)(-1 - f.Picture), [.. f.Paint.Select(p => p.R / 255.0)], null, TerrainPlan.None, true)
-                { TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group };
+                { TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock };
             else
                 yield return new TerrainPiece(corners, SurfaceRole.Brick, [.. corners.Select(_ => 0.5)], null, TerrainPlan.None, true)
-                { Scenery = f.Picture, Paint = f.Paint, TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group };
+                { Scenery = f.Picture, Paint = f.Paint, TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock };
         }
     }
 

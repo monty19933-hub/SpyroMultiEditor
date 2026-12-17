@@ -151,7 +151,7 @@ public static class YotdRandomGame
     /// Spyro 2's when their discs are there) and one of its songs. A song of another game the game has no room for (one
     /// song place each, a 74-minute CD-R: <see cref="YearOfTheDragonSongs.Plan"/>) gives way to one of Year of the Dragon's.
     /// Returns a line per level that changed.</summary>
-    public static IReadOnlyList<string> SetSongs(YotdEdits edits, IReadOnlyList<YearOfTheDragonLevel> levels, YotdSongShuffle shuffle, long seed, bool spyro1, bool spyro2)
+    public static IReadOnlyList<string> SetSongs(YotdEdits edits, IReadOnlyList<YearOfTheDragonLevel> levels, YotdSongShuffle shuffle, long seed, bool spyro1, bool spyro2, RandomSources? sources = null)
     {
         List<string> said = [];
         if (shuffle == YotdSongShuffle.Own || levels.Count == 0) return said;
@@ -171,20 +171,56 @@ public static class YotdRandomGame
         List<string> games = ["yotd"];
         if (spyro1) games.Add("spyro1");
         if (spyro2) games.Add("spyro2");
+        if (sources != null)
+        {
+            if (!sources.Music.HasFlag(SourceGames.Spyro1)) games.Remove("spyro1");
+            if (!sources.Music.HasFlag(SourceGames.Spyro2)) games.Remove("spyro2");
+            if (!sources.Music.HasFlag(SourceGames.Spyro3)) games.Remove("yotd");
+            if (games.Count == 0) return ["No selected soundtrack is available. Existing music kept."];
+        }
+        var order = new List<string>();
+        var songs = new Dictionary<string, List<int>>();
         for (int i = 0; i < levels.Count; i++)
         {
             var level = levels[i];
-            string game = shuffle == YotdSongShuffle.AllGames ? rnd.Pick(games) : "yotd";
+            if (sources != null && order.Count == 0) { order.AddRange(games); rnd.Shuffle(order); }
+            string game = sources != null ? order[^1] : shuffle == YotdSongShuffle.AllGames ? rnd.Pick(games) : "yotd";
+            if (sources != null) order.RemoveAt(order.Count - 1);
             try
             {
                 if (game != "yotd")
                 {
-                    int track = rnd.Pick(game == "spyro1" ? Spyro1Songs : Spyro2Songs);
+                    var tracks = game == "spyro1" ? Spyro1Songs : Spyro2Songs;
+                    int track;
+                    if (sources == null) track = rnd.Pick(tracks);
+                    else
+                    {
+                        if (!songs.TryGetValue(game, out var bag) || bag.Count == 0)
+                        {
+                            songs[game] = bag = [.. tracks];
+                            rnd.Shuffle(bag);
+                        }
+                        track = bag[^1];
+                        bag.RemoveAt(bag.Count - 1);
+                    }
                     try
                     {
                         YearOfTheDragonSongs.SetOtherSong(edits, level, track);
                         said.Add($"{level.Name} plays {YearOfTheDragonSongs.SongName(track)}.");
                         continue;
+                    }
+                    catch (InvalidDataException) when (sources != null)
+                    {
+                        // Reuse a selected song already on the disc before falling back to a host song.
+                        bool reused = false;
+                        foreach (int used in YearOfTheDragonLevels.All.Select(l => edits.LookOf(l.Index)?.OtherSong).OfType<int>().Distinct().ToArray())
+                        {
+                            if (!sources.Music.HasFlag(MusicTrackCatalog.IsSpyro2(used) ? SourceGames.Spyro2 : SourceGames.Spyro1)) continue;
+                            try { YearOfTheDragonSongs.SetOtherSong(edits, level, used); reused = true; break; }
+                            catch (InvalidDataException) { }
+                        }
+                        if (reused) continue;
+                        if (!games.Contains("yotd")) { said.Add($"{level.Name} kept existing music. No selected song fits."); continue; }
                     }
                     catch (InvalidDataException) { }
                 }
@@ -228,6 +264,7 @@ public sealed record YotdRandomGameRecord
     public LookGames? Kinds { get; init; }
     public SceneryFrom? SceneryFrom { get; init; }
     public bool AllGamesObjects { get; init; }
+    public RandomSources? Sources { get; init; }
     public RandomGemSource GemSource { get; init; }
     public RandomGameTerrain? Terrain { get; init; }
     public bool? Swimming { get; init; }
@@ -258,7 +295,7 @@ public sealed record YotdRandomGameRecord
         Game = new RandomGameOptions
         {
             SpreadSourceGames = SpreadSourceGames,
-            Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, AllGamesObjects = AllGamesObjects, BothGamesObjects = AllGamesObjects, GemSource = GemSource, Terrain = Terrain,
+            Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, AllGamesObjects = AllGamesObjects, BothGamesObjects = AllGamesObjects, Sources = Sources, GemSource = GemSource, Terrain = Terrain,
             Swimming = Swimming, Size = Size, Levels = Levels, Turns = Turns, Powers = Powers,
         },
         NewGrounds = NewGrounds, Homeworlds = Homeworlds, EverythingNew = EverythingNew && NewGrounds, Songs = Songs, Skies = Skies, FlyIn = FlyIn, Dragons = Dragons, Orbs = Orbs,
@@ -267,7 +304,7 @@ public sealed record YotdRandomGameRecord
     public static YotdRandomGameRecord From(YotdRandomGameOptions o, IEnumerable<RandomGameMade>? made = null) => new()
     {
         SpreadSourceGames = o.Game.SpreadSourceGames,
-        Seed = o.Game.Seed, Difficulty = o.Game.Difficulty, Looks = o.Game.Looks, Kinds = o.Game.Kinds, SceneryFrom = o.Game.SceneryFrom, AllGamesObjects = o.Game.AllGamesObjects, GemSource = o.Game.GemSource, Terrain = o.Game.Terrain,
+        Seed = o.Game.Seed, Difficulty = o.Game.Difficulty, Looks = o.Game.Looks, Kinds = o.Game.Kinds, SceneryFrom = o.Game.SceneryFrom, AllGamesObjects = o.Game.AllGamesObjects, Sources = o.Game.Sources, GemSource = o.Game.GemSource, Terrain = o.Game.Terrain,
         Swimming = o.Game.Swimming, Size = o.Game.Size, NewGrounds = o.NewGrounds, Homeworlds = o.Homeworlds, EverythingNew = o.EverythingNew && o.NewGrounds, Songs = o.Songs, Skies = o.Skies, FlyIn = o.FlyIn, Powers = o.Game.Powers, Dragons = o.Dragons, Orbs = o.Orbs,
         Levels = [.. o.Game.Levels ?? YotdRandomGame.Randomized.Select(l => l.Index)], Turns = o.Game.Turns is { Count: > 0 } t ? new Dictionary<int, int>(t) : null, Made = [.. made ?? []],
     };
@@ -282,7 +319,7 @@ public sealed record YotdRandomGameRecord
     {
         string path = PathFor(projectRoot);
         if (!File.Exists(path)) return null;
-        try { return JsonSerializer.Deserialize<YotdRandomGameRecord>(File.ReadAllText(path), Json); }
+        try { return FromJson(File.ReadAllText(path)); }
         catch (JsonException) { return null; }
     }
     public void Save(string projectRoot)
@@ -292,7 +329,15 @@ public sealed record YotdRandomGameRecord
         File.Move(temp, path, overwrite: true);
     }
     public string ToJson() => JsonSerializer.Serialize(this, Json);
-    public static YotdRandomGameRecord? FromJson(string json) { try { return JsonSerializer.Deserialize<YotdRandomGameRecord>(json, Json); } catch (JsonException) { return null; } }
+    public static YotdRandomGameRecord? FromJson(string json)
+    {
+        try
+        {
+            var record = JsonSerializer.Deserialize<YotdRandomGameRecord>(json, Json);
+            return record?.Sources is { } sources && !sources.Valid() ? null : record;
+        }
+        catch (JsonException) { return null; }
+    }
     /// <summary>This record with a level's result replacing the one it had.</summary>
     public YotdRandomGameRecord With(RandomGameMade made) => this with { Made = [.. Made.Where(m => m.LevelId != made.LevelId).Append(made).OrderBy(m => m.LevelId)] };
 }

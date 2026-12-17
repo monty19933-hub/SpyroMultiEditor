@@ -7,6 +7,7 @@ using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Logic;
 using Spyro.Editor.Core.Sky;
 using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.Universal;
 using Spyro.Editor.Core.YearOfTheDragon;
 
 namespace Spyro.Editor.App.Views;
@@ -129,8 +130,8 @@ public partial class MainWindow
                 var placed = YearOfTheDragonRandomObjects.Fill(main, data, seed, fall);
                 if (YotdLevelRefusal(level, trial, campaign) is { } refused) throw new InvalidDataException(refused);
                 if (!allGames && gemSource is not (RandomGemSource.SpyroTheDragon or RandomGemSource.Mixed)) return placed;
-                var (mixed, _) = YearOfTheDragonRandomObjects.MixWithin(main, data.Objects, source.ForeignChoices(row), seed, () => YotdLevelRefusal(level, trial, campaign), allGames, gemSource);
-                return placed with { Swapped = mixed.Swapped, Kinds = mixed.Kinds, Notes = [.. placed.Notes, .. mixed.Swapped > 0 ? mixed.Notes : ["None of the other games' kinds could come in here (the level has no room, or none of them can do a job of its own)."]] };
+                var (mixed, _) = YearOfTheDragonRandomObjects.MixWithin(main, data.Objects, source.ForeignChoices(row), seed, () => YotdLevelRefusal(level, trial, campaign), allGames, gemSource, campaign?.Game.Sources, data, fall);
+                return placed with { Swapped = mixed.Swapped, Kinds = mixed.Kinds, Notes = [.. placed.Notes, .. mixed.Swapped + mixed.Placed > 0 ? mixed.Notes : ["None of the other games' kinds could come in here (the level has no room, or none of them can do a job of its own)."]] };
             });
         }
         catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException)
@@ -186,10 +187,12 @@ public partial class MainWindow
         ToolTip.SetTip(newSeed, "Roll a new seed for the whole game.");
         left.Children.Add(Label("Seed: the same seed and choices always make the same game"));
         var seedError = AddRandomGameSeed(left, seedBox, newSeed);
+        var sourcePanel = new StackPanel { Spacing = 4 };
+        left.Children.Add(sourcePanel);
         var difficulty = Combo("YotdRandomGameDifficulty", ["Easy", "Medium", "Hard", "Kaizo"], (int)(previous?.Difficulty ?? LevelDifficulty.Medium));
         ToolTip.SetTip(difficulty, "Every new ground this hard: its paths and jumps, as Random Level makes them.");
         left.Children.Add(Label("Difficulty")); left.Children.Add(difficulty);
-        var terrain = AddRandomGameTerrain(left, "YotdRandomGame", previous == null ? LookGames.AllGames : previous.Kinds, previous?.Terrain, out _);
+        var terrain = AddRandomGameTerrain(left, "YotdRandomGame", previous == null ? LookGames.AllGames : previous.Kinds, previous?.Terrain, out var terrainControls);
         var looks = RandomLevelLookChoices("").Where(c => c.Theme == null && !c.Heading).ToList();
         var look = Combo("YotdRandomGameLooks", LookChoiceItems(looks), Math.Max(0, looks.FindIndex(c => c.Games == (previous?.Looks ?? LookGames.AllGames) && !c.Unavailable)));
         ToolTip.SetTip(look, RandomGameLooksTip + " Its faces take the level's own textures nearest in colour.");
@@ -236,13 +239,23 @@ public partial class MainWindow
             (int)(previous?.Songs ?? (spyro1 || spyro2 ? YotdSongShuffle.AllGames : YotdSongShuffle.Own)));
         ToolTip.SetTip(songs, "All three games: Spyro the Dragon's and Spyro 2's songs are copied from their discs onto the end of the Year of the Dragon disc at Create BIN. A 74-minute CD-R holds about 11 minutes more than the game (up to 8 songs from the other games, one for each song place no level plays any more); a song that does not fit gives way to one of Year of the Dragon's.");
         left.Children.Add(Label("Songs")); left.Children.Add(songs);
-        var collectibles = AddYotdObjectiveCounts(left, "Collectibles over the whole game", YotdObjectivesCountTip, 40, (previous?.Dragons ?? 0, previous?.Orbs ?? 0), "YotdRandomGame");
+        ComboBox dragonTotal = null!, orbTotal = null!;
+        var collectibles = AddYotdObjectiveCounts(left, "Collectibles over the whole game", YotdObjectivesCountTip, 40, (previous?.Dragons ?? 0, previous?.Orbs ?? 0), "YotdRandomGame", (d, o) => (dragonTotal, orbTotal) = (d, o));
         var skies = Combo("YotdRandomGameSkies",
             ["Each level its own sky", "Shuffle Year of the Dragon's levels' skies", spyro1 || spyro2 ? "Skies from all three games' levels" : "Skies from all three games' levels (open the other games' discs first)"],
             (int)(previous?.Skies ?? YotdSkyShuffle.Own));
         ToolTip.SetTip(skies, "A level's sub-areas show its sky too. Spyro 2 keeps skies as Year of the Dragon does; Spyro the Dragon's are turned into this game's sky layout (every triangle where it was). A larger sky costs the level memory: one it has no room for is left out (the level keeps its own).");
         left.Children.Add(Label("Skies")); left.Children.Add(skies);
 
+        var sources = AddSourcePicker(sourcePanel, "YotdRandomGame", SceneryGame.YearOfTheDragon, previous?.Sources,
+            spyro1, spyro2, true, terrainControls[0], look, objectsFrom, gemsFrom, songs, scenery);
+        void SyncRewards()
+        {
+            dragonTotal.IsEnabled = sources.Value?.Collectibles.HasFlag(SourceGames.Spyro1) ?? true;
+            orbTotal.IsEnabled = sources.Value?.Collectibles.HasFlag(SourceGames.Spyro2) ?? true;
+        }
+        sources.Changed += SyncRewards;
+        SyncRewards();
         var right = new StackPanel { Spacing = 4, Width = 390 };
         right.Children.Add(Label("Levels made anew"));
         var list = new StackPanel { Name = "YotdRandomGameLevels", Spacing = 1 };
@@ -282,15 +295,15 @@ public partial class MainWindow
         {
             var (kinds, terrainChoices) = terrain();
             long seed = long.TryParse(seedBox.Text?.Trim(), out long s) && s > 0 ? s : 1;
-            bool all = objectsFrom.SelectedIndex == 1 && (spyro1 || spyro2);
+            bool all = sources.Value != null || objectsFrom.SelectedIndex == 1 && (spyro1 || spyro2);
             return new YotdRandomGameOptions
             {
                 Game = new RandomGameOptions
                 {
                     Seed = seed, Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3),
-                    Kinds = kinds, Terrain = terrainChoices, Looks = looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
+                    Sources = sources.Value, Kinds = sources.Value != null ? LookGames.AllGames : kinds, Terrain = sources.Value != null && terrainChoices != null ? terrainChoices with { Style = null } : terrainChoices, Looks = sources.Value != null ? LookGames.AllGames : looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
                     SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
-                    AllGamesObjects = all, BothGamesObjects = all, GemSource = (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex), Size = size.SelectedIndex == 1 ? LevelSize.Medium : LevelSize.Small, Swimming = swim.IsChecked,
+                    AllGamesObjects = all, BothGamesObjects = all, GemSource = sources.Value?.GemChoice() ?? (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex), Size = size.SelectedIndex == 1 ? LevelSize.Medium : LevelSize.Small, Swimming = swim.IsChecked,
                     Levels = [.. boxes.Where(b => b.Value.IsChecked == true && b.Value.IsEnabled).Select(b => b.Key).Order()],
                     Turns = previous != null && previous.Seed == seed ? previous.Turns : null,
                     Powers = spyro2 && powers.IsChecked == true,
@@ -298,7 +311,7 @@ public partial class MainWindow
                 NewGrounds = grounds.SelectedIndex != 2,
                 EverythingNew = grounds.SelectedIndex == 0,
                 Homeworlds = homeworlds.IsChecked == true && grounds.SelectedIndex != 2,
-                Songs = songs.SelectedIndex == 2 && !(spyro1 || spyro2) ? YotdSongShuffle.Shuffle : (YotdSongShuffle)Math.Clamp(songs.SelectedIndex, 0, 2),
+                Songs = sources.Value != null ? YotdSongShuffle.AllGames : songs.SelectedIndex == 2 && !(spyro1 || spyro2) ? YotdSongShuffle.Shuffle : (YotdSongShuffle)Math.Clamp(songs.SelectedIndex, 0, 2),
                 Skies = (YotdSkyShuffle)Math.Clamp(skies.SelectedIndex, 0, 2),
                 FlyIn = flyIn.IsChecked == true,
             };
@@ -319,6 +332,7 @@ public partial class MainWindow
             bool validSeed = ValidRandomGameSeed(seedBox, seedError);
             make.IsEnabled = plan.Count > 0 && validSeed;
         }
+        sources.Changed += Show;
         newSeed.Click += (_, _) => { seedBox.Text = rnd.NextInt64(1, 999_999_999).ToString(); Show(); };
         seedBox.TextChanged += (_, _) => Show();
         foreach (var c in new[] { objectsFrom, size }) c.SelectionChanged += (_, _) => Show();
@@ -341,7 +355,7 @@ public partial class MainWindow
         content.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, MaxWidth = 800, FontSize = 13,
-            Text = "Every level you tick is made anew from one seed: a new ground as Random Level Here makes it where the level can take one, else its objects re-laid over its own ground, with the other games' kinds, songs and skies when you ask. The homeworlds' doorways lead to the levels as before. Then press Create BIN once for the whole game.",
+            Text = "Choose the levels to rebuild from one seed. Levels with terrain-dependent tasks keep their ground and get new placements. Portals keep their destinations. Use Create BIN to export the game.",
         });
         content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Children = { left, right } });
         var footer = new StackPanel { Margin = new Thickness(20, 6, 20, 16), Spacing = 8, Children = { planNote, note } };
@@ -372,7 +386,9 @@ public partial class MainWindow
         make.Click += (_, _) =>
         {
             var (dragons, orbs) = collectibles();
-            answer = new(Read() with { Dragons = dragons, Orbs = orbs });
+            int count = boxes.Count(b => b.Value.IsChecked == true && b.Value.IsEnabled);
+            answer = new(Read() with { Dragons = sources.Value?.Count(SceneryGame.SpyroTheDragon, dragons, count) ?? dragons,
+                Orbs = sources.Value?.Count(SceneryGame.Spyro2, orbs, count) ?? orbs });
             _yotdExtraHomeworldAsked = extraHomeworld.IsChecked == true;
             dialog.Close();
         };
@@ -580,6 +596,15 @@ public partial class MainWindow
     private async Task<RandomGameMade> MakeYotdRandomGameLevelAsync(YotdRandomGameLevel planned, YotdRandomGameOptions options, Action<string> progress)
     {
         var level = planned.Level;
+        void DescribeHunt(List<string> notes)
+        {
+            if (options.Game.Sources is not { } recipe) return;
+            var imports = _yotdEdits.Find(level.Index, 0)?.Foreign
+                .Where(o => o.Random == true).Select(o => YearOfTheDragonForeign.Find(o.Kind))
+                .Where(k => k != null && CrossoverBonus.IsBonus(k)).Select(k => k!.SourceClass).ToList() ?? [];
+            if (recipe.HuntResult(imports.Count(CrossoverBonus.IsEgg), imports.Contains(CrossoverBonus.Sign)) is { } hunt)
+                notes.Add(hunt);
+        }
         var made = new RandomGameMade { LevelId = level.Index, Place = level.Name };
         if (_yotdSource is not { Disc: { } disc } source) return made with { Notes = ["Year of the Dragon's disc is not open."] };
         List<string> notes = [];
@@ -626,12 +651,13 @@ public partial class MainWindow
                         _ => "Making its new ground…",
                     });
                     // (The game's skies are as its Skies choice says, after the grounds: YotdRandomGameLooksAsync.)
-                    var choice = new RandomLevelChoice(asked, RandomLevelPlace.YotdGround) { YotdAllGames = allGames, GemSource = options.Game.GemSource, Spyro2OwnSky = true };
+                    var choice = new RandomLevelChoice(asked, RandomLevelPlace.YotdGround) { Sources = options.Game.Sources, YotdAllGames = allGames, GemSource = options.Game.GemSource, Spyro2OwnSky = true };
                     if (await MakeYotdGroundAsync(level, entry, grounds, choice, null, quiet: true, everythingNew: options.EverythingNew, campaign: options) is { } ground)
                     {
                         if (sizeChange < 0) notes.Add("Used a smaller layout to fit its memory.");
                         if (sizeChange > 0) notes.Add("Used a larger layout to fit its doorways.");
                         if (_yotdEdits.Find(level.Index, 0)?.NewGround is { TaskWords: { Count: > 0 } said }) notes.AddRange(said);
+                        DescribeHunt(notes);
                         if (ground.Mixed is { Swapped: > 0 } m) notes.Add($"Other games' kinds: {m.KindWords}.");
                         else if (ground.Mixed is { } none && none.Notes.Count > 0) notes.AddRange(none.Notes);
                         var now = source.LevelGems(level.Index, _yotdEdits.OfLevel(level.Index));
@@ -669,6 +695,7 @@ public partial class MainWindow
         progress("Placing its objects afresh…");
         if (await RelayYotdLevelAsync(level, planned.ObjectsSeed, allGames, options.Game.GemSource, options) is not { } report)
             return made with { Notes = [.. notes, _yotdStatus.Text ?? "Its objects could not be placed afresh."] };
+        DescribeHunt(notes);
         if (report.Swapped > 0) notes.Add($"Other games' kinds: {report.KindWords}.");
         var gems = source.LevelGems(level.Index, _yotdEdits.OfLevel(level.Index));
         return made with
@@ -745,7 +772,7 @@ public partial class MainWindow
         List<string> said = [];
         if (_yotdSource?.Disc is not { } disc) return said;
         var discs = YotdOtherDiscs();
-        said.AddRange(YotdRandomGame.SetSongs(_yotdEdits, levels, options.Songs, options.Game.Seed, discs.Spyro1Image != null, discs.Spyro2Image != null));
+        said.AddRange(YotdRandomGame.SetSongs(_yotdEdits, levels, options.Songs, options.Game.Seed, discs.Spyro1Image != null, discs.Spyro2Image != null, options.Game.Sources));
         if (options.Skies != YotdSkyShuffle.Own)
         {
             var edits = YotdEdits.FromJson(_yotdEdits.ToJson());

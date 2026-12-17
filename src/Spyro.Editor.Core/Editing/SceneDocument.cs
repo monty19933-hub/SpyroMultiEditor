@@ -323,6 +323,10 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
                 throw new InvalidDataException("This ground kind cannot be used in a level you build. Choose water, lava, ooze, a supercharge ramp, an invisible wall or solid ground.");
             if (p.IsTerrainAddClone && old != null)
                 surfaces.Add((OriginalSurfaces is { } originals && p.SectorIndex < originals.Count ? originals[p.SectorIndex] : old) with { Vertices = p.OriginalPoints.Select((v,i) => new Vector3f(v.X,v.Y,p.OriginalZValues[i])).ToArray() });
+            // A later export can remap this scene to another game's palette. Keep the
+            // generator's terrain role through ordinary edits, but never use an old
+            // role to second-guess a newly painted surface or changed ground kind.
+            bool sameSurface = old != null && !p.HasTextureVisualEdit && Equals(old.Material, material) && Equals(old.Kind, kind);
             string identity = old?.Id ?? Guid.NewGuid().ToString("N");
             if (p.IsTerrainAddClone) identity = new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Id + ":copy:" + identity)).AsSpan(0,16)).ToString("N");
             surfaces.Add(new(identity,
@@ -334,6 +338,7 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
                     // its own), and the distant copy's colours while the face keeps its picture (a new picture: the
                     // compiler's own from the far colours).
                     CloseDetail = old?.CloseDetail ?? false, Group = p.IsTerrainAddClone ? null : old?.Group,
+                    Job = sameSurface ? old!.Job : null, NaturalJob = sameSurface && old!.NaturalJob,
                     DistantColors = old?.DistantColors is { } distant && distant.Length == p.Points.Count && Equals(material, old.Material) && !p.HasTextureVisualEdit ? distant : null,
                 });
         }

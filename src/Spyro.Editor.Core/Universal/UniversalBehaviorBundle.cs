@@ -75,7 +75,7 @@ public static class UniversalBehaviorBundleBuilder
         IReadOnlyDictionary<string,UniversalFlightChestCertificate>? flightChests = null, IReadOnlyDictionary<string,UniversalFlightGateCertificate>? flightGates = null,IReadOnlyList<UniversalOwnedParticleCertificate>? ownedParticles = null, UniversalMagicPairCertificate? magicPair = null,IReadOnlyDictionary<string,UniversalDarkPassageLanternContext>? darkLanternContexts = null,IReadOnlyDictionary<string,UniversalDarkPassageProjectileParticleCertificate>? darkProjectileParticles = null, UniversalMagicDruidChainCertificate? magicChain = null,IReadOnlyDictionary<string,UniversalHighCavesSpellParticleCertificate>? highCavesSpellParticles = null,UniversalMagicDruidOriginalCertificate? magicOriginal = null,UniversalHighCavesWorldInstallation? highCavesWorld=null,UniversalGreenDruidWorldInstallation? greenDruidWorld=null,UniversalGreenDruidLinkedWorldInstallation? greenDruidLinkedWorld=null,
         IReadOnlyList<int>? crashBoxClasses = null, IReadOnlyList<int>? crashEnemyClasses = null, IReadOnlyList<int>? crashPlayerClasses = null,
         UniversalHighValueRewardPlan? highValueRewards = null, IReadOnlyList<int>? objectiveClasses = null, IReadOnlyList<int>? powerClasses = null,
-        bool hatchView = false)
+        bool hatchView = false, IReadOnlyList<int>? huntRows = null)
     {
         if (baseAddress % 4 != 0) throw new ArgumentException("Bundle base must be word aligned.");
         if (highValueRewards != null && highValueGemClasses is not { Count: > 0 })
@@ -84,7 +84,9 @@ public static class UniversalBehaviorBundleBuilder
         bool Remaps(string key) => classMaps != null && classMaps.TryGetValue(key, out var cm) && cm.Any(k => k.Key != k.Value);
         string InitTag(string key, int c) => Remaps(key) ? $"i_{key}_{c:X3}" : "i_" + key;
         bool hasHighValueGems = highValueGemClasses is { Count: > 0 };
-        List<UniversalAsmPart> parts = [UniversalSpecialBehaviors.SignHookPreamble(signClasses is { Count: > 0 })];
+        bool hasHunt = dragonflyEggClasses is { Count: > 0 };
+        bool drawsHints = hasHunt || signClasses is { Count: > 0 };
+        List<UniversalAsmPart> parts = [UniversalSpecialBehaviors.SignHookPreamble(drawsHints)];
         var destinationGems = (classMaps?.Values.SelectMany(m => UniversalGemCollectionAdapter.GemMappings(m)) ?? [])
             .GroupBy(p => p.Value).Select(g => g.Select(p => p.Key).Distinct().Count() == 1 ? g.First() :
                 throw new InvalidDataException("Destination gem collection has an ambiguous canonical class owner."))
@@ -338,11 +340,11 @@ public static class UniversalBehaviorBundleBuilder
             parts.Add(adapter); destinationColourBytes += adapter.Items.Count(i => i.Word != null) * 4;
         }
         if (dragonflyEggClasses is { Count: > 0 })
-            parts.Add(UniversalSpecialBehaviors.DragonflyEggUpdate(dragonflyEggClasses, "egg_upd", remapSaveRows));
+            parts.Add(UniversalSpecialBehaviors.DragonflyEggUpdate(dragonflyEggClasses, "egg_upd", remapSaveRows, pickupHud: true));
         if (hasHighValueGems)
             parts.Add(UniversalSpecialBehaviors.HighValueGemUpdate(highValueGemClasses!, "high_gem_upd", remapSaveRows));
-        if (signClasses is { Count: > 0 })
-            parts.Add(UniversalSpecialBehaviors.SignDraw(signClasses, "sign_draw"));
+        if (drawsHints)
+            parts.Add(UniversalSpecialBehaviors.SignDraw(signClasses ?? [], "sign_draw", hasHunt, huntRows));
         if (crashBoxClasses is { Count: > 0 })
             parts.Add(UniversalSpecialBehaviors.CrashBoxUpdate(crashBoxClasses, "crash_box_upd"));
         if (crashEnemyClasses is { Count: > 0 })

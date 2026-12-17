@@ -271,7 +271,7 @@ public static class Spyro2GameLogic
     /// then the most orbs lost, ordinary levels before homeworlds. <paramref name="made"/>: what each level's new ground
     /// holds (null: the plan's guess, everything the level had and everyone reached).</summary>
     public static Spyro2GamePlan Choose(IEnumerable<int> asked, Func<int, Spyro2NewGroundLogic>? made = null, IReadOnlyDictionary<int, string>? alreadyKept = null, long seed = 0,
-        Spyro2NewWorldPlan? world = null, int? onlyKeep = null)
+        Spyro2NewWorldPlan? world = null, int? onlyKeep = null, bool requireComplete = false)
     {
         made ??= level => new Spyro2NewGroundLogic(level);
         var make = asked.Distinct().Order().ToList();
@@ -280,10 +280,11 @@ public static class Spyro2GameLogic
         while (true)
         {
             var lands = make.Select(made).ToList();
-            var verdict = Verdict(lands, seed, world: world);
+            var verdict = Verdict(lands, seed, everything: requireComplete, world: world);
             var result = verdict.Result;
             if (verdict.Finishable || make.Count == 0) return new Spyro2GamePlan(make, kept, verdict) { World = world };
-            string missing = Missing(result);
+            string missing = requireComplete && result.Finishable && result.Goal("hundred")?.Met != true
+                ? "the Guidebook needs all 64 orbs, 14 talismans and 10,000 gems" : Missing(result);
             var candidates = lands.Where(m => onlyKeep is null || m.Level == onlyKeep).Select(m =>
             {
                 var level = LevelOf(m.Level, world);
@@ -405,15 +406,17 @@ public static class Spyro2GameLogic
     public static Spyro2Reach Reach(Spyro2LevelData data, Func<Vector3f, bool>? talkerMay = null, IReadOnlyList<Vector3f>? stayNear = null)
     {
         var floor = Spyro2ScatterFloor.From(data);
-        var walk = floor.Walk(data.Start);
-        bool Reached(Vector3f p) => floor.Under(p, 48, 160) is { } at && walk.ContainsKey(at);
+        var walk = floor.Walk(data.Start, requireReturn: true);
+        HashSet<Spyro2ScatterFloor.Place>? dives = null;
+        bool Reached(Vector3f p, bool treasure) => floor.Under(p, 24, treasure ? 96 : 160) is { } at &&
+            (walk.ContainsKey(at) || treasure && (dives ??= floor.DiveSites(walk)).Contains(at));
         // Taken out: removed, or parked far under the ground (people revive, so a new ground parks them instead).
         static bool Gone(Spyro2Object o) => o.Removed || o.Position.Z < -4096;
         // Spots: walked plain level floor, a cell clear of everything else (3 cells, 96 units, round each object).
         var taken = new HashSet<(int, int)>();
         void Take(Vector3f p) { var (cx, cy) = Spyro2ScatterFloor.CellOf(p.X, p.Y); for (int dx = -3; dx <= 3; dx++) for (int dy = -3; dy <= 3; dy++) taken.Add((cx + dx, cy + dy)); }
         foreach (var o in data.Objects.Where(o => !Gone(o))) Take(o.Position);
-        var spots = walk.Keys.Where(p => floor.IsPlain(p) && floor.IsLevel(p)).OrderBy(p => p.X).ThenBy(p => p.Y).ThenBy(p => p.Layer).Select(floor.Point).ToList();
+        var spots = walk.Keys.Where(p => floor.IsPlain(p) && floor.IsLevel(p) && floor.Openness(p, 1) >= 1 && !floor.NearDoorway(floor.Point(p), 160)).OrderBy(p => p.X).ThenBy(p => p.Y).ThenBy(p => p.Layer).Select(floor.Point).ToList();
         Vector3f? SpotFor(Vector3f near, float lift, bool talker)
         {
             Vector3f? best = null; float bestD = float.MaxValue;
@@ -433,7 +436,7 @@ public static class Spyro2GameLogic
             bool person = Spyro2Classes.Find(o.Class).Category == Spyro2ClassCategory.Npc && !Spyro2TerrainCompiler.Helpers.Contains(o.Class);
             if (o.Gems > 0) all += o.Gems;
             if (o.Gems <= 0 && !person) continue;
-            if (Reached(o.Position)) { gems += o.Gems; continue; }
+            if (Reached(o.Position, o.Gems > 0)) { gems += o.Gems; continue; }
             // People who stand at a doorway or the boss's door (they open it, keep it) stay where the new ground put them.
             if (person && stayNear is not null && stayNear.Any(s => (s.X - o.Position.X) * (s.X - o.Position.X) + (s.Y - o.Position.Y) * (s.Y - o.Position.Y) < Spyro2Homeworlds.BossKeeperRadius * Spyro2Homeworlds.BossKeeperRadius))
             { people.Add((o, null)); continue; }

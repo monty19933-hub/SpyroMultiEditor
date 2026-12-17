@@ -24,6 +24,11 @@ public static partial class Spyro2Scatter
             steps.AddRange(new[] { 0.75, 0.5, 0.35, 0.2, 0.15 }.Select(share => gemsOnly with { GemImportShare = share }));
         else
             steps.Add(gemsOnly with { Spyro1Share = Math.Min(0.15, options.Spyro1Share) });
+        if (options.Sources is { Extras: not Generation.BonusAssets.None } pools)
+        {
+            var ordinary = pools with { Extras = Generation.BonusAssets.None };
+            steps.AddRange(steps.Select(step => step with { Sources = ordinary }).ToArray());
+        }
         string? why = null;
         foreach (var step in steps.Distinct())
         {

@@ -131,7 +131,8 @@ internal static class DragonRescueShots
         c.Lhu("t8", 4, "t1").Andi("t4", "t4", CentreAdult).Beqz("t4", "RescueShotFocus").Nop();
         // The native adult's chest is behind its statue origin, on the side away from Spyro.
         c.LuiHi("t2", host.Spyro).LoLoad(0x23, "t3", "t2", host.Spyro).LoLoad(0x23, "t5", "t2", host.Spyro + 4);
-        c.Subu("t3", "t0", "t3").Subu("t5", "t6", "t5").Addu("t0", "t0", "t3").Addu("t6", "t6", "t5");
+        // Only a half-offset. A player coasting to a stop must not push the focus through the far wing.
+        c.Subu("t3", "t0", "t3").Subu("t5", "t6", "t5").Sra("t3", "t3", 1).Sra("t5", "t5", 1).Addu("t0", "t0", "t3").Addu("t6", "t6", "t5");
         c.Label("RescueShotFocus");
         c.Sw("t0", Focus, "sp").Sw("t6", Focus + 4, "sp").Addu("t7", "t7", "t8").Sw("t7", Focus + 8, "sp");
         // The CD games' terrain ray expects nonnegative world points.
@@ -257,10 +258,10 @@ internal static class DragonRescueShots
             .Bytes(Shot(forward: 12, side: 2, lift: 160, eyeLevel: 700))
             .Bytes(Shot(forward: 8, side: 12, lift: 280, eyeLevel: 190, flags: UseSpyro))
             .Bytes(Shot(forward: 8, side: -4, lift: 180, eyeLevel: 600))
-            .Bytes(Shot(forward: 24, side: 0, lift: 1560, eyeLevel: 2170, flags: CentreAdult))
-            .Bytes(Shot(forward: meshSight ? (sbyte)32 : (sbyte)0, side: 0, lift: 1860, eyeLevel: 1540, flags: SpeakerEye))
-            .Bytes(Shot(forward: 24, side: 0, lift: 1320, eyeLevel: 1800, flags: CentreAdult))
-            .Bytes(Shot(forward: 15, side: 0, lift: 420, eyeLevel: 270, flags: UseSpyro));
+            .Bytes(Shot(forward: 28, side: 0, lift: 1720, eyeLevel: 2080, flags: CentreAdult))
+            .Bytes(Shot(forward: meshSight ? (sbyte)36 : (sbyte)0, side: 0, lift: 2020, eyeLevel: 1460, flags: SpeakerEye))
+            .Bytes(Shot(forward: 26, side: 0, lift: 1510, eyeLevel: 1820, flags: CentreAdult))
+            .Bytes(Shot(forward: 14, side: 5, lift: 420, eyeLevel: 270, flags: UseSpyro));
         settings.Label("RescueShotSmallWide").Bytes(Shot(forward: 24, side: 0, lift: 850, eyeLevel: 550, flags: SpeakerEye));
         if (meshSight)
             settings.Label("RescueShotRaised").Bytes(Shot(forward: 20, side: 0, lift: 2752, eyeLevel: 2640, flags: CentreAdult))

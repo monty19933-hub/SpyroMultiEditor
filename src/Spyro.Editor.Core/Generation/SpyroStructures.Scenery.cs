@@ -456,7 +456,7 @@ internal static partial class SpyroStructures
                         double turn = Range(rnd, 0, 6.2832);
                         string group = Name(piece.Name);
                         stood.Add((group, rx, ry, rr * 0.7, piece.Name, piece.Id, false, false));
-                        var lifted = PlaceReal(piece, rx, ry, g, turn, 8, group).ToList();
+                        var lifted = PlaceReal(piece, rx, ry, g, turn, 8, group, rnd.Aside("outcrop")).ToList();
                         pieces.AddRange(lifted); faces += lifted.Count; any = true; ok = true;
                         real.Used[piece.Id] = real.Used.GetValueOrDefault(piece.Id) + 1;
                         placed.Add((rx, ry, rr));
@@ -470,7 +470,7 @@ internal static partial class SpyroStructures
                 if (!Room(px, py, radius) || OnFloor(px, py, radius) is not { } a || plan.Land(px, py) > -(radius + 14)) continue;
                 string rockGroup = real == null ? $"rock {rockCount + 1}" : Name("rock");
                 stood.Add((rockGroup, px, py, radius, "rock", null, false, realRocks));
-                var made = Boulder(px, py, plan.Height(a.Zone.Id, px, py), height, radius, Range(rnd, 0, 6.2832), rnd, rock).Select(p => p with { Group = rockGroup }).ToList();
+                var made = Boulder(px, py, plan.Height(a.Zone.Id, px, py), height, radius, Range(rnd, 0, 6.2832), rnd, rock).Select(p => p with { Group = rockGroup, Natural = true }).ToList();
                 pieces.AddRange(made); faces += made.Count; rockCount++; any = true; ok = true;
                 if (realRocks) real!.MadeRocks++;
                 if (real != null) real.AllMadeRocks++;

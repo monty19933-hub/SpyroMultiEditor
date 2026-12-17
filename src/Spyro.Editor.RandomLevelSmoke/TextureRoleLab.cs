@@ -119,6 +119,7 @@ internal static class TextureRoleLab
     /// cache measured so: RANDOM_LOOK_CACHE).</summary>
     public static int Rate(string repo, string output, string tab, int seeds, string? looksChoice)
     {
+        StudyReport.RequirePath(output);
         var catalog = LevelCatalog.Load(repo);
         var source = RandomLevelCases.LookSource();
         var scenery = RandomLevelCases.Scenery();
@@ -279,7 +280,7 @@ internal static class TextureRoleLab
             rows.Add(x.Row);
             all += x.A; wrong += x.W; single += x.S; stand += x.H; unknown += x.U; levels++; if (x.W > 0) bad++;
         }
-        File.WriteAllLines(output, rows);
+        StudyReport.Write(output, rows);
         foreach (var (what, n) in why.OrderByDescending(w => w.Value).Take(20)) Console.WriteLine($"  {n,6} {what}");
         Console.WriteLine($"ROLE_RATE {tab} {(off ? "rule off" : "rule on")} {levels} levels: terrain faces {all}, drawn with a texture not for their job {wrong} " +
             $"({(all > 0 ? 100.0 * wrong / all : 0):0.00}%), of them one-purpose {single}; host stand-ins {stand}; unknown {unknown}; levels with any {bad} -> {output}");

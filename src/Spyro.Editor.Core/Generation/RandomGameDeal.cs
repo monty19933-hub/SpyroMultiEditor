@@ -30,14 +30,16 @@ public static class RandomGameDeal
 
     public static IReadOnlyList<Dealt> Deal(RandomGameOptions game, IReadOnlyList<(int Place, RandomLevelOptions Options)> levels, RandomLevelLooks? looks)
     {
+        if (game.Sources is { } requested && !requested.Valid())
+            throw new InvalidDataException("Choose at least one game for every source.");
         var ordered = levels.OrderBy(l => l.Place).Select(l => (l.Place, Options: l.Options)).ToList();
         var rnd = new LevelRandom(game.Seed ^ DealSalt);
         var kinds = new Dictionary<int, LevelStyle>();
         // Kinds: a homeworld keeps its own seed's (its doorways want its plaza).
-        if (game.Kinds != null)
+        if (game.Kinds != null || game.Sources != null)
         {
             var dealt = ordered.Where(l => l.Options.Style == null && l.Options.Doorways == 0).ToList();
-            var gameOf = Deck(LevelKinds.GamesOf(game.Kinds), dealt.Count, rnd.Fork("kinds"), game.SpreadSourceGames);
+            var gameOf = Deck(game.Sources is { } source ? RandomSources.Pool(source.Terrain) : LevelKinds.GamesOf(game.Kinds), dealt.Count, rnd.Fork("kinds"), game.SpreadSourceGames, game.Sources != null);
             var bags = new Dictionary<SceneryGame, Bag<LevelStyle>>();
             var pick = rnd.Fork("kind");
             for (int i = 0; i < dealt.Count; i++)
@@ -48,10 +50,14 @@ public static class RandomGameDeal
             }
         }
         // Looks: the games whose looks are here (a game without its disc is left out, as each level's own pick leaves it out).
-        var lookGames = game.Looks is null or LookGames.SpyroTheDragon || looks == null ? []
-            : LevelKinds.GamesOf(game.Looks).Where(g => looks.OfGame(g).Count > 0).ToList();
+        if (game.Sources != null) looks ??= new RandomLevelLooks([]);
+        var lookGames = looks == null || game.Sources == null && game.Looks is null or LookGames.SpyroTheDragon ? []
+            : (game.Sources is { } recipe ? RandomSources.Pool(recipe.Looks) : LevelKinds.GamesOf(game.Looks))
+                .Where(g => looks.OfGame(g).Count > 0).ToList();
+        var music = game.Sources is { } mix
+            ? Deck(RandomSources.Pool(mix.Music), ordered.Count, rnd.Aside("soundtrack"), true, avoidRepeat: true) : null;
         var result = new List<Dealt>();
-        var lookDeck = Deck(lookGames, ordered.Count(l => l.Options.Theme == null), rnd.Fork("looks"), game.SpreadSourceGames);
+        var lookDeck = Deck(lookGames, ordered.Count(l => l.Options.Theme == null), rnd.Fork("looks"), game.SpreadSourceGames, game.Sources != null);
         var used = new Dictionary<SceneryGame, Bag<LevelTheme>>();
         var choose = rnd.Fork("look");
         var layouts = LayoutGroups.Select(group => group.ToArray()).ToArray();
@@ -63,6 +69,7 @@ public static class RandomGameDeal
         int at = 0;
         foreach (var (place, given) in ordered)
         {
+            SceneryGame? song = music?[result.Count];
             var options = kinds.TryGetValue(place, out var k) ? given with { Style = k } : given;
             long originalSeed = options.OriginalCampaignSeed ?? options.Seed;
             if (layoutFamilies.TryGetValue(place, out int familyIndex))
@@ -82,7 +89,7 @@ public static class RandomGameDeal
                 }
                 options = options with { Layout = layout };
             }
-            if (lookGames.Count == 0 || options.Theme != null) { result.Add(new(place, options)); continue; }
+            if (lookGames.Count == 0 || options.Theme != null) { result.Add(new(place, options, song)); continue; }
             // A new terrain seed can change an automatic kind. Weight the shared bag by the original
             // kind so this and later places keep their assigned look and song.
             var kind = KindOf(options, originalSeed);
@@ -103,7 +110,7 @@ public static class RandomGameDeal
                         ? RandomLevelLooks.Mix(first, rock) : RandomLevelLooks.Mix(rock, first);
                 }
             }
-            result.Add(new(place, options with { Theme = look.Key }, look.Game));
+            result.Add(new(place, options with { Theme = look.Key }, song ?? look.Game));
         }
         return result;
     }
@@ -173,7 +180,7 @@ public static class RandomGameDeal
     }
 
     /// <summary>Deal one of each source in short groups. Saved campaigns with the original order shuffle one full deck.</summary>
-    private static List<SceneryGame> Deck(IReadOnlyList<SceneryGame> games, int count, LevelRandom rnd, bool spreadSources)
+    private static List<SceneryGame> Deck(IReadOnlyList<SceneryGame> games, int count, LevelRandom rnd, bool spreadSources, bool avoidRepeat = false)
     {
         var deck = new List<SceneryGame>();
         if (games.Count == 0) return deck;
@@ -187,9 +194,11 @@ public static class RandomGameDeal
         }
         for (int i = 0; i < count; i += order.Count)
         {
-            var next = order.Take(count - i).ToList();
+            var next = order.Take(avoidRepeat ? order.Count : count - i).ToList();
             rnd.Shuffle(next);
-            deck.AddRange(next);
+            if (avoidRepeat && next.Count > 1 && deck.Count > 0 && next[0] == deck[^1])
+                (next[0], next[1]) = (next[1], next[0]);
+            deck.AddRange(next.Take(count - i));
         }
         return deck;
     }

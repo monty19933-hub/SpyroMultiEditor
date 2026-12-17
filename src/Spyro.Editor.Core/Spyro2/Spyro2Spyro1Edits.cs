@@ -18,6 +18,8 @@ public sealed class Spyro2Spyro1Object
     public int Heading { get; set; }
     /// <summary>Gem value of a gem or gem holder (1, 2, 5, 10, 25); null: a gem's own colour, a holder's usual gems.</summary>
     public int? GemValue { get; set; }
+    /// <summary>Optional message for a Japanese sign. Null selects a hint for the level.</summary>
+    public string? SignText { get; set; }
     /// <summary>Placed by Random objects with both games (<see cref="Spyro2Scatter"/>): its next arrangement takes it out
     /// again. Null: put there by the user.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

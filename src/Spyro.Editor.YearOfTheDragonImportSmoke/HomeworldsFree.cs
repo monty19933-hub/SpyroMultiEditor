@@ -151,7 +151,9 @@ static class HomeworldsFree
             "Moneybags beside the doorway moves with it; its marker, a gem and an unseen helper there do not (they have their own places)");
         Check(attached.ContainsKey(8) && !attached.ContainsKey(4) && notes.Count == 1, "a sign by the boss place moves with it; a balloon far from both does not");
         var stacks = YearOfTheDragonHomeworlds.Stacks(data.Objects, attached.Keys.ToHashSet());
-        Check(stacks.Count == 2 && stacks[5] == 4 && stacks[7] == 6, "objects at one spot are placed together: the balloon's parts, the egg with its stand");
+        Check(stacks.Count == 2 && stacks[5] == 4 && stacks[6] == 7, "the balloon stays together and the lowest egg supports its cover above ground");
+        var loose = YearOfTheDragonHomeworlds.Stacks(data.Objects, new HashSet<int> { 6 });
+        Check(!loose.ContainsKey(7), "a removed leader cannot carry the pickup back to its original coordinates");
     }
 
     static void RandomGame()

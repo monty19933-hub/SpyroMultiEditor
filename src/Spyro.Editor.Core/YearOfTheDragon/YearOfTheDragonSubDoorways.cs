@@ -135,6 +135,24 @@ public static class YearOfTheDragonSubDoorways
     /// back out, how high over the floor the trigger box and the record stand, its condition.</summary>
     internal sealed record Plan(YotdSubDoor Door, Vector3f Opening, int In, float HalfWide, float Arrive, float BoxAbove, float ArriveAbove, int Gate);
 
+    // Give Spyro room to approach a prize, collect it and turn back without retriggering
+    // either box. Also keep the landing clear when the game puts him outside both boxes.
+    internal static bool InApproach(IReadOnlyList<int[]>? doors, Vector3f at, float room)
+    {
+        if (doors == null) return false;
+        foreach (var row in doors)
+        {
+            if (row.Length < 17 || Math.Abs(at.Z - row[3] / 16f) > 176) continue;
+            float x = at.X - row[1] / 16f, y = at.Y - row[2] / 16f;
+            if (x * x + y * y < (room + 80) * (room + 80) || NearMusicPause(row, at, room)) return true;
+            x = at.X - row[5] / 16f; y = at.Y - row[6] / 16f;
+            var (sin, cos) = MathF.SinCos(row[10] * (MathF.Tau / 256));
+            if (MathF.Abs(x * cos - y * sin) <= row[8] / 16f + room &&
+                MathF.Abs(x * sin + y * cos) <= row[9] / 16f + room) return true;
+        }
+        return false;
+    }
+
     /// <summary>Whether the doorway's enlarged return box can pause speech during an approach to this point.</summary>
     internal static bool NearMusicPause(int[] row, Vector3f at, float approachRoom)
     {
@@ -211,18 +229,22 @@ public static class YearOfTheDragonSubDoorways
         foreach (var (index, area) in attached)
         {
             var (old, heading) = places[index];
-            if (floor.Under(old, 16, 32) is { } current && survey.Reached(current) && floor.Openness(current, 1) > 0)
-                continue;
+            // A reachable attendant may still start a conversation before the player
+            // can move. Keep automatic greetings out of the arrival and return paths.
             var row = doors.First(d => d[0] == area);
             var opening = new Vector3f(row[5] / 16f, row[6] / 16f, row[7] / 16f);
             var exit = new Vector3f(row[1] / 16f, row[2] / 16f, row[3] / 16f);
+            bool ArrivalClear(Vector3f at) => Flat(at, start) >= 344 && Flat(at, exit) >= 180;
+            if (ArrivalClear(old) && floor.Under(old, 16, 32) is { } current && survey.Reached(current) && floor.Openness(current, 1) > 0)
+                continue;
             float run = Flat(opening, exit);
+            if (run < 1) throw new InvalidDataException($"{level}: the approach to doorway {area} has no length.");
             float outwardX = (exit.X - opening.X) / run, outwardY = (exit.Y - opening.Y) / run;
             var others = places.Where(p => p.Key != index).Select(p => p.Value.At).ToList();
             var found = survey.Order.Select(c => (Cell: c, At: floor.Point(c)))
                 .Where(p => MathF.Abs(p.At.Z - exit.Z) <= 64 && Flat(p.At, opening) <= AttachRadius + ArriveFar
                     && (p.At.X - opening.X) * outwardX + (p.At.Y - opening.Y) * outwardY >= BoxDepth + Spyro2ScatterFloor.Cell
-                    && Flat(p.At, exit) >= 96 && others.All(o => MathF.Abs(o.Z - p.At.Z) > 64 || Flat(p.At, o) >= 64)
+                    && ArrivalClear(p.At) && others.All(o => MathF.Abs(o.Z - p.At.Z) > 64 || Flat(p.At, o) >= 64)
                     && floor.Openness(p.Cell, 1) > 0)
                 .OrderByDescending(p => YearOfTheDragonNewGroundObjects.Flat(floor, p.Cell))
                 .ThenBy(p => Flat(old, p.At)).Select(p => (Vector3f?)p.At).FirstOrDefault();

@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Scene;
 using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.Universal;
 
 namespace Spyro.Editor.App.Views;
 
@@ -208,7 +209,7 @@ public partial class MainWindow
                 catch (Exception e) when (e is IOException or InvalidDataException) { note.Text = e.Message; return; }
                 if (levelPick.SelectedIndex != 0) return;
                 fromSpyro1 = [.. fromSpyro1.OrderBy(c => c.Refusal != null).ThenBy(c => c.Kind.Role).ThenBy(c => c.Kind.Name)];
-                var s1Items = fromSpyro1.Select(c => new Spyro2PictureListItem($"{c.Kind.Name}  (does what {c.HostName} does){(c.Refusal != null ? "  — can't come in" : "")}",
+                var s1Items = fromSpyro1.Select(c => new Spyro2PictureListItem($"{c.Kind.Name}  ({(c.HostName.Length == 0 ? "scenery" : $"acts like {c.HostName}")}){(c.Refusal != null ? "  — can't come in" : "")}",
                     Spyro2Spyro1Catalog.GemValue(c.Kind.Class) is int value ? Spyro2KindIconKey(here.Index, 1, value, 0, gem: true) : Spyro1KindIconKey(c.SourceLevel, c.Kind.Class))).ToList();
                 QueueSpyro2Icons(s1Items.Select(i => i.Key!));
                 list.ItemsSource = s1Items;
@@ -259,7 +260,9 @@ public partial class MainWindow
             {
                 if (list.SelectedIndex < 0 || list.SelectedIndex >= fromSpyro1.Count) return;
                 var f = fromSpyro1[list.SelectedIndex];
-                note.Text = f.Refusal ?? $"{f.Kind.Name}: looks as in Spyro the Dragon and does what {f.HostLevel}'s {f.HostName} does." + (f.Kind.Role == Spyro2Spyro1Role.LifeChest ? " " + Spyro2Spyro1Catalog.LifeChestNote : "");
+                note.Text = f.Refusal ?? (CrossoverBonus.IsBonus(f.Kind.Class)
+                    ? CrossoverBonus.Third.First(k => k.SourceClass == f.Kind.Class).Description
+                    : $"{f.Kind.Name} acts like {f.HostLevel}’s {f.HostName}." + (f.Kind.Role == Spyro2Spyro1Role.LifeChest ? " " + Spyro2Spyro1Catalog.LifeChestNote : ""));
                 add.IsEnabled = f.Refusal == null;
                 return;
             }

@@ -204,13 +204,21 @@ public static class YearOfTheDragonSongs
     /// <summary>Writes the edits' songs into the image being built (a copy of the user's disc): the executable's tables over
     /// SCUS_944.67's own sectors (only sectors that change, Mode 2 Form 1 with fresh EDC/ECC), then the songs of the other
     /// games after the image's end. Returns the sectors written (0: no song edits).</summary>
-    public static int Write(FileStream image, YearOfTheDragonDisc disc, YotdEdits edits)
+    public static int Write(FileStream image, YearOfTheDragonDisc disc, YotdEdits edits, IReadOnlyList<YotdExportLevel>? levels = null)
     {
         int sectors = (int)(image.Length / Raw);
         // (A new homeworld ground's return places go into the same executable: YearOfTheDragonHomeworlds.)
         byte[] release = disc.Executable(), exe = YearOfTheDragonHomeworlds.Executable(Executable(release, edits, sectors), edits);
         // (A new ground's fall height under its deadly liquids too: YearOfTheDragonTerrainCompiler.FallHeights.)
         exe = YearOfTheDragonTerrainCompiler.FallHeights(exe, edits);
+        if (levels != null)
+            foreach (var level in levels)
+            {
+                int at = YearOfTheDragonMemory.BufferTableOffset + level.Level.Index;
+                if (level.DrawingKiB <= exe[at]) continue;
+                if (ReferenceEquals(exe, release)) exe = (byte[])release.Clone();
+                exe[at] = level.DrawingKiB;
+            }
         // (The extra homeworld's places in the tables last: they copy their sources' entries as written; YearOfTheDragonNewWorld.)
         if (edits.NewWorld is { IsEmpty: false } world) exe = YearOfTheDragonNewWorld.Executable(exe, world);
         int written = ReferenceEquals(exe, release) ? 0 : WriteExecutable(image, disc, release, exe);

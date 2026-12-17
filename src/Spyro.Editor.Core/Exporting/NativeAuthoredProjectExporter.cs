@@ -56,12 +56,12 @@ public static class NativeAuthoredProjectExporter
                 requireCurrent?.Invoke();
                 token.ThrowIfCancellationRequested();
                 ExportArtifactTransaction.RequireSourceSeparation(donors.ImagePath,null,outputImage,cue);
-                _=ExportArtifactTransaction.Publish(directory,[new(outputImage,staged),new(cue,stagedCue)]);
+                _=ExportArtifactTransaction.Publish(directory,[new(outputImage,staged),.. PocketHunt.Forward(outputImage,staged),new(cue,stagedCue)]);
                 await using var stream=File.OpenRead(outputImage);
                 return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream,token));
             }
             catch(ExportArtifactRollbackException){retain=true;throw;}
-            finally{if(!retain){if(File.Exists(staged))File.Delete(staged);if(File.Exists(stagedCue))File.Delete(stagedCue);}}
+            finally{if(!retain){if(File.Exists(staged))File.Delete(staged);if(File.Exists(stagedCue))File.Delete(stagedCue);File.Delete(PocketHunt.PathFor(staged));}}
         }
         finally{ExportScratchSpace.Delete(scratch);}
     }
@@ -272,7 +272,7 @@ public static class NativeAuthoredProjectExporter
             await File.WriteAllLinesAsync(pendingCue,["FILE \""+Path.GetFileName(outputImage)+"\" BINARY","  TRACK 01 MODE2/2352","    INDEX 01 00:00:00"],token);
             requireCurrent?.Invoke();token.ThrowIfCancellationRequested();
             foreach(var identity in identities)UniversalNativeLayoutStore.Bind(workspace,identity.Key,identity.Prefix);
-            _=ExportArtifactTransaction.Publish(Path.GetDirectoryName(outputImage)!,[new(outputImage,pending),new(cue,pendingCue)]);
+            _=ExportArtifactTransaction.Publish(Path.GetDirectoryName(outputImage)!,[new(outputImage,pending),.. PocketHunt.Stage(outputImage,pending,1,PocketHunt.First(eggs)),new(cue,pendingCue)]);
             await using var stream=File.OpenRead(outputImage);
             return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream,token));
         }

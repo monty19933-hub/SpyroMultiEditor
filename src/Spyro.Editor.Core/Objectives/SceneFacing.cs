@@ -5,8 +5,8 @@ namespace Spyro.Editor.Core.Objectives;
 /// <summary>Spyro turns to the dragon he frees or the egg that hatches, as each game does in its own scene: Spyro the
 /// Dragon walks him to his mark and turns him to face the dragon (measured: 8 heading steps of 256 a frame), Year of the
 /// Dragon steps him back from the egg and turns him to the hatchling. The crossover scenes leave Spyro in the player's
-/// hands, so the turn waits until he stands still (no stick, no slide) and stops as soon as the player moves him; it
-/// eases (a quarter of what is left each frame, as the crossover cameras' own turns do).
+/// hands, so the turn waits until he stands still (no stick, only residual slide) and stops as soon as the player moves him; it
+/// eases (half of the remaining shortest arc each frame).
 /// <para>The code runs in every variant of a scene (it is called from the object's own update, not from a camera shot that
 /// a crowded level may not have room for), from the first frame of the scene to its last.</para></summary>
 internal static class SceneFacing
@@ -14,7 +14,7 @@ internal static class SceneFacing
     /// <summary>Where a game keeps Spyro: his position (<see cref="Spyro"/>: x, y, z words; the heading byte the renderer
     /// draws at +0x0E), the 12-bit heading the game turns him by and its copy, the native angle routine (a0, a1: the
     /// direction; a2 1: 4,096ths of a turn), and how the game says he stands still: the stick's target speed and his
-    /// forward speed both zero (<see cref="TargetSpeed"/>, <see cref="Speed"/>), or his movement state one of
+    /// forward speed both effectively zero (<see cref="TargetSpeed"/>, <see cref="Speed"/>), or his movement state one of
     /// <see cref="StillStates"/> (<see cref="State"/>).</summary>
     internal sealed record Host(uint Spyro, int Heading, int HeadingCopy, uint Angle,
         int TargetSpeed = 0, int Speed = 0, int State = 0, IReadOnlyList<int>? StillStates = null);
@@ -54,7 +54,7 @@ internal static class SceneFacing
             c.B(done).Nop();
         }
         else
-            c.Lw("t1", host.TargetSpeed, "t9").Lw("t2", host.Speed, "t9").Nop().Or("t1", "t1", "t2").Bnez("t1", done).Nop();
+            c.Lw("t1", host.TargetSpeed, "t9").Lw("t2", host.Speed, "t9").Nop().Srl("t2", "t2", 8).Or("t1", "t1", "t2").Bnez("t1", done).Nop();
         if (collectorYaw != null)
         {
             c.Label(settled).Addiu("sp", "sp", -24).Sw("ra", 16, "sp").Jal(collectorYaw).Sw("a0", 20, "sp");
@@ -92,11 +92,11 @@ internal static class SceneFacing
         return c.Encode(c.Labels.ToDictionary(p => p.Key, p => c.Address + 4u * (uint)p.Value));
     }
 
-    /// <summary>heading += wrap(target - heading) / 4, wrapped to 12 bits, in <paramref name="heading"/>;
+    /// <summary>heading += wrap(target - heading) / 2, wrapped to 12 bits, in <paramref name="heading"/>;
     /// <paramref name="step"/> is clobbered.</summary>
     internal static void EmitStep(NativeCaveAssembler.Block c, string target, string heading, string step)
     {
-        c.Subu(step, target, heading).Sll(step, step, 20).Sra(step, step, 22);
+        c.Subu(step, target, heading).Sll(step, step, 20).Sra(step, step, 21);
         c.Addu(heading, heading, step).Andi(heading, heading, 0xFFF);
     }
 

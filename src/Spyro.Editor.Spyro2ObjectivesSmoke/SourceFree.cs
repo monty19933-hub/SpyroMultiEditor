@@ -92,6 +92,7 @@ static class SourceFree
         HatchHumLoop();
         RescueMesh();
         TalismanPass();
+        Badges();
         Overlay();
         Pictures();
         Edits();
@@ -614,20 +615,21 @@ static class SourceFree
             Turn(sliding);
             Check(sliding.Word(heading) == 2048, $"{name}: Spyro still sliding keeps his heading");
             var idle = Setup(Spyro2Objectives.DragonClass, DragonRescueAppearance.State + 53);
+            idle.SetWord(Spyro2ObjectiveExe.ForwardSpeed, 128);
             Turn(idle);
-            Check(idle.Byte(Spyro2FlyIn.SpyroYaw) == 96 && idle.Word(heading) == 1536 && idle.Word(copy) == 1536,
+            Check(idle.Byte(Spyro2FlyIn.SpyroYaw) == 64 && idle.Word(heading) == 1024 && idle.Word(copy) == 1024,
                 $"{name}: Spyro standing still starts a wrapped turn toward the dragon behind him");
             Check(idle.Byte(actor + 0x46) == 128, $"{name}: the dragon turns to face Spyro where he stopped");
-            for (int i = 0; i < 40; i++) Turn(idle);
+            for (int i = 0; i < 10; i++) Turn(idle);
             Check(idle.Word(heading) is <= 3 or >= 4093 && idle.Byte(Spyro2FlyIn.SpyroYaw) is 0 or 255,
                 $"{name}: Spyro ends facing the dragon");
             var crystal = Setup(Spyro2Objectives.DragonClass, DragonRescueAppearance.State + 3);
             Turn(crystal);
-            Check(crystal.Word(heading) == 1536 && crystal.Byte(actor + 0x46) == 7,
+            Check(crystal.Word(heading) == 1024 && crystal.Byte(actor + 0x46) == 7,
                 $"{name}: Spyro turns to the crystal, which keeps its own angle until the dragon appears");
             var egg = Setup(Spyro2Objectives.EggClass, EggHatchAppearance.State + 5);
             Turn(egg);
-            Check(egg.Word(heading) == 1536 && egg.Byte(actor + 0x46) == 7, $"{name}: Spyro turns to the hatching egg, which keeps its angle");
+            Check(egg.Word(heading) == 1024 && egg.Byte(actor + 0x46) == 7, $"{name}: Spyro turns to the hatching egg, which keeps its angle");
             var done = Setup(Spyro2Objectives.DragonClass, 0xFD);
             Turn(done);
             var loaded = Setup(Spyro2Objectives.DragonClass, 0);
@@ -705,7 +707,7 @@ static class SourceFree
         Check(watcher.Byte(Spyro2FlyIn.SpyroYaw) == 128, "the rescue leaves a heading the stick is steering alone");
         watcher.SetWord(Spyro2ObjectiveExe.ForwardSpeedTarget, 0);
         Tick(watcher, DragonRescueAppearance.State + 54);
-        Check(watcher.Byte(Spyro2FlyIn.SpyroYaw) == 96 && watcher.Word(Spyro2FlyIn.SpyroYaw12) == 1536,
+        Check(watcher.Byte(Spyro2FlyIn.SpyroYaw) == 64 && watcher.Word(Spyro2FlyIn.SpyroYaw12) == 1024,
             "idle Spyro starts a wrapped turn toward the rescue from the wrong heading");
         SceneTurn();
         var walking = Setup();
@@ -2119,6 +2121,43 @@ static class SourceFree
         Check(keep.Regs[16] == 0x1234 && keep.Regs[17] == 0x5678 && keep.Regs[18] == 0x9ABC && keep.Regs[29] == Cpu.Stack, "s0-s2 and sp are kept");
     }
 
+    static void Badges()
+    {
+        const uint start = 0x80100000, text = 0x80120000, frame = 0x80140000;
+        foreach (bool third in new[] { false, true })
+        {
+            uint cursor = third ? 0x8006C744 : Spyro2FlyIn.PrimitivePointer;
+            uint draw = third ? Spyro.Editor.Core.YearOfTheDragon.YearOfTheDragonObjectiveCode.DrawText : Spyro2ObjectiveExe.DrawText;
+            uint add = third ? GuidebookIcons.ThirdLink : GuidebookIcons.SecondLink;
+            string other = third ? "Orbs 1/2" : "Eggs 3/4";
+            foreach (var (label, count) in new[] { ("Dragons 0/2", 1), (other, 1), ("Dragons 2/2 " + other, 2) })
+            foreach (bool room in new[] { true, false })
+            {
+                var cpu = new Cpu();
+                cpu.Put(start, GuidebookIcons.Program(start, third));
+                cpu.Put(text, System.Text.Encoding.ASCII.GetBytes(label + "\0"));
+                cpu.SetWord(cursor, frame); cpu.SetWord(cursor + 4, frame + (room ? 4096u : 16u));
+                cpu.Stubs[draw] = null; cpu.Stubs[add] = null;
+                cpu.Regs[4] = text; cpu.Regs[5] = 84; cpu.Regs[6] = 120; cpu.Regs[7] = 8;
+                cpu.Call(start);
+                Check(cpu.Calls.Last() == (draw, text, 84u, 120u, 8u, 0u) && cpu.Regs[29] == Cpu.Stack, "guidebook text and its stack survive");
+                int submits = 8 * count, bytes = 192 * count;
+                Check(cpu.Calls.Count == (room ? 1 + submits : 1) && cpu.Word(cursor) == frame + (room ? bytes : 0), "guidebook frame budget");
+                if (!room) continue;
+                uint at = frame;
+                for (int i = 0; i < submits; i++)
+                {
+                    uint tl = cpu.Word(at + 8), tr = cpu.Word(at + 12), bl = cpu.Word(at + 16), br = cpu.Word(at + 20);
+                    Check(cpu.Calls[i].At == add && cpu.Word(at) >> 24 == 5 && cpu.Word(at + 4) >> 24 == 0x28, "animated page needs individual flat quads");
+                    Check(tr > tl && bl > tl && br - bl == tr - tl && (tl & 65535) >= 84 - 14 * count && (br & 65535) < 84 &&
+                        tl >> 16 >= 120 && br >> 16 <= 131, "quad fits the line");
+                    at += cpu.Word(at) >> 24 == 5 ? 24u : 40u;
+                }
+                Check(at == cpu.Word(cursor), "native page turn stops exactly at the frame cursor");
+            }
+        }
+    }
+
     static void Overlay()
     {
         const uint ret = Spyro2Overlay.Base + 0x100, objects = 0x80180000, chain = 0x80071230;
@@ -2133,7 +2172,12 @@ static class SourceFree
         uint routine = Spyro2Overlay.Base + 0x404, blob = routine + 48;
         var (words, labels) = Spyro2ObjectiveExe.Program([.. Placed], blob);
         Check(added.Length == (0x404 + 48 + 4 * words.Length + 2047) / 2048 * 2048 && Spyro2ObjectiveExe.OverlayBytes(Placed) > 48 + 4 * words.Length, "the routine (12 words) and the program go after the overlay, from a word boundary; the overlay stays whole sectors");
-        Check(Enumerable.Range(0, words.Length).All(i => BinaryPrimitives.ReadUInt32LittleEndian(added.AsSpan(0x434 + 4 * i)) == words[i]), "the program is put together for its address there");
+        uint icon = blob + 4 * (uint)words.Length;
+        uint[] badges = GuidebookIcons.Program(icon, third: false);
+        Check(Enumerable.Range(0, words.Length).All(i => BinaryPrimitives.ReadUInt32LittleEndian(added.AsSpan(0x434 + 4 * i)) ==
+            (blob + 4 * i == labels["GuideDraw"] ? 0x0C000000u | (icon >> 2 & 0x3FFFFFF) : words[i])) &&
+            badges.Select((w, i) => BinaryPrimitives.ReadUInt32LittleEndian(added.AsSpan(0x434 + 4 * (words.Length + i))) == w).All(ok => ok),
+            "the program is assembled at its address and only the draw call goes to the badges in the extra room");
         Check(added.AsSpan(0, 0x100).SequenceEqual(plain.AsSpan(0, 0x100)) && added.AsSpan(0x104, 0x2FD).SequenceEqual(plain.AsSpan(0x104, 0x2FD)), "the rest of the overlay is untouched");
         Check(BinaryPrimitives.ReadUInt32LittleEndian(added.AsSpan(0x100)) == (0x08000000u | (routine >> 2 & 0x3FFFFFF)), "the update returns through the routine");
         var back = Spyro2ObjectiveExe.Read(added, ret);
@@ -2255,7 +2299,8 @@ static class SourceFree
         Check(flyIn.Contains("Spyro2RefusalCarrying(disc, level, copy)"), "a fly-in goes in only where Create BIN would make the level with it");
         string deal = Read("Spyro.Editor.App", "Views", "MainWindow.RandomGameDeal.cs");
         Check(fitting.Contains("Spyro2SongsFromSpyro1.Plan(_spyro2Edits).Problem is { } songs") && fitting.Contains("ShareSpyro2Songs()")
-            && deal.Contains("return Spyro2SongsFromSpyro1.Plan(withSong).Problem is null ? (s, null) : (null, null);"),
+            && deal.Contains("if (Spyro2SongsFromSpyro1.Plan(withSong).Problem == null) return (s, null);")
+            && deal.Contains("if (Spyro2SongsFromSpyro1.Plan(trial).Problem == null) return (null, track);"),
             "the other games' songs a Random Game deals fit Spyro 2's song list (a Spyro 2 song played again is tried first; at the end levels share them)");
         string ground = Read("Spyro.Editor.App", "Views", "MainWindow.Spyro2NewGround.cs");
         Check(ground.Contains("Spyro2Scatter.TakeOutBrought(edits);") && ground.Contains("Spyro2Rewards.Clear(edits);"),

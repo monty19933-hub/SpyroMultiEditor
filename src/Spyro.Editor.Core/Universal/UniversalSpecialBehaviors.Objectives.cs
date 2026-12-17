@@ -578,7 +578,7 @@ public static partial class UniversalSpecialBehaviors
 
     /// <summary>The column's kinds in order of display (each with its gold model) and their marks.</summary>
     public static readonly IReadOnlyList<int> ObjectiveKindMarks = [Objectives.ObjectiveCollectibles.OrbColumnColour, Objectives.ObjectiveCollectibles.EggColumnColour];
-    public const int ObjectiveMaxKinds = 4, ObjectiveCycleShift = 7;
+    public const int ObjectiveMaxKinds = 2, ObjectiveCycleShift = 7;
     private static int OrbHudBytes => Objectives.ObjectiveOrbHud.Model(EggModelAddress).Length;
     // The renderer removes bit 31 from the positions pointer before comparing it with the
     // model base. Use the RAM alias in the class table so it selects the orb's baked palette.
@@ -664,16 +664,14 @@ public static partial class UniversalSpecialBehaviors
         a.R(Zero, T3, T4, 24, 2);                                     // the kind
         a.Br(5, T4, A1, "next"); a.R(Zero, T3, T5, 16, 2);
         a.I(12, T5, T5, 255);                                         // the level
-        a.Br(1, A0, 1, "level"); a.Nop();                             // bgez a0: a level
-        a.J("match"); a.Nop();
-        a.L("level");
+        a.Br(1, A0, Zero, "match"); a.R(Zero, T3, T4, 3, 2);        // whole game, or just this level
         a.Br(5, T5, A0, "next"); a.Nop();
         a.L("match");
-        a.I(9, V1, V1, 1);
-        a.R(Zero, T5, T5, 5, 0); a.I(12, T3, T6, 0xFFFF);
-        a.R(Zero, T6, T4, 5, 2); a.R(Zero, T4, T4, 2, 0); a.R(T5, T4, T5, 0, 0x21); a.R(T5, T1, T5, 0, 0x21);
-        a.I(35, T5, T5, 0); a.I(12, T6, T6, 31);
-        a.R(T6, T5, T5, 0, 6); a.I(12, T5, T5, 1); a.R(V0, T5, V0, 0, 0x21);
+        // The row is the low halfword. Word offset = (row >> 3) & ~3, srlv takes only its low five bits.
+        a.R(Zero, T5, T5, 5, 0); a.I(12, T4, T4, 0x1FFC);
+        a.R(T5, T4, T5, 0, 0x21); a.R(T5, T1, T5, 0, 0x21);
+        a.I(35, T5, T5, 0); a.I(9, V1, V1, 1);
+        a.R(T3, T5, T5, 0, 6); a.I(12, T5, T5, 1); a.R(V0, T5, V0, 0, 0x21);
         a.L("next");
         a.I(9, T2, T2, -1); a.Br(5, T2, Zero, "loop"); a.Nop();
         a.Part.Emit(UniversalMips.JrRa); a.Nop();
@@ -693,16 +691,15 @@ public static partial class UniversalSpecialBehaviors
     /// "found/placed" of that kind for the whole game, in the game's letters.</summary>
     private static UniversalAsmPart OrbTotal(uint format)
     {
-        const int S0 = 16;
         var a = new Asm();
-        a.I(9, Sp, Sp, -0x60); a.I(43, Sp, Ra, 0x5C); a.I(43, Sp, S0, 0x50);
-        a.I(15, Zero, T0, 0x8007); a.I(35, T0, A0, 0x5710); a.Nop(); a.I(9, A0, A0, -0x58); a.I(43, T0, A0, 0x5710);
-        a.R(Zero, Zero, A1, 0, 0x21); a.Jal(ClearMemory); a.I(9, Zero, A2, 0x58);
+        a.I(9, Sp, Sp, -0x60); a.I(43, Sp, Ra, 0x5C);
+        a.I(15, Zero, T0, 0x8007); a.I(35, T0, A0, 0x5710); a.R(Zero, Zero, A1, 0, 0x21); a.I(9, A0, A0, -0x58); a.I(43, T0, A0, 0x5710);
+        a.Jal(ClearMemory); a.I(9, Zero, A2, 0x58);
         a.I(15, Zero, T0, 0x8007); a.I(35, T0, A0, 0x5710); a.I(9, Zero, V1, EggHeaderClass); a.I(41, A0, V1, 0x36);
         a.I(9, Zero, V0, OrbTotalIconX); a.I(43, A0, V0, 0x0C); a.I(9, Zero, V0, OrbTotalIconY); a.I(43, A0, V0, 0x10);
         a.I(9, Zero, V0, OrbTotalIconDepth); a.I(43, A0, V0, 0x14);
-        a.I(35, T0, V0, 0x7FE4); a.Nop(); a.I(40, A0, V0, 0x46);                      // spins with the treasure chest
-        a.I(9, Zero, V0, 0x7F); a.I(40, A0, V0, 0x47); a.I(9, Zero, V0, 0x0B); a.I(40, A0, V0, 0x4F);
+        a.I(35, T0, V0, 0x7FE4); a.I(9, Zero, V1, 0x7F); a.I(40, A0, V0, 0x46);                      // spins with the treasure chest
+        a.I(40, A0, V1, 0x47); a.I(9, Zero, V0, 0x0B); a.I(40, A0, V0, 0x4F);
         a.I(9, Zero, V0, 0xFF); a.I(40, A0, V0, 0x50);
         // "found/placed" of the kind shown, for the whole game.
         a.Jal(ObjectiveSelectAddress); a.Nop();
@@ -712,7 +709,7 @@ public static partial class UniversalSpecialBehaviors
         a.I(9, Zero, T0, OrbTotalTextX); a.I(43, Sp, T0, 0x28); a.I(9, Zero, T0, OrbTotalTextY); a.I(43, Sp, T0, 0x2C);
         a.I(9, Zero, T0, OrbTotalTextDepth); a.I(43, Sp, T0, 0x30);
         a.I(9, Sp, A0, 0x38); a.I(9, Sp, A1, 0x28); a.I(9, Zero, A2, OrbTotalTextStep); a.Jal(DrawStatText); a.I(9, Zero, A3, 2);
-        a.I(35, Sp, Ra, 0x5C); a.I(35, Sp, S0, 0x50); a.Nop();
+        a.I(35, Sp, Ra, 0x5C); a.Nop();
         a.Part.Emit(UniversalMips.JrRa); a.I(9, Sp, Sp, 0x60);
         return a.Part;
     }

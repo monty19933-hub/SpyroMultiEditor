@@ -49,6 +49,7 @@ public static class LevelScatter
         /// <summary>Save rows used by an enemy and the objects that must come with it.</summary>
         public int EnemySaveRows { get; init; } = 1;
         public int Dragons { get; init; }
+        public IReadOnlyList<Universal.NativeDragonRescueCamera.Stage> RescueStages { get; init; } = [];
         /// <summary>One entry per egg thief: the number of points its run has.</summary>
         public IReadOnlyList<int> ThiefRoutes { get; init; } = [];
         public bool Exit { get; init; }
@@ -61,6 +62,7 @@ public static class LevelScatter
         public LevelDifficulty Difficulty { get; init; } = LevelDifficulty.Medium;
         /// <summary>Scenery to place, by kind (<see cref="Kind.Tree"/>, <see cref="Kind.Light"/>,
         /// <see cref="Kind.WallLight"/>, <see cref="Kind.Plant"/>): how many of each at most.</summary>
+        public int GuidePosts { get; init; }
         public IReadOnlyDictionary<Kind, int> Scenery { get; init; } = new Dictionary<Kind, int>();
         /// <summary>Teal gems (50) and rainbow gems (100) take a part of the treasure: one or a few of each, alone at
         /// the level's hardest places (<see cref="Plan.HighGems"/>).</summary>
@@ -95,6 +97,7 @@ public static class LevelScatter
     public sealed record Item(Kind Kind, Vector3f Position, int Yaw, int Reward = 0)
     {
         public IReadOnlyList<Vector3f>? Route { get; init; }
+        public bool Guide { get; init; }
     }
 
     public sealed record Plan(IReadOnlyList<Item> Items, IReadOnlyList<(Vector3f Position, int Value)> Gems, int Rooms, IReadOnlyList<string> Notes)
@@ -129,10 +132,11 @@ public static class LevelScatter
 
     /// <summary>The level's upright faces (walls, towers, trunks, the sides of rocks): what stands on a floor without
     /// being one. The floor grid sees only floors, so the ground under a tower looks as open as a meadow.</summary>
-    private sealed class Uprights
+    internal sealed class Uprights
     {
         private readonly record struct Tri(Vector3f A, Vector3f B, Vector3f C, float Nx, float Ny, bool Sided);
         private readonly Dictionary<(int, int), List<(float Lo, float Hi)>> _spans = [];
+        private readonly Dictionary<(int, int), List<(float Lo, float Hi)>> _collision = [];
         private readonly Dictionary<int, List<Tri>> _rows = [], _columns = [];
         private readonly Dictionary<Vector3f, bool> _inside = [];
         private const float Band = 64, Reach = 700;
@@ -140,9 +144,10 @@ public static class LevelScatter
         public Uprights(SceneDocument scene)
         {
             var own = new Dictionary<(int, int), (float Lo, float Hi)>();
-            foreach (var s in scene.Surfaces)
+            foreach (var surface in scene.Surfaces) Add(surface.Vertices, surface);
+            foreach (var face in scene.CollisionFaces ?? []) Add(face.Vertices, null);
+            void Add(Vector3f[] v, AuthoredSurface? s)
             {
-                var v = s.Vertices;
                 for (int t = 1; t + 1 < v.Length; t++)
                 {
                     Vector3f a = v[0], b = v[t], c = v[t + 1];
@@ -164,7 +169,13 @@ public static class LevelScatter
                     {
                         if (!_spans.TryGetValue(key, out var list)) _spans[key] = list = [];
                         list.Add(span);
+                        if (s?.NoCollision != true)
+                        {
+                            if (!_collision.TryGetValue(key, out var obstacles)) _collision[key] = obstacles = [];
+                            obstacles.Add(span);
+                        }
                     }
+                    if (s == null) continue;
                     int side = s.TwoSided ? 0 : s.FrontReversed ? -1 : 1;
                     var tri = new Tri(a, b, c, side * nx, side * ny, side != 0);
                     void Index(Dictionary<int, List<Tri>> bands, float lo, float hi)
@@ -179,6 +190,16 @@ public static class LevelScatter
                     Index(_columns, Math.Min(a.X, Math.Min(b.X, c.X)), Math.Max(a.X, Math.Max(b.X, c.X)));
                 }
             }
+        }
+
+        // The walk crosses only collidable geometry. A decorative skyline does not seal
+        // a path and a thin, invisible collision face still stops a glide.
+        internal bool Blocks(int x, int y, float z)
+        {
+            if (_collision.TryGetValue((x, y), out var walls))
+                foreach (var wall in walls)
+                    if (wall.Hi > z + 14 && wall.Lo < z + 80) return true;
+            return false;
         }
 
         /// <summary>Whether something upright stands at <paramref name="p"/> or right next to it, from Spyro's knees to
@@ -352,8 +373,9 @@ public static class LevelScatter
     public static Plan Make(SceneDocument scene, Request request, IReadOnlyList<Vector3f>? hints = null, IReadOnlyList<Vector3f>? occupied = null)
     {
         var grid = new LevelFill.FloorGrid(scene);
-        var upright = new Uprights(scene);
-        var connected = grid.Walk(scene.Spawn, swim: scene.Swimming, requireReturn: true);
+        var upright = grid.Walls;
+        Dictionary<LevelFill.FloorGrid.Place, LevelFill.FloorGrid.Place>? parents = LevelFeel.On && request.Exit ? [] : null;
+        var connected = grid.RewardWalk(scene.Spawn, scene.Swimming, parents);
         var swimRoute = scene.Swimming ? connected : null;
         // Use land Spyro can reach and leave. Keep the swim surfaces separately for validating dive rewards.
         var walk = swimRoute?.Where(p => !grid.IsWater(p.Key)).ToDictionary() ?? connected;
@@ -543,11 +565,45 @@ public static class LevelScatter
         List<(Vector3f Position, int Value)> highGems = [];
         bool Clear(Vector3f p, float d, bool small = false) => taken.All(t => Dist2(t, p) >= d * d) && upright.Open(p, small) &&
             highGems.All(g => (g.Position.X - p.X) * (g.Position.X - p.X) + (g.Position.Y - p.Y) * (g.Position.Y - p.Y) >= 180 * 180);
+        bool ClearWalk(Vector3f a, Vector3f b)
+        {
+            float dx = b.X - a.X, dy = b.Y - a.Y;
+            int steps = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(dx * dx + dy * dy) / 16));
+            float last = a.Z;
+            for (int i = 0; i <= steps; i++)
+            {
+                float t = (float)i / steps, z = a.Z + (b.Z - a.Z) * t;
+                float x = a.X + dx * t, y = a.Y + dy * t;
+                if (grid.FloorNear(x, y, z + 20) is not { } h || MathF.Abs(z - h) > 24 ||
+                    MathF.Abs(last - h) > 24 || !grid.Floors(x, y).Any(f => f.Plain && MathF.Abs(f.Z - h) < 4)) return false;
+                var at = new Vector3f(x, y, h);
+                if (!walk.ContainsKey(grid.Nearest(at)) || !upright.Open(at, true)) return false;
+                last = h;
+            }
+            return Math.Abs(last - b.Z) <= 6;
+        }
         T? Pick<T>(IReadOnlyList<T> items, Func<T, double> weight) where T : struct =>
             items.Count == 0 ? null : rnd.Pick<T>([.. items.Select(i => (i, Math.Max(0.0001, weight(i))))]);
         List<Item> items = [];
+        Vector3f Arrival(Vector3f at, Vector3f entry)
+        {
+            if (ClearWalk(at, entry) || CellNear(at) is not { } here) return entry;
+            // Follow the descending distance field until the trail bends out of view.
+            // A doorway beyond the bend is a poor aiming point for a guard.
+            Vector3f? last = null;
+            for (int n = 0; n < 6; n++)
+            {
+                var next = Around(here).Where(q => walk[q] < walk[here]).OrderBy(q => walk[q])
+                    .ThenByDescending(q => open[q]).FirstOrDefault(q => ClearWalk(at, point[q]), here);
+                if (next == here) break;
+                last = point[next];
+                here = next;
+            }
+            return last ?? entry;
+        }
         Item Put(Kind kind, Vector3f p, Vector3f facing, int reward = 0)
         {
+            if (kind == Kind.Enemy) facing = Arrival(p, facing);
             var item = new Item(kind, p, LevelFill.Facing(p, facing), reward);
             items.Add(item); taken.Add(p);
             return item;
@@ -560,12 +616,17 @@ public static class LevelScatter
         while (teals * Teal + rainbows * Rainbow > total) { if (teals > 0) teals--; else rainbows--; }
         if (rows < 20) (teals, rainbows) = (0, 0);
         total -= teals * Teal + rainbows * Rainbow;
+        bool Accessible(Vector3f p)
+        {
+            var cell = grid.Nearest(p);
+            return walk.ContainsKey(cell) && MathF.Abs(grid.Point(cell).Z - p.Z) <= 48;
+        }
         // A metal chest at the foot of each supercharge track, first of all: the track is there for it.
         foreach (var (top, foot) in tracks)
         {
             if (!request.ChestKinds.Contains(Kind.MetalChest)) { notes.Add("The level's supercharge track has no metal chest at its foot (none to place)."); break; }
             if (rows <= 0) break;
-            if (!SuperchargeRules.MetalChestBreakable(scene, foot!.At))
+            if (!SuperchargeRules.MetalChestBreakable(scene, foot!.At) || !Accessible(top.At) || !Accessible(foot.At))
             {
                 notes.Add("Treasure for an unusable supercharge chest was placed with the other gems.");
                 continue;
@@ -599,6 +660,7 @@ public static class LevelScatter
         // Return Home lies three quarters of the way along the walk, yet only a third of the level's breadth from the
         // start), so of the rooms well along the walk the one that comes back nearest the start, on the side of it
         // nearer the start - yet never right by it (the game's nearest is 1,100 units away as the crow flies).
+        LevelFill.FloorGrid.Place? home = null;
         if (request.Exit && rows > 0)
         {
             Room? last = null;
@@ -615,7 +677,28 @@ public static class LevelScatter
             int deep = cells.Count == 0 ? 0 : cells.Max(c => walk[c]);
             var farSide = cells.Where(c => walk[c] >= deep - 14).ToList();
             if (farSide.Any(c => Dist2(point[c], spawn) >= ExitFromStart * ExitFromStart)) farSide.RemoveAll(c => Dist2(point[c], spawn) < ExitFromStart * ExitFromStart);
-            if (Pick(farSide, c => open[c] / (0.25 + Away(point[c]))) is { } spot) { Put(Kind.Exit, point[spot], last?.EntryPoint ?? spawn); rows--; }
+            // A broad first room can span several branches. Its near edge should not
+            // offer a shortcut straight home. Keep the loop back, but only after a real walk.
+            if (parents != null)
+            {
+                bool Late(LevelFill.FloorGrid.Place c) => walk[c] >= 0.66 * walkReach && Dist2(point[c], spawn) >= ExitFromStart * ExitFromStart &&
+                    open[c] >= 3 && OffTracks(point[c], 240) && Clear(point[c], 260);
+                var late = farSide.Where(Late).ToList();
+                if (late.Count == 0) late = [.. order.Where(Late)];
+                if (late.Count > 0) farSide = late;
+            }
+            if (Pick(farSide, c => open[c] / (0.25 + Away(point[c]))) is { } spot)
+            {
+                home = spot;
+                var entry = last?.EntryPoint ?? spawn;
+                if (parents != null)
+                {
+                    var here = spot;
+                    for (int i = 0; i < 7 && parents.TryGetValue(here, out var back) && point.TryGetValue(back, out var at)
+                        && ClearWalk(point[spot], at); i++) { entry = at; here = back; }
+                }
+                Put(Kind.Exit, point[spot], entry); rows--;
+            }
             else notes.Add("No open floor for Return Home.");
         }
 
@@ -647,17 +730,94 @@ public static class LevelScatter
             var wayPoints = scene.Ways?.SelectMany(w => w).ToList() ?? [];
             bool OnWay(Vector3f p) => wayPoints.Any(q => Math.Abs(q.Z - p.Z) < 120 && (q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y) < 200 * 200);
             var freed = new HashSet<Room>();
+            var stages = new Dictionary<LevelFill.FloorGrid.Place, int>();
+            int Stage(LevelFill.FloorGrid.Place candidate)
+            {
+                if (stages.TryGetValue(candidate, out int known)) return known;
+                var p = point[candidate];
+                return stages[candidate] = RewardLandmarks.StageRoom(p, (x, y) =>
+                    grid.Floors(x, y).Any(f => f.Plain && Math.Abs(f.Z - p.Z) <= 26));
+            }
             for (int n = 0; n < request.Dragons && rows >= 3; n++)
             {
                 var spare = rooms.Where(r => !freed.Contains(r)).ToList();
                 var cells = (spare.Count > 0 ? spare.SelectMany(r => r.Cells) : order).Where(c => open[c] >= 5 && Clear(point[c], 360)).ToList();
                 if (cells.Count == 0) cells = [.. order.Where(c => open[c] >= 4 && Clear(point[c], 300))];
+                if (cells.Count > 0)
+                {
+                    int best = cells.Max(Stage);
+                    if (best < 16)
+                    {
+                        var wide = order.Where(c => open[c] >= 4 && Clear(point[c], 300) && Stage(c) > best).ToList();
+                        if (wide.Count > 0) { cells = wide; best = cells.Max(Stage); }
+                    }
+                    cells.RemoveAll(c => Stage(c) < best);
+                }
                 bool deep = LevelFeel.On;
                 var along = Along(cells, deep ? DragonsDeep : DragonsAlong);
                 if (Pick(cells, c => along(c) * open[c] * (deep ? 1 : open[c]) * (OnWay(point[c]) ? 0.35 : 1)) is not { } spot) { notes.Add($"Only room for {n} of {request.Dragons} dragons."); break; }
                 var room = roomOf.GetValueOrDefault(spot);
                 if (room != null) freed.Add(room);
-                Put(Kind.Dragon, point[spot], room?.EntryPoint ?? spawn); rows -= 3;
+                var centre = point[spot];
+                var dragon = Put(Kind.Dragon, centre, room?.EntryPoint ?? spawn);
+                if (n < request.RescueStages.Count)
+                {
+                    bool Walk(float dx, float dy)
+                    {
+                        var at = new Vector3f(centre.X + dx, centre.Y + dy, centre.Z);
+                        var floors = grid.Floors(at.X, at.Y);
+                        return floors.Any(f => f.Plain && Math.Abs(f.Z - at.Z) <= 26) &&
+                            !floors.Any(f => f.Z > at.Z + 26 && f.Z < at.Z + 180) && upright.Open(at);
+                    }
+                    bool View(float dx, float dy, float height)
+                    {
+                        var at = new Vector3f(centre.X + dx, centre.Y + dy, centre.Z + height);
+                        return !grid.Floors(at.X, at.Y).Any(f => f.Z >= at.Z - 12 && f.Z <= at.Z + 120) &&
+                            upright.Open(new(at.X, at.Y, at.Z - 40), true);
+                    }
+                    items[^1] = dragon with { Yaw = request.RescueStages[n].Fit(dragon.Yaw, Walk, View) };
+                }
+                rows -= 3;
+            }
+        }
+
+        // Reserve a guide before ordinary scenery or bonus treasure spends the last free row.
+        // Use the approach side of a broad walk near the start, with clear space to flame it.
+        int spareForGuide = rows - request.Eggs - (int)Math.Ceiling(total / 10.0);
+        if (request.GuidePosts > 0 && spareForGuide > 0)
+        {
+            var guides = order.Where(c => open[c] >= 3 && Dist2(point[c], spawn) is >= 300 * 300 and <= 1200 * 1200 &&
+                    Math.Abs(point[c].Z - spawn.Z) < 100 && Clear(point[c], 225) &&
+                    OffDoorways(point[c]) && OffTracks(point[c], 200))
+                .OrderBy(c => walk[c] + Math.Abs(Math.Sqrt(Dist2(point[c], spawn)) - 540) / cell)
+                .ThenByDescending(c => open[c]);
+            foreach (var guide in guides)
+            {
+                // Follow the last few steps back around a bend. A direct line to the start
+                // can have a wall between the player and the front of the sign.
+                var back = guide;
+                for (int n = 0; n < 4; n++)
+                {
+                    var next = Around(back).Where(q => walk[q] < walk[back]).OrderBy(q => walk[q])
+                        .ThenByDescending(q => open[q]).FirstOrDefault(back);
+                    if (next == back) break;
+                    back = next;
+                }
+                var at = point[guide];
+                var from = back == guide ? spawn : point[back];
+                float angle = MathF.Atan2(from.Y - at.Y, from.X - at.X);
+                Vector3f? stance = null;
+                for (int d = 16; d <= 80; d += 16)
+                {
+                    stance = OnFloor(at with { X = at.X + d * MathF.Cos(angle), Y = at.Y + d * MathF.Sin(angle) });
+                    if (stance is not { } step || MathF.Abs(step.Z - at.Z) > 24 || !Clear(step, 110)) { stance = null; break; }
+                }
+                if (stance is not { } stand || !ClearWalk(at, stand)) continue;
+                var item = Put(Kind.Light, at, stand);
+                items[^1] = item with { Guide = true };
+                taken.Add(stand);
+                rows--;
+                break;
             }
         }
 
@@ -833,6 +993,29 @@ public static class LevelScatter
             var trailWays = scene.Ways is { Count: > 0 } known ? known : WalkLines();
             int target = (int)Math.Round(0.34 * Math.Max(0, total) * looseShare / LooseGemValue), laid = 0;
             var have = new double[10];
+            // Lead into Return Home along the last continuous stretch. Do not bridge
+            // a gap with a line of gems or consume a dead end's reward allowance.
+            if (parents != null && home is { } finish && target >= 6)
+            {
+                List<Vector3f> approach = [];
+                var previous = point[finish];
+                var cursor = finish;
+                while (approach.Count < 4 && parents.TryGetValue(cursor, out var back) && point.TryGetValue(back, out var p))
+                {
+                    cursor = back;
+                    if (Dist2(p, previous) < (approach.Count == 0 ? 160 * 160 : 88 * 88)) continue;
+                    if (Dist2(p, previous) > 208 * 208 || !ClearWalk(p, previous) || !Clear(p, 84, small: true)
+                        || !OffDoorways(p) || !OffTracks(p, 120) || Dist2(p, spawn) < 450 * 450 || approach.Any(q => Dist2(q, p) < 80 * 80)) break;
+                    approach.Add(p);
+                    previous = p;
+                }
+                if (approach.Count >= 3)
+                {
+                    trailRuns.Add(approach);
+                    laid += approach.Count;
+                    foreach (var p in approach) { taken.Add(p); if (TenthOf(p) is int t and >= 0) have[t]++; }
+                }
+            }
             var starts = new List<(int Way, int At, int Tenth)>();
             for (int w = 0; w < trailWays.Count; w++)
                 for (int k = 0; k + 3 < trailWays[w].Length; k++)
@@ -849,7 +1032,8 @@ public static class LevelScatter
                     var q = trailWays[w][k + i * step];
                     if (grid.FloorNear(q.X, q.Y, q.Z + 30) is not { } z || Math.Abs(z - q.Z) > 20 || !grid.Floors(q.X, q.Y).Any(f => f.Plain && Math.Abs(f.Z - z) < 4)) break;
                     var p = new Vector3f(q.X, q.Y, z);
-                    if (!Clear(p, 84, small: true) || !Spaced(p) || Dist2(p, spawn) < 300 * 300) break;
+                    if (!Clear(p, 84, small: true) || !Spaced(p) || Dist2(p, spawn) < 300 * 300 ||
+                        run.Count > 0 && (Dist2(run[^1], p) is < 46 * 46 or > 180 * 180 || !ClearWalk(run[^1], p))) break;
                     run.Add(p);
                 }
                 if (run.Count < 3) { starts.RemoveAll(st => st.Way == w && st.At == k); continue; }
@@ -928,11 +1112,12 @@ public static class LevelScatter
                         'g' => Clear(at, 84, small: true),
                         _ => Clear(at, 90) && OffDoorways(at),
                     };
-                    if (!free || stood.Any(o => Dist2(o.Item2, at) < 60 * 60)) continue;
+                    if (!free || stood.Any(o => Dist2(o.Item2, at) < (m.Kind == 'E' || o.Item1.Kind == 'E' ? 112 * 112 : 60 * 60))) continue;
                     stood.Add((m, at));
                 }
                 // Most of it must stand, or it is not the game's arrangement any more.
-                return wanted > 0 && stood.Count >= Math.Max(1, (int)Math.Ceiling(0.7 * wanted)) ? stood : null;
+                return wanted > 0 && stood.Count >= Math.Max(1, (int)Math.Ceiling(0.7 * wanted)) &&
+                    EncounterLayout.Together(stood, ClearWalk) ? stood : null;
             }
             var share = new (RetailArrangements.Where, double)[]
             {
@@ -961,7 +1146,9 @@ public static class LevelScatter
                 List<(RetailArrangements.Member M, Vector3f P)>? stood = null;
                 foreach (bool mirror in rnd.Chance(0.5) ? new[] { false, true } : new[] { true, false })
                 {
-                    stood = Fit(arrangement, spot, mirror, rnd.NextDouble() * 6.2832);
+                    double turn = EncounterLayout.Turn(arrangement.Members.Select(m => (m.Kind, m.U, m.V)), mirror,
+                        Facing(grid.Nearest(spot.P)), spot.P, where == RetailArrangements.Where.Way, rnd.NextDouble() * 6.2832);
+                    stood = Fit(arrangement, spot, mirror, turn);
                     if (stood != null) break;
                 }
                 if (stood == null) continue;
@@ -1042,7 +1229,7 @@ public static class LevelScatter
             for (int tries = 0; left > 0 && tries < 4 * enemies; tries++)
             {
                 if (Pick([.. paths.Where(c => Clear(point[c], guardGap))], c => 1.0) is not { } spot) break;
-                Put(Kind.Enemy, point[spot], spawn); left--;
+                Put(Kind.Enemy, point[spot], Facing(spot)); left--;
             }
             // Any still to place: wherever a room has space.
             for (int tries = 0; left > 0 && tries < 3 * enemies; tries++)
@@ -1092,7 +1279,7 @@ public static class LevelScatter
         }
         bool Has(Kind kind) => request.ChestKinds.Contains(kind);
         var foes = items.Where(i => i.Kind == Kind.Enemy).Select(i => i.Position).ToList();
-        bool Guarded(Vector3f p) => foes.Any(f => Dist2(f, p) <= 450 * 450);
+        bool Guarded(Vector3f p) => foes.Any(f => Dist2(f, p) <= 450 * 450 && ClearWalk(f, p));
         // One extra life, two in a level of 400 gems or more (teal and rainbow gems count: it is the level's treasure).
         for (int n = 0; Has(Kind.LifeChest) && n < (request.Treasure >= 400 ? 2 : 1) && rows > 0; n++)
             if (Hidden(260) is { } life) { Put(Kind.LifeChest, point[life], Facing(life)); rows--; }
@@ -1167,21 +1354,57 @@ public static class LevelScatter
 
         // Eggs and orbs go on dry floor with a route back, including when the level has no swimming.
         rows += rewardRows;
-        var landmarks = request.Eggs == 0 || rows <= 0 ? [] : (RewardLandmarks.FromScene(scene) ?? [])
-            .Select(s => CellNear(s.At)).OfType<LevelFill.FloorGrid.Place>()
-            .Where(c => open[c] >= 1 && OffDoorways(point[c]) && Dist2(point[c], spawn) >= 500 * 500)
-            .Distinct().ToList();
-        for (int n = 0; n < request.Eggs && rows > 0; n++)
+        if (request.Eggs > 0 && rows > 0)
         {
-            var away = places0.Where(h => Clear(h, 260) && Dist2(h, spawn) >= 500 * 500).ToList();
-            if (Pick([.. landmarks.Where(c => Clear(point[c], 300))], c => 1.0 + walk[c] / 64.0) is { } landmark)
-            { Put(Kind.Egg, point[landmark], Facing(landmark)); rows--; }
-            else if (away.Count > 0 && rnd.Chance(0.5)) { Put(Kind.Egg, rnd.Pick(away), spawn); rows--; }
-            else if (Hidden(300) is { } spot) { Put(Kind.Egg, point[spot], spawn); rows--; }
-            else if (Pick([.. order.Where(c => open[c] >= 1 && Clear(point[c], 300))], c => 1.0 + walk[c] / 64.0) is { } any) { Put(Kind.Egg, point[any], spawn); rows--; }
-            // A small, full level: any open floor a little apart from the rest.
-            else if (Pick([.. order.Where(c => open[c] >= 1 && Clear(point[c], 190) && Dist2(point[c], spawn) >= 300 * 300)], c => 1.0 + walk[c] / 64.0) is { } close) { Put(Kind.Egg, point[close], spawn); rows--; }
-            else { notes.Add($"Room for {n} of {request.Eggs} collectible eggs or orbs on reachable floor."); break; }
+            // Retain the finish of a climb or a side route, without snapping across
+            // a partition or using a treasure marker on another storey.
+            var marks = (RewardLandmarks.FromScene(scene) ?? []).Select(s => s.At).Concat(places0)
+                .Select(p => (At: p, Cell: CellNear(p, 20)))
+                .Where(m => m.Cell is { } c && ClearWalk(point[c], m.At)).Select(m => m.Cell!.Value);
+            var preferred = marks.Concat(nooks.Select(r => r.Middle)).Concat(ends).Concat(perchSpots).Distinct().ToList();
+            var picked = new List<Vector3f>();
+            var rewards = rnd.Aside("reward-trail");
+            Vector3f? Approach(LevelFill.FloorGrid.Place c)
+            {
+                var at = point[c];
+                // A clear last stride from the actual walk. The nearest room entrance
+                // can be behind a wall or across a drop.
+                foreach (var q in Around(c).OrderBy(q => walk[q]).ThenByDescending(q => open[q]))
+                {
+                    float a = MathF.Atan2(point[q].Y - at.Y, point[q].X - at.X);
+                    if (OnFloor(at with { X = at.X + 80 * MathF.Cos(a), Y = at.Y + 80 * MathF.Sin(a) }) is { } step &&
+                        MathF.Abs(at.Z - step.Z) <= 24 && Clear(step, 90) && OffTracks(step, 120) && ClearWalk(step, at))
+                        return step;
+                }
+                return null;
+            }
+            for (int n = 0; n < request.Eggs && rows > 0; n++)
+            {
+                double target = request.Eggs == 1 ? 0.78 : 0.27 + 0.65 * n / (request.Eggs - 1);
+                bool Award(IEnumerable<LevelFill.FloorGrid.Place> candidates, float space, float spread)
+                {
+                    double Score(LevelFill.FloorGrid.Place c) =>
+                        rewards.NextDouble() * 0.14 + (high.Contains(c) || perch.Contains(c) ? 0.09 : 0) -
+                        Math.Abs(walk[c] / (double)walkReach - target);
+                    foreach (var c in candidates.Where(c => open[c] >= 1 && Dist2(point[c], spawn) >= 350 * 350 &&
+                        OffDoorways(point[c]) && OffTracks(point[c], 170) && picked.All(p => Dist2(point[c], p) >= spread * spread))
+                        .OrderByDescending(Score))
+                    {
+                        var at = point[c];
+                        if (!Clear(at, space) || Approach(c) is not { } stance ||
+                            !walk.ContainsKey(grid.Nearest(stance))) continue;
+                        Put(Kind.Egg, at, stance);
+                        picked.Add(at);
+                        taken.Add(stance);
+                        rows--;
+                        return true;
+                    }
+                    return false;
+                }
+                if (Award(preferred, 270, 530) || Award(order, 240, 440) || Award(order, 190, 300)) continue;
+                notes.Add($"Room for {n} of {request.Eggs} collectible eggs or orbs with a clear approach.");
+                break;
+            }
         }
 
         // (Whatever came to stand on a supercharge track's way down after all, but the metal chest at its foot, is taken
@@ -1262,7 +1485,8 @@ public static class LevelScatter
                             float x = at.X + sign * k * step * ux, y = at.Y + sign * k * step * uy;
                             if (grid.FloorNear(x, y, at.Z + 30) is not { } z || Math.Abs(z - at.Z) > 20 || !grid.Floors(x, y).Any(f => f.Plain && Math.Abs(f.Z - z) < 4)) break;
                             var p = new Vector3f(x, y, z);
-                            if (!Free(p) || !Apart(p, id, 190) || line.Any(q => Dist2(q, p) < 72 * 72)) break;
+                            if (!Free(p) || !Apart(p, id, 190) || line.Any(q => Dist2(q, p) < 72 * 72) ||
+                                !ClearWalk(k == 1 ? at : line[^1], p)) break;
                             line.Add(p);
                         }
                     return line;
@@ -1279,7 +1503,8 @@ public static class LevelScatter
                         float x = cx + (float)(radius * (dx * c - dy * sn)), y = cy + (float)(radius * (dx * sn + dy * c));
                         if (grid.FloorNear(x, y, at.Z + 30) is not { } z || Math.Abs(z - at.Z) > 20 || !grid.Floors(x, y).Any(f => f.Plain && Math.Abs(f.Z - z) < 4)) continue;
                         var p = new Vector3f(x, y, z);
-                        if (!Free(p) || !Apart(p, id, 190) || knot.Any(q => Dist2(q, p) < 72 * 72)) continue;
+                        if (!Free(p) || !Apart(p, id, 190) || knot.Any(q => Dist2(q, p) < 72 * 72) ||
+                            !ClearWalk(at, p)) continue;
                         knot.Add(p);
                     }
                     if (knot.Count >= 2) { foreach (var p in knot) places.Add((p, hard, id)); return 1 + knot.Count; }
@@ -1318,10 +1543,10 @@ public static class LevelScatter
             foreach (var deep in design.Where(s => s.Kind == "underwater").OrderBy(s => s.At.X).ThenBy(s => s.At.Y))
             {
                 if (places.Count >= want) break;
-                if (swimRoute == null || grid.DiveBed(deep.At.X, deep.At.Y, deep.At.Z, swimRoute) == null) continue;
+                if (swimRoute == null || grid.DiveBed(deep.At.X, deep.At.Y, deep.At.Z, swimRoute) is not { } bed) continue;
                 int id = groups++;
                 underwaterGemGroups.Add(id);
-                places.Add((deep.At with { Z = deep.At.Z + lift }, 3.2, id));
+                places.Add((deep.At with { Z = bed + lift }, 3.2, id));
                 double turn = rnd.NextDouble() * 6.2832;
                 float x = deep.At.X + 90 * (float)SpyroPlanner.Cos(turn), y = deep.At.Y + 90 * (float)SpyroPlanner.Sin(turn);
                 if (places.Count < want && rnd.Chance(0.5) && grid.DiveBed(x, y, deep.At.Z, swimRoute) is { } z)
@@ -1369,8 +1594,17 @@ public static class LevelScatter
                     // gems, as everywhere in the level.)
                     // (Since 2026-11-30 every dead end past the first tenth of the walk has its reward, one gem where there
                     // is room for no more, a little in from the end where something stands on it.)
-                    if (CellNear(end.At, 24) is not { } c || Tenth(c) < (every ? 1 : 3) || places.Any(q => Dist2(q.P, point[c]) < 220 * 220)) continue;
-                    // (Two or three together: a dead end with room for only one keeps none, the game's gems seldom lie alone.)
+                    // An end marker may be in the wall where the mesher rounded the edge.
+                    // Search a short distance back into the same room, on the same storey.
+                    var tip = CellNear(end.At, 24);
+                    if (every && (tip == null || !Free(point[tip.Value])))
+                    {
+                        var nearby = order.Where(n => Math.Abs(point[n].Z - end.At.Z) <= 36 &&
+                            Dist2(point[n], end.At) <= 192 * 192 && open[n] >= 1 && Tenth(n) >= 1 &&
+                            Free(point[n]) && Apart(point[n], -1, 215));
+                        tip = nearby.OrderBy(n => Dist2(point[n], end.At)).Cast<LevelFill.FloorGrid.Place?>().FirstOrDefault() ?? tip;
+                    }
+                    if (tip is not { } c || Tenth(c) < (every ? 1 : 3) || places.Any(q => Dist2(q.P, point[c]) < 220 * 220)) continue;
                     int before = places.Count;
                     int got = Group(point[c], 1.2 + 2.0 * Tenth(c) / 9.0, 3, Way(c));
                     for (int k = 0; every && got == 0 && k < 8; k++)
@@ -1552,7 +1786,7 @@ public static class LevelScatter
             var best = list.Where(c => Math.Abs(point[c].Z - p.Z) <= 24).OrderBy(c => Math.Abs(point[c].Z - p.Z)).FirstOrDefault();
             return best == default ? null : best;
         }
-        int wayLights = Wanted(Kind.Light);
+        int wayLights = Math.Max(0, Wanted(Kind.Light) - items.Count(i => i.Kind == Kind.Light));
         // The surface of the floor a point lies on (the face under it looking up, nearest its height; null: none).
         Dictionary<(int, int), List<AuthoredSurface>>? floors = null;
         AuthoredMaterial? WayFloor(Vector3f p)
@@ -1662,6 +1896,28 @@ public static class LevelScatter
         {
             string H(IEnumerable<Vector3f> ps) { var h = new int[10]; foreach (var p in ps) if (CellNear(p, 60) is { } c) h[Tenth(c)]++; return string.Join(" ", h); }
             Console.Error.WriteLine($"along: reach {walkReach} far {far} cells {order.Count}; gems {H(gems.Select(g => g.Item1))}; chests {H(items.Where(i => Chests.Contains(i.Kind)).Select(i => i.Position))}; enemies {H(items.Where(i => i.Kind == Kind.Enemy).Select(i => i.Position))}; dragons {H(items.Where(i => i.Kind == Kind.Dragon).Select(i => i.Position))}; floor {string.Join(" ", Enumerable.Range(0, 10).Select(t => order.Count(c => Tenth(c) == t)))}");
+        }
+        // Re-test the plan, including fitted formations and the last few gems used to
+        // make up an exact total. Keep freehand scenes editable. A dive uses the layer
+        // above its bed, never a dry floor elsewhere in the same column.
+        if (scene.Design is { Count: > 0 })
+        {
+            void Require(Vector3f p, string what)
+            {
+                if (!Accessible(p))
+                    throw new InvalidDataException($"{scene.Name} needs a return route to {what} at ({p.X:0}, {p.Y:0}, {p.Z:0}). Try another layout.");
+            }
+            foreach (var item in items.Where(i => i.Reward > 0 || Chests.Contains(i.Kind) ||
+                i.Kind is Kind.Dragon or Kind.Exit or Kind.Thief or Kind.Egg or Kind.Key))
+                Require(item.Position, item.Kind.ToString());
+            foreach (var gem in highGems) Require(gem.Position, "treasure");
+            for (int i = 0; i < gems.Count; i++)
+            {
+                var p = gems[i].Item1;
+                if (swimRoute != null && underwaterGemGroups.Contains(groupOf[i]) &&
+                    grid.DiveBed(p.X, p.Y, p.Z - Exporting.NativeSwimming.TreasureOverBed, swimRoute) != null) continue;
+                Require(p, "a gem");
+            }
         }
         return new(items, gems, rooms.Count, notes)
         {

@@ -83,7 +83,7 @@ public partial class MainWindow
 
     /// <summary>Two boxes, the dragons and the orbs (0 to <paramref name="most"/>), under <paramref name="caption"/>; returns
     /// what they hold when asked.</summary>
-    private Func<(int Dragons, int Orbs)> AddYotdObjectiveCounts(Panel panel, string caption, string tip, int most, (int Dragons, int Orbs) start, string name)
+    private Func<(int Dragons, int Orbs)> AddYotdObjectiveCounts(Panel panel, string caption, string tip, int most, (int Dragons, int Orbs) start, string name, Action<ComboBox, ComboBox>? bind = null)
     {
         ComboBox Box(string what, int value) => new()
         {
@@ -92,17 +92,17 @@ public partial class MainWindow
         };
         var dragons = Box("Dragons", start.Dragons);
         var orbs = Box("Orbs", start.Orbs);
+        bind?.Invoke(dragons, orbs);
         ToolTip.SetTip(dragons, tip); ToolTip.SetTip(orbs, tip);
         panel.Children.Add(new TextBlock { Text = caption, FontWeight = FontWeight.SemiBold });
-        panel.Children.Add(new StackPanel
+        foreach (var (label, field) in new[] { ("Dragons (Spyro 1)", dragons), ("Orbs (Spyro 2)", orbs) })
         {
-            Orientation = Orientation.Horizontal, Spacing = 8,
-            Children =
-            {
-                new TextBlock { Text = "Dragons (Spyro the Dragon)", VerticalAlignment = VerticalAlignment.Center }, dragons,
-                new TextBlock { Text = "Orbs (Spyro 2)", VerticalAlignment = VerticalAlignment.Center, Margin = new Avalonia.Thickness(10, 0, 0, 0) }, orbs,
-            },
-        });
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            line.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(field, 1);
+            line.Children.Add(field);
+            panel.Children.Add(line);
+        }
         return () => (Math.Max(0, dragons.SelectedIndex), Math.Max(0, orbs.SelectedIndex));
     }
 

@@ -140,6 +140,7 @@ public sealed record RandomGameOptions
     /// <summary>Objects from all three games: Year of the Dragon's gems, baskets, vases, animals, rhynoc and scorpion and
     /// torches as well (with <see cref="BothGamesObjects"/>; needs the Year of the Dragon disc).</summary>
     public bool AllGamesObjects { get; init; }
+    public RandomSources? Sources { get; init; }
     public RandomGemSource GemSource { get; init; }
     public RandomGameTerrain? Terrain { get; init; }
     /// <summary>Exact Spyro the Dragon treasure targets for selected places; unset places absorb the difference in their world.</summary>
@@ -165,8 +166,11 @@ public sealed record RandomGameOptions
     /// <summary>Places made again another way (level id → how many times): such a place takes another seed of its own, the
     /// rest of the game stays as it is.</summary>
     public IReadOnlyDictionary<int, int>? Turns { get; init; }
-    internal RandomLevelOptions WithTerrain(RandomLevelOptions level, bool homeworld) =>
-        Terrain?.Apply(level, homeworld) ?? level;
+    internal RandomLevelOptions WithTerrain(RandomLevelOptions level, bool homeworld)
+    {
+        var options = Terrain?.Apply(level, homeworld) ?? level;
+        return Sources == null ? options : options with { SceneryGames = Sources.Objects, SceneryFrom = Generation.SceneryFrom.AllGames };
+    }
 
     public int TurnOf(int levelId) => Turns != null && Turns.TryGetValue(levelId, out int turn) ? turn : 0;
 }
@@ -284,8 +288,15 @@ public static class RandomGamePlanner
         // (Never in Gnasty's Loot: its doorway asks for every orb and egg of the game, so one inside it could never be
         // counted before it. The randomizer's logic, RandomGameLogic.)
         var takers = made.Where(s => s.Role != RandomGameRole.Bonus).ToList();
-        int[] orbsTaken = Spread(Math.Clamp(options.Orbs, 0, MostPerLevel * takers.Count), takers, spread);
-        int[] eggsTaken = Spread(Math.Clamp(options.YotdEggs, 0, Math.Min(MostPerLevel * takers.Count, ObjectiveCollectibles.MaxEggs - slots.Sum(s => s.Eggs))), takers, spread);
+        int[] Rewards(int requested, SceneryGame game, int cap)
+        {
+            int total = Math.Clamp(requested, 0, Math.Min(MostPerLevel * takers.Count, cap));
+            if (options.Sources is not { } choice) return Spread(total, takers, spread);
+            if (!choice.Includes(choice.Collectibles, game)) return new int[takers.Count];
+            return SpreadRoute(total, takers, spread.Aside(game.ToString()));
+        }
+        int[] orbsTaken = Rewards(options.Orbs, SceneryGame.Spyro2, int.MaxValue);
+        int[] eggsTaken = Rewards(options.YotdEggs, SceneryGame.YearOfTheDragon, ObjectiveCollectibles.MaxEggs - slots.Sum(s => s.Eggs));
         int[] orbs = [.. made.Select(s => takers.IndexOf(s) is var i and >= 0 ? orbsTaken[i] : 0)], eggs = [.. made.Select(s => takers.IndexOf(s) is var i and >= 0 ? eggsTaken[i] : 0)];
         var levels = made.Select((slot, i) => new RandomGameLevel(slot, LevelOptions(options, slot), SlotSeed(options.Seed ^ 0x4F42_4A53, slot.LevelId, options.TurnOf(slot.LevelId)), orbs[i], eggs[i])).ToList();
 
@@ -382,6 +393,28 @@ public static class RandomGamePlanner
     /// <summary>Random objects' seed for a Spyro 2 level of the game.</summary>
     public static long Spyro2ObjectsSeed(RandomGameOptions options, int levelIndex) => SlotSeed(options.Seed ^ 0x4F42_4A53, 1000 + levelIndex, options.TurnOf(levelIndex));
 
+    // A few bonuses should span the campaign instead of clustering in one world. Once every
+    // level has one, favour richer levels, taking each level's memory limit into account.
+    private static int[] SpreadRoute(int total, IReadOnlyList<RandomGameSlot> levels, LevelRandom random)
+    {
+        var share = new int[levels.Count];
+        int first = Math.Min(total, levels.Count);
+        for (int i = 0; i < first; i++)
+        {
+            int lo = i * levels.Count / first, hi = (i + 1) * levels.Count / first;
+            share[lo + random.Next(hi - lo)]++;
+        }
+        if (first == total) return share;
+        var order = Enumerable.Range(0, levels.Count).ToArray();
+        random.Shuffle(order);
+        for (int given = first; given < total; given++)
+        {
+            int next = order.Where(i => share[i] < MostPerLevel).MinBy(i => (share[i] + 0.5) / Math.Max(100, levels[i].Treasure));
+            share[next]++;
+        }
+        return share;
+    }
+
     /// <summary><paramref name="total"/> things over the levels, more where there is more treasure, at most
     /// <see cref="MostPerLevel"/> a level.</summary>
     public static int[] Spread(int total, IReadOnlyList<RandomGameSlot> levels, LevelRandom rnd)
@@ -427,6 +460,7 @@ public sealed record RandomGameRecord
     public SceneryFrom? SceneryFrom { get; init; }
     public bool BothGamesObjects { get; init; }
     public bool AllGamesObjects { get; init; }
+    public RandomSources? Sources { get; init; }
     public RandomGemSource GemSource { get; init; }
     public RandomGameTerrain? Terrain { get; init; }
     public Dictionary<int, int>? TreasureByLevel { get; init; }
@@ -446,7 +480,7 @@ public sealed record RandomGameRecord
     public RandomGameOptions Options() => new()
     {
         SpreadSourceGames = SpreadSourceGames,
-        Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, BothGamesObjects = BothGamesObjects, AllGamesObjects = AllGamesObjects, GemSource = GemSource, Terrain = Terrain, TreasureByLevel = TreasureByLevel, ObjectsFollowLook = ObjectsFollowLook,
+        Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, BothGamesObjects = BothGamesObjects, AllGamesObjects = AllGamesObjects, Sources = Sources, GemSource = GemSource, Terrain = Terrain, TreasureByLevel = TreasureByLevel, ObjectsFollowLook = ObjectsFollowLook,
         Swimming = Swimming, Size = Size, Levels = Levels, Orbs = Orbs, YotdEggs = YotdEggs, DragonRescues = DragonRescues, Turns = Turns, Powers = Powers,
     };
 
@@ -456,7 +490,7 @@ public sealed record RandomGameRecord
     public static RandomGameRecord From(RandomGameOptions o, string host, IEnumerable<RandomGameMade>? made = null) => new()
     {
         SpreadSourceGames = o.SpreadSourceGames,
-        Host = host, Seed = o.Seed, Difficulty = o.Difficulty, Looks = o.Looks, Kinds = o.Kinds, SceneryFrom = o.SceneryFrom, BothGamesObjects = o.BothGamesObjects, AllGamesObjects = o.AllGamesObjects, GemSource = o.GemSource, Terrain = o.Terrain, TreasureByLevel = o.TreasureByLevel is { Count: > 0 } targets ? new(targets) : null, ObjectsFollowLook = o.ObjectsFollowLook,
+        Host = host, Seed = o.Seed, Difficulty = o.Difficulty, Looks = o.Looks, Kinds = o.Kinds, SceneryFrom = o.SceneryFrom, BothGamesObjects = o.BothGamesObjects, AllGamesObjects = o.AllGamesObjects, Sources = o.Sources, GemSource = o.GemSource, Terrain = o.Terrain, TreasureByLevel = o.TreasureByLevel is { Count: > 0 } targets ? new(targets) : null, ObjectsFollowLook = o.ObjectsFollowLook,
         Swimming = o.Swimming, Size = o.Size, Levels = [.. o.Levels ?? (host == "spyro2" ? Spyro2OrdinaryPlaces : RandomGameSlots.Ordinary)], Orbs = o.Orbs, YotdEggs = o.YotdEggs, DragonRescues = o.DragonRescues, Powers = o.Powers,
         Turns = o.Turns is { Count: > 0 } t ? new Dictionary<int, int>(t) : null, Made = [.. made ?? []],
     };
@@ -486,6 +520,7 @@ public sealed record RandomGameRecord
         try
         {
             var record = JsonSerializer.Deserialize<RandomGameRecord>(json, Json);
+            if (record?.Sources is { } sources && !sources.Valid()) return null;
             // Older whole-game Spyro 2 records used the first game's default list.
             return record is { Host: "spyro2" } && record.Levels.SequenceEqual(RandomGameSlots.Ordinary)
                 ? record with { Levels = [.. Spyro2OrdinaryPlaces] }

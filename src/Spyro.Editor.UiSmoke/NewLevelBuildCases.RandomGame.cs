@@ -30,6 +30,7 @@ internal static partial class NewLevelBuildCases
             Swimming = Environment.GetEnvironmentVariable("RANDOM_GAME_SWIM") switch { "1" => true, "0" => false, _ => null },
             Powers = Environment.GetEnvironmentVariable("RANDOM_GAME_POWERS") == "1",
         };
+        options = RandomSourcesLab.Select(options);
         var plan = RandomGamePlanner.Make(options);
         Console.WriteLine($"plan: {plan.Levels.Count} levels; {plan.DescribeTotals()}; percent {plan.Percent()}");
         foreach (var level in plan.Levels)

@@ -14925,6 +14925,7 @@ public sealed partial class MainWindow : Window
         ExportArtifactPublicationResult publication = ExportArtifactTransaction.Publish(outputDir,
         [
             new(finalImage, stagedImage),
+            .. PocketHunt.Stage(finalImage, stagedImage, 1, PocketHunt.First(activeDragonflyEggs)),
             new(finalSummary, stagedSummary),
             new(finalSkipped, File.Exists(stagedSkipped) ? stagedSkipped : null),
             new(finalDiagnostics, null),

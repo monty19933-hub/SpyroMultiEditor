@@ -73,7 +73,7 @@ public partial class MainWindow
     }
 
     /// <summary>Adds an object of another game beside the selected object (or Spyro's start), as Add Object does.</summary>
-    internal void AddYotdForeign(string key, Vector3f? at = null, int heading = 0, int? gemValue = null)
+    internal void AddYotdForeign(string key, Vector3f? at = null, int heading = 0, int? gemValue = null, string? signText = null)
     {
         if (_yotdSource == null || _yotdArea is not { } here || _yotdShown == null) return;
         if (YearOfTheDragonForeign.Find(key) is not { } kind) { _yotdStatus.Text = "The editor does not know that kind."; return; }
@@ -85,6 +85,7 @@ public partial class MainWindow
         var place = at ?? YotdBeside(near?.Position ?? _yotdShown.Start);
         RememberYotdUndo();
         var added = EditCurrentYotdArea().AddForeign(key, place, heading, gemValue);
+        added.SignText = signText;
         GroundYotd(new YearOfTheDragonArea(YearOfTheDragonLevels.All[here.Level], here.Area), id => id == $"foreign:{added.Id}");
         RebuildYotdRows();
         if (!YotdChangeFits()) return;
@@ -101,10 +102,28 @@ public partial class MainWindow
         list.ItemsSource = null;
         var source = _yotdSource;
         if (source == null) return;
+        string? snapshot = game == YotdForeignGame.SpyroTheDragon && _bonusDiscs != default ? _yotdEdits.ToJson() : null;
         Task.Run(() =>
         {
             IReadOnlyList<YotdForeignChoice> all;
-            try { all = source.ForeignChoices(here); }
+            try
+            {
+                all = source.ForeignChoices(here);
+                if (snapshot != null && source.Disc is { } disc && all.Any(c => CrossoverBonus.IsBonus(c.Kind)))
+                {
+                    var level = YearOfTheDragonLevels.All[here.Level];
+                    var foreign = source.Foreign;
+                    // Check on a private copy. Some levels have a donor but too little model memory.
+                    YotdForeignChoice Fit(YotdForeignChoice c)
+                    {
+                        if (!c.CanAdd || !CrossoverBonus.IsBonus(c.Kind)) return c;
+                        var trial = YotdEdits.FromJson(snapshot);
+                        trial.For(new YearOfTheDragonArea(level, here.Area)).AddForeign(c.Kind.Key, new(4096, 4096, 64), 0);
+                        return c with { Refusal = YearOfTheDragonExport.CampaignRefusal(disc, level, trial, foreign) };
+                    }
+                    all = [.. all.Select(Fit)];
+                }
+            }
             catch (Exception e) when (e is IOException or InvalidDataException) { Dispatcher.UIThread.Post(() => note.Text = e.Message); return; }
             var choices = all.Where(c => c.Kind.Game == game).OrderBy(c => c.Refusal != null).ThenBy(c => c.Kind.Role).ToList();
             Dispatcher.UIThread.Post(() =>
@@ -153,7 +172,7 @@ public partial class MainWindow
             if (kind.Game == YotdForeignGame.SpyroTheDragon && sources.Spyro1 is { } lib)
             {
                 int cls = kind.SourceClass;
-                string level = kind.Role == YotdForeignRole.Gem ? "" : Spyro2Spyro1Import.ModelLevel(lib, cls) ?? "";
+                string level = CrossoverBonus.IsBonus(kind) ? kind.SourceLevel : kind.Role == YotdForeignRole.Gem ? "" : Spyro2Spyro1Import.ModelLevel(lib, cls) ?? "";
                 if (level.Length > 0 || Spyro2Spyro1Import.IsShared(lib, cls))
                 {
                     var (package, vram) = Spyro2Spyro1Import.Model(lib, cls, level);
@@ -190,6 +209,17 @@ public partial class MainWindow
     private void AddYotdForeignLine(YotdObjectRow row)
     {
         if (_yotdSelectedLines == null || row.ForeignKind is not { } key || YearOfTheDragonForeign.Find(key) is not { } kind) return;
+        if (row.ForeignId is int id && CrossoverBonus.IsBonus(kind) && kind.SourceClass == CrossoverBonus.Sign)
+        {
+            _yotdSelectedLines.Children.Add(SignEditor("Yotd", CurrentYotdEdits()?.ForeignObject(id).SignText, message =>
+            {
+                RememberYotdUndo();
+                EditCurrentYotdArea().ForeignObject(id).SignText = message;
+                YotdChanged();
+                _yotdStatus.Text = message == null ? "Automatic hint restored." : "Sign hint updated.";
+            }));
+            return;
+        }
         _yotdSelectedLines.Children.Add(Spyro2Line(kind.Description, true));
     }
 }

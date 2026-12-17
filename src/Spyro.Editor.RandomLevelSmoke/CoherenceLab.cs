@@ -76,7 +76,7 @@ internal static class CoherenceLab
                 var score = TextureCoherence.Measure(swatches);
                 rows.Add(Row(game, level.Name, "-", "-", "-", score, 0, level.Textures.Count, "-"));
             }
-        File.WriteAllLines(output, rows);
+        StudyReport.Write(output, rows);
         Console.WriteLine($"COHERENCE_REAL {rows.Count - 1} levels -> {output}");
         return 0;
     }
@@ -113,7 +113,7 @@ internal static class CoherenceLab
                         Console.WriteLine($"  {g.Key.Source} {g.Key.Part}{(g.Key.Liquid ? " (liquid)" : "")}: {g.Sum(w => w.Area) / r.Swatches.Sum(w => w.Area):P1} {TextureCoherence.Mean(g.Select(w => w.Drawn))}");
                 Console.WriteLine($"{style} {seed} {r.Report.Theme}: {c} [{string.Join(", ", c.BySource.Take(5).Select(s => $"{s.Source} {s.Share:P0}"))}] route {r.Report.Route}");
             }
-        File.WriteAllLines(output, rows);
+        StudyReport.Write(output, rows);
         Console.WriteLine($"COHERENCE {rows.Count - 1} levels -> {output}");
         return 0;
     }

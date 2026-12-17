@@ -177,6 +177,7 @@ public sealed class Spyro2Edits
             // (29-31: the extra homeworld's places, Spyro2NewWorld.)
             if (level.Level is < 0 || level.Level >= Spyro2Levels.Count && !Spyro2NewWorld.IsPlace(level.Level)) throw new InvalidDataException($"The Spyro 2 edits file names level {level.Level}, which the game does not have.");
             level.Objects ??= []; level.Added ??= [];
+            UpgradeBonusEggs(level);
             if (string.IsNullOrEmpty(level.LevelName)) level.LevelName = Spyro2NewWorld.FindLevel(level.Level, edits.NewWorld)?.Name ?? $"Level {level.Level}";
         }
         if (edits.Levels.GroupBy(l => l.Level).Any(g => g.Count() > 1)) throw new InvalidDataException($"The Spyro 2 edits file lists a level twice.");
@@ -199,8 +200,27 @@ public sealed class Spyro2Edits
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);
 
-    public static Spyro2Edits FromJson(string json) =>
-        JsonSerializer.Deserialize<Spyro2Edits>(json, Json) ?? throw new InvalidDataException("The Spyro 2 edits are empty.");
+    public static Spyro2Edits FromJson(string json)
+    {
+        var edits = JsonSerializer.Deserialize<Spyro2Edits>(json, Json) ?? throw new InvalidDataException("The Spyro 2 edits are empty.");
+        foreach (var level in edits.Levels) UpgradeBonusEggs(level);
+        return edits;
+    }
+
+    // Earlier previews used a reskinned gem. Keep the level's original treasure row
+    // and move the optional credit to the imported object's separate save bit.
+    private static void UpgradeBonusEggs(Spyro2LevelEdits level)
+    {
+        if (level.FromSpyro1 == null) return;
+        foreach (var o in level.FromSpyro1.Objects)
+        {
+            if (!Universal.CrossoverBonus.IsEgg(o.Class) || o.GemValue == null) continue;
+            if (o.Random == true && o.Replaces is int old && level.Find(old) is { Removed: true } row)
+                row.Removed = false;
+            o.Replaces = null;
+            o.GemValue = null;
+        }
+    }
 
     internal static int CheckHeading(int heading) =>
         heading is >= 0 and <= 255 ? heading : throw new ArgumentOutOfRangeException(nameof(heading), "A heading is 0-255.");

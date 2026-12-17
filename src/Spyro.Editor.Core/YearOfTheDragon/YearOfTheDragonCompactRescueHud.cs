@@ -18,6 +18,17 @@ internal static class YearOfTheDragonCompactRescueHud
     internal static byte[]? WithHud(byte[] executable, byte[] shared, string? title, byte[]? art)
     {
         if (title == null || art == null || !DragonRescueCounter.ValidArt(art) || art.Length > 63 * 8) return null;
+        return WithPayload(executable, shared, Program(title, art));
+    }
+
+    // A pause menu can use the same reserved space in builds that don't need the compact
+    // rescue counter. The loader already reserves it. Never replace the counter or model.
+    internal static uint GuideAddress => Address;
+    internal static byte[]? WithGuide(byte[] executable, byte[] shared) =>
+        WithPayload(executable, shared, GuidebookIcons.Program(GuideAddress, third: true));
+
+    private static byte[]? WithPayload(byte[] executable, byte[] shared, uint[] words)
+    {
         if (shared.Length != SharedLength || U32(shared, 0) != ReservedBytes || U32(shared, 4) != Header
             || U32(shared, Header + 0x34) != ModelBytes || shared.AsSpan(Payload).IndexOfAnyExcept((byte)0) >= 0)
             return null;
@@ -29,7 +40,6 @@ internal static class YearOfTheDragonCompactRescueHud
             || !Matches(DrawDigit, 0x3C188007) || !Matches(DrawDigit + 4, 0x2718C744)
             || !Matches(AddPrimitive, 0x3C038007) || !Matches(AddPrimitive + 4, 0x2463C718)) return null;
 
-        uint[] words = Program(title, art);
         if (words.Length * 4 > Header) return null;
         // The release loader reads the whole entry into staging RAM at 0x801AE800, then copies
         // the payload after the first sector to the resident model area. It already copies and

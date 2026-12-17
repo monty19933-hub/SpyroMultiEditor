@@ -168,6 +168,17 @@ internal static class MultiEditorReleaseCases
             Check((await CheckAsync(editor, current, [Release(m102, m102Package, editorRepo), Release(m102, m102Package, multiRepo)], m102Package)).Update == null,
                 $"Spyro Editor {current.CanonicalVersion} is offered no Spyro Multi-Editor 1.0.2, in either repository");
 
+        // The first update offered to a 1.0.2 installation must match this release's tag and asset names.
+        EditorStableReleaseVersion.TryParse("1.0.3", out var m103, multi);
+        byte[] m103Package = Package(m103, multiDll, multi);
+        object[] multi103List = [Release(m103, m103Package, multiRepo), .. multi102List];
+        var (offered103, _) = await CheckAsync(multi, m102, [.. strays, .. editorList, .. multi103List], m103Package);
+        Check(offered103?.DisplayName == "Spyro Multi-Editor 1.0.3" && offered103.ReleaseTag == "v1.0.3" &&
+              offered103.Asset.Name == $"SpyroMultiEditor-V1.0.3-{platform}.zip",
+            "Multi-Editor 1.0.2 selects the 1.0.3 update for the current platform");
+        Check((await CheckAsync(multi, m103, multi103List, m103Package)).Update == null,
+            "Multi-Editor 1.0.3 does not offer to reinstall itself");
+
         // The download: the Multi-Editor's package verifies; one with another product's README, manifest or app does not.
         string root = Path.Combine(Path.GetTempPath(), "spyro-multi-update-" + Guid.NewGuid().ToString("N"));
         try

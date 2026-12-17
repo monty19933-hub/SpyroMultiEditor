@@ -94,6 +94,8 @@ public sealed record Spyro2TerrainCompileOptions
 /// <see cref="Spyro2LevelEdits.NewGround"/> (spyro2-edits.json); made by <see cref="Spyro2TerrainCompiler"/>.</summary>
 public sealed class Spyro2NewGround
 {
+    /// <summary>Check the final playable random layout after all swaps and grounding. Blank canvases and manual imports stay editable.</summary>
+    public bool CheckCompletion { get; set; }
     /// <summary>What the ground is ("Random meadow (seed 1234)", "Spyro the Dragon's Dark Hollow").</summary>
     public string Name { get; set; } = "";
     /// <summary>The level it was compiled for (game order) and the SHA-256 of that level's release terrain file, whose
@@ -533,7 +535,31 @@ public static class Spyro2TerrainCompiler
             int move = moved.FindIndex(m => m.Item1 == exit.Index);
             bool parked = takenOut.Remove(exit.Index);
             var at = move >= 0 && !parked ? moved[move].Item2 : exit.Position;
-            var to = FitExitPosition(Spyro2ScatterFloor.From(collision, kinds.Kinds), startAt, at, name);
+            var exitFloor = Spyro2ScatterFloor.From(collision, kinds.Kinds);
+            var to = FitExitPosition(exitFloor, startAt, at, name);
+            // In Glimmer the miner beside the arch gives the talisman. Moving him
+            // independently can put the very first objective at the entrance, or
+            // strand it on a different ledge. Only rearrange generated layouts.
+            if (LevelFeel.On && level.TemplateIndex == Spyro2GlimmerHunt.Level && (scene.Design?.Count > 0 || scene.Ways?.Count > 0)
+                && data.Objects.FirstOrDefault(o => o.Class == 554 && !o.Removed &&
+                    Math.Abs(o.Position.Z - exit.Position.Z) < 32 && Math.Abs(o.Position.X - exit.Position.X) < 160 &&
+                    Math.Abs(o.Position.Y - exit.Position.Y) < 160) is { } miner && !takenOut.Contains(miner.Index))
+            {
+                var relocated = moved.ToDictionary(m => m.Item1, m => m.Item2);
+                var reserved = data.Objects.Where(o => !o.Removed && o.Index != exit.Index && o.Index != miner.Index &&
+                    !takenOut.Contains(o.Index) && Spyro2Scatter.Role(o.Class) == Spyro2ScatterRole.Fixed)
+                    .Select(o => relocated.GetValueOrDefault(o.Index, o.Position)).ToList();
+                if (exitFloor.Survey(startAt, requireReturn: true).FindFinish(reserved) is { } end)
+                {
+                    to = end.Gate;
+                    if (moved.RemoveAll(m => m.Item1 == miner.Index) == 0) kept--;
+                    moved.Add((miner.Index, end.Speaker));
+                    turned.RemoveAll(t => t.Item1 == miner.Index || t.Item1 == exit.Index);
+                    turned.Add((miner.Index, Spyro2Scatter.Facing(end.Speaker, end.Guard)));
+                    turned.Add((exit.Index, Spyro2Scatter.Facing(to, end.Approach)));
+                    notes.Add("Glimmer's talisman giver stands beside the home vortex, facing the last stretch of the route.");
+                }
+            }
             if (parked || to != at)
             {
                 if (move >= 0) moved[move] = (exit.Index, to);
@@ -564,8 +590,8 @@ public static class Spyro2TerrainCompiler
     /// <summary>Keep a reachable exit, or find a dry clearing for it toward the end of the walk.</summary>
     internal static Vector3f FitExitPosition(Spyro2ScatterFloor floor, Vector3f start, Vector3f at, string name)
     {
-        var walk = floor.Walk(start);
-        if (floor.Under(at, 24, 40) is { } old && walk.ContainsKey(old) && floor.IsPlain(old)) return at;
+        var walk = floor.Walk(start, requireReturn: true);
+        if (floor.Under(at, 24, 40) is { } old && walk.ContainsKey(old) && floor.IsPlain(old) && floor.Openness(old, 1) >= 1) return at;
 
         // End the route on a late, open floor near the old exit. The wider site gives room for the arch and
         // the approach. Narrow levels can use a smaller clearing as long as it has floor on each side.
@@ -1364,6 +1390,9 @@ public static class Spyro2TerrainCompiler
             foreach (var g in groups)
             {
                 var first = g.First();
+                bool land = g.Key.Natural && g.Key.Job is { } j && TextureNature.IsNaturalJob(j) && g.Key.Liquid == null;
+                bool Natural(int t) => RoleOf(t) is TextureRole.Rock or TextureRole.Ground ||
+                    g.Key.Job == SurfaceRole.CliffTop && RoleOf(t) == TextureRole.Edge;
                 // A texture the new ground brought with its own picture.
                 if (brought is not null && brought.TryGetValue(g.Key.Key, out int own0))
                 {
@@ -1372,7 +1401,8 @@ public static class Spyro2TerrainCompiler
                     continue;
                 }
                 // The level's own textures (a scene of this very level) stay as they are.
-                if (first.Material is { } own && own.SourceWadEntry == _entry && own.TextureId >= 0 && own.TextureId < _use.Count)
+                if (first.Material is { } own && own.SourceWadEntry == _entry && own.TextureId >= 0 && own.TextureId < _use.Count
+                    && (!land || Natural(own.TextureId) && Open(own.TextureId)))
                 {
                     foreach (var f in g) result[f] = own.TextureId;
                     Name(own.TextureId, g.Key.Key);
@@ -1393,7 +1423,7 @@ public static class Spyro2TerrainCompiler
                 }
                 if (candidates.Count == 0 && roles && g.Key.Job is { } job && TextureRoles.IsTerrainJob(job))
                     // The level's own textures for the job, the best role it has first (those it uses that way first).
-                    foreach (var wanted in TextureRoles.For(job, g.Key.Natural).Concat(TextureRoles.HostedLast(job)))
+                    foreach (var wanted in TextureRoles.For(job, g.Key.Natural).Concat(land ? [] : TextureRoles.HostedLast(job)))
                     {
                         var of = Enumerable.Range(0, _roles!.Count).Where(t => Open(t) && _roles[t] == wanted && _use[t].Sum() > 0).ToList();
                         if (of.Count == 0) continue;
@@ -1403,6 +1433,13 @@ public static class Spyro2TerrainCompiler
                     }
                 // (A random level's face never a trim, a one-purpose picture or a piece of one, should the level have no
                 // texture for its job; other faces, an imported level's and the games' buildings', as before.)
+                if (land && candidates.Count == 0)
+                {
+                    // Even an unused opaque rock is preferable to a wall, a window or part of a roof.
+                    candidates = [.. Enumerable.Range(0, Own).Where(t => Open(t) && Natural(t))];
+                    if (candidates.Count == 0)
+                        throw new InvalidDataException("This level has no free rock or ground texture for the natural landscape. Try another look.");
+                }
                 bool Fill(int t) => !roles || g.Key.Job == null || !TextureRoles.IsOnePurpose(_roles![t]) && _roles[t] != TextureRole.Edge;
                 if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _use.Count).Where(t => Open(t) && Fill(t) && _use[t][role] > 0 && _use[t][role] * 2 >= _use[t].Sum())];
                 if (candidates.Count == 0) candidates = [.. Enumerable.Range(0, _use.Count).Where(t => Open(t) && _use[t][role] > 0 && _use[t][role] * 2 >= _use[t].Sum())];

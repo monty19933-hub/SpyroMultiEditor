@@ -217,7 +217,8 @@ public static class YearOfTheDragonObjectiveCode
         IReadOnlyDictionary<YotdObjectiveKind, int> classes, bool rescueCamera = false, string? rescueCaption = null,
         bool voiced = false, bool orbTrails = false, bool orbHud = false, bool departureEffects = false, byte[]? counterArt = null,
         byte? localDeparture = null, bool compactVoice = false, bool compactHud = false, bool compactShots = false,
-        bool rescueActorSight = false, int packedTableAt = 0, ReadOnlySpan<byte> actorBounds = default)
+        bool rescueActorSight = false, int packedTableAt = 0, ReadOnlySpan<byte> actorBounds = default,
+        Action<int>? needResidentGuide = null)
     {
         if (overlay.Length % Sector != 0) throw new InvalidDataException($"{name}'s code is not a whole number of sectors.");
         if (U32(overlay, 4) > OverlayBase + (uint)overlay.Length) throw new InvalidDataException($"{name}'s code is not laid out as the game's.");
@@ -258,6 +259,16 @@ public static class YearOfTheDragonObjectiveCode
                 Put(result, result.Length - MeshFooterBytes, MeshMagic);
                 Put(result, result.Length - 4, (uint)actorBounds.Length);
             }
+        }
+        // Use only slack beyond the table, before any actor program or footer. Small objective
+        // tables often fill a sector exactly, in which case try the stock overlay's resident tail.
+        int limit = actorCode.Length > 0 ? overlay.Length + compactActorOffset : result.Length - (packedTableAt == 0 ? 0 : 4);
+        if (!Objectives.GuidebookIcons.Install(result, OverlayBase, labels["DrawRowGo"], overlay.Length + 4 * words.Length, limit, third: true))
+        {
+            int tail = YearOfTheDragonRescueCamera.UncheckedTailAt(overlay, 4);
+            if (tail <= 0 || !Objectives.GuidebookIcons.Install(result, OverlayBase, labels["DrawRowGo"], tail,
+                    packedTableAt > 0 ? packedTableAt : PaddedBytes(tail), third: true))
+                needResidentGuide?.Invoke((int)(labels["DrawRowGo"] - OverlayBase));
         }
         if (classes.Count == 0) return result;
         var entries = classes.ToDictionary(kv => kv.Value, kv => labels[kv.Key == YotdObjectiveKind.Dragon ? "UpdateDragon" : "UpdateOrb"]);

@@ -326,6 +326,8 @@ public sealed record RandomLevelOptions
     /// default): the game it is made for, with the other game's pieces whose look fits the level added in. Made trees and
     /// boulders stand where the games' own run out (and in every level without a library).</summary>
     public SceneryFrom? SceneryFrom { get; init; }
+    /// <summary>Optional per-game filter for trees, rocks and buildings in a custom source selection.</summary>
+    public SourceGames? SceneryGames { get; init; }
     /// <summary>The game the level is made for: Spyro the Dragon (File › Random Level…) or Spyro 2 (the Spyro 2 tab's
     /// Random Level Here, compiled by <see cref="Spyro2.Spyro2TerrainCompiler"/>).</summary>
     public SceneryGame ForGame { get; init; } = SceneryGame.SpyroTheDragon;

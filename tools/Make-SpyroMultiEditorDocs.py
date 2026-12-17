@@ -85,6 +85,15 @@ songs, skies and levels carried between the three games, Random Game on every ta
 Spyro 2's Spyro and the games' own buildings, trees and rocks in random levels. It never writes
 to your own disc images, and it does not include any game.
 
+## Randomizing a campaign
+
+Open **Create → Random Game** and choose the stages to replace. Use **Choose sources** to mix gems, scenery, enemies,
+music, level types, terrain and collectibles from the games you have loaded. **Chaos** enables every available source.
+For a repeatable result, keep the same version, discs, selected stages, seed, difficulty and source settings.
+
+Generate a fresh layout to get the new placement rules. If **Create BIN** flags a reward, move it to reachable ground
+or try a different layout. Check the return trip, side areas and guidebook totals in the exported game.
+
 """
 
 GUIDE_REPLACEMENTS = [
@@ -102,6 +111,8 @@ GUIDE_REPLACEMENTS = [
 
 LIMITATIONS_INTRO = f"""# {NAME} — supported scope and limitations
 
+- The route checker uses collision and collectible data to estimate what Spyro can reach. Test scripted missions,
+  enemy encounters, save and reload, and optional areas in the game before sharing a randomized campaign.
 - {NAME} is made from Spyro Editor's code: it has everything of {BASE}, and what
   it adds (the Spyro 2 and Year of the Dragon tabs, crossovers between the three games,
   Random Game on every tab, swimming, Spyro 2's Spyro, the games' own buildings, trees and

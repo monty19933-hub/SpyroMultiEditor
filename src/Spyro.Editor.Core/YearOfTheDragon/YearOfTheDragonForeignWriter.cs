@@ -16,7 +16,11 @@ public sealed record YotdForeignPlaced(string Kind, string Name, int Class, int 
 
 /// <summary>What the objects of other games cost a level: kinds, objects, texture memory (halfwords) and palettes taken,
 /// model bytes, the gems they add and anything that will not show.</summary>
-public sealed record YotdForeignReport(IReadOnlyList<YotdForeignPlaced> Kinds, int Objects, int Texels, int Palettes, int ModelBytes, int Gems, IReadOnlyList<string> Warnings);
+public sealed record YotdForeignReport(IReadOnlyList<YotdForeignPlaced> Kinds, int Objects, int Texels, int Palettes, int ModelBytes, int Gems, IReadOnlyList<string> Warnings)
+{
+    // Same order as the translated records within the sign class.
+    internal IReadOnlyList<string?> Messages { get; init; } = [];
+}
 
 /// <summary>Puts objects of Spyro the Dragon and Spyro 2 into Year of the Dragon (USA Rev 1) levels' main areas, measured on
 /// the game:
@@ -170,8 +174,9 @@ public static class YearOfTheDragonForeignWriter
     {
         var v = View(level, entry, overlay);
         List<YotdForeignChoice> result = [];
-        foreach (var kind in YearOfTheDragonForeign.Kinds)
+        foreach (var kind in YearOfTheDragonForeign.Kinds.Concat(CrossoverBonus.Third))
         {
+            if (CrossoverBonus.IsBonus(kind) && sources.Spyro1?.BonusDiscs.HasFlag(CrossoverBonus.Flag(kind.SourceClass)) != true) continue;
             var donor = FindDonor(v, kind.Role);
             string? refusal = area != 0
                 ? $"{v.Areas[Math.Clamp(area, 0, v.Areas.Count - 1)].Name} is a sub-area: objects from other games come into a level's main area for now (a sub-area keeps its models inside its ground)."
@@ -209,6 +214,7 @@ public static class YearOfTheDragonForeignWriter
     private static string? SourceMissing(YotdForeignKind kind, YotdForeignSources sources) => kind.Game switch
     {
         YotdForeignGame.SpyroTheDragon when sources.Spyro1 is null => "Spyro the Dragon's objects come from your Spyro the Dragon (USA) disc: open it on Spyro the Dragon's tab first.",
+        YotdForeignGame.SpyroTheDragon when CrossoverBonus.IsBonus(kind) && !sources.Spyro1!.BonusDiscs.HasFlag(CrossoverBonus.Flag(kind.SourceClass)) => CrossoverBonus.Missing(kind.SourceClass),
         YotdForeignGame.Spyro2 when sources.Spyro2 is null => "Spyro 2's objects come from your Spyro 2: Ripto's Rage! (USA) disc: open it on the Spyro 2 tab first.",
         _ => null,
     };
@@ -244,7 +250,7 @@ public static class YearOfTheDragonForeignWriter
         foreach (var o in main.Foreign)
         {
             var kind = YearOfTheDragonForeign.Find(o.Kind) ?? throw new InvalidDataException($"{name} holds an object of another game the editor does not know ({o.Kind}).");
-            string group = kind.Role == YotdForeignRole.Gem && kind.Game == YotdForeignGame.SpyroTheDragon ? "spyro1:gems" : kind.Key;
+            string group = kind.Role == YotdForeignRole.Gem && kind.Game == YotdForeignGame.SpyroTheDragon && !CrossoverBonus.IsBonus(kind) ? "spyro1:gems" : kind.Key;
             int k = kinds.FindIndex(x => x.Group == group);
             if (k < 0)
             {
@@ -261,7 +267,7 @@ public static class YearOfTheDragonForeignWriter
         byte[] sub0 = entry.AsSpan(v.Subs[0].Offset, v.Subs[0].Size).ToArray();
         byte[] vram = sub0.AsSpan(0, YearOfTheDragonAreaData.VramBytes).ToArray();
         List<byte[]> levelModels = [];
-        List<(int X, int Y, int W, int H)> pictures = [.. RuntimePictures];
+        List<(int X, int Y, int W, int H)> pictures = [];
         foreach (var a in v.Areas)
         {
             var data = a.Main ? v.Main : YearOfTheDragonAreaData.Parse(a, entry);
@@ -274,6 +280,7 @@ public static class YearOfTheDragonForeignWriter
         Spyro2TextureSpace Space()
         {
             var space = new Spyro2TextureSpace(vram);
+            ReserveRuntimePictures(space);
             foreach (var t in v.Main.Textures) space.MarkTerrain(t);
             foreach (var model in levelModels.Concat(added.Select(x => x.Model)))
             {
@@ -490,15 +497,24 @@ public static class YearOfTheDragonForeignWriter
                     : mainCopy.Add(donor!.Index, o.Position, o.Heading, value, donor.Area == 0 ? null : level.Index, donor.Area == 0 ? null : donor.Area);
                 copy.Patch = new YotdRecordPatch(cls, kind.Role is YotdForeignRole.Prop or YotdForeignRole.Objective) { Name = $"The {kind.Name} from {kind.GameName}" };
             }
-        var report = new YotdForeignReport(placed, main.Foreign.Count, texels, palettes, modelBytes, gems, warnings);
+        var report = new YotdForeignReport(placed, main.Foreign.Count, texels, palettes, modelBytes, gems, warnings)
+        {
+            Messages = [.. kinds.SelectMany(k => k.Objects).Where(o => o.Kind == YearOfTheDragonForeign.Spyro1Prefix +
+                CrossoverBonus.Key(CrossoverBonus.Sign)).Select(o => o.SignText)]
+        };
         return (rebuilt, newOverlay, translated, report);
     }
 
-    /// <summary>Pictures the game itself puts into the level's half of texture memory while it runs and does not put back,
-    /// as (x, y, w, h) in the level's half: never used for pictures of other games. None found: the pause menu's Atlas draws
-    /// over the top 144 rows (also over empty ones) and the game puts every texel back when it closes (measured in Sunny
-    /// Villa: the whole half equal to the level's file again).</summary>
-    internal static readonly (int X, int Y, int W, int H)[] RuntimePictures = [];
+    /// <summary>Keep new pictures clear of uploads that persist after a scene. Coordinates are in the
+    /// level's half of texture memory, in 16-bit words. Hatching Miles in Sunny Villa overwrote GPU
+    /// x=896..959, y=256..351 even after play resumed. Reusing the blank space there erased the
+    /// rescued dragon's face and body if the player found an egg first.</summary>
+    internal static readonly (int X, int Y, int W, int H)[] RuntimePictures = [(384, 256, 64, 96)];
+
+    internal static void ReserveRuntimePictures(Spyro2TextureSpace space)
+    {
+        foreach (var (x, y, w, h) in RuntimePictures) space.Mark(x, y, x + w - 1, y + h - 1);
+    }
 
     /// <summary>The picture an area's model file ends with (the game copies it into texture memory when the area loads), in
     /// the level's half of texture memory (null: none).</summary>
@@ -576,6 +592,11 @@ public static class YearOfTheDragonForeignWriter
         if (kind.Game == YotdForeignGame.SpyroTheDragon)
         {
             var lib = sources.Spyro1!;
+            if (CrossoverBonus.IsBonus(kind))
+            {
+                var bonus = Spyro2Spyro1Import.Model(lib, kind.SourceClass, kind.SourceLevel);
+                return (Spyro1Models.Read(bonus.Package), bonus.Vram);
+            }
             string level = kind.Role == YotdForeignRole.Gem ? "" : Spyro2Spyro1Import.ModelLevel(lib, kind.SourceClass) ?? "";
             if (level.Length == 0 && !Spyro2Spyro1Import.IsShared(lib, kind.Role == YotdForeignRole.Gem ? 0x53 : kind.SourceClass))
                 throw new InvalidDataException($"{what} can't come in: no level of Spyro the Dragon on your disc has a model for it.");

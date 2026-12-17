@@ -22,6 +22,8 @@ public sealed class UniversalSourceLibrary
     }
 
     public string ImagePath { get; }
+    internal Func<int, UniversalSpecialAsset?>? BonusModel { get; set; }
+    internal Generation.BonusAssets BonusDiscs { get; set; }
 
     public const string OriginalUsaSha256 = "fc866b2a02e010a6658f8af2de28bb3001eb33513e5924af014e35643c6dee37";
 

@@ -779,7 +779,10 @@ public static class UniversalMobyComposer
             byte[] r = t.Row.ToArray();
             BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x0C), p.X);
             BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x10), p.Y);
-            BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x14), p.Z);
+            // Authored positions put a pickup on the floor. The Japanese egg's origin
+            // is at its centre. Keep its shell visible and its touch volume at body height.
+            bool bonusEgg = UniversalDragonflyEggs.VariantIndex(p.SpecialId ?? "") >= 0;
+            BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x14), checked(p.Z + (bonusEgg ? 0x180 : 0)));
             if (p.Yaw is int yaw) r[0x46] = (byte)yaw;
             if (p.SpecialId == Objectives.ObjectiveCollectibles.OrbId) r[Objectives.Spyro2OrbLook.StateOffset] = 0;
             r[0x43] = 0xFF; // detach from the source level's pod/group activation table
@@ -966,7 +969,8 @@ public static class UniversalMobyComposer
                 g => (IReadOnlyDictionary<int, int>)g.ToDictionary(k => k.Key.Class, k => k.Value.DestinationClass));
             var bundle = UniversalBehaviorBundleBuilder.Build(destOverlay, byBehaviorSource, baseAddress, eggClasses, signClasses, classMaps, remapSaveRows, nativeExecutable: exe,
                 nativeDestinationOwner: nativeDestinationOwner ?? originalDestination.Overlay, highValueGemClasses: highValueGemClasses, whirlwindSounds: whirlwindSounds, dryCanyonBirdBranches: dryCanyonBirdBranches,flightChests:flightChests,flightGates:flightGates,ownedParticles:ownedParticles,magicPair:magicPair,darkLanternContexts:darkLanternContexts,darkProjectileParticles:darkProjectileParticles,magicChain:magicChain,highCavesSpellParticles:highCavesSpellParticles,magicOriginal:magicOriginal,highCavesWorld:highCavesWorld,greenDruidWorld:greenWorld,greenDruidLinkedWorld:linkedWorld,crashBoxClasses:crashBoxClasses,crashEnemyClasses:crashEnemyClasses,crashPlayerClasses:crashPlayerClasses,objectiveClasses:objectiveClasses,powerClasses:powerClasses,
-                highValueRewards: highRewards.Count > 0 ? new UniversalHighValueRewardPlan(highRewardTints) : null, hatchView: hatchView);
+                highValueRewards: highRewards.Count > 0 ? new UniversalHighValueRewardPlan(highRewardTints) : null, hatchView: hatchView,
+                huntRows: saveRows.Where((_, i) => UniversalDragonflyEggs.VariantIndex(placements[i].SpecialId ?? "") >= 0).ToArray());
             highRewardCalls = bundle.HighValueRewardCalls; highRewardCollect = bundle.HighValueRewardCollect; highRewardAddedCalls = bundle.HighValueRewardRedirectedCalls;
             int releaseBytes = releasedNativeClasses is { Count: > 0 } ? UniversalNativeRelease.Bytes(releasedNativeClasses.Count) : 0;
             uint releaseStub = (uint)((baseAddress + bundle.Code.Length + 3) & ~3);

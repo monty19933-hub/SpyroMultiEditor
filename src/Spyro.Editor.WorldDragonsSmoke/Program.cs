@@ -373,6 +373,15 @@ Check(NativeDragonTotals.StatuesIn(new byte[64]) == 0 && NativeDragonTotals.Stat
     Check(!NativeLookAtGuard.Apply(strange) && !NativeLookAtGuard.Restore(strange) && strange.AsSpan().SequenceEqual(kept), "words that are not the game's own are left alone");
     Check(!NativeLookAtGuard.Apply(new byte[16]) && !NativeLookAtGuard.IsGuarded(new byte[16]), "what is no executable is left alone");
 }
+// Gavin's mark in one generated Coast landed a storey up, behind a tower.
+var rescueStage = new NativeDragonRescueCamera.Stage(0, 3072, 192, -8, -254, 79);
+Check(rescueStage.Fit(0, (_, _) => true, (_, _, _) => true) == 0, "a clear scene keeps its approach");
+int safeYaw = rescueStage.Fit(0, (_, y) => y > -156, (_, _, _) => true);
+Check(safeYaw != 0 && -192 * Math.Cos(safeYaw * Math.PI / 128) > -156,
+    "the actual standing mark moves off a terrace even when the statue is on flat land");
+int shotYaw = rescueStage.Fit(0, (_, _) => true, (_, y, _) => y > -220);
+Check(shotYaw != 0, "rotate the complete scene if only the opening shot is obstructed");
+Check(rescueStage.Fit(79, (_, _) => false, (_, _, _) => false) == 79, "tied obstructions keep the preferred heading");
 return Finish("WORLD_DRAGONS_FREE_OK");
 
 // =====================================================================================================================
@@ -396,7 +405,24 @@ async Task<int> SourceAsync(string usa)
         var scenes = data.Subfiles().Skip(4).ToList();
         foreach (int row in own)
         {
-            byte[] p = data.CaptureRow(level.Key, row).Properties;
+            var template = data.CaptureRow(level.Key, row);
+            byte[] p = template.Properties;
+            var stage = NativeDragonRescueCamera.Stage.From(template);
+            int yaw = (stage.SourceYaw + 32) & 255;
+            var rotated = NativeDragonRescueCamera.Move(p, template.Row, 12000, 16000, 10000, yaw);
+            bool finalPoint = false, lens = false;
+            int fitted = stage.Fit(yaw, (x, y) =>
+            {
+                double a = I(rotated, 0x28) * Math.PI / 2048;
+                finalPoint |= Math.Abs(x * 16 - I(p, 0x2c) * Math.Cos(a)) < 1 && Math.Abs(y * 16 - I(p, 0x2c) * Math.Sin(a)) < 1;
+                return true;
+            }, (x, y, z) =>
+            {
+                lens |= Math.Abs(x * 16 + 12000 - I(rotated, 0)) < 1 && Math.Abs(y * 16 + 16000 - I(rotated, 4)) < 1 &&
+                    Math.Abs(z * 16 + 10000 - I(rotated, 8)) < 1;
+                return true;
+            });
+            Check(fitted == yaw && finalPoint && lens, $"{level.DisplayName} row {row} tests the actual standing mark and first camera of its rotated scene");
             int number = p.Length >= 0x1C ? I(p, 0x18) : -1;
             bool ok = p.Length == 84 && I(p, 0x24) == -1 && number >= 0 && number < scenes.Count;
             Check(ok && NativeDragonRescueCamera.Films(data.Bytes.AsSpan(scenes[number].Offset, scenes[number].Length), p), $"{level.DisplayName} row {row}: its statue names its rescue scene, filmed from the statue's camera");

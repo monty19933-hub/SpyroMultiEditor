@@ -84,7 +84,7 @@ public static class Spyro2Spyro1Catalog
     /// <summary>What a talking dragon statue is called and says (Spyro 2's dialogue box: a name, then the words).</summary>
     public const string DragonName = "Crystal Dragon", DragonWords = "Thank you for stopping by, young Spyro! I came all the way from the Dragon Worlds to see you. Good luck!";
 
-    public static Spyro2Spyro1Kind? Find(int spyro1Class) => Kinds.FirstOrDefault(k => k.Class == spyro1Class);
+    public static Spyro2Spyro1Kind? Find(int spyro1Class) => Kinds.FirstOrDefault(k => k.Class == spyro1Class) ?? CrossoverBonus.Kinds.FirstOrDefault(k => k.Class == spyro1Class);
 
     /// <summary>The gem value of Spyro the Dragon's gem classes (0x53 red 1 … 0x57 purple 25), or null.</summary>
     public static int? GemValue(int spyro1Class) => spyro1Class switch { 0x53 => 1, 0x54 => 2, 0x55 => 5, 0x56 => 10, 0x57 => 25, _ => null };
@@ -111,13 +111,15 @@ public static class Spyro2Spyro1Catalog
     public static IReadOnlyList<Spyro2Spyro1Choice> ForLevel(Spyro2Disc disc, Spyro2Level level, UniversalSourceLibrary spyro1)
     {
         List<Spyro2Spyro1Choice> result = [];
-        foreach (var kind in Kinds)
+        foreach (var kind in Kinds.Concat(CrossoverBonus.Kinds))
         {
-            string source = Spyro2Spyro1Import.ModelLevel(spyro1, kind.Class) ?? "";
+            bool bonus = CrossoverBonus.IsBonus(kind.Class);
+            string source = bonus ? CrossoverBonus.Key(kind.Class) : Spyro2Spyro1Import.ModelLevel(spyro1, kind.Class) ?? "";
             string? refusal = source.Length == 0 && !Spyro2Spyro1Import.IsShared(spyro1, kind.Class)
                 ? $"No level of Spyro the Dragon on your disc has a model for the {kind.Name}." : null;
+            if (bonus && !spyro1.BonusDiscs.HasFlag(CrossoverBonus.Flag(kind.Class))) continue;
             var host = refusal is null ? Spyro2Spyro1Import.HostFor(disc, level, kind) : null;
-            if (refusal is null && host is null) refusal = $"{level.Name} has nothing a {kind.Name} could do there: no Spyro 2 level's code fits it.";
+            if (refusal is null && host is null && kind.Role is not (Spyro2Spyro1Role.Prop or Spyro2Spyro1Role.Statue)) refusal = $"{level.Name} has nothing a {kind.Name} could do there: no Spyro 2 level's code fits it.";
             if (refusal is null)
             {
                 var edits = new Spyro2LevelEdits { Level = level.Index, LevelName = level.Name, FromSpyro1 = new() };

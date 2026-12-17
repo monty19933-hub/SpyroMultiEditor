@@ -104,6 +104,7 @@ public static class Spyro2Export
             try
             {
                 var r = WriteLevel(disc, level, levelEdits, options);
+                if (levelEdits.NewGround?.CheckCompletion == true) Spyro2Rewards.CheckRoute(level, levelEdits, Spyro2LevelData.Parse(level, r.Entry));
                 written[level.DataEntry] = r.Entry;
                 if (r.Overlay is { } code) written[level.OverlayEntry] = code;
                 objectives.AddRange(r.Objectives);
@@ -162,7 +163,9 @@ public static class Spyro2Export
         {
             try
             {
-                var r = WriteLevel(disc, place, Spyro2LookWriter.Find(edits, place) ?? new Spyro2LevelEdits { Level = place.Index, LevelName = place.Name }, options);
+                var levelEdits = Spyro2LookWriter.Find(edits, place) ?? new Spyro2LevelEdits { Level = place.Index, LevelName = place.Name };
+                var r = WriteLevel(disc, place, levelEdits, options);
+                if (levelEdits.NewGround?.CheckCompletion == true) Spyro2Rewards.CheckRoute(place, levelEdits, Spyro2LevelData.Parse(place, r.Entry));
                 if (r.Objectives.Count > 0)
                     throw new InvalidDataException($"{place.Name} is a level of the extra homeworld: Spyro the Dragon's dragons, Year of the Dragon's eggs and placed talismans can't go there (the game saves them for its own 29 levels). Take them out of {place.Name}.");
                 if (Spyro2LookEditing.Spyro1SongOf(edits, place) is not null)
@@ -268,6 +271,7 @@ public static class Spyro2Export
         // Rewrite the edited levels' data entries.
         Dictionary<int, byte[]> replaced = [];
         List<Spyro2ExportLevel> written = [];
+        List<HuntEgg> hunt = [];
         List<Spyro2ObjectivePlaced> objectives = [];
         var rescues = new List<(Spyro2LevelEdits Edits, Spyro2LevelWriteResult Written, int ReportIndex)>();
         foreach (var level in levels)
@@ -275,10 +279,12 @@ public static class Spyro2Export
             var levelEdits = Spyro2LookWriter.Find(edits, level);
             if (levelEdits is null) continue;
             var r = WriteLevel(disc, level, levelEdits, options);
+            if (levelEdits.NewGround?.CheckCompletion == true) Spyro2Rewards.CheckRoute(level, levelEdits, Spyro2LevelData.Parse(level, r.Entry));
             if (r.Objectives.Any(p => p.Kind == Spyro2ObjectiveKind.Dragon)) rescues.Add((levelEdits, r, written.Count));
             replaced[level.DataEntry] = r.Entry;
             if (r.Overlay is { } code) replaced[level.OverlayEntry] = code;
             objectives.AddRange(r.Objectives);
+            hunt.AddRange(r.DragonflyBits.Select(bit => new HuntEgg(level.Index, bit)));
             written.Add(new(level, r.PlacedObjects, r.AddedObjects, r.RemovedObjects, r.Gems, r.ReleaseGems, r.DynamicSlots,
                 r.MemoryGrowth, r.MemoryRoom, r.Entry.Length, disc.WadEntrySize(level.DataEntry)));
         }
@@ -360,7 +366,7 @@ public static class Spyro2Export
 
         string? folder = Path.GetDirectoryName(output);
         if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
-        string temp = output + ".part";
+        string temp = output + "." + Guid.NewGuid().ToString("N") + ".part";
         // A disc image kept read-only gives its copy the same mode: the copy is ours to write.
         Exporting.DiscImageCopy.WritableCopy(source, temp);
         int changed = 0;
@@ -439,15 +445,28 @@ public static class Spyro2Export
                 }
                 if (speechStart != 0) changed += dialogue!.Append(fs, speechStart);
             }
-            File.Move(temp, output, overwrite: true);
+            string tempCue = temp + ".cue";
+            File.WriteAllText(tempCue, $"FILE \"{Path.GetFileName(output)}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n", DiscCueSheet.TextEncoding);
+            try
+            {
+                _ = ExportArtifactTransaction.Publish(Path.GetDirectoryName(output)!,
+                    [new(output, temp), .. PocketHunt.Stage(output, temp, 2, hunt), new(Path.ChangeExtension(output, ".cue"), tempCue)]);
+            }
+            catch (ExportArtifactRollbackException) { throw; }
+            catch
+            {
+                File.Delete(tempCue);
+                File.Delete(temp + ".hunt.tmp");
+                throw;
+            }
         }
+        catch (ExportArtifactRollbackException) { throw; }
         catch
         {
             try { File.Delete(temp); } catch (IOException) { }
             throw;
         }
         string cue = Path.ChangeExtension(output, ".cue");
-        File.WriteAllText(cue, $"FILE \"{Path.GetFileName(output)}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n", DiscCueSheet.TextEncoding);
         return new(output, cue, written, newSize, wadSize, changed) { WadRoomSectors = nextLba - wadLba - sectors };
     }
 

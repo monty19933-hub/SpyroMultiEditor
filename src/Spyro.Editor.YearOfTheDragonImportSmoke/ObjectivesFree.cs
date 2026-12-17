@@ -597,7 +597,7 @@ static class ObjectivesFree
         uint packets0 = labels["Packets0"], packets1 = labels["Packets1"];
         uint firstHeader = cpu.Word(packets0);
         uint firstQuad = cpu.Word(packets0 + 8);
-        Check(firstHeader >> 24 == 168 && cpu.Word(cursor) == primitive && cpu.Calls.Single(c => c.At == add).A0 == packets0
+        Check(firstHeader >> 24 == 192 && cpu.Word(cursor) == primitive && cpu.Calls.Single(c => c.At == add).A0 == packets0
             && cpu.Word(packets0 + 4) == (uint)YearOfTheDragonOrbHud.CageBack
             && cpu.Word(packets0 + 244) >> 24 == 0x30,
             "the complete HUD packet carries valid quad and Gouraud triangle commands and preserves the host arena");
@@ -605,8 +605,8 @@ static class ObjectivesFree
         Check(Enumerable.Range(0, 13).All(p => cpu.Byte(middleBand + 4 * (uint)p) == cpu.Byte(middleBand + 4 * (uint)p + 2)
                 && cpu.Byte(middleBand + 4 * (uint)p + 3) - cpu.Byte(middleBand + 4 * (uint)p + 1) == YearOfTheDragonOrbHud.BandHigh),
             "the cage's middle band stands upright, 5 pixels high whichever way the orb has turned, as Spyro 2's band");
-        Check(cpu.Word(packets0 + 244) == 0x30648C58 && cpu.Word(packets0 + 436) == (uint)YearOfTheDragonOrbHud.CageFront
-            && cpu.Word(packets0 + 556) == (uint)YearOfTheDragonOrbHud.CageFrontLit,
+        Check(cpu.Word(packets0 + 244) == 0x30648C58 && cpu.Word(packets0 + 532) == (uint)YearOfTheDragonOrbHud.CageFront
+            && cpu.Word(packets0 + 652) == (uint)YearOfTheDragonOrbHud.CageFrontLit,
             "the ball's highlight is Spyro 2's grey-green and the cage is drawn in its gold behind and in front of the ball");
         Frame(swap: false);
         Check(cpu.Calls.Single().At == previous && cpu.Word(packets0 + 8) == firstQuad,
@@ -902,14 +902,14 @@ static class ObjectivesFree
         BeginPortrait();
         var initial = Shot(384, 6000);
         var raised = Shot(386, 3300);
-        Check(initial.Y < 3200 && initial.Z == 2360 && raised.Y > 4600 && raised.Z == 3552 &&
+        Check(initial.Y < 3200 && initial.Z == 2520 && raised.Y > 4600 && raised.Z == 3552 &&
             Shot(388, 3300) == raised,
             "an arm entering the held close-up takes the raised opposite angle directly and holds it");
         cpu.Handlers[ray] = c => Math.Max(c.Word(c.Regs[4] + 8), c.Word(c.Regs[5] + 8)) >= 3440 ? 1u : 0u;
         BeginPortrait();
         Shot(384, 6000);
         var lower = Shot(386, 3300);
-        Check(lower.Z == 2360 && lower.Y > 3200,
+        Check(lower.Z == 2520 && lower.Y > 3200,
             "blocking the raised views with terrain still permits the clear lower close-up");
     }
 
@@ -972,10 +972,10 @@ static class ObjectivesFree
         Check(steering.Word(heading) == 0 && steering.Byte(RecordAt + 0x46) == 99, $"{kind}: a Spyro the stick steers keeps his heading");
         var idle = Start();
         idle.Call(scene["RescueFrame"]);
-        Check(idle.Word(heading) == 3584 && idle.Word(copy) == 3584 && idle.Byte(C.Spyro + 0x0E) == 224,
+        Check(idle.Word(heading) == 3072 && idle.Word(copy) == 3072 && idle.Byte(C.Spyro + 0x0E) == 192,
             $"{kind}: a Spyro standing still past the crystal starts turning back toward the dragon");
         Check(idle.Byte(RecordAt + 0x46) == 0, $"{kind}: the dragon turns to face Spyro where he stopped");
-        for (int i = 0; i < 30; i++) idle.Call(scene["RescueFrame"]);
+        for (int i = 0; i < 10; i++) idle.Call(scene["RescueFrame"]);
         Check(idle.Word(heading) is >= 2048 and <= 2051, $"{kind}: Spyro ends facing the dragon");
     }
 
@@ -1168,7 +1168,7 @@ static class ObjectivesFree
             rays.Add((c.Word(c.Regs[4]), c.Word(c.Regs[5])));
             c.Put(rayHit, new uint[14]);
             return obstruction || blockNarrowView && c.Word(c.Regs[4]) < 3500 && c.Word(c.Regs[5]) == 7000
-                || blockPortraitSide && c.Word(c.Regs[4] + 4) > 4000 && c.Word(c.Regs[5]) == 7200
+                || blockPortraitSide && c.Word(c.Regs[4] + 4) > 4000 && c.Word(c.Regs[5]) == 7100
                 || blockViewOfSpyro && c.Word(c.Regs[4] + 4) > 4000 && c.Word(c.Regs[5]) == 6800 ? 1u : 0u;
         };
 
@@ -1198,7 +1198,7 @@ static class ObjectivesFree
         cpu.SetWord(voice + DragonRescueVoiceRuntime.SceneTick, DragonRescueShots.Portrait);
         cpu.Call(shots);
         Check(cpu.Regs[2] == state + 8 && unchecked((int)cpu.Word(state + 8)) < 3000
-            && unchecked((int)cpu.Word(state + 12)) < 0 && cpu.Word(state + 16) == 1760 && rays.Count == 3,
+            && unchecked((int)cpu.Word(state + 12)) < 0 && cpu.Word(state + 16) == 1920 && rays.Count == 3,
             "the compact portrait moves to the other side in front of the dragon when its first view hits terrain");
         blockPortraitSide = false;
         obstruction = true;
@@ -1215,7 +1215,7 @@ static class ObjectivesFree
         cpu.SetByte(drawDistance, 76);
         cpu.SetByte(RecordAt + 0x48, DragonRescueVoiceRuntime.State);
         cpu.Call(shots);
-        Check(cpu.Regs[2] == state + 8 && rays.SequenceEqual(new (uint, uint)[] { (8206, 6800), (6800, 8206) }),
+        Check(cpu.Regs[2] == state + 8 && rays.SequenceEqual(new (uint, uint)[] { (8112, 6800), (6800, 8112) }),
             "the adult reaction looks back at Spyro along the approach");
         Check(cpu.Byte(drawDistance) == 0 && cpu.Byte(RecordAt + 0x48) == DragonRescueVoiceRuntime.State,
             "the successful close-up hides the speaker's mesh while the rescue keeps running");

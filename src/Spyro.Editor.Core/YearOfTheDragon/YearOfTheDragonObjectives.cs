@@ -144,12 +144,14 @@ public static class YearOfTheDragonObjectives
         var start = main.Start?.Position ?? data.Start;
         var survey = floor.Survey(start, requireReturn: true);
         var open = survey.Order.Where(c => floor.Openness(c, 1) >= 1 && !floor.NearDoorway(floor.Point(c), 96)).ToList();
+        var progress = open.ToDictionary(floor.Point, survey.Depth);
         var far = open.Where(c => survey.Walk[c] >= survey.Far / 3).ToList();
         var near = open.Where(c => survey.Walk[c] < survey.Far / 3).ToList();
         var rnd = new Random(unchecked((int)(seed ^ (seed >> 32) ^ 0x4F524253)));
         List<Primitives.Vector3f> Shuffled(List<Spyro2.Spyro2ScatterFloor.Place> cells) =>
             [.. cells.OrderBy(_ => rnd.Next()).Select(floor.Point).OrderByDescending(p => RewardLandmarks.Proximity(main.NewGround?.RewardSites, p))];
-        var candidates = Shuffled(far).Concat(Shuffled(near)).ToList();
+        var candidates = Shuffled(far).Concat(Shuffled(near))
+            .Where(p => !YearOfTheDragonSubDoorways.InApproach(main.NewGround?.SubDoors, p, 96)).ToList();
         List<Primitives.Vector3f> taken = [start, .. main.Foreign.Select(f => f.Position)];
         var standing = data.Objects.Where(o => main.Find(o.Index)?.Removed != true).ToList();
         var own = standing.Select(o => main.Find(o.Index)?.Position ?? o.Position).Concat(main.Added.Select(o => o.Position)).ToList();
@@ -169,6 +171,8 @@ public static class YearOfTheDragonObjectives
         var rescueSites = candidates.Select(p => (At: p, Room: floor.Nearest(p) is { } place ? floor.Openness(place, 8) : 0))
             .Where(p => p.Room >= 2)
             .OrderBy(p => cameraActors.Count(a => MathF.Abs(p.At.Z - a.Z) < 160 && Flat(p.At, a) < 256))
+            .ThenByDescending(p => RewardLandmarks.StageRoom(p.At, (x, y) =>
+                floor.Floors(x, y).Any(f => !f.Steep && MathF.Abs(f.Z - p.At.Z) <= 26)))
             .ThenByDescending(p => p.Room)
             .ThenBy(p => cameraActors.Count(a => MathF.Abs(p.At.Z - a.Z) < 160 && Flat(p.At, a) < 500))
             .Select(p => p.At).ToList();
@@ -182,17 +186,26 @@ public static class YearOfTheDragonObjectives
         foreach (var kind in kinds)
         {
             var sites = kind == YotdObjectiveKind.Dragon ? dragonSites : candidates;
+            // Spread multiple events along the walk. Keep the best camera and landmark
+            // candidates in the target stretch before falling back to the rest of the map.
+            double target = 0.32 + 0.64 * (put + 0.5) / kinds.Count;
             Primitives.Vector3f? spot = null;
-            foreach (float spacing in new[] { Spacing, Spacing / 2 })
+            // Keep the pickup approach clear. Gems under a rescue can put a floating value
+            // across the speaker's face. Relax this only on a crowded or narrow stretch.
+            int clearance = kind == YotdObjectiveKind.Dragon ? 192 : 120;
+            foreach (var (spacing, band, radius) in new[] { (Spacing, 0.17, clearance), (Spacing, 0.17, 96),
+                (Spacing, 1.0, clearance), (Spacing, 1.0, 96), (Spacing / 2, 1.0, 60) })
             {
-                spot = sites.Where(p => Flat(p, start) >= StartClear && taken.All(t => Flat(p, t) >= spacing)
+                spot = sites.Where(p => Math.Abs(progress[p] - target) <= band && Flat(p, start) >= StartClear && taken.All(t => Flat(p, t) >= spacing)
                     && eggs.All(e => MathF.Abs(p.Z - e.Z) >= 160 || Flat(p, e) >= spacing)
-                    && own.All(o => Flat(p, o) >= 60)).Select(p => (Primitives.Vector3f?)p).FirstOrDefault();
+                    && own.All(o => Flat(p, o) >= radius)).Select(p => (Primitives.Vector3f?)p).FirstOrDefault();
                 if (spot != null) break;
             }
             if (spot is not { } at) break;
             taken.Add(at);
-            Add(main, kind, at, rnd.Next(0, 256)).Random = true;
+            var heading = kind == YotdObjectiveKind.Dragon
+                ? Spyro2.Spyro2Scatter.Facing(at, survey.Approach(at)) : rnd.Next(0, 256);
+            Add(main, kind, at, heading).Random = true;
             put++;
         }
         return put;
@@ -314,6 +327,7 @@ public static class YearOfTheDragonObjectives
         bool hasDialogue = hasRescue && DragonRescueDialogue.ForSource(rescueSource) != null;
         byte[]? counterArt = hasDialogue ? DragonRescueCounter.ForSource(rescueSource, singlePacket: true) : null;
         byte[]? rescueHud = allowCompactHud ? YearOfTheDragonCompactRescueHud.WithHud(exe, shared, caption, counterArt) : null;
+        var missingBadges = new List<(int Entry, int Call)>();
         bool hasOrb = placed.Any(p => p.Kind == YotdObjectiveKind.Orb);
         bool supportsOrbTrails = hasOrb && YearOfTheDragonOrbTrails.Supports(exe);
         bool supportsOrbHud = hasOrb && YearOfTheDragonOrbHud.Supports(exe);
@@ -389,7 +403,23 @@ public static class YearOfTheDragonObjectives
                 rescueCamera: scene != YearOfTheDragonRescueCamera.Scene.Pickup, rescueCaption: levelCaption,
                 voiced: voiced, orbTrails: orbTrails, orbHud: orbHud, departureEffects: voiced, counterArt: art,
                 localDeparture: localDeparture, compactVoice: compactVoice, compactHud: compactHud, compactShots: compactShots,
-                rescueActorSight: actorSight, packedTableAt: packedTable, actorBounds: bounds);
+                rescueActorSight: actorSight, packedTableAt: packedTable, actorBounds: bounds,
+                needResidentGuide: at => missingBadges.Add((overlayEntry, at)));
+        }
+        // Only point levels at resident art when its sector is included in this very export.
+        // If the WAD runs out of space the exporter retries without the shared sector or these jumps.
+        if (missingBadges.Count != 0 && allowCompactHud && !result.ContainsKey(0) && !replaced.ContainsKey(0)
+            && YearOfTheDragonCompactRescueHud.WithGuide(exe, shared) is { } badges)
+        {
+            result[0] = badges;
+            foreach (var (entry, at) in missingBadges)
+            {
+                var call = result[entry].AsSpan(at, 4);
+                static uint Jump(uint address) => 0x08000000u | (address >> 2 & 0x03ffffffu);
+                if (BinaryPrimitives.ReadUInt32LittleEndian(call) != Jump(YearOfTheDragonObjectiveCode.DrawText))
+                    throw new InvalidOperationException("Unexpected Atlas text call.");
+                BinaryPrimitives.WriteUInt32LittleEndian(call, Jump(YearOfTheDragonCompactRescueHud.GuideAddress));
+            }
         }
         byte[] atlas = replaced.TryGetValue(YearOfTheDragonObjectiveCode.AtlasEntry, out var a) ? a : disc.WadEntry(YearOfTheDragonObjectiveCode.AtlasEntry);
         result[YearOfTheDragonObjectiveCode.AtlasEntry] = YearOfTheDragonObjectiveCode.PatchAtlas(atlas, block);

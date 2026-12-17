@@ -42,7 +42,8 @@ public static class LevelFill
         int enemies = 0, int animals = 0)
     {
         var grid = new FloorGrid(scene);
-        var walk = grid.Walk(scene.Spawn);
+        var walk = grid.RewardWalk(scene.Spawn, scene.Swimming);
+        if (scene.Swimming) walk = walk.Where(p => !grid.IsWater(p.Key)).ToDictionary();
         List<string> notes = [];
         if (walk.Count == 0) return new([], [], null, [], 0, ["No floor under the start, so nothing was placed."]);
         var spawn = scene.Spawn;
@@ -130,15 +131,18 @@ public static class LevelFill
         List<(Vector3f, int)> gems = [];
         if (gemTotal > 0)
         {
-            List<Vector3f> places;
-            if (gemSpots is { Count: > 0 })
-                places = [.. gemSpots.Where(g => Clear(g, 120)).Select(g => grid.FloorNear(g.X, g.Y, g.Z + 64) is { } z && Math.Abs(z - g.Z) < 160 ? g with { Z = z } : g)];
-            else
+            List<Vector3f> places = [];
+            foreach (var hint in gemSpots ?? [])
+            {
+                if (grid.FloorNear(hint.X, hint.Y, hint.Z + 64) is not { } z || Math.Abs(z - hint.Z) >= 160) continue;
+                var at = hint with { Z = z };
+                if (walk.ContainsKey(grid.Nearest(at)) && grid.Walls.Open(at, true) && Clear(at, 120)) places.Add(at);
+            }
+            if (places.Count < (gemTotal + 24L) / 25)
             {
                 // Along the walkable floor: every so often on the way out from the start.
-                int count = Math.Clamp(gemTotal / 6, 8, 70);
-                var cells = walk.Keys.Where(c => grid.IsOpen(c, 1)).ToList();
-                places = [];
+                int count = Math.Max((int)((gemTotal + 24L) / 25), Math.Clamp(gemTotal / 6, 8, 70));
+                var cells = walk.Keys.Where(c => grid.IsOpen(c, 1) && grid.Walls.Open(grid.Point(c), true)).ToList();
                 float spacing = 400;
                 while (places.Count < count && spacing >= 96)
                 {
@@ -254,12 +258,16 @@ public static class LevelFill
     {
         private readonly Dictionary<(int, int), List<(float Z, bool Plain)>> _cells = [];
         /// <summary>Floors that slope too much to stand things on (cell, height in fours).</summary>
-        private readonly HashSet<(int, int, int)> _steep = [];
+        private readonly HashSet<(int, int, int)> _steep = [], _impassableSlope = [];
         // Only SwimWater carries the swim controller. A level can have both a lake and deadly water.
         private readonly HashSet<(int, int, int)> _water = [], _covered = [];
         private readonly bool _coveredOutOfReach;
+        private readonly SceneDocument _scene;
+        private LevelScatter.Uprights? _walls;
+        internal LevelScatter.Uprights Walls => _walls ??= new(_scene);
         public FloorGrid(SceneDocument scene)
         {
+            _scene = scene;
             _coveredOutOfReach = scene.SourceGame != null || scene.Swimming;
             // Supercharge ground is floor Spyro walks and charges on like any other (a supercharge track and what lies
             // beyond it are reached on foot).
@@ -269,11 +277,11 @@ public static class LevelFill
                 var v = s.Vertices;
                 // A face Spyro falls through is no floor (water laid out to the horizon, a bridge's underside).
                 if (v.Length < 3 || s.NoCollision) continue;
-                for (int t = 1; t + 1 < v.Length; t++) Add(v[0], v[t], v[t + 1], Plain(s.Kind), s.TwoSided ? 0 : s.FrontReversed ? -1 : 1, s.Kind == AuthoredSurfaceKind.SwimWater);
+                for (int t = 1; t + 1 < v.Length; t++) Add(v[0], v[t], v[t + 1], Plain(s.Kind), s.TwoSided ? 0 : s.FrontReversed ? -1 : 1, s.Kind == AuthoredSurfaceKind.SwimWater, s.Kind == AuthoredSurfaceKind.Supercharge);
             }
             // Undrawn floors Spyro stands on too (an imported level's collision where nothing is drawn); hazard ones are not plain.
             foreach (var f in scene.CollisionFaces ?? [])
-                for (int t = 1; t + 1 < f.Vertices.Length; t++) Add(f.Vertices[0], f.Vertices[t], f.Vertices[t + 1], Plain(f.Kind), 0, f.Kind == AuthoredSurfaceKind.SwimWater);
+                for (int t = 1; t + 1 < f.Vertices.Length; t++) Add(f.Vertices[0], f.Vertices[t], f.Vertices[t + 1], Plain(f.Kind), 0, f.Kind == AuthoredSurfaceKind.SwimWater, f.Kind == AuthoredSurfaceKind.Supercharge);
             foreach (var list in _cells.Values) list.Sort((a, b) => a.Z.CompareTo(b.Z));
             if (_coveredOutOfReach)
                 foreach (var ((x, y), list) in _cells)
@@ -286,12 +294,16 @@ public static class LevelFill
         }
         /// <summary><paramref name="side"/>: 1 the front is the anticlockwise side, -1 the clockwise side, 0 both
         /// (a floor is a face whose shown side looks up).</summary>
-        private void Add(Vector3f a, Vector3f b, Vector3f c, bool plain, int side, bool water = false)
+        private void Add(Vector3f a, Vector3f b, Vector3f c, bool plain, int side, bool water, bool charge)
         {
             float ux = b.X - a.X, uy = b.Y - a.Y, uz = b.Z - a.Z, vx = c.X - a.X, vy = c.Y - a.Y, vz = c.Z - a.Z;
             float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
             float len = MathF.Sqrt(nx * nx + ny * ny + nz * nz);
             if (len == 0 || (side == 0 ? Math.Abs(nz) : side * nz) / len < 0.75f) return;
+            // Standing a pickup on a slope and crossing it have different limits.
+            // Use the same movement limits as the terrain planner for a charge ramp.
+            float slope = Math.Abs(nz) / len;
+            float limit = MathF.Cos((charge ? Generation.SpyroMoves.MaxChargeSlopeDegrees : Generation.SpyroMoves.MaxWalkSlopeDegrees) * MathF.PI / 180);
             int x0 = (int)MathF.Floor(Math.Min(a.X, Math.Min(b.X, c.X)) / Cell), x1 = (int)MathF.Floor(Math.Max(a.X, Math.Max(b.X, c.X)) / Cell);
             int y0 = (int)MathF.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y)) / Cell), y1 = (int)MathF.Floor(Math.Max(a.Y, Math.Max(b.Y, c.Y)) / Cell);
             for (int i = x0; i <= x1; i++)
@@ -310,7 +322,9 @@ public static class LevelFill
                     else if (!plain) list[near] = (list[near].Z, false);
                     if (water) _water.Add((i, j, (int)MathF.Round((near < 0 ? z : list[near].Z) / 4)));
                     // Steeper than about twenty degrees.
-                    if (Math.Abs(nz) / len < 0.94f) _steep.Add((i, j, (int)MathF.Round((near < 0 ? z : list[near].Z) / 4)));
+                    var key = (i, j, (int)MathF.Round((near < 0 ? z : list[near].Z) / 4));
+                    if (slope < 0.94f) _steep.Add(key);
+                    if (slope < limit) _impassableSlope.Add(key);
                 }
         }
 
@@ -350,13 +364,21 @@ public static class LevelFill
             return below.Count > 0 ? below[^1].Z : list.MinBy(e => Math.Abs(e.Z - z)).Z;
         }
 
-        private Place? At(int x, int y, float z, float up, float down, bool swim = false)
+        private Place? At(int x, int y, float z, float up, float down, bool swim, bool stable)
         {
             if (!_cells.TryGetValue((x, y), out var list)) return null;
             int best = -1;
             for (int i = 0; i < list.Count; i++)
-                if (Reachable(x, y, i, list[i], swim) && list[i].Z <= z + up && list[i].Z >= z - down) best = i;   // the highest it can reach
-            return best < 0 ? null : new Place(x, y, best);
+                if (Reachable(x, y, i, list[i], swim) && list[i].Z <= z + up && list[i].Z >= z - down
+                    && (!stable || !_impassableSlope.Contains((x, y, (int)MathF.Round(list[i].Z / 4))))) best = i;   // the highest it can reach
+            if (best < 0) return null;
+            if (stable)
+            {
+                float landing = list[best].Z;
+                if (Walls.Blocks(x, y, landing) || Walls.Blocks(x, y, Math.Max(z, landing))) return null;
+                if (best + 1 < list.Count && list[best + 1].Z < landing + 60) return null;
+            }
+            return new Place(x, y, best);
         }
 
         /// <summary>Plain floor, or a swimmable surface. The bed is reached by diving from the surface, not by walking.</summary>
@@ -377,10 +399,19 @@ public static class LevelFill
         /// <param name="swim">Also across swimmable surfaces.</param>
         /// <param name="requireReturn">Keep only places from which the walk can return to the start.</param>
         public Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from = null, bool swim = false, bool requireReturn = false)
+            => Walk(start, from, swim, requireReturn, stable: false);
+
+        // A sliding bank can rise less than one jump per cell. For a reward, only
+        // allow takeoffs and landings on stable ground. A single measured jump
+        // over a short bank still works, but a chain of mid-slope jumps does not.
+        internal Dictionary<Place, int> RewardWalk(Vector3f start, bool swim, Dictionary<Place, Place>? from = null)
+            => Walk(start, from, swim, requireReturn: true, stable: true);
+
+        private Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from, bool swim, bool requireReturn, bool stable)
         {
             Dictionary<Place, int> seen = [];
             Dictionary<Place, List<Place>>? incoming = requireReturn ? [] : null;
-            var first = At((int)MathF.Floor(start.X / Cell), (int)MathF.Floor(start.Y / Cell), start.Z, 8, 400, swim);
+            var first = At((int)MathF.Floor(start.X / Cell), (int)MathF.Floor(start.Y / Cell), start.Z, 8, 400, swim, stable);
             if (first is not { } s) return seen;
             var queue = new Queue<Place>();
             seen[s] = 0; queue.Enqueue(s);
@@ -397,9 +428,14 @@ public static class LevelFill
                         if (dx == 0 && dy == 0) continue;
                         // The next cell, or (over a crack or a gap Spyro jumps) the one after it when the next has no floor.
                         int step = 1;
-                        var n = At(c.X + dx, c.Y + dy, z, up, down, swim);
+                        var n = At(c.X + dx, c.Y + dy, z, up, down, swim, stable);
+                        if (stable && dx != 0 && dy != 0 && n is { } diagonal)
+                        {
+                            float top = Math.Max(z, Point(diagonal).Z);
+                            if (Walls.Blocks(c.X + dx, c.Y, top) || Walls.Blocks(c.X, c.Y + dy, top)) n = null;
+                        }
                         if (onWater && n == null) continue;
-                        if (n == null && !_cells.ContainsKey((c.X + dx, c.Y + dy))) { n = At(c.X + 2 * dx, c.Y + 2 * dy, z, StepUp, StepDown, swim); step = 2; }
+                        if (!stable && n == null && !_cells.ContainsKey((c.X + dx, c.Y + dy))) { n = At(c.X + 2 * dx, c.Y + 2 * dy, z, StepUp, StepDown, swim, stable); step = 2; }
                         if (n is not { } next)
                         {
                             // An edge (nothing next to it but a drop, a pit or special ground): jump and glide straight on,
@@ -411,9 +447,12 @@ public static class LevelFill
                             {
                                 // A held jump's arc, then the glide (the measured moves, with a margin).
                                 float height = z + Generation.SpyroMoves.GlideHeight(k * stride);
-                                var under = _cells.TryGetValue((c.X + k * dx, c.Y + k * dy), out var list) ? list : [];
+                                int x = c.X + k * dx, y = c.Y + k * dy;
+                                if (stable && (Walls.Blocks(x, y, height) || dx != 0 && dy != 0 &&
+                                    (Walls.Blocks(x - dx, y, height) || Walls.Blocks(x, y - dy, height)))) break;
+                                var under = _cells.TryGetValue((x, y), out var list) ? list : [];
                                 if (under.Any(e => e.Z > height)) break;
-                                if (k >= 2 && At(c.X + k * dx, c.Y + k * dy, height, 0, height - (z - StepDown), swim) is { } land) { next = land; step = k; break; }
+                                if (k >= 2 && At(c.X + k * dx, c.Y + k * dy, height, 0, height - (z - StepDown), swim, stable) is { } land) { next = land; step = k; break; }
                                 if (height < z - StepDown) break;
                             }
                             if (step == 0) continue;

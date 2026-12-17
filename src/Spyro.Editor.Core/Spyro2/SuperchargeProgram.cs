@@ -124,6 +124,28 @@ public static class SuperchargeGround
     /// (a random level's track ends 40 units inside its vault, whose middle is 250 to 300 further), facing up the track.</summary>
     public sealed record Run(Primitives.Vector3f Top, Primitives.Vector3f Foot, Primitives.Vector3f Chest, int ChestHeading, int Triangles)
     {
+        /// <summary>Sample the actual collision half a cell apart. An unobstructed, continuous descent
+        /// must connect a reachable run-in to a chest with a way back. Track endpoints are averages
+        /// of triangles, so follow floor height rather than interpolating through the flat parts.</summary>
+        public bool CanChargeTo(Spyro2ScatterSurvey route, Primitives.Vector3f chest)
+        {
+            if (!Generation.SuperchargeRules.HostedMetalChestBreakable([this], chest)) return false;
+            var start = RunIn();
+            float dx = chest.X - start.X, dy = chest.Y - start.Y, z = start.Z;
+            int steps = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(dx * dx + dy * dy) / (Spyro2ScatterFloor.Cell / 2)));
+            var floor = route.Floor;
+            for (int i = 0; i <= steps; i++)
+            {
+                float t = i / (float)steps;
+                var pos = new Primitives.Vector3f(start.X + dx * t, start.Y + dy * t, z);
+                if (floor.Under(pos, 16, 24) is not { } at || !route.Reached(at) ||
+                    !floor.IsPlain(at) || !floor.IsLevel(at)) return false;
+                z = floor.Point(at).Z;
+                if (floor.WallNear(pos with { Z = z }, 24, 6, 80)) return false;
+            }
+            return Math.Abs(z - chest.Z) <= 12;
+        }
+
         /// <summary>Where Spyro starts his charge: before the top, on the floor he comes from.</summary>
         public Primitives.Vector3f RunIn(float before = 160)
         {

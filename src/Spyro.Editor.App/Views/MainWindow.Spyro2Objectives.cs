@@ -124,17 +124,16 @@ public partial class MainWindow
         var all = new Spyro2Edits(); all.Levels.Add(current);
         var copy = Spyro2Edits.FromJson(all.ToJson()).Find(level.Index) ?? new Spyro2LevelEdits { Level = level.Index, LevelName = level.Name };
         copy.FromSpyro1?.Objects.RemoveAll(Generated);
-        List<Vector3f> chosen;
-        Vector3f start;
+        List<(Vector3f At, int Heading)> chosen;
         try
         {
-            (chosen, start) = await Task.Run(() =>
+            chosen = await Task.Run(() =>
             {
                 var data = copy.IsEmpty ? Spyro2LevelData.Parse(level, Spyro2Levels.ReadEntry(disc, level))
                     : Spyro2Export.Preview(disc, level, copy, library).Level;
                 var ground = new Spyro2RewardGround(data, requireReturn: true);
                 var spots = ground.Spots(dragons + eggs, seed ^ 0x0B7EC7, data.Objects, landmarks: copy.NewGround?.RewardSites, forCutscene: true);
-                return (spots.Select(s => s.At).ToList(), data.Start);
+                return spots.Select(s => (s.At, Spyro2Scatter.Facing(s.At, ground.Survey.Approach(s.At)))).ToList();
             });
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentOutOfRangeException) { return ($"{level.Name} has no places for dragons and eggs: {ex.Message}", 0, 0); }
@@ -148,7 +147,7 @@ public partial class MainWindow
             if (k == Spyro2ObjectiveKind.Dragon && d >= dragons) k = Spyro2ObjectiveKind.YotdEgg;
             if (k == Spyro2ObjectiveKind.YotdEgg && e >= eggs) k = Spyro2ObjectiveKind.Dragon;
             if (k == Spyro2ObjectiveKind.Dragon) d++; else e++;
-            var o = Spyro2Objectives.Add(current.FromSpyro1 ??= new Spyro2Spyro1Edits(), k, source, chosen[i], Spyro2Scatter.Facing(chosen[i], start));
+            var o = Spyro2Objectives.Add(current.FromSpyro1 ??= new Spyro2Spyro1Edits(), k, source, chosen[i].At, chosen[i].Heading);
             o.Random = true;
         }
         // Stood on the floor Spyro reaches (Random Objects stood its own before these came; MainWindow.Grounding.cs).

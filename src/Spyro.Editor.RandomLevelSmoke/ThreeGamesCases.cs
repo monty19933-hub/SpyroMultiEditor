@@ -345,7 +345,12 @@ internal static class ThreeGamesCases
                     var (texture, isNatural) = x.FaceTextures[k];
                     if (!isNatural || texture == null || !x.Faces[k].Wall && x.Faces[k].Zone == "rise") continue;
                     double a = Spyro.Editor.Core.Generation.SceneryCutter.Area(x.Scene.Surfaces[k].Vertices);
-                    n += a; if (TextureNature.IsBuilt(texture)) b += a;
+                    n += a;
+                    if (TextureNature.IsBuilt(texture))
+                    {
+                        b += a;
+                        if (x == r && b == a) Console.WriteLine($"natural mismatch {style} {look} {x.Faces[k].Zone} {x.Faces[k].Role} {texture} wall={x.Faces[k].Wall}");
+                    }
                 }
                 return (n, b);
             }

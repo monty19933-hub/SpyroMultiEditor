@@ -17,7 +17,7 @@ internal static class FixedDragonRescueCamera
     private const int OpeningCut = 44;
     private const int PoseBytes = 20, AimHeight = 430, Lift = 210, MaximumWalk = 1024, MaximumTurn = 620;
     private const int AdultAim = 1660;
-    private const int MinimumCameraDistance = 1200, WideOpeningDistance = 2304, MaximumGameplayDistance = 7200;
+    private const int MinimumCameraDistance = 1200, WideOpeningDistance = 2816, MaximumGameplayDistance = 7200;
     internal const int AdultRadius = 56;
     internal const int AdultModel = 2, WideEntry = 1;
     internal const int OpeningSettled = DragonRescueAppearance.AppearAt + 29;
@@ -334,9 +334,9 @@ internal static class FixedDragonRescueCamera
         const string done = "RescueWatcherFacingDone";
         if (facing.Spyro != host.Spyro || facing.StillStates != null) throw new ArgumentException("The shot turns Spyro by his speeds.", nameof(facing));
         // A scripted view can outlast the momentum that brought Spyro into it. Turn him toward the actor once he
-        // stands still (no stick, no slide), as SceneFacing does, leaving native movement in charge. t0 is Spyro.
+        // stands still (no stick, only residual slide), as SceneFacing does, leaving native movement in charge. t0 is Spyro.
         c.Lw("t1", facing.TargetSpeed, "t0").Lw("t2", facing.Speed, "t0").Sltiu("t3", "t6", DragonRescueAppearance.AppearAt);
-        c.Or("t1", "t1", "t2").Or("t1", "t1", "t3").Bnez("t1", done).Lw("t2", Owner, "t9");
+        c.Srl("t2", "t2", 8).Or("t1", "t1", "t2").Or("t1", "t1", "t3").Bnez("t1", done).Lw("t2", Owner, "t9");
         c.Lw("t1", 0, "t0").Lw("a0", 0x0C, "t2").Lw("a1", 0x10, "t2").Lw("t2", 4, "t0");
         c.Subu("a0", "a0", "t1").Subu("a1", "a1", "t2").Or("t2", "a0", "a1");
         c.Beqz("t2", done).Move("t5", "ra");

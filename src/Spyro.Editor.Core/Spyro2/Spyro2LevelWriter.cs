@@ -10,6 +10,7 @@ public sealed record Spyro2LevelWriteResult(
 {
     /// <summary>The level's code overlay when objects brought from other levels changed it (<see cref="Spyro2ObjectImport"/>).</summary>
     public byte[]? Overlay { get; init; }
+    internal int[] DragonflyBits { get; init; } = [];
     public Spyro2ImportReport? Imported { get; init; }
     /// <summary>The dragons and eggs the level holds (<see cref="Spyro2Objectives"/>), with their object numbers.</summary>
     public IReadOnlyList<Spyro2ObjectivePlaced> Objectives { get; init; } = [];

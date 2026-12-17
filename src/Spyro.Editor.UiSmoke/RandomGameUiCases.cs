@@ -1,4 +1,6 @@
 using System.Reflection;
+using Avalonia.Headless;
+using Spyro.Editor.Core.Universal;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -37,6 +39,107 @@ internal static class RandomGameUiCases
             var create = (Array)Invoke(window, "CreateActions")!;
             var labels = create.Cast<object>().Select(a => a.GetType().GetProperty("Label")!.GetValue(a)?.ToString()).ToList();
             Check(labels.Contains("Random Game…") && labels.IndexOf("Random Game…") == labels.IndexOf("Random Homeworld…") + 1, "Create has Random Game… after Random Homeworld…");
+
+            // Exercise the same source picker used by all six dialogs, with all three donors enabled.
+            foreach (var host in Enum.GetValues<SceneryGame>())
+            {
+                var panel = new StackPanel();
+                var preset = new ComboBox();
+                var picker = Invoke(window, "AddSourcePicker", panel, "Test", host, null, true, true, true, new Control[] { preset })!;
+                RandomSources? Read() => (RandomSources?)picker.GetType().GetProperty("Value")!.GetValue(picker);
+                CheckBox Field(string name) => Find<CheckBox>(panel, "Test" + name);
+                Check(Read() == null, "simple mode by default");
+                Field("Sources").IsChecked = true;
+                Field("FromGemsSpyro1").IsChecked = false;
+                Field("FromGemsSpyro3").IsChecked = false;
+                Field("FromMusicSpyro2").IsChecked = false;
+                Field("FromRewardsSpyro2").IsChecked = true;
+                foreach (string job in new[] { "Objects", "Enemies" })
+                    foreach (string game in new[] { "Spyro1", "Spyro2" }) Field("From" + job + game).IsChecked = false;
+                Check(!preset.IsEnabled && Read() is { Gems: SourceGames.Spyro2, Objects: SourceGames.Spyro3, Enemies: SourceGames.Spyro3 } selected
+                    && selected.Music == (SourceGames.Spyro1 | SourceGames.Spyro3)
+                    && selected.Collectibles == (SourceGames.Spyro2 | RandomSources.Bit(host)), "independent donors and required objectives");
+                Field("FromGemsSpyro2").IsChecked = false;
+                Check(Read()!.Gems == SourceGames.Spyro2, "at least one game per row");
+                var manual = Read();
+                Click(Find<Button>(panel, "TestSaveMix"));
+                Check(Find<Button>(panel, "TestLoadMix").IsEnabled, "saved mix is available");
+                Click(Find<Button>(panel, "TestHostMix"));
+                Check(Read() == new RandomSources(RandomSources.Bit(host), RandomSources.Bit(host), RandomSources.Bit(host),
+                    RandomSources.Bit(host), RandomSources.Bit(host), RandomSources.Bit(host), RandomSources.Bit(host)), "host-only reset");
+                Click(Find<Button>(panel, "TestLoadMix"));
+                Check(Read() == manual, "source choices round-trip across a reset");
+                var other = new StackPanel();
+                var alt = Invoke(window, "AddSourcePicker", other, "Guest", SceneryGame.SpyroTheDragon, null, true, false, false, Array.Empty<Control>())!;
+                Find<CheckBox>(other, "GuestSources").IsChecked = true;
+                Click(Find<Button>(other, "GuestLoadMix"));
+                Check(alt.GetType().GetProperty("Value")!.GetValue(alt) is RandomSources restored &&
+                    restored.Gems == SourceGames.Spyro1 && restored.Enemies == SourceGames.Spyro1 &&
+                    restored.Music == SourceGames.Spyro1 && restored.Terrain == SourceGames.All &&
+                    restored.Collectibles == SourceGames.Spyro1, "another dialog adapts missing discs without losing layout styles");
+                Click(Find<Button>(panel, "TestLoadMix"));
+                Check(Read() == manual, "adapting a mix keeps the saved sources intact");
+                Field("Chaos").IsChecked = true;
+                Check(Read() is { Chaos: true, Collectibles: SourceGames.All, Music: SourceGames.All, Gems: SourceGames.All }, "Chaos uses all available games");
+                var count = Find<ComboBox>(panel, "TestEggsPerLevel");
+                count.SelectedIndex = 2;
+                Check(Read() is { Chaos: true, EggsPerLevel: 3 }, "hunt size can be changed inside Chaos");
+                Check(Read()!.ForHost(host, SourceGames.All, BonusAssets.DragonflyEggs).HuntSize == 3, "hunt survives a host change");
+                Check(Read()!.ForHost(host, SourceGames.All, BonusAssets.None).HuntSize == 0, "missing disc disables hunt");
+                count.SelectedIndex = 0;
+                Field("Chaos").IsChecked = false;
+                Check(Read() == manual, "leaving Chaos restores the hand-picked sources");
+                Field("Chaos").IsChecked = true;
+                Field("Sources").IsChecked = false;
+                Check(Read() == null && preset.IsEnabled && Field("Chaos").IsChecked == false, "return to presets");
+            }
+
+            var opening = (Task)Invoke(window, "PocketStationAsync")!;
+            Wait(() => window.OwnedWindows.Any(w => w.Name == "PocketNursery"), "the PocketStation window");
+            var nursery = window.OwnedWindows.First(w => w.Name == "PocketNursery"); Pump(5);
+            Check(Find<Button>(nursery, "PocketMap").IsEnabled && Find<Button>(nursery, "PocketResume").IsEnabled,
+                "start a dragonfly hunt from a map or resume a previous transfer");
+            Check(!Find<Button>(nursery, "PocketImport").IsEnabled && !Find<Button>(nursery, "PocketHatch").IsEffectivelyVisible,
+                "no card import without a map and no hatching without a transfer");
+            nursery.Close(); Wait(() => opening.IsCompleted, "PocketStation closed");
+            opening.GetAwaiter().GetResult();
+
+            // Optional lab fixture: an exported map, a synthetic US save with at least
+            // two earned eggs and the Japanese program. Only temporary cards are written.
+            if (Environment.GetEnvironmentVariable("SPYRO_NURSERY_TEST_DIR") is { Length: > 0 } test &&
+                Environment.GetEnvironmentVariable("RANDOM_GAME_JAPAN") is { Length: > 0 } jp)
+            {
+                var transfer = PocketStation.Transfer(jp, Path.Combine(test, "hunt.eggs.json"), Path.Combine(test, "test.mcd"));
+                Check(transfer.Pending >= 2, "at least two exported egg bits found on the fixture");
+                transfer.Hatch(transfer.PendingEggs[0], 123);
+                var copy = Path.Combine(root, "nursery.mcd");
+                transfer.SaveNew(copy);
+                var reopened = PocketStation.Resume(copy);
+                var replayTask = (Task)Invoke(window, "ShowNurseryAsync", reopened)!;
+                Wait(() => window.OwnedWindows.Any(w => w.Name == "PocketNursery"), "resume transfer");
+                var dialogCard = window.OwnedWindows.First(w => w.Name == "PocketNursery");
+                var replay = Find<Button>(dialogCard, "PocketReplay1");
+                Check(replay.IsEffectivelyVisible && !Find<Button>(dialogCard, "PocketReplay2").IsEffectivelyVisible,
+                    "replay appears for occupied slots only");
+                int frames = 0;
+                Click(replay);
+                Check(!Find<Button>(dialogCard, "PocketHatch").IsEffectivelyEnabled, "no overlapping hatches");
+                Wait(() =>
+                {
+                    if (replay.IsEffectivelyEnabled) return true;
+                    dialogCard.InvalidateVisual(); Pump(3);
+                    using var picture = dialogCard.CaptureRenderedFrame();
+                    picture?.Save(Path.Combine(test, $"replay-{frames++:D3}.png"));
+                    return false;
+                }, "hatch replay");
+                var comparison = Path.Combine(root, "replayed.mcd");
+                reopened.SaveNew(comparison);
+                Check(frames > 0 && File.ReadAllBytes(copy).SequenceEqual(File.ReadAllBytes(comparison)), "UI replay preserves card");
+                Click(Find<Button>(dialogCard, "PocketBack"));
+                Check(Find<Button>(dialogCard, "PocketMap").IsEffectivelyVisible, "back to transfer selection");
+                dialogCard.Close(); Wait(() => replayTask.IsCompleted, "replay closed without unsaved edits");
+                replayTask.GetAwaiter().GetResult();
+            }
 
             // The window, with no disc: it shows the plan and says why it can't make the game yet.
             var task = (Task)Invoke(window, "RandomGameAsync")!;

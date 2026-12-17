@@ -469,6 +469,7 @@ public partial class MainWindow
         var game = new StackPanel { Spacing = 8 };
         game.Children.Add(TerrainNote().With("Levels made anew from one seed (new grounds where proven, objects re-laid elsewhere), checked so the game can still be finished; its window also brings in Spyro the Dragon's dragons and Spyro 2's orbs."));
         game.Children.Add(ShellCardButton(NewAsyncButton("Random Game…", YotdGuarded("Random Game…", YotdRandomGameAsync)), "YotdGameRandomGame", "Make Year of the Dragon's levels anew from one seed."));
+        game.Children.Add(ShellCardButton(NewAsyncButton("PocketStation…", PocketStationAsync), "YotdGamePocketStation", "Transfer saved dragonfly eggs and hatch them in the nursery."));
         _yotdGamePanel.Children.Add(ShellDisclosure("Random Game", game, false, "YotdCardRandomGame"));
         _yotdGamePanel.Children.Add(ShellNotYet("Spyro's colours", "Not on Year of the Dragon yet (Spyro the Dragon's and Spyro 2's tabs have it).", "YotdNotYetSpyroColours"));
         _yotdGamePanel.Children.Add(ShellNotYet("Spyro's moves", "Year of the Dragon has its own moves; these options change Spyro the Dragon's.", "YotdNotYetMoves"));

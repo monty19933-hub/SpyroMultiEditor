@@ -1,9 +1,13 @@
 # Spyro Multi-Editor
 
-**Current release: Spyro Multi-Editor 1.0.2.** Download it from this repository's
-[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V1.0.2-osx-arm64.zip`
-for an Apple Silicon Mac, `SpyroMultiEditor-V1.0.2-win-x64.zip` for Windows x64. Spyro Multi-Editor 1.0.1, 1.0 and 0.1
+**Current release: Spyro Multi-Editor 1.0.3.** Download it from this repository's
+[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V1.0.3-osx-arm64.zip`
+for an Apple Silicon Mac, `SpyroMultiEditor-V1.0.3-win-x64.zip` for Windows x64. Spyro Multi-Editor 1.0.2, 1.0.1, 1.0 and 0.1
 offer it under **Check for Updates**.
+
+**New in 1.0.3** — Mix sources by category or enable Chaos in Random Game. The new generator rewards side
+paths more often, checks the way back from collectibles and fixes a graphics stall in randomized Sunny Villa.
+[Read the release notes](docs/multi-editor/CHANGELOG.md).
 
 Spyro Multi-Editor is [Spyro Editor](https://github.com/monty19933-hub/Spyro1Editor), the level editor for the
 PlayStation game *Spyro the Dragon*, for all three games. It has everything Spyro Editor 2.6 has, and adds:
@@ -92,8 +96,8 @@ This repository is the same code as Spyro Editor; a build-time switch makes the 
 
 ```sh
 dotnet build src/Spyro.Editor.App/Spyro.Editor.App.csproj -c Release -p:SpyroProduct=MultiEditor
-SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.2
-SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.2
+SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.3
+SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.3
 ```
 
 Without `-p:SpyroProduct=MultiEditor` the same code builds Spyro Editor. Every name, folder and repository of each app

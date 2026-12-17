@@ -15,6 +15,7 @@ public sealed record YotdLevelWriteResult(YearOfTheDragonLevel Level, byte[] Ent
     /// <summary>The level's code overlay when objects of other games changed its class table (null: kept as released;
     /// <see cref="YearOfTheDragonForeignWriter"/>), and what those objects brought.</summary>
     public byte[]? Overlay { get; init; }
+    internal int[] DragonflyBits { get; init; } = [];
     public YotdForeignReport? Foreign { get; init; }
     internal int RescueDetail { get; init; }
 }
@@ -506,6 +507,9 @@ public static class YearOfTheDragonLevelWriter
         {
             int own = I32(records[follower], 0);
             if (own <= ownAt || own >= ownEnd || portalOwn.Contains(own)) continue;
+            // Empty rows alias the next actor's data. Only its owner may translate the path.
+            // In Sunny Villa row 115 otherwise moves row 116's chase and camera a second time.
+            if (follower + 1 < count && I32(records[follower + 1], 0) == own) continue;
             int next = starts.First(o => o > own);
             int from = RecordAt(follower);
             (int X, int Y, int Z) was = (I32(logic, from + 0x0C), I32(logic, from + 0x10), I32(logic, from + 0x14));

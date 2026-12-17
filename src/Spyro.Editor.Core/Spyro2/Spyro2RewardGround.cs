@@ -268,10 +268,17 @@ public sealed class Spyro2RewardGround
             if (fromStart < Spyro2Rewards.ClearOfStart / 2) continue;
             bool foot = OnFoot(c);
             float rise = Rise(c);
-            all.Add((new Candidate(c, q, Survey.Depth(c), !foot || rise >= LedgeRise, foot, rise, DeadEnd(c), Survey.Spot(c).At, Floor.Openness(c, 2),
+            all.Add((new Candidate(c, q, Survey.Depth(c), !foot || rise >= LedgeRise, foot, rise, DeadEnd(c), Survey.Spot(c).At, Floor.Openness(c, forCutscene ? 6 : 2),
                 fromStart, OnWay(c), enemies.Count(e => Dist(e, q) < 500), AboveWay(q)), rng.NextDouble(), RewardLandmarks.Proximity(landmarks, q)));
         }
-        bool Quiet(Candidate c) => !forCutscene || c.Guards == 0;
+        bool Quiet(Candidate c) => !forCutscene || c.Guards == 0 && c.Open >= 4;
+        var stages = new Dictionary<Vector3f, int>();
+        int Stage(Vector3f p)
+        {
+            if (stages.TryGetValue(p, out int known)) return known;
+            return stages[p] = RewardLandmarks.StageRoom(p, (x, y) =>
+                Floor.Floors(x, y).Any(f => !f.Steep && MathF.Abs(f.Z - p.Z) <= 26));
+        }
         bool Allowed(Candidate c, int stage, bool? ledge) => stage switch
         {
             0 => c.Depth >= MinDepth && c.FromStart >= Spyro2Rewards.ClearOfStart && !c.OnWay && c.Kind != Spyro2ScatterWhere.Way && c.Open >= 1 && c.Ledge == ledge && Quiet(c),
@@ -292,7 +299,7 @@ public sealed class Spyro2RewardGround
                 foreach (var (c, tie, landmark) in all)
                 {
                     if (!Allowed(c, stage, ledge) || chosen.Any(x => Dist(x.At, c.At) < apart[stage])) continue;
-                    double company = forCutscene ? c.Open * 0.45 - c.Guards * 0.8 : Math.Min(c.Guards, 2) * 0.15;
+                    double company = forCutscene ? c.Open * 0.45 + Stage(c.At) * 0.38 - c.Guards * 1.25 : Math.Min(c.Guards, 2) * 0.15;
                     double score = -3 * Math.Abs(c.Depth - depth) + (c.DeadEnd ? 0.6 : 0) + c.Kind switch { Spyro2ScatterWhere.Corner => 0.25, Spyro2ScatterWhere.Wall => 0.15, _ => 0 }
                         + company - Math.Max(0, c.AboveWay - HighOverWay) / 300 + 0.5 * tie + 1.4 * landmark;
                     if (score > bestScore) { bestScore = score; best = c; }

@@ -271,7 +271,11 @@ static class DiscChecks
         Check(ObjectiveTotals.ReadColumn(exe) is { Total: 2, Orbs: 2 } col && col.OrbsPerLevel[1] == 1 && col.OrbsPerLevel[35] == 1, "the orbs read back from the executable");
         Check(ObjectiveEndGoals.ColumnInstalled(exe, lib.Disc.Exe), "the column's counter is installed");
         byte[] mixed = lib.Disc.Exe.ToArray();
-        Check(Refuses(() => UniversalSpecialBehaviors.PatchExeCave(mixed, lib.Disc.Exe, false, [.. orbs, (2, 10, 0)], null), "dragonfly eggs and Spyro 2 orbs"), "orbs and dragonfly eggs in one game refused in plain words");
+        UniversalSpecialBehaviors.PatchExeCave(mixed, lib.Disc.Exe, true, [.. orbs, (2, 10, 0)], null);
+        Check(ObjectiveTotals.ReadColumn(mixed) is { Total: 2, Orbs: 2 } &&
+            UniversalSpecialBehaviors.CountedInColumn([.. orbs, (2, 10, 0)]) == 2,
+            "Japanese bonuses leave guest rewards and the final door intact");
+        Check(UniversalSpecialBehaviors.CountedInColumn([(2, 10, 0)]) == 1, "Japanese-only hunts retain the egg column");
         Check(Refuses(() => UniversalSpecialBehaviors.PatchExeCave(lib.Disc.Exe.ToArray(), lib.Disc.Exe, false,
             [.. Enumerable.Range(0, UniversalSpecialBehaviors.MaxDragonflyEggs + 1).Select(i => (i % 30, i % 200, ObjectiveCollectibles.OrbColumnColour))], null), "orbs"), $"more than {UniversalSpecialBehaviors.MaxDragonflyEggs} orbs refused");
         // The doorway to Gnasty's Loot on the game's own Gnasty's World.

@@ -12,6 +12,7 @@
 //   --totals image.bin                                       what a finished game holds
 //   --column image.bin                                       every place's orbs and eggs against the column's list (the saved rows the
 //                                                            game marks, through each level's save map as the game finds it)
+if (args.Length == 2 && args[0] == "--pocket") { PocketCases.Run(args[1]); return; }
 if (args.Length == 5 && args[0] == "--yotd-look") { Research.YotdLook(args[1], args[2], int.Parse(args[3]), args[4]); return; }
 if (args.Length == 5 && args[0] == "--s2-look") { Research.Spyro2Look(args[1], args[2], int.Parse(args[3]), args[4]); return; }
 if (args.Length == 7 && args[0] == "--build") { Build.Run(args[1], args[2], args[3], args[4], args[5], args[6]); return; }

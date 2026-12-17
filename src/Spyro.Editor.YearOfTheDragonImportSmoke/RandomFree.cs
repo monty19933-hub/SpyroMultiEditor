@@ -86,6 +86,14 @@ static class RandomFree
         HurtWater(entry);
         SinkDeathFree.Run(Check);
         MoneybagsFlat();
+        var tiny = new Spyro2ScatterFloor([
+            (new(0, 0, 100), new(512, 512, 100), new(512, 0, 100), Spyro2ScatterFloor.Ground.Plain),
+            (new(0, 0, 100), new(0, 512, 100), new(512, 512, 100), Spyro2ScatterFloor.Ground.Plain)]);
+        Check(Refused(() => YearOfTheDragonNewGroundObjects.Place([new(0, 0x0FD, default, 0, 0, 0)], tiny,
+            new(256, 256, 124), 0, 9, "tiny", []), "safe place"), "a cramped walk cannot put a rhynoc on the start");
+        Check(Refused(() => YearOfTheDragonNewGroundObjects.Place([new(0, 1, default, 0, 0, 1)], tiny,
+            new(256, 256, 124), 0, 12, "full", [], reserved: tiny.Survey(new(256, 256, 124)).Order.Select(tiny.Point)),
+            "safe place"), "full floor never stacks a gem on a reserved site");
         Console.WriteLine($"YOTD_RANDOM_FREE_OK checks={checks}");
         return 0;
     }
@@ -280,6 +288,10 @@ static class RandomFree
         var data = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(Villa, 0), entry);
         Check(MathF.Abs(r.Start.X - data.Start.X) + MathF.Abs(r.Start.Y - data.Start.Y) < 400, $"it lies where the level starts Spyro ({r.Start} by {data.Start})");
         // Objects: gems, the vase, the egg and the frog placed; the unseen helper kept.
+        var eggSpot = r.Placed.Single(p => p.Role == "egg").Position;
+        var basketSpot = r.Placed.Single(p => p.Role == "container").Position;
+        float dxHatch = eggSpot.X - basketSpot.X, dyHatch = eggSpot.Y - basketSpot.Y;
+        Check(dxHatch * dxHatch + dyHatch * dyHatch >= 240 * 240, "a vase stays outside the egg camera orbit");
         var roles = r.Placed.ToDictionary(p => p.Index, p => p.Role);
         Check(roles.Count == 5 && roles[0] == "gem" && roles[1] == "container" && roles[3] == "fodder" && roles[4] == "gem" && roles[5] == "egg" && !roles.ContainsKey(2),
             "the gems, the vase, the frog and the egg are placed afresh; the unseen helper (0x3F3) stays");

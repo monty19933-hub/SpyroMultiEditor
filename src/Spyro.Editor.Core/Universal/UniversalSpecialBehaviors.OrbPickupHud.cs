@@ -66,14 +66,14 @@ public static partial class UniversalSpecialBehaviors
         private const uint PoolCursor = 0x80075710, PoolStart = 0x800756FC;
         /// <summary>Laid out as Spyro 2's own counter (its HUD code at 0x8005304C, USA; measured on screen): the orb's middle
         /// at x 240, y 202 when settled, about 48 x 32 pixels with its cage; the count ending at x 206 and "ORB"/"ORBS" from
-        /// x 272, letters about 10 pixels high, 11 apart. Spyro the Dragon draws the count in the same letters as the word
+        /// x 279. The native font needs 16 pixels per cell to separate the R and B. Spyro the Dragon draws the count in the same letters as the word
         /// (Spyro 2's digits are twice as high). The icon's place is its model's foot (the orb's middle is about 25 lines
         /// above it at this depth); it leans back only a little (Spyro 2 leans its orb 12, but this model turns about its foot,
         /// so a bigger lean would swing the orb from side to side as it turns).</summary>
-        internal const int IconX = 240, IconY = 31, IconDepth = 0x390, IconTilt = 3, TextX = 167, TextDepth = 0x1400, TextStep = 11;
-        /// <summary>The orb's place holder, the count right-aligned in three places, six spaces (the orb's room) and the
+        internal const int IconX = 240, IconY = 28, IconDepth = 0x3F0, IconTilt = 3, TextX = 151, TextDepth = 0x1600, TextStep = 16;
+        /// <summary>The orb's place holder, the count right-aligned in three places, four spaces (the orb's room) and the
         /// word.</summary>
-        internal static ReadOnlySpan<byte> Format => "A%3d      ORB%s\0"u8;
+        internal static ReadOnlySpan<byte> Format => "A%3d    ORB%s\0"u8;
 
         internal static void Install(byte[] executable)
         {
@@ -109,15 +109,15 @@ public static partial class UniversalSpecialBehaviors
             c.Beqz("t4", "Hide").Sw("t2", 0, "t0");
             c.Addiu("sp", "sp", -56).Sw("ra", 52, "sp");
 
-            // The number stays one behind the saved count during the first part of the pickup.
-            c.Sltiu("t0", "t1", Spyro2OrbLook.HudIncrementAt).Sw("t0", 44, "sp");
+            // This host sets its collected bit on contact. Show that count from the
+            // first visible frame, including the correct singular on the first orb.
             c.Li("t0", 198).Sltiu("t2", "t1", Spyro2OrbLook.HudSlideIn.Length);
             c.Bnez("t2", "Slide").Addiu("t3", "t1", Spyro2OrbLook.HudSlideIn.Length - Spyro2OrbLook.HudSlideOutAt);
             c.Sltiu("t2", "t1", Spyro2OrbLook.HudSlideOutAt).Bnez("t2", "Position").Move("t1", "t3");
             c.Label("Slide").La("t0", "Slides").Addu("t0", "t0", "t1").Lbu("t1", 0, "t0").Li("t0", 238).Subu("t0", "t0", "t1");
             c.Label("Position").Sw("t0", 24, "sp").Li("t0", TextX).Sw("t0", 20, "sp").Li("t0", TextDepth).Sw("t0", 28, "sp");
             c.Li("a0", -1).Jal(ObjectiveCountKindAddress).Li("a1", ObjectiveCollectibles.OrbColumnColour);
-            c.Lw("t0", 44, "sp").Li("t1", 1).Subu("a2", "v0", "t0").La("a3", "Suffix");
+            c.Li("t1", 1).Move("a2", "v0").La("a3", "Suffix");
             c.LuiHi("a1", "FormatText").Bne("a2", "t1", "Format").Addiu("a0", "sp", 32);
             c.Addiu("a3", "a3", 1);
             c.Label("Format").Jal(Sprintf).LoLoad(0x09, "a1", "a1", "FormatText");

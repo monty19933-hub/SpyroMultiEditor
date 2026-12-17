@@ -29,6 +29,9 @@ internal static class Spyro2RandomGameLab
         Environment.CurrentDirectory = root;
         Environment.SetEnvironmentVariable("SPYRO_EDITOR_WORKSPACE", root);
         Environment.SetEnvironmentVariable("SPYRO_EDITOR_RELEASE", "1");
+        RandomSourcesLab.BonusDiscs(root);
+        if (Environment.GetEnvironmentVariable("SPYRO2_RG_YOTD") is { Length: > 0 } thirdDisc)
+            Spyro.Editor.Core.Music.YearOfTheDragonDiscLocator.Configure(new Spyro.Editor.Core.Workspace.EditorWorkspace(root), thirdDisc);
         var window = new MainWindow();
         window.Show(); Pump();
         ((TextBox)typeof(MainWindow).GetField("_discImagePathBox", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!).Text = spyro1Disc;
@@ -43,6 +46,35 @@ internal static class Spyro2RandomGameLab
         var shown = window.Spyro2RandomGameAsync();
         Wait(() => window.OwnedWindows.Any(w => w.Name == "Spyro2RandomGameDialog"), 60);
         var dialog = window.OwnedWindows.First(w => w.Name == "Spyro2RandomGameDialog"); Pump(); Pump();
+        if (Environment.GetEnvironmentVariable("RANDOM_GAME_SOURCES") is { Length: > 0 })
+        {
+            CheckBox Option(string key) => dialog.GetLogicalDescendants().OfType<CheckBox>().Single(c => c.Name == "Spyro2RandomGame" + key);
+            void Snapshot(string state)
+            {
+                Pump(); dialog.InvalidateVisual(); Pump();
+                using var picture = dialog.CaptureRenderedFrame();
+                picture?.Save(Path.Combine(outFolder, $"spyro2-random-game-{state}.png"));
+            }
+            Find<TextBox>(dialog, "Spyro2RandomGameSeed").Text = seed.ToString();
+            Option("Sources").IsChecked = true;
+            Snapshot("sources");
+            foreach (string key in new[] { "GemsSpyro1", "GemsSpyro3", "ObjectsSpyro1", "ObjectsSpyro2", "EnemiesSpyro1", "EnemiesSpyro2", "MusicSpyro2" })
+                if (Option("From" + key).IsEnabled) Option("From" + key).IsChecked = false;
+            foreach (string key in new[] { "FromRewardsSpyro1", "DragonflyEggs", "Signs" })
+                if (Option(key).IsEnabled) Option(key).IsChecked = true;
+            Snapshot("custom");
+            Option("Chaos").IsChecked = true;
+            Pump();
+            var requestedHunt = RandomSourcesLab.Select(new RandomGameOptions { Seed = seed }).Sources?.HuntSize ?? 0;
+            if (requestedHunt > 0 && Option("DragonflyEggs").IsChecked == true)
+            {
+                var count = Find<ComboBox>(dialog, "Spyro2RandomGameEggsPerLevel");
+                count.SelectedIndex = requestedHunt - 1;
+                Pump();
+                Check(count.IsEffectivelyVisible && count.IsEffectivelyEnabled && (int?)count.SelectedItem == requestedHunt,
+                    "Chaos shows an editable hunt size with the Japanese disc");
+            }
+        }
         dialog.InvalidateVisual(); Pump();
         using (var image = dialog.CaptureRenderedFrame()) image?.Save(Path.Combine(outFolder, "spyro2-random-game-window.png"));
         dialog.GetLogicalDescendants().OfType<Button>().First(b => b.Name == "Spyro2RandomGameCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -57,12 +89,15 @@ internal static class Spyro2RandomGameLab
             // SPYRO2_RG_SWIM=1/0: lakes asked for or none (unset: each level's seed).
             Swimming = Environment.GetEnvironmentVariable("SPYRO2_RG_SWIM") switch { "1" => true, "0" => false, _ => null },
         };
+        options = RandomSourcesLab.Select(options);
         // SPYRO2_RG_FILL=0: the levels' objects kept where they stand (not placed afresh).
         bool fillIn = Environment.GetEnvironmentVariable("SPYRO2_RG_FILL") != "0", ownSky = Environment.GetEnvironmentVariable("SPYRO2_RG_OWNSKY") == "1", clear = Environment.GetEnvironmentVariable("SPYRO2_RG_CLEAR") == "1";
         var clock = System.Diagnostics.Stopwatch.StartNew();
         bool keepRewards = Everything || Environment.GetEnvironmentVariable("SPYRO2_RG_KEEP_REWARDS") == "1";
         window.Spyro2RandomGameChoiceForTesting = () => new(options, FillIn: fillIn, OwnSky: ownSky, ClearObjects: clear)
-            { Everything = Everything, KeepRewards = keepRewards };
+            { Everything = Everything, KeepRewards = keepRewards, UseLookObjects = options.Sources == null,
+                Dragons = options.Sources?.Count(SceneryGame.SpyroTheDragon, null, 1) ?? 0,
+                Eggs = options.Sources?.Count(SceneryGame.YearOfTheDragon, null, 1) ?? 0 };
         // SPYRO2_RG_NOSPOT_ONCE=<level index>: that level's rewards find no spot the first time (it is made again).
         int? noSpot = int.TryParse(Environment.GetEnvironmentVariable("SPYRO2_RG_NOSPOT_ONCE"), out int ns) ? ns : null;
         window.Spyro2RewardNoSpotOnceForTesting = noSpot;
@@ -148,6 +183,8 @@ internal static class Spyro2RandomGameLab
         string bin = Path.ChangeExtension(window.Spyro2LastCueForTesting ?? throw new InvalidOperationException("No game was made: " + Status(window)), ".bin");
         string target = Path.Combine(outFolder, "spyro2-random-game.bin");
         File.Move(bin, target, overwrite: true);
+        if (File.Exists(Path.ChangeExtension(bin, ".eggs.json")))
+            File.Move(Path.ChangeExtension(bin, ".eggs.json"), Path.ChangeExtension(target, ".eggs.json"), overwrite: true);
         File.WriteAllText(Path.ChangeExtension(target, ".cue"), "FILE \"spyro2-random-game.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
         File.WriteAllText(Path.Combine(outFolder, "spyro2-random-game-edits.json"), window.Spyro2EditsForTesting.ToJson());
         File.WriteAllText(Path.Combine(outFolder, "random-game-spyro2.json"), record.ToJson());
@@ -158,7 +195,20 @@ internal static class Spyro2RandomGameLab
         {
             var data = Spyro2LevelData.Parse(level, made.WadEntry(level.DataEntry));
             var was = Spyro2LevelData.Parse(level, original.WadEntry(level.DataEntry));
-            int gems = data.Objects.Where(o => !o.Removed).Sum(o => o.Gems), wanted = was.Objects.Sum(o => o.Gems);
+            // Guests get fresh class numbers. Decode those through the same host-class map as the
+            // overlay, but count actual live records and denomination bytes in the built disc.
+            var hosts = new Dictionary<int, int>();
+            if (window.Spyro2EditsForTesting.Find(level.Index) is { FromSpyro1.IsEmpty: false } edited)
+            {
+                var library = window.Spyro2Spyro1Library() ?? throw new InvalidOperationException("Missing guest library.");
+                var report = Spyro2Spyro1Import.Preview(original, level, edited, library).Report;
+                foreach (var kind in report.Kinds.Where(k => Spyro2Spyro1Catalog.HoldsGems(k.Role)))
+                    hosts.Add(kind.Class, kind.HostClass);
+                int guestValue = data.Objects.Where(o => hosts.ContainsKey(o.Class)).Sum(o => (o with { Class = hosts[o.Class] }).Gems);
+                Check(guestValue == report.Gems, $"{level.Name}: read {guestValue} gems in imported holders from the built game");
+            }
+            int gems = data.Objects.Sum(o => hosts.TryGetValue(o.Class, out int host) ? (o with { Class = host }).Gems : o.Gems);
+            int wanted = was.Objects.Sum(o => o.Gems);
             total += gems; release += wanted;
             if (record.Made.FirstOrDefault(m => m.LevelId == level.Index) is { Made: true } m)
             {

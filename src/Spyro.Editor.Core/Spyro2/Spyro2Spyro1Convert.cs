@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Spyro.Editor.Core.YearOfTheDragon;
+using Spyro.Editor.Core.Universal;
 
 namespace Spyro.Editor.Core.Spyro2;
 
@@ -51,7 +52,9 @@ internal static class Spyro2Spyro1Convert
                 int[] order = f.TwoSided || f.Corners.Length == 4 ? part : [part[0], part[2], part[1]];
                 var corners = order.Select(i => f.Corners[i]).ToArray();
                 var colours = corners.Select(c => (c.R, c.G, c.B)).ToArray();
-                if (lit) colours = Shade(rest, [.. corners.Select(c => c.Vertex)]);
+                if (kind.Role == Spyro2Spyro1Role.Gem && !CrossoverBonus.IsEgg(kind.Class) && !f.Textured)
+                    colours = GemFacet(rest, [.. corners.Select(c => c.Vertex)]);
+                else if (lit) colours = Shade(rest, [.. corners.Select(c => c.Vertex)]);
                 Spyro2FaceTexture? tex = null;
                 (byte, byte, byte) average = (128, 128, 128);
                 if (f.Textured && textures.TryGetValue(k, out var t))
@@ -79,7 +82,16 @@ internal static class Spyro2Spyro1Convert
         List<Spyro2ModelAnimation> anims = [];
         var still = new Spyro2ModelAnimation([rest], [1], [-1]);
         (int X, int Y, int Z)[]? gemFrame = null;
-        if (kind.Role == Spyro2Spyro1Role.Gem)
+        if (CrossoverBonus.IsEgg(kind.Class))
+        {
+            // The Japanese pickup turns about its centre, while the sequels anchor props
+            // at floor height. Lift its lowest vertex clear of the floor and keep the
+            // donor's palette. A touch trigger does not need a blocking capsule.
+            int lift = Math.Max(0, rest.Max(v => v.Z)) + 112;
+            anims.Add(new Spyro2ModelAnimation([[.. rest.Select(v => (v.X, v.Y, v.Z - lift))]], [1], [-1]));
+            map.Add(-1);
+        }
+        else if (kind.Role == Spyro2Spyro1Role.Gem)
         {
             // Each colour at the host's own gem of that value (the owner, 2026-11-24: "resized to match", so every gem of a
             // level looks alike): the same mean of height and width as the host's gem draws.
@@ -89,7 +101,8 @@ internal static class Spyro2Spyro1Convert
                 var gem = GemColours[c];
                 var frame = GemFrame(rest, sizes[c]);
                 if (gemFrame is null || Spyro2ToSpyro1.Spyro2ToSpyro1Model.Extent(frame).H > Spyro2ToSpyro1.Spyro2ToSpyro1Model.Extent(gemFrame).H) gemFrame = frame;
-                anims.Add(new Spyro2ModelAnimation([frame], [1], [-1]) { Recolour = s => ((byte)Math.Min(255, gem.R * s.R / 128), (byte)Math.Min(255, gem.G * s.G / 128), (byte)Math.Min(255, gem.B * s.B / 128)) });
+                anims.Add(CrossoverBonus.IsEgg(kind.Class) ? new Spyro2ModelAnimation([frame], [1], [-1]) :
+                    new Spyro2ModelAnimation([frame], [1], [-1]) { Recolour = s => GemTint(gem, s.R, s.G) });
                 map.Add(-1);
             }
         }
@@ -132,7 +145,7 @@ internal static class Spyro2Spyro1Convert
         }
         // Solid like its own model in Spyro the Dragon (props without a capsule stay walk-through); creatures and
         // containers always get one (Spyro's flame, charge and touch test it).
-        (int, int, int)? capsule = kind.Role == Spyro2Spyro1Role.Objective ? null : gemFrame is { } g ? Capsule(g) : m.Capsule ?? (kind.Role == Spyro2Spyro1Role.Prop ? null : Capsule(rest));
+        (int, int, int)? capsule = kind.Role == Spyro2Spyro1Role.Objective || CrossoverBonus.IsEgg(kind.Class) ? null : gemFrame is { } g ? Capsule(g) : m.Capsule ?? (kind.Role == Spyro2Spyro1Role.Prop ? null : Capsule(rest));
         byte[] slots = new byte[16];
         slots.AsSpan().Fill(0xFF);
         if (hostModel is not null && BinaryPrimitives.ReadInt32LittleEndian(hostModel) > 0) hostModel.AsSpan(4, 16).CopyTo(slots);
@@ -299,6 +312,31 @@ internal static class Spyro2Spyro1Convert
         double d = Math.Max(0, nx * lx + ny * ly + nz * lz);
         byte g = (byte)Math.Clamp((int)Math.Round(105 + 125 * d), 0, 255);
         return [(g, g, g), (g, g, g), (g, g, g)];
+    }
+
+    // A colour multiplier of 128 already gives the full base colour. The old 105–230
+    // range clipped most of the crown. Store body light and a narrow white reflection
+    // separately until the five host animation palettes are built.
+    internal static (byte R, byte G, byte B) GemTint((byte R, byte G, byte B) gem, byte body, byte glint)
+    {
+        byte Channel(byte c) => (byte)Math.Clamp((int)Math.Round(c * (body / 128.0) * (1 - glint / 255.0) + glint), 0, 255);
+        return (Channel(gem.R), Channel(gem.G), Channel(gem.B));
+    }
+
+    private static (byte, byte, byte)[] GemFacet((int X, int Y, int Z)[] frame, int[] v)
+    {
+        var (a, b, c) = (frame[v[0]], frame[v[1]], frame[v[2]]);
+        double ux = b.X - a.X, uy = b.Y - a.Y, uz = b.Z - a.Z, vx = c.X - a.X, vy = c.Y - a.Y, vz = c.Z - a.Z;
+        double x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+        double length = Math.Max(1, Math.Sqrt(x * x + y * y + z * z));
+        if (x * (a.X - frame.Average(p => p.X)) + y * (a.Y - frame.Average(p => p.Y)) + z * (a.Z - frame.Average(p => p.Z)) < 0)
+            length = -length;
+        x /= length; y /= length; z /= length;
+        double key = Math.Max(0, 0.45 * x - 0.35 * y - 0.82 * z);
+        double reflection = Math.Clamp(0.46 * x - 0.61 * y - 0.645 * z, 0, 1);
+        byte light = (byte)Math.Round(44 + 82 * key + 12 * Math.Abs(x));
+        byte glint = (byte)Math.Round(188 * Math.Pow(reflection, 12));
+        return [.. v.Select(i => (light, (byte)(frame[i].Z <= a.Z + (b.Z + c.Z - 2 * a.Z) / 3.0 ? glint : glint / 3), (byte)0))];
     }
 
     private static (byte, byte, byte) Modulate((byte R, byte G, byte B) t, (byte R, byte G, byte B) c) =>

@@ -8,6 +8,7 @@ public static class DiscImageCopy
 {
     public static void WritableCopy(string source, string destination)
     {
+        ExportArtifactTransaction.RequireSourceSeparation(source, null, destination);
         if (File.Exists(destination)) new FileInfo(destination).IsReadOnly = false;
         File.Copy(source, destination, overwrite: true);
         new FileInfo(destination).IsReadOnly = false;

@@ -53,10 +53,27 @@ public sealed partial class MainWindow
         var runs = SuperchargeGround.Runs(Spyro2Supercharge.Tracks(edits.NewGround, null, level.Name));
         if (runs.Count == 0) return LastMetalChestWordsForTesting = null;
         int given = 0; string? why = null;
+        var snapshot = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).For(level);
+        var library = Spyro2Spyro1Library();
+        Spyro2ScatterSurvey route;
+        try
+        {
+            route = await Task.Run(() =>
+            {
+                var data = Spyro2Export.Preview(disc, level, snapshot, library).Level;
+                return Spyro2ScatterFloor.From(data, allowTracks: true).Survey(data.Start, requireReturn: true);
+            });
+        }
+        catch (InvalidDataException e)
+        {
+            return LastMetalChestWordsForTesting = $"Skipped the metal boxes because the track could not be checked. {e.Message}";
+        }
+        if (CurrentSpyro2Level()?.Index != level.Index) return null;
         edits.Imported ??= new Spyro2ImportEdits();
         foreach (var run in runs)
         {
             if (edits.Imported.Objects.Any(o => Spyro2Powers.IsMetalBox(o) && MathF.Abs(o.Position.X - run.Chest.X) < 120 && MathF.Abs(o.Position.Y - run.Chest.Y) < 120)) { given++; continue; }
+            if (!run.CanChargeTo(route, run.Chest)) { why = "no clear charge and return route"; continue; }
             var box = Spyro2Powers.AddMetalBox(edits.Imported, run.Chest, run.ChestHeading);
             // (Measured on the level as it is now, its new ground and the supercharge in: the box kind's own check reads the
             // level as released.)

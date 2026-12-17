@@ -103,9 +103,13 @@ public static class TextureNature
     public static SurfaceRole NaturalFor(LevelTheme theme, SurfaceRole role)
     {
         if (!IsRockJob(role) && !IsGroundJob(role)) return role;
-        if (!theme.Textures.TryGetValue(role, out var own) || !IsBuilt(own)) return role;
+        // Unknown pictures may be fragments of a multi-tile building. Positive
+        // identification matters most here, where one tile covers an entire bank.
+        bool Fits(ThemeTexture t) => t.Tint == null && (TextureRoles.Off ? !IsBuilt(t) :
+            TextureRoles.For(role, true).Contains(TextureRoles.RoleOf(t)));
+        if (theme.Textures.TryGetValue(role, out var own) && Fits(own)) return role;
         foreach (var other in InsteadOf(role))
-            if (theme.Textures.TryGetValue(other, out var t) && !IsBuilt(t) && t.Tint == null) return other;
+            if (theme.Textures.TryGetValue(other, out var t) && Fits(t)) return other;
         return IsRockJob(role) ? SurfaceRole.NaturalRock : SurfaceRole.NaturalGround;
     }
 
@@ -115,15 +119,16 @@ public static class TextureNature
     /// in colour to the look's own.</summary>
     public static LevelTheme WithNatural(LevelTheme theme)
     {
-        if (theme.Textures.ContainsKey(SurfaceRole.NaturalRock)) return theme;
+        if (theme.Textures.ContainsKey(SurfaceRole.NaturalRock) && theme.Textures.ContainsKey(SurfaceRole.NaturalGround)) return theme;
         var partner = LevelThemes.Find(theme.Spyro1Key) ?? LevelThemes.All[0];
         ThemeTexture Pick(SurfaceRole[] jobs, SurfaceRole like)
         {
+            bool Safe(ThemeTexture t) => TextureRoles.Off ? !IsBuilt(t) : TextureRoles.For(like, true).Contains(TextureRoles.RoleOf(t));
             foreach (var job in jobs)
-                if (partner.Textures.TryGetValue(job, out var t) && !IsBuilt(t) && t.Tint == null && t.Picture == null) return t;
+                if (partner.Textures.TryGetValue(job, out var t) && Safe(t) && t.Tint == null && t.Picture == null) return t;
             var colour = theme.Textures.TryGetValue(like, out var own) ? own.MeasuredAverage ?? own.Average : null;
             var options = LevelThemes.All.SelectMany(l => jobs.Select(j => l.Textures.GetValueOrDefault(j))).OfType<ThemeTexture>()
-                .Where(t => !IsBuilt(t) && t.Tint == null && t.Picture == null && t.Average != null).Distinct().ToList();
+                .Where(t => Safe(t) && t.Tint == null && t.Picture == null && t.Average != null).Distinct().ToList();
             return colour is { } c ? options.MinBy(t => TextureCoherence.DeltaE(t.Average!.Value, c))! : options[0];
         }
         var textures = new Dictionary<SurfaceRole, ThemeTexture>(theme.Textures)

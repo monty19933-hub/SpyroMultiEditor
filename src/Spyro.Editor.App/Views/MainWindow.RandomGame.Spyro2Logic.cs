@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     internal Spyro2GamePlan? LastSpyro2RandomGamePlanForTesting { get; private set; }
 
     /// <summary>The plan before anything is made: the levels asked for, less those that keep their own ground (with why).</summary>
-    internal static Spyro2GamePlan Spyro2RandomGamePlan(IEnumerable<int> asked) => Spyro2GameLogic.Choose(asked);
+    internal static Spyro2GamePlan Spyro2RandomGamePlan(IEnumerable<int> asked) => Spyro2GameLogic.Choose(asked, requireComplete: true);
 
     /// <summary>A level the plan keeps: its own ground back (a new ground from an earlier Random Game put back), its row saying why.</summary>
     private async Task<RandomGameMade> KeepSpyro2OwnGroundAsync(Spyro2Level level, string why)
@@ -59,7 +59,7 @@ public sealed partial class MainWindow
                     people > 0 ? $"{people} {(people == 1 ? "person" : "people")} Spyro's walk didn't reach moved onto it." : "",
                     gemsMoved > 0 ? $"{gemsMoved} gems' worth moved onto his walk." : "" }.Where(s => s.Length > 0))] });
             }
-            var stillOff = reach.PeopleOff.Where(o => o.Spot is null).Select(o => Spyro2Classes.Find(o.Thing.Class).Name).Distinct().ToList();
+            var stillOff = reach.PeopleOff.Select(o => Spyro2Classes.Find(o.Thing.Class).Name).Distinct().ToList();
             real[level.Index] = new Spyro2NewGroundLogic(level.Index)
             {
                 Gems = reach.Gems == reach.AllGems ? null : reach.Gems,
@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         }
         var kept = before.Kept.ToDictionary(k => k.Level, k => k.Why);
         foreach (var m in record.Made.Where(m => !m.Made && !kept.ContainsKey(m.LevelId))) kept[m.LevelId] = string.Join(" ", m.Notes);
-        var plan = Spyro2GameLogic.Choose(real.Keys, l => real[l], kept, record.Seed, _spyro2Edits.NewWorld, only);
+        var plan = Spyro2GameLogic.Choose(real.Keys, l => real[l], kept, record.Seed, _spyro2Edits.NewWorld, only, requireComplete: true);
         foreach (var (k, why) in plan.Kept.Where(k => real.ContainsKey(k.Level)))
             record = record.With(await KeepSpyro2OwnGroundAsync(Spyro2LevelAt(k), why));
         LastSpyro2RandomGamePlanForTesting = plan;
@@ -83,6 +83,13 @@ public sealed partial class MainWindow
 
     /// <summary>What Spyro reaches on a level's new ground as Create BIN writes it; in a homeworld the people at its doorways
     /// and boss's door stay, and a talker moves only to a place clear of where Spyro arrives.</summary>
+    private static void CheckSpyro2Layout(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits edits, Spyro.Editor.Core.Universal.UniversalSourceLibrary? library)
+    {
+        var (data, write) = Spyro2Export.Preview(disc, level, edits, library);
+        Spyro2Export.CheckGems(write);
+        Spyro2Rewards.CheckRoute(level, edits, data);
+    }
+
     private static Spyro2Reach ReachSpyro2NewGround(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits edits, Spyro.Editor.Core.Universal.UniversalSourceLibrary? library)
     {
         var data = Spyro2Export.Preview(disc, level, edits, library).Level;
@@ -97,10 +104,13 @@ public sealed partial class MainWindow
     /// that now have a new ground leave it unfinishable.</summary>
     internal string? Spyro2RandomGameRefusal(Spyro2Edits edits)
     {
-        if (RandomGameRecord.Read(_workspace.RootPath, "spyro2") is not { } record) return null;
-        return Spyro2GameLogic.Refusal(edits.Levels.Where(l => l.NewGround is { IsEmpty: false }).Select(l => l.Level),
+        bool campaign = RandomGameRecord.Read(_workspace.RootPath, "spyro2") != null;
+        var layouts = edits.Levels.Where(l => l.NewGround is { IsEmpty: false } ground &&
+            (campaign || ground.CheckCompletion)).Select(l => l.Level).ToList();
+        if (!campaign && layouts.Count == 0) return null;
+        return Spyro2GameLogic.Refusal(layouts,
             l => Spyro2Rewards.Placed(edits.LevelOf(l), edits.Find(l)), edits.NewWorld,
-            keepRewards: record.Spyro2Settings?.KeepRewards == true,
+            keepRewards: true,
             carried: l => Spyro2Rewards.NativeTasks(edits.LevelOf(l), edits.Find(l)));
     }
 
@@ -141,9 +151,23 @@ public sealed partial class MainWindow
                         edits.Move(thing.Index, spot!.Value);
                         edits.Change(thing.Index).PlacesFollow = true;
                     }
-                    if (movable.Count > 0) _spyro2Unsaved = true;
-                    List<string> stillOff = level.IsHomeworld ? [] : [.. reach.PeopleOff.Where(o => o.Spot is null).Select(o => Spyro2Classes.Find(o.Thing.Class).Name).Distinct()];
+                    if (movable.Count > 0)
+                    {
+                        _spyro2Unsaved = true;
+                        var moved = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).Find(level.Index)!;
+                        reach = await Task.Run(() => ReachSpyro2NewGround(disc, level, moved, library));
+                    }
+                    List<string> stillOff = level.IsHomeworld ? [] : [.. reach.PeopleOff.Select(o => Spyro2Classes.Find(o.Thing.Class).Name).Distinct()];
                     (placed, noRoom) = await PlaceSpyro2RewardsAsync(disc, level, stillOff, record.Seed);
+                    if (reach.GemsOffValue > 0) noRoom.Add($"{reach.GemsOffValue} gems off the return route");
+                    if (noRoom.Count == 0 && edits.NewGround?.CheckCompletion == true)
+                    {
+                        // Include imported pickups and the actual saved orb numbers before
+                        // accepting this attempt, while the generator can still try another.
+                        var candidate = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).For(level);
+                        try { await Task.Run(() => CheckSpyro2Layout(disc, level, candidate, library)); }
+                        catch (InvalidDataException ex) { noRoom.Add(ex.Message); }
+                    }
                     if (movable.Count > 0) notes.Add($"{movable.Count} people and gems Spyro's walk didn't reach moved onto it.");
                     if (noRoom.Count == 0 || remake is null || again >= Spyro2RewardRemakes) break;
                     // No spot for a reward even with the rules eased: the level is made again from another seed.
@@ -154,9 +178,9 @@ public sealed partial class MainWindow
                     if (_spyro2Edits.Find(level.Index) is not { NewGround: not null } remade) { noRoom = [.. noRoom.Select(n => $"{n} (made again, it kept its own ground)")]; placed = []; break; }
                     edits = remade;
                 }
-                if (!everything && noRoom.Count > 0)
+                if (noRoom.Count > 0)
                 {
-                    string why = $"{level.Name} kept its original ground so Spyro can still earn {string.Join(", ", noRoom)}.";
+                    string why = $"{level.Name} kept its original ground for 100% completion. The new layout could not fit {string.Join(", ", noRoom)}.";
                     kept.Add((level.Index, why));
                     record = record.With(await KeepSpyro2OwnGroundAsync(level, why));
                     continue;
@@ -167,7 +191,6 @@ public sealed partial class MainWindow
                 if (Spyro2Rewards.NativeTasks(level, edits).Count > 0) notes.Add("Bounsa gives the lizard hunt orb after his original challenge on the new ground.");
                 if (placed.Count > 0) notes.Add("Placed as collectibles: " + string.Join(", ", names) + ".");
                 if (placed.Any(p => p.Stage > 0)) notes.Add($"{Count(placed.Count(p => p.Stage > 0), "reward")} found no spot by Spyro 2's own rules and stand where the eased rules let them.");
-                if (noRoom.Count > 0) notes.Add($"No place found for: {string.Join(", ", noRoom)}.");
                 var m = record.Made.First(x => x.LevelId == level.Index);
                 record = record.With(m with { Notes = [.. m.Notes, .. notes] });
                 EditorDiagnostics.RecordAction($"Spyro 2 Random Game rewards: {level.Name}: {string.Join(" ", notes)}");
@@ -177,7 +200,7 @@ public sealed partial class MainWindow
             real[level.Index] = new Spyro2NewGroundLogic(level.Index)
             {
                 Gems = reached.Gems == reached.AllGems ? null : reached.Gems,
-                PeopleOff = level.IsHomeworld ? [] : [.. reached.PeopleOff.Where(o => o.Spot is null).Select(o => Spyro2Classes.Find(o.Thing.Class).Name).Distinct()],
+                PeopleOff = level.IsHomeworld ? [] : [.. reached.PeopleOff.Select(o => Spyro2Classes.Find(o.Thing.Class).Name).Distinct()],
                 Placed = Spyro2Rewards.Placed(level, final),
                 Carried = Spyro2Rewards.NativeTasks(level, final),
             };

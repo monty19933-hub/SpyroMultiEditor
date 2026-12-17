@@ -29,7 +29,7 @@ internal static class ThreeGamesLab
             key = t.Key, game = t.Game.ToString(), title = t.Title,
             roles = t.Textures.ToDictionary(r => r.Key.ToString(), r => new { level = r.Value.Level, id = r.Value.Id, picture = r.Value.Picture }),
         }).ToList();
-        File.WriteAllText(output, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
+        StudyReport.Write(output, [JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true })]);
         Console.WriteLine($"LOOK_ROLES {rows.Count} looks -> {output}");
         return 0;
     }
@@ -83,7 +83,7 @@ internal static class ThreeGamesLab
                 rows.Add(Row(tab + " looks", $"{looksChoice}", lookGot, lookRepeats));
                 rows.Add(Row(tab + " kinds", $"{kindsChoice}", kindGot, kindRepeats));
             }
-        File.WriteAllLines(output, rows);
+        StudyReport.Write(output, rows);
         foreach (var r in rows) Console.WriteLine(r);
         Console.WriteLine($"THREE_SHARES {rows.Count - 1} rows -> {output}");
         return 0;
@@ -121,6 +121,7 @@ internal static class ThreeGamesLab
     /// <summary>Random levels of every kind; the natural landforms' faces drawn with a built texture, by area.</summary>
     public static int NaturalRate(string repo, string output, string tab, int seeds, string? looksChoice)
     {
+        StudyReport.RequirePath(output);
         var catalog = LevelCatalog.Load(repo);
         var source = RandomLevelCases.LookSource();
         var scenery = RandomLevelCases.Scenery();
@@ -183,7 +184,7 @@ internal static class ThreeGamesLab
                 rows.Add($"{tab}\t{style}\t{seed}\t{r.Report.Theme}\t{GameOf(r.Report.LookGame)}\t{n:0}\t{b:0}\t{h:0}\t{bh:0}\t{s1}\t{s2}\t{s3}");
             }
         }
-        File.WriteAllLines(output, rows);
+        StudyReport.Write(output, rows);
         if (Environment.GetEnvironmentVariable("NATURAL_DEBUG") == "1")
             foreach (var (key, area) in why.OrderByDescending(w => w.Value).Take(30)) Console.WriteLine($"built on natural: {key} {area:0}");
         foreach (var (kind, v) in byKind)

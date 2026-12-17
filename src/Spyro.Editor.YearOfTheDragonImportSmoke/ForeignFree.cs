@@ -15,6 +15,7 @@ static class ForeignFree
     public static int Run()
     {
         Kinds();
+        HatchPictures();
         Edits();
         Patch();
         ClassTable();
@@ -23,6 +24,18 @@ static class ForeignFree
         Radius();
         Console.WriteLine($"YOTD_FOREIGN_FREE_OK checks={checks}");
         return 0;
+    }
+
+    static void HatchPictures()
+    {
+        var space = new Spyro2TextureSpace(new byte[YearOfTheDragonAreaData.VramBytes]);
+        var saved = space.FreeHalfwords;
+        YearOfTheDragonForeignWriter.ReserveRuntimePictures(space);
+        Check(saved - space.FreeHalfwords == 64 * 96, "reserve the native hatch upload in the level half");
+        Check(!space.Free(384, 256, 1, 1) && !space.Free(447, 351, 1, 1), "both corners of the hatch upload");
+        Check(!space.Free(412, 337, 4, 16), "Nestor cannot use the picture overwritten by Miles");
+        Check(space.Free(383, 256, 1, 96) && space.Free(448, 256, 1, 96) &&
+            space.Free(384, 255, 64, 1) && space.Free(384, 352, 64, 1), "space immediately around the upload is still usable");
     }
 
     static void Kinds()

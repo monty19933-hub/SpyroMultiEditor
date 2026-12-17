@@ -33,10 +33,13 @@ public partial class MainWindow
     }
 
     /// <summary>Remembers which Spyro the Dragon disc the Spyro 2 tab builds from (UI thread).</summary>
+    private (string Japan, string Crash) _bonusDiscs;
     private void NoteSpyro2Spyro1Disc()
     {
         string path = ResolveUniversalSourceDisc();
-        if (path == _spyro2Spyro1DiscPath) return;
+        var bonusDiscs = (UniversalJapaneseDiscLocator.Find(_workspace), Spyro.Editor.Core.Crash.CrashWarpedDiscLocator.Find(_workspace));
+        if (path == _spyro2Spyro1DiscPath && bonusDiscs == _bonusDiscs) return;
+        _bonusDiscs = bonusDiscs;
         lock (_spyro2Spyro1Choices) { _spyro2Spyro1DiscPath = path; _spyro2Spyro1Library = null; _spyro2Spyro1Choices.Clear(); _spyro2YotdChoices.Clear(); }
     }
 
@@ -125,14 +128,23 @@ public partial class MainWindow
         var choice = Spyro2Spyro1ChoicesFor(level).FirstOrDefault(c => c.Kind.Class == spyro1Class);
         if (choice is null) { _spyro2Status.Text = "Spyro the Dragon has no such object to bring."; return; }
         if (choice.Refusal is { } why) { _spyro2Status.Text = why; return; }
+        var at = Spyro2PlaceForNewObject();
+        if (CrossoverBonus.IsBonus(spyro1Class) && _spyro2Source?.Disc is { } disc && Spyro2Spyro1Library() is { } library)
+        {
+            var trial = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).For(level);
+            (trial.FromSpyro1 ??= new()).Add(spyro1Class, choice.SourceLevel, at, 0);
+            if (Spyro2Spyro1Import.Refusal(disc, level, trial, library) is { } problem) { _spyro2Status.Text = problem; return; }
+        }
         var edits = EditCurrentSpyro2Level();
-        var added = (edits.FromSpyro1 ??= new Spyro2Spyro1Edits()).Add(spyro1Class, choice.SourceLevel, Spyro2PlaceForNewObject(), 0);
+        var added = (edits.FromSpyro1 ??= new Spyro2Spyro1Edits()).Add(spyro1Class, choice.SourceLevel, at, 0);
         GroundSpyro2(level, id => id == $"spyro1:{added.Id}");
         RebuildSpyro2Rows();
         Spyro2Changed();
         RefreshSpyro2Panels();
         if (_spyro2Markers.FirstOrDefault(m => m.Index == Spyro2Spyro1MarkerBase + added.Id) is { } marker) { _spyro2Viewport.FocusMobys([marker]); ShowSpyro2Selection(marker); }
-        _spyro2Status.Text = $"Brought Spyro the Dragon's {choice.Kind.Name}: it behaves as {level.Name}'s {choice.HostName}. Drag it where you want it." +
+        _spyro2Status.Text = $"Added {choice.Kind.Name}. " + (spyro1Class == CrossoverBonus.Sign ? "Set a message in Selected. Flame the sign in play." :
+            CrossoverBonus.IsEgg(spyro1Class) ? "Collect it by touch. Its progress is separate from treasure." :
+            choice.HostName.Length == 0 ? "Scenery." : $"It acts like {level.Name}’s {choice.HostName}.") + " Drag it where you want it." +
             (choice.Kind.Role == Spyro2Spyro1Role.LifeChest ? " " + Spyro2Spyro1Catalog.LifeChestNote : "");
     }
 }

@@ -71,7 +71,7 @@ internal static class RouteLab
                 catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or IndexOutOfRangeException) { Console.WriteLine($"{level.Name}: {e.Message}"); }
             }
         }
-        File.WriteAllLines(output, rows);
+        StudyReport.Write(output, rows);
         Console.WriteLine($"ROUTE_STUDY {rows.Count - 1} levels -> {output}");
         return 0;
     }

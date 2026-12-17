@@ -261,6 +261,7 @@ public partial class MainWindow
         {
             // Another of the same kind from Spyro the Dragon, beside it.
             var again = fromSpyro1.Add(original.Class, original.SourceLevel, at ?? new Vector3f(row.Position.X + 64, row.Position.Y + 64, row.Position.Z), row.Heading, original.GemValue);
+            again.SignText = original.SignText;
             RebuildSpyro2Rows(); Spyro2Changed(); RefreshSpyro2Panels();
             if (_spyro2Markers.FirstOrDefault(m => m.Index == Spyro2Spyro1MarkerBase + again.Id) is { } copied) { _spyro2Viewport.FocusMobys([copied]); ShowSpyro2Selection(copied); }
             _spyro2Status.Text = $"Added another {row.Name} beside it: drag it where you want it.";
@@ -325,6 +326,14 @@ public partial class MainWindow
         }
         else
         {
+            if (row.Spyro1Id is int jp && CurrentSpyro2Edits()?.FromSpyro1?.Find(jp) is
+                { Class: Spyro.Editor.Core.Universal.CrossoverBonus.Sign } sign)
+                _spyro2SelectedLines.Children.Add(SignEditor("Spyro2", sign.SignText, message =>
+                {
+                    EditCurrentSpyro2Level().FromSpyro1!.Find(jp).SignText = message;
+                    Spyro2Changed();
+                    _spyro2Status.Text = message == null ? "Automatic hint restored." : "Sign hint updated.";
+                }));
             if (_spyro2Source.IsGemHolder(row.Class))
             {
                 var values = Spyro2Edits.GemValues;

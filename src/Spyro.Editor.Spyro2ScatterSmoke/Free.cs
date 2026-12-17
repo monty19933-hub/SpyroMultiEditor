@@ -112,6 +112,65 @@ internal static class Free
         var byWall = survey.Spot(floor.Under(new(840, 600, 302), 4, 4)!.Value);
         Check(byWall.At is Spyro2ScatterWhere.Wall or Spyro2ScatterWhere.Corner && byWall.Wall && byWall.OutX < -0.9f, $"beside the wall: {byWall}");
         Check(survey.Order.All(p => floor.IsPlain(p) && floor.IsLevel(p) && survey.Reached(p)), "the places in order are plain, level and reached");
+        var trips = floor.Survey(Start, requireReturn: true);
+        static bool OnOtherSide(float rise, float length, bool hint)
+        {
+            var strips = new List<(Vector3f, Vector3f, Vector3f, Spyro2ScatterFloor.Ground)>();
+            void Strip(float x, float end, float a, float b)
+            {
+                strips.Add((new(x, 0, a), new(end, 0, b), new(x, 256, a), Spyro2ScatterFloor.Ground.Plain));
+                strips.Add((new(end, 256, b), new(end, 0, b), new(x, 256, a), Spyro2ScatterFloor.Ground.Plain));
+            }
+            Strip(0, 160, 0, 0);
+            Strip(160, 160 + length, 0, rise);
+            Strip(160 + length, 352 + length, rise, rise);
+            var f = new Spyro2ScatterFloor(strips);
+            var goal = new Vector3f(240 + length, 112, rise);
+            return f.Walk(new(80, 112, 0), hint ? [goal] : null, requireReturn: true).ContainsKey(f.Under(goal)!.Value);
+        }
+        Check(!OnOtherSide(176, 256, false) && !OnOtherSide(176, 256, true) && !OnOtherSide(-176, 256, false),
+            "a long sliding bank is not a staircase, a return route or a shortcut via a reference gem");
+        Check(OnOtherSide(80, 256, false) && OnOtherSide(40, 64, false), "a gentle ramp and a single short jump still work");
+        // Same size and height, both beds within a glide of land. Only one pool is
+        // connected to a shore. An enclosing wall must also cut the connection.
+        var pools = Floor(0, 0, 320, 320, 300).ToList();
+        foreach (int left in new[] { 320, 608 })
+        {
+            pools.AddRange(Floor(left, 0, left + 224, 320, 180));
+            pools.AddRange(Floor(left, 0, left + 224, 320, 300, water: true));
+        }
+        var inlet = new Spyro2ScatterFloor(pools.Select(t => (t.A, t.B, t.C, G(t))));
+        var dive = inlet.DiveSites(inlet.Walk(new(80, 160, 300), requireReturn: true));
+        Check(dive.Contains(inlet.Under(new(496, 160, 180))!.Value) && !dive.Contains(inlet.Under(new(624, 160, 180))!.Value),
+            "underwater treasure needs a continuous swim from a reachable shore");
+        pools.AddRange(Wall(320, 0, 320, 320, 160, 440));
+        inlet = new Spyro2ScatterFloor(pools.Select(t => (t.A, t.B, t.C, G(t))));
+        Check(inlet.DiveSites(inlet.Walk(new(80, 160, 300), requireReturn: true)).Count == 0, "a wall seals the only shore");
+        Check(trips.ClearWalk(new(400, 600, 300), new(650, 600, 300)), "a clear run-up on one layer");
+        Check(!trips.ClearWalk(floor.Point(west), floor.Point(east)), "the two sides of a wall are not a single run-up");
+        Check(!trips.ClearWalk(new(2100, 1100, 300), new(2400, 1100, 290)), "a glide is not a walking gem trail");
+        var bend = trips.Order.Select(floor.Point).Where(p => p.X > 920 && p.X < 1090 && p.Y < 1200 &&
+            !trips.ClearWalk(p, trips.Approach(p))).ToList();
+        Check(bend.Any(p => trips.ClearWalk(p, trips.Arrival(p)) && trips.Arrival(p) != p),
+            "guards see the final approach instead of aiming through a corner");
+        var hunt = new Spyro2Hunt(trips, 71, [new("top", new(1550, 1550, 350), Start, 0),
+            new("end", new(400, 2000, 470), Start, 1)]);
+        var egg = hunt.Find(true, (_, _) => true);
+        Check(egg is { } e && e.At.Z == 350 && trips.ClearWalk(e.At, e.Approach), "egg uses the reachable ledge");
+        var guide = hunt.Find(false, (_, _) => true);
+        Check(guide is { } s && trips.ClearWalk(s.At, s.Approach) && Spyro2Scatter.Facing(s.At, s.Approach) == s.Heading &&
+            trips.Depth(floor.Under(s.At)!.Value) < 0.5, "guide faces an open flame stance early in the walk");
+        Check(hunt.Find(false, (_, space) => space != 78) == null, "no sign when only its stance is obstructed");
+        Check(hunt.Find(true, (_, _) => true) == egg && hunt.Find(false, (_, _) => true) == guide, "hunt results do not depend on call order");
+        Check(Enumerable.Range(1, 8).Select(seed => new Spyro2Hunt(trips, seed, null).Find(true, (_, _) => true))
+            .Distinct().Count() >= 3, "hunt seed changes the detour");
+        var trio = hunt.Plan(true, 3, (_, _) => true);
+        Check(trio.Count == 3 && trio.SequenceEqual(hunt.Plan(true, 3, (_, _) => true)) &&
+            trio.All(a => trips.ClearWalk(a.At, a.Approach) && a.At.Z != 470 &&
+                trio.All(b => a == b || Math.Pow(a.At.X - b.At.X, 2) + Math.Pow(a.At.Y - b.At.Y, 2) >= 440 * 440)),
+            "three reproducible detours with clear approaches and no isolated plateau");
+        Check(hunt.Plan(true, 8, (_, _) => false).Count == 0 && hunt.Plan(true, 0, (_, _) => true).Count == 0,
+            "a blocked hunt and a disabled hunt leave no pickups");
         // Seeds: the plateau is reached from a seed on it, and counts as farther than anything from the start.
         var seeded = floor.Survey(Start, [new Vector3f(400, 2000, 470)]);
         var top = floor.Under(new(400, 2000, 472), 4, 4)!.Value;

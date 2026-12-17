@@ -193,7 +193,7 @@ public static class YearOfTheDragonHomeworlds
     /// <summary>Objects standing at one spot (<see cref="StackRadius"/>): each stack's first object that is not a gem, egg or
     /// creature leads (placed as itself) and the others follow it, keeping their places beside it and their headings turned as
     /// its (the parts of a balloon; an egg on its stand). Gems, gem holders, the start and the unseen helpers stand alone.
-    /// Returns follower index → leader index.</summary>
+    /// An egg beneath its cover leads its stack. Returns follower index → leader index.</summary>
     public static Dictionary<int, int> Stacks(IReadOnlyList<YotdAreaObject> objects, IReadOnlySet<int> fixedPlaces)
     {
         var free = objects.Where(o => !fixedPlaces.Contains(o.Index) && YearOfTheDragonNewGroundObjects.Role(o) is not ("start" or "gem" or "container" or "helper")).ToList();
@@ -207,6 +207,18 @@ public static class YearOfTheDragonHomeworlds
                 float dx = other.Position.X - o.Position.X, dy = other.Position.Y - o.Position.Y, dz = other.Position.Z - o.Position.Z;
                 if (dx * dx + dy * dy <= StackRadius * StackRadius && MathF.Abs(dz) <= StackHeight) follows[other.Index] = o.Index;
             }
+        }
+        // Sunrise Spring's egg is 32 below the origin of its cover. If that origin is
+        // grounded first, the egg goes underground. Seat the egg and carry the entire
+        // stack up with it, preserving the original offsets and headings.
+        foreach (var egg in free.Where(o => YearOfTheDragonNewGroundObjects.Role(o) == "egg"))
+        {
+            if (!follows.TryGetValue(egg.Index, out int leader) ||
+                free.First(o => o.Index == leader).Position.Z <= egg.Position.Z) continue;
+            follows.Remove(egg.Index);
+            foreach (int id in follows.Where(p => p.Value == leader).Select(p => p.Key).ToList())
+                follows[id] = egg.Index;
+            follows[leader] = egg.Index;
         }
         return follows;
     }

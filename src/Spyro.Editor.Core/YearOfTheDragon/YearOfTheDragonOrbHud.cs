@@ -30,7 +30,7 @@ internal static class YearOfTheDragonOrbHud
     internal const int DigitRight = 206, DigitMiddle = 2, DigitBytes = 40;
     private const int Segments = 6, RingBytes = (2 * Segments + 1) * 4, FrameBytes = 2 * RingBytes, Keyframes = 16;
     private const int StoredKeys = 5, ReversePoints = 8, MirrorX = 16, MirrorY = 32;
-    private const int SphereSides = 8, IconWords = SphereSides * 6 + 4 * Segments * 5;
+    private const int SphereSides = 12, IconWords = SphereSides * 6 + 4 * Segments * 5;
     private const int DrawBytes = 4 * (1 + IconWords) + 3 * DigitBytes + 4 * 20 + 12;
 
     internal static bool Supports(byte[] executable) =>
@@ -107,7 +107,7 @@ internal static class YearOfTheDragonOrbHud
         data.Address = at + (uint)c.Length;
         var labels = asm.Blocks.SelectMany(block => block.Labels.Select(pair =>
             (pair.Key, Address: block.Address + 4 * (uint)pair.Value))).ToDictionary(pair => pair.Key, pair => pair.Address);
-        if (c.Length + data.Length > StorageBytes) throw new InvalidOperationException("The orb counter exceeds its reserved overlay space.");
+        if (c.Length + data.Length > StorageBytes) throw new InvalidOperationException("The orb counter exceeds its reserved overlay space by " + (c.Length + data.Length - StorageBytes) + " bytes.");
         return ([.. c.Encode(labels), .. data.Encode(labels)], labels);
     }
 
@@ -269,7 +269,7 @@ internal static class YearOfTheDragonOrbHud
     /// halves in Spyro 2's gold, the turning ring a little brighter.</summary>
     internal const int CageBack = 0x28106496, CageFront = 0x2820B8EE, CageFrontLit = 0x2840D2FF;
     /// <summary>The rings' outer and inner radius (pixels, before the 1.17 / 0.75 aspect of the icon).</summary>
-    internal const int CageOuter = 22, CageInner = 17, BallAcross = 20, BallHigh = 14;
+    internal const int CageOuter = 21, CageInner = 17, BallAcross = 20, BallHigh = 14;
     /// <summary>The middle band: its radius, its height on screen (Spyro 2's is about 5 pixels high) and how much of it is
     /// above the ring it follows.</summary>
     internal const double CageMiddle = 19.5;
@@ -320,7 +320,7 @@ internal static class YearOfTheDragonOrbHud
         {
             double angle = 2 * Math.PI * i / SphereSides, x = Math.Cos(angle), y = Math.Sin(angle);
             // Spyro 2's ball on screen: deep green in its shadow (0, 48, 8) to (48, 136, 56) toward the light.
-            double light = 0.5 - 0.25 * x - 0.25 * y;
+            double light = Math.Clamp(0.40 - 0.22 * x - 0.35 * y, 0, 1);
             uint color = (uint)((4 + (int)(44 * light)) | ((44 + (int)(92 * light)) << 8) | ((8 + (int)(48 * light)) << 16));
             return (color, (uint)((Origin + (int)Math.Round(BallAcross * x)) | ((Origin + (int)Math.Round(BallHigh * y)) << 16)));
         }

@@ -69,6 +69,79 @@ Check(seeds.Distinct().Count() == seeds.Count, "every place of a game has a seed
 Check(RandomGamePlanner.SlotSeed(4242, 11) == RandomGamePlanner.SlotSeed(4242, 11) && RandomGamePlanner.SlotSeed(4242, 11) != RandomGamePlanner.SlotSeed(4243, 11), "the same game seed, the same place seed; another game, another");
 Check(Enumerable.Range(1, 200).Select(g => RandomGamePlanner.SlotSeed(g, 21)).Distinct().Count() == 200, "200 game seeds give 200 seeds for Dry Canyon's place");
 
+// Custom sources are independent. Replay the same campaign and also change just its music.
+var customSources = new RandomSources(SourceGames.Spyro2, SourceGames.Spyro3, SourceGames.Spyro3,
+    SourceGames.Spyro1 | SourceGames.Spyro3, SourceGames.Spyro1 | SourceGames.Spyro2, SourceGames.Spyro1,
+    SourceGames.Spyro1 | SourceGames.Spyro2, BonusAssets.Signs);
+var customGame = new RandomGameOptions { Seed = 31415, Sources = customSources, GemSource = customSources.GemChoice(), Orbs = 9 };
+var customPlan = RandomGamePlanner.Make(customGame);
+Check(RandomGamePlanner.Make(customGame with { Orbs = customPlan.Levels.Count, YotdEggs = 50 }).Levels.All(l => l.Orbs == 1 && l.YotdEggs == 0),
+    "one orb per stage, inactive rewards stay out");
+Check(RandomGamePlanner.Make(customGame with { Orbs = 999 }).Levels.All(l => l.Orbs == RandomGamePlanner.MostPerLevel),
+    "large totals fill all eligible levels to the cap");
+var customLevels = customPlan.Levels.Select(l => (l.LevelId, l.Level)).ToList();
+var deals = RandomGameDeal.Deal(customGame, customLevels, null);
+Check(deals.All(d => d.Options.Style is { } style && !LevelKinds.IsYotd(style) && d.Options.SceneryGames == SourceGames.Spyro3 &&
+        d.Options.Theme != null && LevelThemes.Find(d.Options.Theme) != null), "only selected level types, looks and scenery");
+Check(deals.All(d => d.SongGame is SceneryGame.SpyroTheDragon or SceneryGame.YearOfTheDragon)
+    && deals.Zip(deals.Skip(1)).All(x => x.First.SongGame != x.Second.SongGame), "two-game soundtrack, no boundary repeats");
+Check(deals.SequenceEqual(RandomGameDeal.Deal(customGame, [.. customLevels.AsEnumerable().Reverse()], null)), "custom mix replay by place");
+var otherMusic = RandomGameDeal.Deal(customGame with { Sources = customSources with { Music = SourceGames.Spyro2 } }, customLevels, null);
+Check(otherMusic.All(d => d.SongGame == SceneryGame.Spyro2) && otherMusic.Select(d => d.Options).SequenceEqual(deals.Select(d => d.Options)),
+    "changing music preserves terrain, seeds, looks and layout");
+Check(customSources.GemChoice() == RandomGemSource.Spyro2 && !customSources.Uses(SceneryGame.Spyro2)
+    && customSources.Uses(SceneryGame.YearOfTheDragon) && customSources.Count(SceneryGame.Spyro2, 9, 17) == 9
+    && customSources.Count(SceneryGame.YearOfTheDragon, 9, 17) == 0 && customPlan.Levels.Sum(l => l.Orbs) == 9, "guest reward count independent of objects and enemies");
+foreach (string host in new[] { "spyro1", "spyro2" })
+    Check(RandomGameRecord.FromJson(RandomGameRecord.From(customGame, host).ToJson())?.Options().Sources == customSources, "remember all source settings for " + host);
+Check(YotdRandomGameRecord.FromJson(YotdRandomGameRecord.From(new() { Game = customGame }).ToJson())?.Options().Game.Sources == customSources,
+    "remember all source settings for Year of the Dragon");
+var malformed = customGame with { Sources = customSources with { Gems = SourceGames.None } };
+Check(RandomGameRecord.FromJson(RandomGameRecord.From(malformed, "spyro1").ToJson()) == null, "refuse empty source pools on load");
+foreach (var host in Enum.GetValues<SceneryGame>())
+{
+    var chaos = RandomSources.Everything(SourceGames.All, BonusAssets.Crash | BonusAssets.Signs | BonusAssets.DragonflyEggs, host);
+    Check(chaos.Chaos && chaos.Valid() && chaos.Extras.HasFlag(BonusAssets.DragonflyEggs), "Chaos includes the bonus hunt in all three games");
+    var draw = RandomGameDeal.Deal(customGame with { Sources = chaos }, customLevels, null);
+    Check(draw.Chunk(3).All(c => c.Select(d => d.SongGame).Distinct().Count() == c.Length && c.Select(d => LevelKinds.GameOf(d.Options.Style!.Value)).Distinct().Count() == c.Length),
+        "Chaos balances kinds and music within each three levels");
+}
+
+// A sign and a Japanese egg survive a project round-trip, independently of native rewards.
+{
+    var trial = new Spyro2Edits();
+    var level = trial.For(Spyro2Levels.All[1]);
+    var placed = level.FromSpyro1 = new Spyro2Spyro1Edits();
+    var sign = placed.Add(CrossoverBonus.Sign, CrossoverBonus.Key(CrossoverBonus.Sign), default, 0);
+    sign.SignText = "GLIDE OVER THE WATER";
+    var egg = placed.Add(CrossoverBonus.Egg, CrossoverBonus.Key(CrossoverBonus.Egg), default, 0, 5);
+    egg.Random = true; egg.Replaces = 17; level.Change(17).Removed = true;
+    var huntBack = Spyro2Edits.FromJson(trial.ToJson()).Levels.Single();
+    Check(huntBack.FromSpyro1!.Find(sign.Id).SignText == sign.SignText && huntBack.Find(17)?.Removed != true &&
+        huntBack.FromSpyro1.Find(egg.Id).GemValue == null && Spyro2Spyro1Catalog.Gems(huntBack.FromSpyro1.Find(egg.Id)) == 0,
+        "Spyro 2 retains custom hints and restores the treasure under legacy bonus eggs");
+    var world = new YotdEdits();
+    var area = world.For(new YearOfTheDragonArea(YearOfTheDragonLevels.All[1], 0));
+    var hint = area.AddForeign(YearOfTheDragonForeign.Spyro1Prefix + CrossoverBonus.Key(CrossoverBonus.Sign), default, 0);
+    hint.SignText = sign.SignText;
+    var pickup = area.AddForeign(YearOfTheDragonForeign.Spyro1Prefix + CrossoverBonus.Key(CrossoverBonus.Egg), new(100,100,40), 0);
+    pickup.GemValue = 5; area.Change(10).Position = pickup.Position; area.Change(10).Removed = true;
+    var restored = area.Clone();
+    Check(restored.ForeignObject(hint.Id).SignText == hint.SignText && !restored.Change(10).Removed &&
+        restored.Change(10).GemValue == 5 && YearOfTheDragonForeign.Gems(restored.ForeignObject(pickup.Id)) == 0,
+        "Year of the Dragon preserves sign text and restores old egg swaps");
+    YearOfTheDragonRandomObjects.Unmix(restored);
+    Check(restored.Foreign.Single().SignText == sign.SignText, "a reroll removes the random bonus and preserves a manual sign");
+}
+
+Check(CrossoverBonus.HuntHint([(0x1F0, 100), (0x1F0, 150), (0x1F0, 185)], [125]) == "Find 3 purple eggs",
+    "a multi-egg clue identifies the colour and actual count");
+Check(CrossoverBonus.HuntHint([], [0]) == "Jump again to glide" &&
+    CrossoverBonus.HuntHint([(CrossoverBonus.Egg, 300)], [0, 120]) == "Egg on higher ground" &&
+    CrossoverBonus.HuntHint([(CrossoverBonus.Egg, 50), (CrossoverBonus.Egg, 100)], [200]) == "Eggs on lower ground" &&
+    CrossoverBonus.HuntHint([(0x1F0, 100)], [0, 210]) == "Find the purple egg" &&
+    CrossoverBonus.HuntHint([(0x1F0, 350), (0x1F2, 0)], [120]) == "Find dragonfly eggs", "clues agree with every sign and remaining egg site");
+
 // ---- the plan ----
 var plain = RandomGamePlanner.Make(new RandomGameOptions { Seed = 4242 });
 // Places with the game's short start-up code are made anew like the rest (the first two take the executable's spare

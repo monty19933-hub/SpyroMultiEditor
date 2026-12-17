@@ -93,8 +93,8 @@ public static class ObjectiveOrbHud
     /// <summary>Spyro 2's HUD orb: its gold cage hugs the ball (cage 49 x 32 pixels round a ball 40 x 27), so the rings
     /// run just outside the ball. Spyro the Dragon's HUD draws a round model about 0.6 as high as wide (measured in the
     /// emulator), so the orb is stretched up <see cref="Upright"/> times to come out as Spyro 2's does.</summary>
-    public const double BallRadius = 15.5, BandOuter = 19, BandInner = 16.2, Upright = 1.15, BandHalfHigh = 2.8;
-    public const int BallSides = 6, BandSegments = 6, EggSides = 5;
+    public const double BallRadius = 16, BandOuter = 19, BandInner = 16.0, Upright = 1.12, BandHalfHigh = 2.25;
+    public const int BallSides = 8, BandSegments = 6, EggSides = 5;
     private const int BallVertices = 2 * BallSides + 2;
 
     private static uint OrbColour(Face face, int corner)
@@ -107,7 +107,7 @@ public static class ObjectiveOrbHud
             ReadOnlySpan<uint> greens =
                 [0x0A3002, 0x104606, 0x1A5C0E, 0x247018, 0x328226, 0x429438, 0x62A45A, 0x8AB478];
             var normal = face.Normals[corner];
-            double light = Math.Clamp(0.62 - 0.42 * normal.Z / Math.Sqrt(Dot(normal, normal)), 0, 1);
+            double light = Math.Clamp(0.53 - 0.50 * normal.Z / Math.Sqrt(Dot(normal, normal)), 0, 1);
             return greens[Math.Min(greens.Length - 1, (int)Math.Round(light * (greens.Length - 1)))];
         }
         // Spyro 2's gold (about 236, 184, 40), darker on the cage's inner edge and on the sides turned away.
@@ -125,7 +125,7 @@ public static class ObjectiveOrbHud
         List<(double X, double Y, double Z)> v = [];
         List<Face> f = [];
         var c = Middle;
-        Ellipsoid(v, f, c, BallRadius, BallRadius * Upright, BallSides, [Math.PI / 3, 2 * Math.PI / 3]);
+        Ellipsoid(v, f, c, BallRadius, BallRadius * Upright, BallSides, [Math.PI * 0.36, Math.PI * 0.64]);
         foreach (int band in new[] { 0, 1 })
         {
             int first = v.Count;

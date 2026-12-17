@@ -38,6 +38,17 @@ public static class YearOfTheDragonMemory
         return (int)YearOfTheDragonAreas.Of(level).Min(a => LowerBuffer(executable, wadEntry0, level, a) - (LogicAddress(overlayBytes, entry, subs, a) + reserved + WorkAfterObjects));
     }
 
+    // Generated ground has no authored visibility lists. On a long view the HUD can spill into the
+    // actor list occupying the last 4 KiB of the same frame (Sunny Villa, Chaos 3379). Grow BOTH
+    // frames together, in the loader's whole KiB units, up to a size used by the original game.
+    // 'room' is the minimum spare space across the final main area and every side area.
+    internal static byte DrawingSize(byte original, int room)
+    {
+        const int targetKiB = 144;
+        int spare = Math.Max(0, room - YearOfTheDragonLevelWriter.MemoryMargin);
+        return (byte)Math.Max(original, Math.Min(targetKiB, original + spare / (2 * 1024)));
+    }
+
     /// <summary>Where the lower drawing buffer starts in an area (the address below which the level's data must end); in a
     /// sub-area both buffers are 4 KB smaller (0x8002CDE0).</summary>
     public static long LowerBuffer(byte[] executable, byte[] wadEntry0, YearOfTheDragonLevel level, YearOfTheDragonArea? area = null)

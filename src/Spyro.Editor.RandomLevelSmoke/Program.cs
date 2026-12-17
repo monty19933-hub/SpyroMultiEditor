@@ -277,7 +277,7 @@ if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--capture-probe" or
     string? only = args.SkipWhile(a => a != "--style").Skip(1).FirstOrDefault();
     return await RandomLevelCases.Run(repo, maps, seeds, only);
 }
-if (args.Length == 2 && args[0] == "--look-roles") return ThreeGamesLab.LookRoles(args[1]);
+if (args.Length == 2 && args[0] == "--look-roles") return StudyReport.Run(args[1], () => ThreeGamesLab.LookRoles(args[1]));
 if (args.Length == 2 && args[0] == "--texture-study") return TextureRoleLab.Study(args[1]);
 if (args.Length == 2 && args[0] == "--role-cases")
 {
@@ -288,10 +288,10 @@ if (args.Length == 2 && args[0] == "--role-cases")
     Console.WriteLine(failed == 0 ? $"ROLE_CASES_OK checks={count}" : $"ROLE_CASES_FAILED failures={failed} checks={count}");
     return failed == 0 ? 0 : 1;
 }
-if (args.Length >= 5 && args[0] == "--role-rate") return TextureRoleLab.Rate(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : null);
-if (args.Length == 3 && args[0] == "--three-shares") return ThreeGamesLab.Shares(args[1], int.Parse(args[2]));
-if (args.Length >= 5 && args[0] == "--liquid-rate") return LiquidLab.Rate(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : null);
-if (args.Length >= 5 && args[0] == "--natural-rate") return ThreeGamesLab.NaturalRate(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : null);
+if (args.Length >= 5 && args[0] == "--role-rate") return StudyReport.Run(args[2], () => TextureRoleLab.Rate(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : null));
+if (args.Length == 3 && args[0] == "--three-shares") return StudyReport.Run(args[1], () => ThreeGamesLab.Shares(args[1], int.Parse(args[2])));
+if (args.Length >= 5 && args[0] == "--liquid-rate") return StudyReport.Run(args[2], () => LiquidLab.Rate(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : null));
+if (args.Length >= 5 && args[0] == "--natural-rate") return StudyReport.Run(args[2], () => ThreeGamesLab.NaturalRate(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : null));
 if (args.Length == 2 && args[0] == "--feel-cases")
 {
     // --feel-cases <repo>: only the checks of the gaps to the games' own closed on 2026-11-30 (LevelFeelCases).
@@ -337,17 +337,17 @@ if (args.Length == 2 && args[0] == "--cross-game-cases")
 if (args.Length >= 2 && args[0] == "--replay-looks") return ThreeGamesLab.Replay(args[1..]);
 if (args.Length == 2 && args[0] == "--yotd-layout-stats") return ThreeGamesLab.YotdLayoutStats(args[1]);
 if (args.Length == 6 && args[0] == "--route-study")
-    return RouteLab.Run(args[1], args[2], args[3], args[4], args[5]);
+    return StudyReport.Run(args[5], () => RouteLab.Run(args[1], args[2], args[3], args[4], args[5]));
 if (args.Length == 4 && args[0] == "--coherence-real")
-    return CoherenceLab.Real(args[1], args[2], args[3]);
+    return StudyReport.Run(args[3], () => CoherenceLab.Real(args[1], args[2], args[3]));
 if (args.Length >= 7 && args[0] == "--coherence")
-    return CoherenceLab.Ours(args[1], args[2], args[3], args[4], long.Parse(args[5]), int.Parse(args[6]), args.Length > 7 ? args[7] : null);
+    return StudyReport.Run(args[2], () => CoherenceLab.Ours(args[1], args[2], args[3], args[4], long.Parse(args[5]), int.Parse(args[6]), args.Length > 7 ? args[7] : null));
 if (args.Length >= 3 && args[0] == "--insomniac-placer")
-    return InsomniacLab.Placer(args[1], args.Skip(2));
+    return StudyReport.Run(args[1], () => InsomniacLab.Placer(args[1], args.Skip(2)));
 if (args.Length == 3 && args[0] == "--insomniac-s2-real")
     return InsomniacLab.Real(args[1], args[2]);
 if (args.Length >= 9 && args[0] == "--insomniac-s2-ours")
-    return InsomniacLab.Ours(args[1], args[2], args[3], args[4], args[5], long.Parse(args[6]), args[7], args[8], args.Length > 9 ? args[9] : "Medium");
+    return StudyReport.Run(args[4], () => InsomniacLab.Ours(args[1], args[2], args[3], args[4], args[5], long.Parse(args[6]), args[7], args[8], args.Length > 9 ? args[9] : "Medium"));
 if (args.Length == 3 && args[0] == "--scatter-scene")
 {
     // --scatter-scene <scene.json> <treasure>: Random objects' plan for a saved level (where its gems go), for study.
@@ -668,7 +668,7 @@ if (args.Length >= 4 && args[0] == "--static-textures")
     // (still pictures in the usual layout), for study/dna_table.py. Slow: the disc is checked for every texture.
     var catalog = LevelCatalog.Load(args[2]);
     var keys = args.Length > 4 ? args[4..] : [.. Spyro.Editor.Core.Generation.LevelThemes.All.Select(t => t.Key)];
-    using var writer = new StreamWriter(args[3]);
+    using var writer = StudyReport.Open(args[3]);
     foreach (string key in keys)
     {
         var level = catalog.FindByKey(key) ?? throw new InvalidDataException(key);
@@ -710,7 +710,9 @@ if (args.Length >= 4 && args[0] == "--catalog")
 }
 if (args.Length >= 3 && args[0] == "--dump-exe")
 {
-    File.WriteAllBytes(args[2], UniversalDiscImage.Read(args[1]).Exe.ToArray());
+    var exe = UniversalDiscImage.Read(args[1]).Exe.ToArray();
+    using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    output.Write(exe);
     return 0;
 }
 if (args.Length >= 3 && args[0] == "--surface-kinds")

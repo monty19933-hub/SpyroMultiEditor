@@ -474,11 +474,36 @@ void SyntheticOverlayChecks()
     BinaryPrimitives.WriteUInt32LittleEndian(ov.AsSpan((int)(init - B) + 4), 0x00A0A821);
     UniversalRemappingChecks.Run(Check);
     // Signs and dragonfly eggs.
+    var eggsOnly = UniversalBehaviorBundleBuilder.Build(o, [], 0x80090000, [0x1F2], huntRows: [5, 122, 255]);
+    Check(BinaryPrimitives.ReadUInt32LittleEndian(eggsOnly.Code) == UniversalSpecialBehaviors.SignHookMarker &&
+        System.Text.Encoding.ASCII.GetString(eggsOnly.Code).Contains("0 OF 3 EGGS FOUND") &&
+        UniversalSpecialCatalog.NeedsRenderHook(UniversalDragonflyEggs.Variants[0].Id), "egg-only levels link the progress overlay");
     var signed = UniversalBehaviorBundleBuilder.Build(o, [], 0x80090000, [0x1F2], [UniversalDragonflyEggs.SignClass]);
     Check(BinaryPrimitives.ReadUInt32LittleEndian(signed.Code) == UniversalSpecialBehaviors.SignHookMarker, "bundle with signs carries the marker");
     uint stub = BinaryPrimitives.ReadUInt32LittleEndian(signed.Code.AsSpan(4));
     Check(UniversalMips.Op(stub) == 2 && UniversalMips.BranchTarget(stub, 0x80090004) > signed.UpdateWrapper &&
           UniversalMips.BranchTarget(stub, 0x80090004) < 0x80090000 + (uint)signed.Code.Length, "sign stub jumps to the bundle's sign routine");
+    // A rescue may leave 0x01000100 in the first active slot for one frame.
+    // Check the linked code, including the branch delay slot before the class read.
+    static int CheckedScans(byte[] bytes)
+    {
+        int guards = 0;
+        for (int i = 14 * 4; i + 4 <= bytes.Length; i += 4)
+        {
+            uint Back(int words) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i - 4 * words));
+            if (Back(0) != UniversalMips.EncodeI(37, 17, 2, 0x36)) continue;
+            uint branch = Back(2);
+            if (Back(14) != UniversalMips.EncodeI(35, 16, 17, 0) || Back(9) != UniversalMips.EncodeI(12, 17, 8, 3)
+                || Back(7) != UniversalMips.EncodeI(15, 0, 8, 0x8000) || UniversalMips.Fn(Back(6)) != 0x23
+                || Back(5) != UniversalMips.EncodeI(15, 0, 9, 0x20) || Back(4) != UniversalMips.EncodeI(9, 9, 9, -0x57)
+                || UniversalMips.Fn(Back(3)) != 0x2B || UniversalMips.Op(branch) != 4 || UniversalMips.Rs(branch) != 8
+                || UniversalMips.Rt(branch) != 0 || UniversalMips.SImm(branch) <= 1 || Back(1) != 0) continue;
+            guards++;
+        }
+        return guards;
+    }
+    Check(CheckedScans(eggsOnly.Code) >= 1 && CheckedScans(signed.Code) == 2,
+        "after a rescue, both sign and dragonfly egg scans reject stale pointers before reading an object");
     uint[] hook = UniversalSpecialBehaviors.SignHookRoutine();
     Check(hook.Length * 4 <= UniversalSpecialBehaviors.SignHookHostBytes, "render hook fits the unused host routine");
     Check(hook.Contains(UniversalMips.EncodeJ(3, 0x80019300)), "render hook still calls the native gem HUD");

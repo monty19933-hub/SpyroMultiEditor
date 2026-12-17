@@ -78,7 +78,7 @@ internal static class InsomniacLab
     /// hundredth) - so the game's levels and the random ones are measured exactly as the placer sees them.</summary>
     public static int Placer(string output, IEnumerable<string> inputs)
     {
-        using var w = new StreamWriter(output);
+        using var w = StudyReport.Open(output);
         foreach (string path in inputs)
         {
             using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
@@ -165,7 +165,8 @@ internal static class InsomniacLab
             if (k == null) continue;
             objects.Add(new { k, p = new[] { o.Position.X, o.Position.Y, o.Position.Z }, v = o.Gems, c = o.Class });
         }
-        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new
+        using var output = StudyReport.Open(path);
+        output.Write(System.Text.Json.JsonSerializer.Serialize(new
         {
             name, game = "s2", src = source, kind, look, layout,
             spawn = new[] { data.Start.X, data.Start.Y, data.Start.Z }, heading = data.StartHeading, floors, objects,

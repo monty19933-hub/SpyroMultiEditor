@@ -466,7 +466,15 @@ public static class RandomLevelGenerator
             for (int k = 0; k < pieces.Count; k++)
             {
                 var p = pieces[k];
-                if (!p.Natural || p.Texture != null || p.Scenery != null || p.Group != null || p.Kind != null) continue;
+                if (!p.Natural || p.Texture != null || p.Kind != null) continue;
+                // A library rock bypasses the theme pass when it carries a raw
+                // picture. Only retain that picture if it really depicts terrain.
+                if (p.Scenery is int id && palette != null)
+                {
+                    p = NaturalStone(p, palette.Library.Pictures[id]);
+                    if (p.Scenery != null) continue;
+                    pieces[k] = p;
+                }
                 var natural = TextureNature.NaturalFor(theme, p.Role);
                 if (natural == p.Role) continue;
                 pieces[k] = p with { Role = natural };
@@ -478,6 +486,8 @@ public static class RandomLevelGenerator
         // Materials: a texture per surface, fewer surfaces when the level must use fewer textures.
         var used = pieces.Where(p => p.Texture == null).Select(p => p.Role).Distinct().ToList();
         var fold = used.ToDictionary(r => r, r => r);
+        var landforms = pieces.Where(p => p.Natural && p.Texture == null && p.Scenery == null &&
+            p.Kind == null && TextureNature.IsNaturalJob(p.Role)).Select(p => p.Role).ToHashSet();
         foreach (var (from, to) in Folds)
         {
             if (fold.Values.Distinct().Count() <= Math.Min(textureBudget, TerrainTextures)) break;
@@ -485,6 +495,8 @@ public static class RandomLevelGenerator
             if (!TextureNature.RuleOff && TextureNature.FoldsToBuilt(theme, from, to)) continue;
             // (Nor into a texture not for the job: a ground drawn with a castle's wall.)
             if (!TextureRoles.Off && TextureRoles.FoldMisfits(theme, from, to)) continue;
+            if (!TextureRoles.Off && landforms.Any(job => fold[job] == from &&
+                !TextureRoles.For(job, true).Contains(TextureRoles.RoleOf(theme.Textures.GetValueOrDefault(to))))) continue;
             foreach (var k in fold.Keys.ToList()) if (fold[k] == from) fold[k] = to;
         }
         var pictures = new List<RandomLevelPicture>();
@@ -562,6 +574,10 @@ public static class RandomLevelGenerator
                     && TextureRoles.NearestFitting(role, theme.Textures[role].MeasuredAverage ?? t.Average ?? new ColorRgba(128, 128, 128), false) is { } fitting)
                     t = fitting;
             }
+            // Revalidate the final material after the picture budget and partner substitution.
+            if (!TextureRoles.Off && landforms.Any(job => fold[job] == role) &&
+                !TextureRoles.For(role, true).Contains(TextureRoles.RoleOf(t)))
+                t = TextureRoles.NearestFitting(role, t.Average ?? new ColorRgba(128,128,128), true) ?? t;
             textureOf[role] = t;
             materialOf[role] = catalog.FindByKey(t.Level) is { } level ? new AuthoredMaterial(level.SourceWadEntry, t.Id) : null;
             if (materialOf[role] is { } game && LevelDna.Average(t.Level, t.Id) is { } average) averages[game] = average;
@@ -628,14 +644,18 @@ public static class RandomLevelGenerator
                 // A face of one of the games' pieces, as its level has it.
                 // (Never without a picture: the palette takes only pieces whose pictures it can give. Should one go
                 // missing, the face keeps its place with the level's first texture.)
-                var picture = SceneryMaterial(pic) ?? materialOf.Values.OfType<AuthoredMaterial>().First();
+                // A rock cut from an original level still needs a rock texture when the host
+                // cannot carry its own picture. Keep the job through the host's remapping pass.
+                var picture = SceneryMaterial(pic) ?? (p.Natural ? materialOf.GetValueOrDefault(fold.GetValueOrDefault(SurfaceRole.Rock, SurfaceRole.Rock)) : null)
+                    ?? materialOf.Values.OfType<AuthoredMaterial>().First();
                 surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(painted), picture, painted)
-                { TwoSided = p.TwoSided, FrontReversed = p.FrontReversed, NoCollision = !p.Collides, DistantColors = Distant(painted, picture, averages), Group = p.Group });
+                { TwoSided = p.TwoSided, FrontReversed = p.FrontReversed, NoCollision = !p.Collides, DistantColors = Distant(painted, picture, averages), Group = p.Group,
+                  Job = roles && p.Natural ? SurfaceRole.Rock : null, NaturalJob = roles && p.Natural });
                 var shown = palette!.Library.Pictures[pic];
                 Swatch(p.Corners, painted, SourceKey(shown.Game, shown.Level), shown.Game, "scenery", shown.Average);
-                faceTextures.Add((null, false));
+                faceTextures.Add((null, p.Natural));
                 faceLiquids.Add((null, null));
-                faceJobs.Add((null, null, false));
+                faceJobs.Add((p.Natural ? SurfaceRole.Rock : null, null, p.Natural));
                 continue;
             }
             if (p.Texture is int texture && p.Paint is { } paint && lookLevel != null)
@@ -649,9 +669,9 @@ public static class RandomLevelGenerator
                 surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(paint), own, paint)
                 { TwoSided = p.TwoSided, FrontReversed = p.FrontReversed, DistantColors = Distant(paint, own, averages) });
                 Swatch(p.Corners, paint, SourceKey(theme.Key), SceneryGame.SpyroTheDragon, "own", LevelDna.Average(theme.Key, texture));
-                faceTextures.Add((null, false));
+                faceTextures.Add((null, p.Natural));
                 faceLiquids.Add((null, null));
-                faceJobs.Add((null, null, false));
+                faceJobs.Add((p.Natural ? SurfaceRole.Rock : null, null, p.Natural));
                 continue;
             }
             var role = fold[p.Role];
@@ -661,12 +681,14 @@ public static class RandomLevelGenerator
             var near = p.Light.Select(u => Paint(ramp, u)).ToArray();
             surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(near), material, near)
             { Kind = p.Kind, NoCollision = !p.Collides && material != null, TwoSided = p.TwoSided, FrontReversed = p.FrontReversed, DistantColors = Distant(near, material, averages), Group = p.Group,
-              Job = roles ? p.Role : null, NaturalJob = roles && p.Group == null && p.Natural && p.Kind == null });
-            faceJobs.Add((p.Role, material?.Image != null && shownAs.Picture == null ? null : TextureNature.KeyOf(shownAs), p.Group == null && p.Natural && p.Kind == null));
+              Job = roles ? p.Role : null, NaturalJob = roles && p.Natural && p.Kind == null });
+            faceJobs.Add((p.Role, material?.Image != null && shownAs.Picture == null ? null : TextureNature.KeyOf(shownAs), p.Natural && p.Kind == null));
             bool painting = material?.Image != null && shownAs.Picture == null;
             Swatch(p.Corners, near, painting ? "painted" : SourceKey(shownAs.Level), painting ? options.ForGame : GameOf(shownAs.Level), PartOf(role), painting ? Average(near) : shownAs.Average,
                 role is SurfaceRole.Water or SurfaceRole.Lava or SurfaceRole.Goo || p.Kind != null);
-            faceTextures.Add((painting || p.Group != null ? null : TextureNature.KeyOf(shownAs), p.Natural && p.Group == null && p.Kind == null));
+            // A grouped outcrop is still natural terrain. Keep the same flag in the study
+            // and in the job exported for the sequels, even if it uses a scenery picture.
+            faceTextures.Add((painting || p.Group != null ? null : TextureNature.KeyOf(shownAs), p.Natural && p.Kind == null));
             // (A painted liquid is painted as one: ProceduralPictures.)
             var wanted = TextureNature.IsLiquidJob(p.Role) ? p.Role : TextureNature.LiquidOf(p.Kind);
             faceLiquids.Add((wanted, painting ? (TextureNature.IsLiquidJob(role) ? role : null) : TextureNature.LiquidOf(shownAs)));
@@ -1226,6 +1248,22 @@ public static class RandomLevelGenerator
         if (game == SceneryGame.YearOfTheDragon && slug.EndsWith("home", StringComparison.Ordinal)) slug = slug[..^4];
         return game switch { SceneryGame.Spyro2 => "s2:", SceneryGame.YearOfTheDragon => "s3:", _ => "s1:" } + slug;
     }
+    internal static TerrainPiece NaturalStone(TerrainPiece piece, SceneryPicture picture)
+    {
+        if (!piece.Natural || piece.Paint == null || piece.Scenery == null || TextureRoles.Off) return piece;
+        string level = picture.Game switch
+        {
+            SceneryGame.Spyro2 => RandomLevelLooks.KeyFor(picture.Level),
+            SceneryGame.YearOfTheDragon => RandomLevelLooks.YotdKeyFor(picture.Level),
+            _ => picture.Level,
+        };
+        if (TextureRoles.For(SurfaceRole.Rock, true).Contains(TextureRoles.RoleOf(level, picture.Texture))) return piece;
+        // Keep the silhouette, collision and per-corner shadows. Resolve the
+        // replacement through the same natural-material budget as the cliff.
+        return piece with { Scenery = null, Paint = null, Role = SurfaceRole.Rock,
+            Light = [.. piece.Paint.Select(c => (0.3 * c.R + 0.59 * c.G + 0.11 * c.B) / 255.0)] };
+    }
+
     private static SceneryGame GameOf(string level) =>
         RandomLevelLooks.IsSpyro2Key(level) ? SceneryGame.Spyro2 : RandomLevelLooks.IsYotdKey(level) ? SceneryGame.YearOfTheDragon : SceneryGame.SpyroTheDragon;
     private static string PartOf(SurfaceRole role) => role switch

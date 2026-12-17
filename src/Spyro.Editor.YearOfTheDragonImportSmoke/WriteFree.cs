@@ -311,6 +311,12 @@ static class WriteFree
         byte[] shared = new byte[8]; BinaryPrimitives.WriteInt32LittleEndian(shared, 0x226F0);
         Check(YearOfTheDragonMemory.LowerBuffer(exe, shared, Villa) == 0x801A2508 && YearOfTheDragonMemory.LowerBuffer(exe, shared, Villa, new YearOfTheDragonArea(Villa, 1)) == 0x801A4508,
             "the lower drawing buffer as the release's (0x801A2508; a sub-area's 8 KB higher)");
+        int margin = YearOfTheDragonLevelWriter.MemoryMargin;
+        Check(YearOfTheDragonMemory.DrawingSize(112, margin + 2047) == 112 &&
+            YearOfTheDragonMemory.DrawingSize(112, margin + 2048) == 113 &&
+            YearOfTheDragonMemory.DrawingSize(112, margin + 65536) == 144 &&
+            YearOfTheDragonMemory.DrawingSize(149, margin + 65536) == 149,
+            "new ground grows both frame lists together, keeping the level margin and larger native buffers");
         var subs = YearOfTheDragonAreaData.Subfiles(entry, "x");
         long main = YearOfTheDragonMemory.LogicAddress(0x1000, entry, subs, new YearOfTheDragonArea(Villa, 0));
         long expected = YearOfTheDragonMemory.OverlayAddress + 0x1000 + YearOfTheDragonMemory.Kept(entry.AsSpan(subs[1].Offset, subs[1].Size)) + subs[2].Size;

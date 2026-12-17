@@ -546,6 +546,7 @@ public partial class MainWindow
         var game = new StackPanel { Spacing = 8 };
         game.Children.Add(TerrainNote().With("Every level of the game made anew from one seed: new grounds, objects, looks and music, checked so the game can still be finished. Its window also adds orbs, Spyro the Dragon's dragons, Year of the Dragon's eggs, power-ups, the fly-in and an extra homeworld."));
         game.Children.Add(ShellCardButton(NewAsyncButton("Random Game…", Spyro2Guarded("Random Game…", Spyro2RandomGameAsync)), "Spyro2GameRandomGame", "Make every level of Spyro 2 anew from one seed."));
+        game.Children.Add(ShellCardButton(NewAsyncButton("PocketStation…", PocketStationAsync), "Spyro2GamePocketStation", "Transfer saved dragonfly eggs and hatch them in the nursery."));
         _spyro2GamePanel.Children.Add(ShellDisclosure("Random Game", game, false, "Spyro2CardRandomGame"));
         _spyro2GamePanel.Children.Add(ShellNotYet("Egg thieves' colour", "Spyro the Dragon only: Spyro 2 has no egg thieves.", "Spyro2NotYetThieves"));
         _spyro2GamePanel.Children.Add(ShellNotYet("Spyro's moves", "Spyro 2 has its own hover, swimming and climbing; these options change Spyro the Dragon's moves.", "Spyro2NotYetMoves"));

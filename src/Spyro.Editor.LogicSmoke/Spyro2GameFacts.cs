@@ -49,6 +49,10 @@ static class Spyro2GameFacts
         var all = LogicChecker.Check(Spyro2GameLogic.MapWith(Ordinary.Select(i => new Spyro2NewGroundLogic(i))));
         check(!Spyro2GameLogic.Done(all) && Spyro2GameLogic.Missing(all).Contains("Crush's door asks for 6 talismans (has 4)", StringComparison.Ordinal), "Spyro 2 logic: every ordinary level anew can't be finished: " + Spyro2GameLogic.Missing(all));
         var plan = Spyro2GameLogic.Choose(Ordinary);
+        var complete = Spyro2GameLogic.Choose([.. Ordinary, .. Homes], requireComplete: true);
+        check(complete.Finishable && complete.Result.Goal("hundred")?.Met == true && complete.Result.Final.Count("orb") == 64
+            && complete.Result.Final.Count("talisman") == 14 && complete.Kept.Count > plan.Kept.Count,
+            "without replacement pickups, retain terrain needed for every mission through 100%");
         check(plan.Finishable && Names(plan.Kept.Select(k => k.Level)) == Names(talismanLevels), "Spyro 2 logic: the plan keeps those six levels' own ground: " + Names(plan.Kept.Select(k => k.Level)));
         check(plan.NewGrounds.Count == Ordinary.Length - 6 && plan.Kept.All(k => k.Why.StartsWith(Spyro2Levels.All[k.Level].Name + " keeps its own ground: ", StringComparison.Ordinal) && k.Why.Contains("talisman", StringComparison.Ordinal)),
             "Spyro 2 logic: each kept level says why: " + plan.Kept[0].Why);

@@ -29,6 +29,7 @@ public partial class MainWindow
         // Null leaves the choice to the level's look. False uses this game's objects.
         public bool? MixObjects { get; init; }
         public bool MixYotdObjects { get; init; }
+        public RandomSources? Sources { get; init; }
         public RandomGemSource GemSource { get; init; }
     }
     /// <summary>Tests: answers the new-ground window (null: cancel).</summary>
@@ -214,6 +215,11 @@ public partial class MainWindow
             return false;
         }
         if (CurrentSpyro2Level()?.Index != level.Index) return false;
+        result.Ground.CheckCompletion = random && !blank && choice.Objects == Spyro2ObjectsOnNewGround.KeepStanding;
+        // Random Game performs this after dealing its levels. A single layout needs its own
+        // mission pass. Keep the previous level intact if the complete replacement cannot fit.
+        bool single = given == null && result.Ground.CheckCompletion;
+        var previousLevel = single ? Spyro2Edits.FromJson(_spyro2Edits.ToJson()).Find(level.Index) : null;
         var levelEdits = EditCurrentSpyro2Level();
         // The level's own object changes and start as they were, for Put Back Its Own Ground (kept once: a second new
         // ground replaces the first, and Put Back still returns to before both).
@@ -288,18 +294,60 @@ public partial class MainWindow
         // mix, with Spyro the Dragon's kinds in its groups as well, when that disc is open).
         if (choice.FillIn && choice.Objects == Spyro2ObjectsOnNewGround.KeepStanding && CurrentSpyro2Level()?.Index == level.Index)
         {
-            bool mix = choice.MixObjects ?? fillBoth;
+            bool mix = choice.Sources != null || (choice.MixObjects ?? fillBoth);
             var scatter = new Spyro2ScatterOptions
             {
                 Seed = choice.Random?.Seed ?? 1,
                 Spyro1 = mix || choice.GemSource is RandomGemSource.SpyroTheDragon or RandomGemSource.Mixed ? [] : null,
                 Spyro1Holders = mix, Spyro1Enemies = mix, Spyro1Fodder = mix,
-                GemSource = choice.GemSource,
+                Sources = choice.Sources, GemSource = choice.GemSource,
+                Spyro1Share = choice.Sources is { } pools && !pools.Objects.HasFlag(SourceGames.Spyro2) ? 1 : 0.35,
+                RequireReturn = true,
             };
             string words = await PlaceSpyro2RandomObjectsAsync(level, disc, scatter, quiet: true, yotd: choice.MixObjects.HasValue ? choice.MixYotdObjects : fillYotd) ?? "";
             if (choice.Dragons.HasValue || choice.Eggs.HasValue)
                 words += " " + await SpreadSpyro2ObjectivesAsync(level, disc, scatter.Seed, choice.Dragons ?? 0, choice.Eggs ?? 0);
             _spyro2Status.Text = made + " Random objects: " + words;
+        }
+        if (single && CurrentSpyro2Level()?.Index == level.Index)
+        {
+            try
+            {
+                var library = Spyro2Spyro1Library();
+                var edits = _spyro2Edits.For(level);
+                Spyro2Rewards.Clear(edits);
+                var copy = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).For(level);
+                var reach = await Task.Run(() => ReachSpyro2NewGround(disc, level, copy, library));
+                foreach (var (thing, spot) in reach.PeopleOff.Concat(reach.GemsOff))
+                    if (spot.HasValue)
+                    {
+                        edits.Move(thing.Index, spot.Value);
+                        edits.Change(thing.Index).PlacesFollow = true;
+                    }
+                Spyro2Changed();
+                var moved = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).For(level);
+                var checkedRoute = await Task.Run(() => ReachSpyro2NewGround(disc, level, moved, library));
+                if (checkedRoute.GemsOffValue > 0)
+                    throw new InvalidDataException($"{checkedRoute.GemsOffValue} gems are outside the return route.");
+                var people = checkedRoute.PeopleOff.Select(p => Spyro2Classes.Find(p.Thing.Class).Name).Distinct().ToList();
+                var (placed, missing) = await PlaceSpyro2RewardsAsync(disc, level, level.IsHomeworld ? [] : people, choice.Random?.Seed ?? 1);
+                if (missing.Count > 0) throw new InvalidDataException("No room for " + string.Join(", ", missing) + ".");
+                var final = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).For(level);
+                await Task.Run(() => CheckSpyro2Layout(disc, level, final, library));
+                var status = _spyro2Status.Text;
+                if (CurrentSpyro2Level()?.Index == level.Index) await OpenSpyro2LevelAsync(row);
+                _spyro2Status.Text = status + (placed.Count > 0 ? " " + Spyro2RewardsWords(placed) : "");
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException)
+            {
+                if (_spyro2Source?.Disc != disc) return false;
+                _spyro2Edits.Levels.RemoveAll(l => l.Level == level.Index);
+                if (previousLevel != null) _spyro2Edits.Levels.Add(previousLevel);
+                Spyro2Changed();
+                if (CurrentSpyro2Level()?.Index == level.Index) await OpenSpyro2LevelAsync(row);
+                _spyro2Status.Text = $"{level.Name} kept its previous layout. {ex.Message} Try another seed.";
+                return false;
+            }
         }
         return true;
     }
@@ -361,7 +409,7 @@ public partial class MainWindow
         {
             // Spyro the Dragon's Random Level window, in the Spyro 2 level's place.
             var (asked, preview) = await RandomLevelWindowAsync(false, level);
-            return asked == null ? null : new(asked.Options, null, asked.Spyro2Objects, asked.FillIn, asked.Spyro2OwnSky, asked.Spyro2Song, preview, asked.Spyro1Song) { FlyIn = asked.FlyIn, Dragons = asked.Dragons, Eggs = asked.Eggs, GemSource = asked.GemSource, MixObjects = asked.MixObjects, MixYotdObjects = asked.MixYotdObjects };
+            return asked == null ? null : new(asked.Options, null, asked.Spyro2Objects, asked.FillIn, asked.Spyro2OwnSky, asked.Spyro2Song, preview, asked.Spyro1Song) { FlyIn = asked.FlyIn, Dragons = asked.Dragons, Eggs = asked.Eggs, Sources = asked.Sources, GemSource = asked.GemSource, MixObjects = asked.MixObjects, MixYotdObjects = asked.MixYotdObjects };
         }
         var content = new StackPanel { Margin = new Thickness(22), Spacing = 10 };
         content.Children.Add(new TextBlock { Text = $"A Spyro the Dragon level in {level.Name}'s place", FontSize = 19, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });

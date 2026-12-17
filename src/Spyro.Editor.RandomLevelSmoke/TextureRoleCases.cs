@@ -16,6 +16,19 @@ internal static class TextureRoleCases
 {
     public static void Run(LevelCatalog catalog, Action<bool, string> check, string temp)
     {
+        var guard = Directory.CreateTempSubdirectory("study-report-");
+        try
+        {
+            string input = Path.Combine(guard.FullName, "fixture.bin");
+            string report = Path.Combine(guard.FullName, "once.tsv");
+            bool invalidName = false, refused = false;
+            try { StudyReport.Write(input, ["unsafe"]); } catch (ArgumentException) { invalidName = true; }
+            StudyReport.Write(report, ["first"]);
+            try { StudyReport.Write(report, ["second"]); } catch (IOException) { refused = true; }
+            check(invalidName && !File.Exists(input), "reports refuse disc filenames");
+            check(refused && File.ReadAllLines(report).SequenceEqual(["first"]), "reports leave existing destinations intact");
+        }
+        finally { guard.Delete(true); }
         Table(check);
         Measured(check);
         Spyro1Tab(catalog, check);
@@ -202,12 +215,13 @@ internal static class TextureRoleCases
             $"roles: another game's level gives the ground its grass, the cliffs its rock and the castle walls its stone blocks ({string.Join(",", faces.Select(f => now[f]))})");
         check(faces.Take(4).All(f => old[f] == 1) && faces.Skip(4).Take(4).All(f => old[f] == 3),
             "roles: before the rule the ground took the lit eye and the cliffs the window piece, nearest in colour");
-        // A host with no natural rock: a natural cliff takes its grass; with neither, its own walls (its own stand-in);
-        // never the eye or the window.
+        // A castle's wall cannot become an untextured slope's fallback.
         var noRock = Host([TextureRole.Ground, TextureRole.Feature, TextureRole.Wall, TextureRole.Piece, TextureRole.Wall]).Assign(faces, null);
-        var onlyWalls = Host([TextureRole.Path, TextureRole.Feature, TextureRole.Wall, TextureRole.Piece, TextureRole.Wall]).Assign(faces, null);
-        check(faces.Skip(4).Take(4).All(f => noRock[f] == 0) && faces.Skip(4).Take(4).All(f => onlyWalls[f] is 2 or 4) && onlyWalls.Values.All(t => t is not (1 or 3)),
-            "roles: a level with no rock gives cliffs its grass, with neither its own walls; never the eye or the window");
+        check(faces.Skip(4).Take(4).All(f => noRock[f] == 0), "natural cliffs take grass in a host without rock");
+        bool rejected = false;
+        try { Host([TextureRole.Path, TextureRole.Feature, TextureRole.Wall, TextureRole.Piece, TextureRole.Wall]).Assign(faces, null); }
+        catch (InvalidDataException e) when (e.Message.Contains("natural landscape")) { rejected = true; }
+        check(rejected, "walls and ornaments alone cannot cover a mountain");
         var unknown = Host(null).Assign(faces, null);
         check(faces.All(f => unknown[f] == old[f]), "roles: a level the table does not hold is matched as before");
         var report = Host(roles).RoleFaces(now);

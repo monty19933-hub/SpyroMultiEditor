@@ -22,6 +22,8 @@ public sealed class YotdObjectChange
     /// path): set when a new ground places a level's creatures, people and props afresh.</summary>
     public bool? PlacesFollow { get; set; }
 
+    internal YotdObjectChange Copy() => (YotdObjectChange)MemberwiseClone();
+
     [JsonIgnore] public bool IsEmpty => Position is null && Heading is null && GemValue is null && !Removed;
 }
 
@@ -219,6 +221,7 @@ public sealed class YotdEdits
             var level = YearOfTheDragonLevels.All[area.Level];
             if (area.Area < 0 || area.Area > YearOfTheDragonAreas.SubAreaCount(level)) throw new InvalidDataException($"The Year of the Dragon edits file names area {area.Area} of {level.Name}, which the game does not have.");
             area.Objects ??= []; area.Added ??= [];
+            UpgradeBonusEggs(area);
             if (string.IsNullOrEmpty(area.AreaName)) area.AreaName = new YearOfTheDragonArea(level, area.Area).Name;
         }
         if (edits.Areas.GroupBy(a => (a.Level, a.Area)).Any(g => g.Count() > 1)) throw new InvalidDataException("The Year of the Dragon edits file lists an area twice.");
@@ -245,8 +248,31 @@ public sealed class YotdEdits
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);
 
-    public static YotdEdits FromJson(string json) =>
-        JsonSerializer.Deserialize<YotdEdits>(json, Json) ?? throw new InvalidDataException("The Year of the Dragon edits are empty.");
+    public static YotdEdits FromJson(string json)
+    {
+        var edits = JsonSerializer.Deserialize<YotdEdits>(json, Json) ?? throw new InvalidDataException("The Year of the Dragon edits are empty.");
+        foreach (var area in edits.Areas) UpgradeBonusEggs(area);
+        return edits;
+    }
+
+    // The old generator always stored the replaced object's position. Only undo
+    // an unambiguous, exact swap. Never resurrect nearby hand-deleted objects.
+    private static void UpgradeBonusEggs(YotdAreaEdits area)
+    {
+        foreach (var o in area.Foreign)
+        {
+            if (o.GemValue == null || YearOfTheDragonForeign.Find(o.Kind) is not { } kind ||
+                !Universal.CrossoverBonus.IsBonus(kind) || !Universal.CrossoverBonus.IsEgg(kind.SourceClass)) continue;
+            var matches = area.Objects.Where(r => r.Removed && r.Position == o.Position).Take(2).ToList();
+            if (matches.Count == 1)
+            {
+                matches[0].Removed = false;
+                matches[0].GemValue = o.GemValue;
+                o.Random = true;
+            }
+            o.GemValue = null;
+        }
+    }
 
     internal static int CheckHeading(int heading) =>
         heading is >= 0 and <= 255 ? heading : throw new ArgumentOutOfRangeException(nameof(heading), "A heading is 0-255.");

@@ -18,6 +18,7 @@ public sealed record Spyro1LogicPlace(int LevelId)
     public int YotdEggs { get; init; }
     public int Orbs { get; init; }
     public bool LockedChest { get; init; }
+    public string? RouteProblem { get; init; }
     /// <summary>A homeworld's doorways: the levels they lead to (null: every level of its world).</summary>
     public IReadOnlyCollection<int>? Doorways { get; init; }
     /// <summary>A homeworld's balloonist stands in it (false: Spyro cannot fly on, nor back).</summary>
@@ -37,7 +38,7 @@ public static class Spyro1RandomGameLogic
     /// <summary>The ending, every boss and every level (Gnasty's Loot too: it is a level of the game).</summary>
     public static RandomGameLogicRules Rules { get; } = new()
     {
-        Goals = ["toasty_beaten", "doctorshemp_beaten", "blowhard_beaten", "metalhead_beaten", "jacques_beaten"],
+        Goals = ["toasty_beaten", "doctorshemp_beaten", "blowhard_beaten", "metalhead_beaten", "jacques_beaten", "hundred"],
         EveryLevel = true,
     };
 
@@ -89,8 +90,14 @@ public static class Spyro1RandomGameLogic
     public static Func<LogicMap, LogicMap> EndGate(ObjectiveEndGoal goal) => map =>
     {
         int Total(string item) => map.Locations.Sum(l => l.Gives.GetValueOrDefault(item));
-        var everything = LogicNeed.All(LogicNeed.Item("dragon", Total("dragon")), LogicNeed.Item("egg", Total("egg")), new LogicGems(12000, true),
-            Total("orb") > 0 ? LogicNeed.Item("orb", Total("orb")) : LogicNeed.Nothing);
+        int dragons = Total("dragon"), eggs = Total("egg"), orbs = Total("orb");
+        var everything = LogicNeed.All(LogicNeed.Item("dragon", dragons), LogicNeed.Item("egg", eggs), new LogicGems(12000, true),
+            orbs > 0 ? LogicNeed.Item("orb", orbs) : LogicNeed.Nothing);
+        // The retail label says twelve eggs even when a guest egg and orb are required.
+        // Describe the same inventory totals that the gate and the exporter actually use.
+        static string Count(int n, string kind) => $"{n} {kind}{(n == 1 ? "" : "s")}";
+        string items = Count(dragons, "dragon") + ", " + Count(eggs, "egg") +
+            (orbs > 0 ? ", " + Count(orbs, "orb") : "") + ", 12,000 treasure";
         LogicNeed gate = goal.Kind switch
         {
             ObjectiveGoalKind.Total => new LogicCount(["dragon", "egg", "orb"], goal.Value),
@@ -100,7 +107,13 @@ public static class Spyro1RandomGameLogic
         return map with
         {
             Connections = [.. map.Connections.Select(c => c.Key == LootDoorway ? c with { Needs = gate } : c)],
-            Goals = [.. map.Goals.Select(g => g.Id == "hundred" ? g with { Needs = everything } : g)],
+            Goals = [.. map.Goals.Select(g => g.Id switch
+            {
+                "hundred" => g with { Needs = everything, Name = $"100% ({items})" },
+                "loot" when goal.Kind != ObjectiveGoalKind.Everything => g with { Name = "Gnasty's Loot opened" },
+                "loot" when orbs > 0 => g with { Name = $"Gnasty's Loot opened ({items})" },
+                _ => g,
+            })],
         };
     };
 
@@ -134,8 +147,43 @@ public static class Spyro1RandomGameLogic
         var objects = scene.Objects.Select(o => o.Value).Where(m => !m.IsRemoved).ToList();
         var slot = RandomGameSlots.Find(levelId);
         bool home = slot?.Role == RandomGameRole.Homeworld;
+        string? problem = null;
+        // Read the final scene after object imports and row fitting. Generated levels
+        // retain their design and placement identifiers. Leave blank projects alone.
+        if (scene.Design is { Count: > 0 } && scene.RandomObjects is { Count: > 0 })
+        {
+            var floor = new LevelFill.FloorGrid(scene);
+            var route = floor.RewardWalk(scene.Spawn, scene.Swimming);
+            bool OnRoute(Scene.Moby m)
+            {
+                var p = m.Position;
+                // Enemy treasure drops at the actor's feet. Some models have a high
+                // pivot (the Tin Soldier stands 54.5 units above its floor). Check
+                // the same ground anchor the importer used, even between storeys.
+                if (!m.IsGemLike && m.TreasureValue > 0 && UniversalGroundOffsets.For(m.ClassId) is float lift)
+                    p = p with { Z = p.Z - lift };
+                var cell = floor.Nearest(p);
+                if (route.ContainsKey(cell) && !floor.IsWater(cell) && Math.Abs(floor.Point(cell).Z - p.Z) <= 48) return true;
+                return scene.Swimming && m.IsGemLike &&
+                    floor.DiveBed(p.X, p.Y, p.Z - Exporting.NativeSwimming.TreasureOverBed, route) != null;
+            }
+            bool Count(Scene.Moby m)
+            {
+                if (m.TreasureValue <= 0 && !m.IsKey && !m.IsLockedChestShell && !WorldAccess.IsBalloonist(m)
+                    && !CrossoverBonus.IsJapanese(m.ClassId) && m.ClassId is not (LevelCompletionCheck.DragonStatueClass
+                        or LevelCompletionCheck.EggThiefClass or LevelCompletionCheck.ReturnHomeClass
+                        or ObjectiveCollectibles.EggClass or ObjectiveCollectibles.OrbClass)) return true;
+                if (OnRoute(m)) return true;
+                problem ??= $"{scene.Name} has no return route to {m.Label} at ({m.Position.X:0}, {m.Position.Y:0}, {m.Position.Z:0}).";
+                return false;
+            }
+            objects = objects.Where(Count).ToList();
+            if (objects.Count(m => m.IsLockedChestShell) > objects.Count(m => m.IsKey))
+                problem ??= $"{scene.Name} needs a reachable key for its locked chest.";
+        }
         return new Spyro1LogicPlace(levelId)
         {
+            RouteProblem = problem,
             // A metal chest's treasure counts only when a supercharge can break it there (SuperchargeRules), or a superflame
             // power-up stands in the level (Powers.Spyro1Powers: its enemies are the level's own).
             Treasure = objects.Where(m => m.ClassId != SuperchargeRules.Spyro1MetalChestClass || SuperchargeRules.MetalChestBreakable(scene, m.Position)

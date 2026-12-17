@@ -216,6 +216,7 @@ internal static class YotdRandomGameUiCases
         Directory.CreateDirectory(outDir);
         string project = Environment.GetEnvironmentVariable("SPYRO_EDITOR_WORKSPACE") ?? throw new InvalidOperationException("Set SPYRO_EDITOR_WORKSPACE to the project.");
         Environment.CurrentDirectory = project;
+        RandomSourcesLab.BonusDiscs(project);
         Environment.SetEnvironmentVariable("SPYRO_EDITOR_RELEASE", "1");
         var log = new List<string>();
         void Say(string line) { Console.WriteLine(line); log.Add(line); }
@@ -265,6 +266,7 @@ internal static class YotdRandomGameUiCases
                 FlyIn = Environment.GetEnvironmentVariable("YOTD_RG_FLYIN") == "1",
             };
             var clock = System.Diagnostics.Stopwatch.StartNew();
+            options = options with { Game = RandomSourcesLab.Select(options.Game) };
             window.YotdRandomGameChoiceForTesting = () => new(options);
             // YOTD_RG_EXTRA=1: the window's Extra homeworld box ticked.
             if (Environment.GetEnvironmentVariable("YOTD_RG_EXTRA") == "1")
@@ -323,6 +325,14 @@ internal static class YotdRandomGameUiCases
             window.UndoYotdChange();
             Check(window.YotdEditsForTesting.ToJson() == editsBefore && File.ReadAllText(recordPath) == recordBefore && File.ReadAllText(routePath) == routeBefore,
                 "Undo restored the edits, Random Game record and progression route together.");
+            if (Environment.GetEnvironmentVariable("RANDOM_GAME_SIGN_TEST") is { Length: > 0 } hint)
+            {
+                var signs = window.YotdEditsForTesting.Areas.SelectMany(a => a.Foreign)
+                    .Where(o => o.Kind == "spyro1:bonus:sign").ToArray();
+                foreach (var sign in signs) sign.SignText = hint;
+                Check(signs.Length != 0, "Chaos produced an editable Japanese sign");
+                File.WriteAllText(Path.Combine(outDir, "authored-sign.json"), window.YotdEditsForTesting.ToJson());
+            }
             var build = window.CreateYotdBinAsync(); Wait(() => build.IsCompleted, 3600);
             Say("Create BIN: " + Find<TextBlock>(window, "YotdStatus").Text);
             string cue = window.YotdLastCueForTesting ?? throw new InvalidOperationException("No game was made.");

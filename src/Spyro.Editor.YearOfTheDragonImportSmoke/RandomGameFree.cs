@@ -172,6 +172,40 @@ static class RandomGameFree
         main.Foreign.Clear();
 
         // Fewer roles when the level can't take them all.
+        var moved = YotdEdits.FromJson(mixed).Areas[0];
+        var replacement = moved.Foreign.Single(f => f.Kind == "spyro1:chest");
+        int target = replacement.Replaces ?? -1;
+        var old = replacement.Position;
+        moved.MoveForeign(replacement.Id, new(5000, 5000, 300));
+        var hand = moved.AddForeign("spyro1:chest", old, 16, 10);
+        moved.Change(77).Position = old;
+        moved.Remove(77);
+        var loaded = moved.Clone();
+        YearOfTheDragonRandomObjects.Unmix(loaded);
+        Check(target >= 0 && loaded.Find(target)?.Removed != true && loaded.Find(77)?.Removed == true &&
+            loaded.Foreign.Single().Id == hand.Id, "distant generated swap restores its exact row beside a manual chest and removal");
+        var legacy = YotdEdits.FromJson(mixed).Areas[0];
+        foreach (var f in legacy.Foreign) { f.Replaces = null; f.Random = null; f.Position = f.Position with { X = f.Position.X + 4 }; }
+        YearOfTheDragonRandomObjects.Unmix(legacy);
+        Check(new YotdEdits { Areas = [legacy] }.ToJson() == before, "older grounded swaps still round-trip");
+        var full = YotdEdits.FromJson(before).Areas[0];
+        while (full.Foreign.Count + full.Added.Count + data.Objects.Count < YearOfTheDragonLevelWriter.MaxRememberedIndex + 1)
+            full.AddForeign("spyro1:chest", new(0, 0, 0), 0);
+        var capacity = full.Foreign.Count;
+        Check(YearOfTheDragonRandomObjects.Mix(full, data.Objects, Choices(), 9).Swapped == 0 &&
+            full.Foreign.Count == capacity, "no swaps exceed a full remembered-object table");
+        var retry = YotdEdits.FromJson(mixed);
+        YearOfTheDragonRandomObjects.MixWithin(retry.Areas[0], data.Objects, Choices(), 9, () => "no space");
+        Check(retry.ToJson() == mixed, "failed memory retries preserve replacement indices and all previous edits");
+        var denied = YotdEdits.FromJson(mixed);
+        bool failed = false;
+        try { YearOfTheDragonRandomObjects.Fill(denied.Areas[0], data, 21, fallHeight: 400); }
+        catch (InvalidDataException) { failed = true; }
+        Check(failed && denied.ToJson() == mixed, "refused reroll leaves the previous swaps untouched");
+        var deleted = YotdEdits.FromJson(before).Areas[0];
+        deleted.Remove(0);
+        YearOfTheDragonRandomObjects.Fill(deleted, data, 31);
+        Check(deleted.Find(0)?.Removed == true, "reroll preserves hand deletions");
         var (fewer, refused) = YearOfTheDragonRandomObjects.MixWithin(main, data.Objects, Choices(), 9, () => main.Foreign.Any(f => f.Kind == "spyro1:sheep") ? "no memory for the sheep" : null);
         Check(refused.Count == 2 && fewer.Swapped == 2 && !main.Foreign.Any(f => f.Kind == "spyro1:sheep") && main.Find(3) is not { Removed: true }, "creatures and animals are left out first when the level has no room for them");
         Check(GemsOff(entry, main) == 0, "the gems still add up with fewer kinds");

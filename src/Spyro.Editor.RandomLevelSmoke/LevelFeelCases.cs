@@ -1,6 +1,9 @@
 using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Levels;
+using Spyro.Editor.Core.Logic;
+using Spyro.Editor.Core.Scene;
+using Spyro.Editor.Core.Universal;
 using Spyro.Editor.Core.Primitives;
 
 /// <summary>The random levels' gaps to the games' own closed on 2026-11-30 (<see cref="LevelFeel"/>), checked without the
@@ -20,9 +23,85 @@ internal static class LevelFeelCases
 
     public static void Run(LevelCatalog catalog, Action<bool, string> check)
     {
+        Rocks(check);
+        static bool CanCross(float rise, float length, bool avoidSlides, bool charging = false)
+        {
+            AuthoredSurface Strip(string id, float a, float b, float low, float high) => new(id,
+                [new(a, 0, low), new(b, 0, high), new(b, 256, high), new(a, 256, low)], default, null);
+            var start = new Vector3f(80, 112, 0);
+            var top = new Vector3f(224 + length, 112, rise);
+            var floor = new LevelFill.FloorGrid(new SceneDocument(1, "bank", "Bank", start, 0, default, 0,
+                [Strip("in", 0, 160, 0, 0), Strip("rise", 160, 160 + length, 0, rise) with
+                    { Kind = charging ? AuthoredSurfaceKind.Supercharge : null },
+                 Strip("out", 160 + length, 320 + length, rise, rise)], [], new(1, [])));
+            var walk = avoidSlides ? floor.RewardWalk(start, false) : floor.Walk(start, requireReturn: true);
+            return walk.ContainsKey(floor.Nearest(top));
+        }
+        check(CanCross(176, 256, false) && !CanCross(176, 256, true),
+            "a tall sliding bank cannot stand in for a staircase to a guest reward");
+        check(!CanCross(256, 512, true) && CanCross(256, 512, true, true) && !CanCross(352, 512, true, true),
+            "the steeper return route is only available on an actual charge ramp within the movement limit");
+        check(CanCross(80, 256, true) && CanCross(40, 64, true),
+            "a gentle ramp and a short bank cleared by one real jump remain connected");
+        var divided = new SceneDocument(1, "wall", "Wall", new(80, 112, 0), 0, default, 0,
+            [new("floor", [new(0,0,0), new(1024,0,0), new(1024,512,0), new(0,512,0)], default, null),
+             new("wall", [new(512,0,0), new(512,512,0), new(512,512,300), new(512,0,300)], default, null)], [], new(1, []));
+        var statue = new Moby { SourceByte36 = LevelCompletionCheck.DragonStatueClass, Position = new(800, 240, 0) };
+        var moved = divided with { Design = [new("end", statue.Position, default, 0)], RandomObjects = ["statue"], Objects = [new("statue", statue)] };
+        check(Spyro1RandomGameLogic.FromScene(moved, 11) is { Dragons: 0, RouteProblem: not null },
+            "the campaign no longer counts a statue moved behind a wall after generation");
+        statue.Position = new(288, 240, 0);
+        check(Spyro1RandomGameLogic.FromScene(moved, 11) is { Dragons: 1, RouteProblem: null },
+            "moving a statue back onto the route restores it to the campaign");
+        var soldier = new Moby { SourceByte36 = 0xCB, Flag4B = 0x55, Position = new(288, 240, 54.5f) };
+        var guarded = moved with { Objects = [new("soldier", soldier)] };
+        check(Spyro1RandomGameLogic.FromScene(guarded, 11) is { Treasure: 5, RouteProblem: null },
+            "a Tin Soldier drops its gem on the floor under its raised model");
+        soldier.Position = new(800, 240, 54.5f);
+        check(Spyro1RandomGameLogic.FromScene(guarded, 11) is { Treasure: 0, RouteProblem: not null },
+            "a Tin Soldier behind the wall cannot count toward treasure");
+        var bounded = LevelFill.Make(divided, 0, [], true, 10, [new(800, 240, 0)]);
+        check(bounded.Exit?.Position.X < 512 && bounded.Gems.Count > 0 && bounded.Gems.All(g => g.Position.X < 512),
+            "a collidable wall stops the route and an unreachable gem hint is replaced");
+        var decorative = divided with { Surfaces = [divided.Surfaces[0], divided.Surfaces[1] with { NoCollision = true }] };
+        check(new LevelFill.FloorGrid(decorative).RewardWalk(divided.Spawn, false).Keys.Any(p => p.X > 24),
+            "a decorative face does not block the walk");
+        List<(char, Vector3f)> formation = [('E', new(0, 0, 0)), ('g', new(0, 200, 0)), ('B', new(200, 200, 0))];
+        check(EncounterLayout.Together(formation, (a, b) => a.X == b.X || a.Y == b.Y) &&
+            !EncounterLayout.Together(formation, (a, b) => a.X == b.X), "a formation can bend around an obstruction but never split across it");
+        foreach (bool mirror in new[] { true, false })
+        {
+            var turn = EncounterLayout.Turn([('E', -100, 0), ('B', 100, 0)], mirror, default, new(150, 0, 0), false, 0);
+            check((mirror ? 1 : -1) * Math.Sin(turn) > 0.999, "the guard stands on the near side of the reward even when mirrored");
+        }
+        check(Math.Abs(EncounterLayout.Turn([('g', 30, 0), ('g', 160, 0)], false, default, new(0, 100, 0), true, 2.1)) < 0.001,
+            "a long gem trail follows the path direction");
         Plan(check);
         Levels(catalog, check);
         Bridges(catalog, check);
+    }
+
+    private static void Rocks(Action<bool, string> check)
+    {
+        var face = new SceneryFace([new(-100, 0, 0), new(100, 0, 0), new(70, 0, 380), new(-70, 0, 380)],
+            1, [.. Enumerable.Repeat(new ColorRgba(120, 120, 120), 4)], false, false, true);
+        var rock = new SceneryPiece("stack", SceneryGame.Spyro2, "test", "test", SceneryKind.Rock, SceneryLook.Dark,
+            [face], 100, 380, 100, 1, default);
+        TerrainPiece Place(SceneryPiece piece, int seed) =>
+            SpyroStructures.PlaceReal(piece, 0, 0, 100, 8 * Math.PI, 0, "rock", new LevelRandom(seed)).Single();
+        var one = Place(rock, 71);
+        check(one.Collides && one.Natural && one.Scenery == 1 && one.Corners[0].Z == 100 &&
+            Math.Abs(one.Corners[2].X) < 70 && one.Corners[2].Z <= 480, "rock retains collision, foot and natural material with a narrower top");
+        check(one.Corners.SequenceEqual(Place(rock, 71).Corners) &&
+            Enumerable.Range(0, 8).Select(seed => Place(rock, seed).Corners[2].Z).Distinct().Count() >= 4, "seeded variation in rock silhouettes");
+        var wall = new SceneryPicture("wall", SceneryGame.SpyroTheDragon, "twilightharbor", 1, 14, default);
+        var stone = RandomLevelGenerator.NaturalStone(one, wall);
+        check(stone.Scenery == null && stone.Role == SurfaceRole.Rock && stone.Natural && stone.Collides &&
+            stone.Corners == one.Corners && stone.Light.All(x => Math.Abs(x - 120.0 / 255) < 0.001),
+            "a library rock loses masonry but keeps shadows and its collision mesh");
+        check(RandomLevelGenerator.NaturalStone(one, wall with { Texture = 0 }) == one, "a measured rock retains its own texture");
+        var building = Place(rock with { Kind = SceneryKind.Tower }, 71);
+        check(RandomLevelGenerator.NaturalStone(building, wall) == building && !building.Natural && building.Corners[2].Z == 480, "tower geometry and material identity are preserved");
     }
 
     /// <summary>Two rooms <paramref name="apart"/> between their edges, floor 500.</summary>
@@ -71,6 +150,17 @@ internal static class LevelFeelCases
             var on = RandomLevelGenerator.Generate(options, catalog, compile: false);
             var off = Off(() => RandomLevelGenerator.Generate(options, catalog, compile: false));
             string where = $"level feel: {style} {seed}";
+            var geometry = on.Scene.ProjectGeometry();
+            var saved = on.Scene.Capture(geometry, []);
+            check(on.Scene.Surfaces.Any(f => f.NaturalJob) &&
+                saved.Surfaces.Select(f => (f.Job, f.NaturalJob)).SequenceEqual(on.Scene.Surfaces.Select(f => (f.Job, f.NaturalJob))),
+                $"{where}: saving keeps the jobs of natural ground, rocks and buildings");
+            int index = on.Scene.Surfaces.Select((f, i) => (f, i)).First(pair => pair.f.NaturalJob && pair.f.Material != null).i;
+            geometry.Polygons[index].ApplyTextureOverride(on.Scene.Surfaces[index].Material!.TextureId == 0 ? 1 : 0);
+            var painted = on.Scene.Capture(geometry, []);
+            check(painted.Surfaces[index] is { Job: null, NaturalJob: false } &&
+                painted.Surfaces.Where((f, i) => i != index).Select(s => s.Job).SequenceEqual(saved.Surfaces.Where((f, i) => i != index).Select(s => s.Job)),
+                $"{where}: manual material override clears only the selected face's job");
             check(on.Report.Summary.Contains("Every floor can be reached from the start and left again"), $"{where}: every floor can be reached from the start and left again");
             sightOn.Add(TrueSpyroCases.Sight(on)); sightOff.Add(TrueSpyroCases.Sight(off));
             static int Branches(RandomLevelResult r) => r.Report.Counts.Where(c => c.Key is "alcove" or "nook up a side path" or "perch a jump up").Sum(c => c.Value);

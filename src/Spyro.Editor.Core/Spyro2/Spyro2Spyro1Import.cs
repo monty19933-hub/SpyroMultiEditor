@@ -8,6 +8,7 @@ public sealed record Spyro2Spyro1Report(Spyro2Level Level, int Objects, IReadOnl
     int TextureHalfwords, int Palettes, int OverlayGrowth, int ModelBytes, int DataBytes, int MemoryGrowth, int Gems, IReadOnlyList<string> Warnings)
 {
     public Spyro2CodeBundleResult? Code { get; init; }
+    internal int[] DragonflyBits { get; init; } = [];
     /// <summary>The dragons and eggs written (<see cref="Spyro2Objectives"/>), with their object numbers.</summary>
     public IReadOnlyList<Spyro2ObjectivePlaced> Objectives { get; init; } = [];
 }
@@ -88,6 +89,11 @@ public static class Spyro2Spyro1Import
     /// level's texture memory.</summary>
     public static (byte[] Package, byte[] Vram) Model(UniversalSourceLibrary spyro1, int cls, string sourceLevel)
     {
+        if (CrossoverBonus.IsBonus(cls) && sourceLevel == CrossoverBonus.Key(cls))
+        {
+            var asset = spyro1.BonusModel?.Invoke(cls) ?? throw new InvalidDataException(CrossoverBonus.Missing(cls));
+            return (asset.Package, asset.SourceVram);
+        }
         if (sourceLevel == Spyro2Objectives.EggSource) return Spyro2Objectives.EggModel(spyro1);
         if (sourceLevel.Length == 0)
         {
@@ -325,7 +331,7 @@ public static class Spyro2Spyro1Import
         var (entry, overlay, report) = fullDialogue
             ? Run(selected.Lean, selected.HatchBodyTicks, selected.Compact, selected.SmallCrystalBurst, keepAllPoses: true)
             : (selected.Entry, selected.Overlay, selected.Report);
-        return (result with { Entry = entry, Overlay = overlay, Gems = result.Gems + report.Gems, MemoryGrowth = result.MemoryGrowth + report.MemoryGrowth, Objectives = report.Objectives,
+        return (result with { Entry = entry, Overlay = overlay, Gems = result.Gems + report.Gems, MemoryGrowth = result.MemoryGrowth + report.MemoryGrowth, Objectives = report.Objectives, DragonflyBits = report.DragonflyBits,
             Spyro1GemClasses = [.. report.Kinds.Where(k => k.Role == Spyro2Spyro1Role.Gem).Select(k => k.Class).Distinct()] }, report);
     }
 
@@ -396,8 +402,9 @@ public static class Spyro2Spyro1Import
         {
             var k1 = (o.Objective == true ? Spyro2Objectives.KindFor(o.Class) : Spyro2Spyro1Catalog.Find(o.Class))
                 ?? throw new InvalidDataException($"Spyro the Dragon's class 0x{o.Class:X3} can't come into Spyro 2: the editor does not know what it would do there.");
-            string source = k1.Role == Spyro2Spyro1Role.Gem ? "" : o.SourceLevel ?? "";
-            var existing = kinds.FirstOrDefault(k => (k1.Role == Spyro2Spyro1Role.Gem && k.Spyro1.Role == Spyro2Spyro1Role.Gem) || (k.Spyro1.Class == k1.Class && k.Spyro1.Role == k1.Role && k.SourceLevel == source));
+            bool cut = k1.Role == Spyro2Spyro1Role.Gem && !CrossoverBonus.IsEgg(k1.Class);
+            string source = CrossoverBonus.IsBonus(k1.Class) ? CrossoverBonus.Key(k1.Class) : cut ? "" : o.SourceLevel ?? "";
+            var existing = kinds.FirstOrDefault(k => (cut && k.Spyro1.Role == Spyro2Spyro1Role.Gem && !CrossoverBonus.IsEgg(k.Spyro1.Class)) || (k.Spyro1.Class == k1.Class && k.Spyro1.Role == k1.Role && k.SourceLevel == source));
             if (existing is null && k1.Role == Spyro2Spyro1Role.Objective)
             {
                 // A dragon or an egg: the class the executable's code looks for (Spyro2ObjectiveExe), one model for all of
@@ -639,7 +646,7 @@ public static class Spyro2Spyro1Import
                 added.Add((k.Class, k.Model));
                 continue;
             }
-            var (package, sourceVram) = spyro1(k.Spyro1.Role == Spyro2Spyro1Role.Gem ? 0x53 : k.Spyro1.Class, k.SourceLevel);
+            var (package, sourceVram) = spyro1(k.Spyro1.Role == Spyro2Spyro1Role.Gem && !CrossoverBonus.IsEgg(k.Spyro1.Class) ? 0x53 : k.Spyro1.Class, k.SourceLevel);
             Spyro1Model s1;
             try { s1 = Spyro1Models.Read(package); }
             catch (InvalidDataException e) { throw new InvalidDataException($"{what} can't come into {dest}: {e.Message}", e); }
@@ -782,6 +789,7 @@ public static class Spyro2Spyro1Import
         var foreign = new List<(byte[] Record, byte[]? Data, int Start, List<(int Word, int Target)> Inner)>();
         List<Spyro2ObjectivePlaced> objectives = [];
         List<(int At, int Index, Spyro2ObjectiveKind Kind)> objectiveAt = [];
+        List<JapanesePickups.Item> japanese = [];
         int gems = 0, index = objectsBefore;
         foreach (var o in edits.Objects)
         {
@@ -805,6 +813,8 @@ public static class Spyro2Spyro1Import
                 if (k.Spyro1 == Spyro2Objectives.Egg && Objectives.EggHatchAppearance.UsesLongClock)
                     settings = new byte[Objectives.EggHatchAppearance.Spyro2AgeProperty + 4];
             }
+            if (CrossoverBonus.IsJapanese(k.Spyro1.Class))
+                japanese.Add(new(index, k.Class, CrossoverBonus.IsEgg(k.Spyro1.Class) ? index : -1, o.SignText, o.Position.Z, k.Spyro1.Class));
             if (k.Spyro1.Role == Spyro2Spyro1Role.Objective) objectiveAt.Add((foreign.Count, index, Spyro2Objectives.KindOf(k.Spyro1)));
             var (x, y, z) = Spyro2LevelWriter.World(o.Position, what);
             W32(r, 0x0C, x); W32(r, 0x10, y); W32(r, 0x14, z);
@@ -823,7 +833,7 @@ public static class Spyro2Spyro1Import
             if (r[0x3B] == PersistCollected && index > Spyro2LevelWriter.MaxGemObjectIndex)
                 throw new InvalidDataException($"{what} cannot be added: {dest} already numbers its objects up to {index - 1}, and the game remembers collected gems and gem holders only among a level's first {Spyro2LevelWriter.MaxGemObjectIndex + 1} objects.");
             // (A dragon or egg runs no code of the level's and is never defeated: it may be numbered past 256.)
-            if (index >= 256 && k.Spyro1.Role != Spyro2Spyro1Role.Objective)
+            if (index >= 256 && k.Spyro1.Role != Spyro2Spyro1Role.Objective && !CrossoverBonus.IsJapanese(k.Spyro1.Class))
                 throw new InvalidDataException($"{what} cannot be added: it would be object {index}, and the game keeps track of defeated objects only among a level's first 256.");
             if (Spyro2Spyro1Catalog.HoldsGems(k.Spyro1.Role) && r[0x50] is 1 or 2 or 5 or 10 or 25) gems += r[0x50];
             foreign.Add((r, settings, start, inner));
@@ -831,15 +841,20 @@ public static class Spyro2Spyro1Import
         }
         // Dragons and eggs: each one's collected bit (+0x50; Spyro2Objectives) — its own number below 256, else the bit of an
         // object the game never remembers.
-        if (objectiveAt.Count > 0)
+        if (objectiveAt.Count > 0 || japanese.Any(item => item.Bit >= 256))
         {
             var block = Spyro2LogicFile.Parse(sub3, dest).Blocks[Spyro2LogicFile.ObjectBlock];
             byte Persist(int i) => i < objectsBefore ? block[8 + i * Spyro2Object.RecordBytes + 0x3B] : foreign[i - objectsBefore].Record[0x3B];
             int count = objectsBefore + foreign.Count;
-            HashSet<int> taken = [.. objectiveAt.Where(o => o.Index < 256).Select(o => o.Index)];
+            HashSet<int> taken = [.. japanese.Where(i => i.Bit >= 0).Select(i => i.Bit), .. objectiveAt.Where(o => o.Index < 256).Select(o => o.Index)];
             var spare = Enumerable.Range(0, 256).Reverse().Where(i => !taken.Contains(i) && (i >= count || Persist(i) != PersistCollected))
                 .OrderBy(i => i < count ? 1 : 0).ToList();
             int next = 0;
+            // Late bonus rows share the same bounded save allocator as the story rewards.
+            for (int j = 0; j < japanese.Count; j++)
+                if (japanese[j].Bit >= 256)
+                    japanese[j] = japanese[j] with { Bit = next < spare.Count ? spare[next++] :
+                        throw new InvalidDataException($"{dest} has no free save bit for another dragonfly egg.") };
             foreach (var (at, objectIndex, kind) in objectiveAt)
             {
                 // A placed talisman is remembered by the level's talisman byte (Spyro2ObjectiveExe's pass), not a bit.
@@ -854,6 +869,7 @@ public static class Spyro2Spyro1Import
         }
         byte[] newSub3 = Spyro2ObjectImport.AppendObjects(sub3, foreign, dest);
         int dataBytes = foreign.Sum(f => (f.Data?.Length ?? 0) + Spyro2Object.RecordBytes);
+        newOverlay = JapanesePickups.SecondGame(newOverlay, releaseOverlay.UpdateReturn, level.Index, japanese);
         int growthBeforeSounds = newOverlay.Length - overlay.Length + modelBytes
             + Spyro2LogicFile.Parse(newSub3, dest).MemoryBytes(demo: true) - Spyro2LogicFile.Parse(sub3, dest).MemoryBytes(demo: true);
         bool talisman = objectives.Any(o => o.Kind == Spyro2ObjectiveKind.Talisman);
@@ -926,7 +942,7 @@ public static class Spyro2Spyro1Import
         var report = new Spyro2Spyro1Report(level, edits.Objects.Count,
             [.. kinds.Select(k => new Spyro2Spyro1Placed(k.Spyro1.Class, k.SourceLevel, k.Spyro1.Role, k.Class, k.Host?.Class ?? 0, k.Host?.Level.Name ?? "", k.Model.Length, k.Animations) { ClassTests = k.ClassTests })],
             [.. bundle.Sources.Select(s => s.Level.Name).Distinct()], halfwords, palettes, newOverlay.Length - overlay.Length, modelBytes, dataBytes, growth, gems, warnings.Distinct().ToList())
-        { Code = bundle, Objectives = objectives };
+        { Code = bundle, Objectives = objectives, DragonflyBits = [.. japanese.Where(j => j.Bit >= 0).Select(j => j.Bit)] };
         return (result, newOverlay, report);
     }
 

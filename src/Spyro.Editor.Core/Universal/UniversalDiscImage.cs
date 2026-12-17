@@ -83,7 +83,9 @@ public sealed class UniversalDiscImage
         if (exeLba + exeSectors > NextFileLba)
             throw new InvalidDataException("The grown WAD and executable exceed the free disc space before the movie files.");
         if (!string.Equals(System.IO.Path.GetFullPath(outputPath), System.IO.Path.GetFullPath(Path), StringComparison.Ordinal))
-            File.Copy(Path, outputPath, overwrite: true);
+        {
+            DiscImageCopy.WritableCopy(Path, outputPath);
+        }
         using FileStream fs = new(outputPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         WriteFile(fs, WadLba, wad);
         WriteFile(fs, exeLba, exe);

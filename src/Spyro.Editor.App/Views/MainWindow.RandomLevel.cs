@@ -38,6 +38,7 @@ public sealed partial class MainWindow
         /// <summary>The Spyro 2 tab's window: the level gets a fly-in like Spyro the Dragon's (MainWindow.Spyro2FlyIn.cs).</summary>
         public bool FlyIn { get; init; }
         public int? Treasure { get; init; }
+        public RandomSources? Sources { get; init; }
         public RandomGemSource GemSource { get; init; }
         public bool? MixObjects { get; init; }
         public bool MixYotdObjects { get; init; }
@@ -435,7 +436,13 @@ public sealed partial class MainWindow
         // world's levels) plays the game's own songs only, so the list follows the place chosen below.
         var music = new ComboBox { Name = n + "Music", HorizontalAlignment = HorizontalAlignment.Stretch };
         ToolTip.SetTip(music, "The song the level plays. The look's own: one of the songs of the level it looks like, picked by the seed. Spyro 2's songs and the other games' are copied from their discs at Create BIN. You can change it later in Look › Music.");
-        void ShowMusic(bool ownLevel) => ShowRandomLevelMusic(music, LastRandomLevelMusicRowsForTesting = RandomLevelMusicRows(ownLevel, _currentLevel?.Key), ChosenRandomLevelMusic(music));
+        IReadOnlyList<RandomMusicRow> musicRows = [];
+        void SetMusicRows(IReadOnlyList<RandomMusicRow> rows, RandomMusicRow? was)
+        {
+            LastRandomLevelMusicRowsForTesting = musicRows = rows;
+            ShowRandomLevelMusic(music, rows, was);
+        }
+        void ShowMusic(bool ownLevel) => SetMusicRows(RandomLevelMusicRows(ownLevel, _currentLevel?.Key), ChosenRandomLevelMusic(music));
         if (y3)
         {
             music.ItemsSource = new[] { $"Its own ({hostName}'s songs)" };
@@ -444,7 +451,7 @@ public sealed partial class MainWindow
         }
         else if (s2)
         {
-            ShowRandomLevelMusic(music, LastRandomLevelMusicRowsForTesting = RandomLevelSpyro2MusicRows(spyro2!), null);
+            SetMusicRows(RandomLevelSpyro2MusicRows(spyro2!), null);
             ToolTip.SetTip(music, "The song the level plays: its own, any of Spyro 2's, or one of Spyro the Dragon's (copied from its disc onto the end of the Spyro 2 disc at Create BIN). You can change it later in Look › Music.");
         }
         left.Children.Add(music);
@@ -469,6 +476,8 @@ public sealed partial class MainWindow
         seedBox.Width = 140;
         seedRow.Children.Add(seedBox); seedRow.Children.Add(generate); seedRow.Children.Add(again);
         right.Children.Add(seedRow);
+        var sourcePanel = new StackPanel { Spacing = 4 };
+        right.Children.Add(sourcePanel);
 
         right.Children.Add(Label("Collectibles"));
         ComboBox CountChoice(string key, string label, bool enabled, int max = 12)
@@ -531,10 +540,10 @@ public sealed partial class MainWindow
         {
             TextWrapping = TextWrapping.Wrap, MaxWidth = 780, HorizontalAlignment = HorizontalAlignment.Left, FontSize = 13,
             Text = y3
-                ? $"{hostName}'s main area gets a whole new ground built like the level you pick, and keeps its textures, sky, sounds, sub-areas and objects: its gems, baskets, vases, eggs, creatures and people are placed afresh over the new ground (its gems still add up). Its faces take {hostName}'s own textures nearest in colour to the look's; Spyro can swim in its water where {hostName} has swimming water of its own. Choose what you like or leave it to chance; New Seed makes another."
+                ? $"Rebuild {hostName}’s main area and place its rewards and characters on the new paths. The side areas and treasure total stay intact. Swimming requires water support in the original level."
                 : s2
-                ? $"{spyro2!.Name} gets a whole new ground built like the level you pick, and keeps its sounds and objects. Its faces take the look's own textures (brought in where the level has room, else its own nearest in colour); Spyro can swim in its water where Spyro 2 has swimming water in this level. Choose what you like or leave it to chance; New Seed makes another."
-                : "A new level built and painted like the level you pick, and no two alike. Choose what you like or leave it to chance; New Seed makes another. Every jump, glide and climb is inside what Spyro can do."
+                ? $"Rebuild {spyro2!.Name} using the sources you choose. Textures use the closest local colours when space is tight. Swimming requires water support in the original level."
+                : "Choose sources for this level or let the editor pick. The seed sets the layout. New Seed gives you a different route."
         });
         content.Children.Add(columns);
         // The place, the objects and the buttons stay at the foot of the window: the choices above scroll when the
@@ -561,14 +570,22 @@ public sealed partial class MainWindow
                 : "Then fill it with objects for me: enemies, chests, gems, dragons and the way out (in a Spyro 2 look, both games' objects; Objects › Random objects does it again another way)",
         };
         footer.Children.Add(fill);
+        var sources = AddSourcePicker(sourcePanel, n, y3 ? SceneryGame.YearOfTheDragon : s2 ? SceneryGame.Spyro2 : SceneryGame.SpyroTheDragon,
+            null, materialSpyro1, materialSpyro2, materialYotd, kind, look, music, scenery);
         void EnableCollectibles()
         {
-            bool canFill = y3 || fill.IsEnabled && fill.IsChecked == true;
+            bool canFill = y3 || fill.IsChecked == true;
             dragonCount.IsEnabled = canFill;
             if (orbCount != null) orbCount.IsEnabled = canFill;
             if (eggCount != null) eggCount.IsEnabled = canFill;
             if (treasureCount != null) treasureCount.IsEnabled = canFill;
-            gemSource.IsEnabled = objectMix.IsEnabled = canFill;
+            gemSource.IsEnabled = objectMix.IsEnabled = canFill && sources.Value == null;
+            if (canFill && sources.Value is { } recipe)
+            {
+                if (hosted) dragonCount.IsEnabled = recipe.Collectibles.HasFlag(SourceGames.Spyro1);
+                if (orbCount != null) orbCount.IsEnabled = recipe.Collectibles.HasFlag(SourceGames.Spyro2);
+                if (eggCount != null) eggCount.IsEnabled = recipe.Collectibles.HasFlag(SourceGames.Spyro3);
+            }
         }
         fill.IsCheckedChanged += (_, _) => EnableCollectibles();
         EnableCollectibles();
@@ -581,6 +598,17 @@ public sealed partial class MainWindow
             EnableCollectibles();
             ToolTip.SetTip(fill, none ? "Random objects places the level's own objects afresh: with all of them taken out there are none to place." : null);
             ToolTip.SetShowOnDisabled(fill, true);
+        };
+        sources.Changed += () =>
+        {
+            if (sources.Value != null)
+            {
+                if (hosted) objects.SelectedIndex = 0;
+                fill.IsChecked = true;
+            }
+            objects.IsEnabled = sources.Value == null;
+            fill.IsEnabled = sources.Value == null && (!s2 || objects.SelectedIndex != 1);
+            EnableCollectibles();
         };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
         Button cancel = NewButton("Cancel"), make = NewButton("Make Level");
@@ -640,13 +668,14 @@ public sealed partial class MainWindow
         {
             long seed = long.TryParse(seedBox.Text?.Trim(), out long s) ? s : 1;
             string? name = RandomLevelTypedName(nameBox.Text, madeUpName);
+            var recipe = sources.Value;
             return new RandomLevelOptions
             {
-                Seed = seed, Style = RandomLevelKinds[Math.Max(0, kind.SelectedIndex)].Style, Kinds = RandomLevelKinds[Math.Max(0, kind.SelectedIndex)].Games,
+                Seed = seed, Style = recipe != null ? null : RandomLevelKinds[Math.Max(0, kind.SelectedIndex)].Style, Kinds = recipe?.PickLook(recipe.Terrain, seed, "kind source") ?? RandomLevelKinds[Math.Max(0, kind.SelectedIndex)].Games,
                 Size = (LevelSize)Math.Max(0, size.SelectedIndex),
                 Layout = RandomLevelLayouts[Math.Clamp(layout.SelectedIndex, 0, RandomLevelLayouts.Length - 1)].Layout,
-                Theme = lookChoices[Math.Clamp(look.SelectedIndex, 0, lookChoices.Count - 1)].Theme,
-                Looks = lookChoices[Math.Clamp(look.SelectedIndex, 0, lookChoices.Count - 1)].Games,
+                Theme = recipe != null ? null : lookChoices[Math.Clamp(look.SelectedIndex, 0, lookChoices.Count - 1)].Theme,
+                Looks = recipe?.PickLook(recipe.Looks, seed, "look source") ?? lookChoices[Math.Clamp(look.SelectedIndex, 0, lookChoices.Count - 1)].Games,
                 Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3), Doorways = Doorways().Count,
                 Caves = caves.IsChecked, ChargePaths = charge.IsChecked, SuperchargeTracks = tracks.IsEnabled ? tracks.IsChecked : false, Glides = glides.IsChecked, Hazards = hazards.IsChecked,
                 Bridges = bridges.IsChecked, Secrets = secrets.IsChecked, Rivers = rivers.IsChecked, Houses = houses.IsChecked, Walls = walls.IsChecked, Cuts = cuts.IsChecked,
@@ -654,9 +683,10 @@ public sealed partial class MainWindow
                 Swimming = swimming.IsEnabled ? swimming.IsChecked : false,
                 Textures = painted.IsChecked == true && !hosted ? LevelTextureMode.GeneratedPictures : LevelTextureMode.GameTextures,
                 Pictures = new Dictionary<SurfaceRole, string>(hosted ? [] : pictures), PaintedSky = paintedSky.IsChecked == true && !hosted,
-                Music = hosted ? null : ChosenRandomLevelMusic(music)?.Track,
+                Music = hosted ? null : MusicChoice(seed)?.Track,
                 Name = string.IsNullOrEmpty(name) ? null : name,
-                SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
+                SceneryGames = recipe?.Objects,
+                SceneryFrom = recipe != null ? SceneryFrom.AllGames : sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
                 TextureMix = RandomLevelTextureMixes[Math.Clamp(textureMix.SelectedIndex, 0, RandomLevelTextureMixes.Length - 1)].Mix,
                 Paths = RandomLevelPathChoices[Math.Clamp(paths.SelectedIndex, 0, RandomLevelPathChoices.Length - 1)].Paths,
             };
@@ -709,6 +739,20 @@ public sealed partial class MainWindow
             var named = preview.Named(RandomLevelTypedName(nameBox.Text, madeUpName));
             summary.Text = named.Report.Summary + (named.Report.Notes.Count > 0 ? "\n" + string.Join("\n", named.Report.Notes.Take(3)) : "");
         }
+        RandomMusicRow? MusicChoice(long seed)
+        {
+            if (sources.Value is not { } recipe) return ChosenRandomLevelMusic(music);
+            var rows = musicRows;
+            SceneryGame? Game(RandomMusicRow r) => r.Spyro2Song != null ? SceneryGame.Spyro2 :
+                r.Track is not int t ? null : MusicTrackCatalog.IsSpyro2(t) ? SceneryGame.Spyro2 :
+                MusicTrackCatalog.IsYearOfTheDragon(t) ? SceneryGame.YearOfTheDragon :
+                MusicTrackCatalog.FindAny(t)?.Game == MusicTrackCatalog.SpyroTheDragon ? SceneryGame.SpyroTheDragon : null;
+            var groups = rows.Where(r => !r.Heading && r.Unavailable == null && Game(r) is { } game && recipe.Includes(recipe.Music, game))
+                .GroupBy(Game).ToList();
+            var random = new LevelRandom(seed).Aside("soundtrack");
+            return groups.Count > 0 ? random.Pick(random.Pick(groups).ToList()) : null;
+        }
+        sources.Changed += async () => await Preview(true);
         nameBox.TextChanged += (_, _) => ShowPreviewSummary();
         bool OwnLevel() => place.SelectedIndex >= 0 && place.SelectedIndex < places.Count && places[place.SelectedIndex].Place is RandomLevelPlace.NewLevel or RandomLevelPlace.World;
         if (!hosted) ShowMusic(OwnLevel());
@@ -749,24 +793,29 @@ public sealed partial class MainWindow
             p.ChargePaths == final.ChargePaths && p.SuperchargeTracks == final.SuperchargeTracks && p.Glides == final.Glides && p.Hazards == final.Hazards && p.Bridges == final.Bridges &&
             p.Secrets == final.Secrets && p.Rivers == final.Rivers && p.Houses == final.Houses && p.Walls == final.Walls && p.Cuts == final.Cuts && p.Liquid == final.Liquid &&
             p.PaintedSky == final.PaintedSky && p.Difficulty == final.Difficulty && p.Doorways == final.Doorways && p.Music == final.Music && p.Swimming == final.Swimming &&
-            p.SceneryFrom == final.SceneryFrom && p.Looks == final.Looks && p.TextureMix == final.TextureMix && p.Paths == final.Paths;
+            p.SceneryGames == final.SceneryGames && p.SceneryFrom == final.SceneryFrom && p.Looks == final.Looks && p.TextureMix == final.TextureMix && p.Paths == final.Paths;
         // (A typed name is the level's name everywhere: its scene and the plan's description, which starts with it.)
         if (same) preview = preview!.Named(final.Name);
+        var selectedSources = sources.Value;
+        int? Reward(SceneryGame game, ComboBox? count) => selectedSources == null
+            ? count?.IsEnabled == true ? CountValue(count) : null
+            : selectedSources.Includes(selectedSources.Collectibles, game) ? CountValue(count) ?? 1 : 0;
         return (new RandomLevelChoice(final, chosen.Place, chosen.World, fill.IsChecked == true)
         {
             Spyro2Objects = objects.SelectedIndex == 1 ? Spyro2ObjectsOnNewGround.ClearAll : Spyro2ObjectsOnNewGround.KeepStanding,
             Spyro2OwnSky = ownSky.IsChecked == true,
-            Spyro2Song = s2 ? ChosenRandomLevelMusic(music)?.Spyro2Song : null,
-            Spyro1Song = s2 ? ChosenRandomLevelMusic(music)?.Track : null,
-            YotdAllGames = y3 && objects.SelectedIndex == 1,
+            Sources = selectedSources,
+            Spyro2Song = s2 ? MusicChoice(final.Seed)?.Spyro2Song : null,
+            Spyro1Song = s2 ? MusicChoice(final.Seed)?.Track : null,
+            YotdAllGames = y3 && (selectedSources != null || objects.SelectedIndex == 1),
             FlyIn = (s2 || y3) && flyIn.IsEnabled && flyIn.IsChecked == true,
             Treasure = treasureCount?.IsEnabled == true && treasureCount.Value is { } treasure ? (int)treasure : null,
-            MixObjects = objectMix.IsEnabled && !y3 && objectMix.SelectedIndex > 0 ? objectMix.SelectedIndex >= 2 : null,
-            MixYotdObjects = objectMix.IsEnabled && !y3 && objectMix.SelectedIndex == 3,
-            GemSource = gemSource.IsEnabled ? (RandomGemSource)Math.Max(0, gemSource.SelectedIndex) : RandomGemSource.MatchObjects,
-            Dragons = dragonCount.IsEnabled ? CountValue(dragonCount) : null,
-            Orbs = orbCount?.IsEnabled == true ? CountValue(orbCount) : null,
-            Eggs = eggCount?.IsEnabled == true ? CountValue(eggCount) : null,
+            MixObjects = selectedSources != null ? true : objectMix.IsEnabled && !y3 && objectMix.SelectedIndex > 0 ? objectMix.SelectedIndex >= 2 : null,
+            MixYotdObjects = selectedSources?.Uses(SceneryGame.YearOfTheDragon) ?? objectMix.IsEnabled && !y3 && objectMix.SelectedIndex == 3,
+            GemSource = selectedSources != null ? selectedSources.GemChoice() : gemSource.IsEnabled ? (RandomGemSource)Math.Max(0, gemSource.SelectedIndex) : RandomGemSource.MatchObjects,
+            Dragons = hosted ? Reward(SceneryGame.SpyroTheDragon, dragonCount) : CountValue(dragonCount),
+            Orbs = s2 ? null : Reward(SceneryGame.Spyro2, orbCount),
+            Eggs = y3 ? null : Reward(SceneryGame.YearOfTheDragon, eggCount),
         }, same ? preview : null);
     }
 
@@ -1026,7 +1075,7 @@ public sealed partial class MainWindow
                         LevelKey = result.Report.ObjectsLevel, EnemyLevelKey = result.Report.ObjectsLevel, EnemyClass = 0,
                         BothGames = choice.MixObjects ?? (objects.BothGames || both || yotdLook),
                         Yotd = choice.MixObjects.HasValue ? choice.MixYotdObjects : objects.Yotd || yotdLook, Seed = options.Seed,
-                        Treasure = choice.Treasure ?? objects.Treasure, DragonCount = choice.Dragons, GemSource = choice.GemSource,
+                        Sources = choice.Sources, Treasure = choice.Treasure ?? objects.Treasure, DragonCount = choice.Dragons, GemSource = choice.GemSource,
                         Dragons = choice.Dragons is { } dragons ? dragons != 0 : objects.Dragons,
                         Orbs = choice.Orbs ?? objects.Orbs, YotdEggs = choice.Eggs ?? objects.YotdEggs,
                         Enemies = choice.Treasure is { } wanted && objects.Enemies > 0 ? RandomObjectsEnemies(options.Difficulty, wanted) : objects.Enemies,

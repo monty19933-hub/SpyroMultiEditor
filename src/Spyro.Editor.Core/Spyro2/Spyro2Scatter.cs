@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Spyro.Editor.Core.Generation;
+using Spyro.Editor.Core.Universal;
 using Spyro.Editor.Core.Primitives;
 
 namespace Spyro.Editor.Core.Spyro2;
@@ -56,6 +57,7 @@ public sealed record Spyro2ScatterOptions
     public double Spyro1Share { get; init; } = 0.35;
     /// <summary>Which of Spyro the Dragon's jobs come in (for the back-off when the level has no room for them all).</summary>
     public bool Spyro1Gems { get; init; } = true;
+    public RandomSources? Sources { get; init; }
     public RandomGemSource GemSource { get; init; }
     internal double? GemImportShare { get; init; }
     public bool Spyro1Holders { get; init; } = true;
@@ -222,6 +224,23 @@ public static partial class Spyro2Scatter
         IReadOnlySet<int>? moving = null, IReadOnlyDictionary<int, List<(int X, int Y, int Z)>>? places = null)
     {
         if (options.KeepTreasure is < 0 or > 1 || double.IsNaN(options.KeepTreasure)) throw new ArgumentOutOfRangeException(nameof(options), "The share of treasure that stays is 0 to 1.");
+        if (options.Spyro1 is { } donors)
+        {
+            bool Allowed(Spyro2Spyro1Choice c)
+            {
+                if (CrossoverBonus.IsBonus(c.Kind.Class))
+                    return options.Sources?.Extras.HasFlag(CrossoverBonus.Flag(c.Kind.Class)) == true;
+                if (options.Sources is not { } pools) return true;
+                var game = Spyro2ToSpyro1.YotdIntoSpyro1.IsKey(c.SourceLevel) ? SourceGames.Spyro3 : SourceGames.Spyro1;
+                return (c.Kind.Role switch
+                {
+                    Spyro2Spyro1Role.Gem => pools.Gems,
+                    Spyro2Spyro1Role.Enemy => pools.Enemies,
+                    _ => pools.Objects,
+                }).HasFlag(game);
+            }
+            options = options with { Spyro1 = [.. donors.Where(Allowed)] };
+        }
         moving ??= new HashSet<int>();
         places ??= new Dictionary<int, List<(int X, int Y, int Z)>>();
         string name = level.Name;
@@ -229,7 +248,7 @@ public static partial class Spyro2Scatter
         bool newGround = edits?.NewGround is { IsEmpty: false };
         var floor = Spyro2ScatterFloor.From(now);
         var seeds = newGround || options.FromStartOnly || options.RequireReturn ? null : release.Objects.Where(o => o.Gems > 0).Select(o => o.Position).ToList();
-        var survey = floor.Survey(now.Start, seeds, options.RequireReturn);
+        var survey = floor.Survey(now.Start, seeds, newGround || options.RequireReturn);
         if (survey.Walk.Count == 0) throw new InvalidDataException($"{name} has no floor under Spyro's start, so there is nowhere to arrange its objects.");
         List<string> words = [];
 
@@ -296,8 +315,10 @@ public static partial class Spyro2Scatter
             {
                 if (how != Spyro2ScatterCreatures.Arrange || count <= 0) return;
                 var kinds = offered.Where(c => c.CanAdd && c.Kind.Role == role && c.HostClass > 0).OrderBy(c => c.Kind.Class).ToList();
+                int guest = CrossoverBonus.Pick(kinds.Select(k => k.Kind.Class), options.Seed, creature: true);
+                kinds.RemoveAll(k => CrossoverBonus.IsCreature(k.Kind.Class) && k.Kind.Class != guest);
                 bring.Shuffle(kinds);
-                kinds = [.. kinds.Take(2)];
+                kinds = [.. kinds.OrderByDescending(k => k.Kind.Class == guest).Take(2)];
                 for (int k = 0; k < count && kinds.Count > 0; k++)
                 {
                     int index = -1 - spyro1Creatures.Count;
@@ -337,16 +358,7 @@ public static partial class Spyro2Scatter
         var reachedShare = 100.0 * survey.Walk.Count / Math.Max(1, floor.FloorCells);
 
         // Where Spyro comes from at each place: the way back along the walk (for enemies to face).
-        var walkColumns = survey.Walk.GroupBy(w => (w.Key.X, w.Key.Y)).ToDictionary(g => g.Key, g => { var m = g.MinBy(w => w.Value); return (m.Value, m.Key); });
-        Vector3f Coming(Vector3f p)
-        {
-            var (cx, cy) = Spyro2ScatterFloor.CellOf(p.X, p.Y);
-            Vector3f? best = null; int bestWalk = int.MaxValue;
-            for (int dx = -9; dx <= 9; dx += 3)
-                for (int dy = -9; dy <= 9; dy += 3)
-                    if (walkColumns.TryGetValue((cx + dx, cy + dy), out var w) && w.Value < bestWalk) { bestWalk = w.Value; best = floor.Point(w.Key); }
-            return best is { } b && Dist2(b, p) > 1 ? b : now.Start;
-        }
+        Vector3f Coming(Vector3f p) => survey.Approach(p);
 
         // Group anchors: every third cell, sorted by kind of place.
         var spotsAt = Enum.GetValues<Spyro2ScatterWhere>().ToDictionary(w => w, _ => new List<(Spyro2ScatterFloor.Place C, Vector3f P, float FootX, float FootY, float OutX, float OutY, bool Wall)>());
@@ -447,15 +459,8 @@ public static partial class Spyro2Scatter
         if (options.UnderWater && gemPool.Count >= 6)
         {
             var deep = new LevelRandom(options.Seed ^ 0x53574D2L ^ level.Index);
-            var reachedColumns = survey.Walk.Keys.GroupBy(c => (c.X, c.Y)).ToDictionary(g => g.Key, g => g.Select(c => floor.Point(c).Z).ToList());
-            bool ByShore(Spyro2ScatterFloor.Place b, float water)
-            {
-                for (int dx = -40; dx <= 40; dx += 4)
-                    for (int dy = -40; dy <= 40; dy += 4)
-                        if (reachedColumns.TryGetValue((b.X + dx, b.Y + dy), out var zs) && zs.Any(z => Math.Abs(z - water) <= 60)) return true;
-                return false;
-            }
-            var bottoms = floor.PoolBottoms(70).Where(b => b.Bottom.X % 2 == 0 && b.Bottom.Y % 2 == 0 && Free(floor.Point(b.Bottom), ThingRoom) && ByShore(b.Bottom, b.Water)).ToList();
+            var connected = floor.DiveSites(survey.Walk);
+            var bottoms = floor.PoolBottoms(70).Where(b => b.Bottom.X % 2 == 0 && b.Bottom.Y % 2 == 0 && Free(floor.Point(b.Bottom), ThingRoom) && connected.Contains(b.Bottom)).ToList();
             deep.Shuffle(bottoms);
             int want = Math.Min(4, gemPool.Count / 6), made = 0;
             foreach (var (b, water) in bottoms.OrderByDescending(b => b.Water - floor.Point(b.Bottom).Z > 120 ? 1 : 0))
@@ -476,6 +481,15 @@ public static partial class Spyro2Scatter
             var byColumn = survey.Order.GroupBy(c => (c.X, c.Y)).ToDictionary(g => g.Key, g => g.ToList());
             List<Vector3f> ends = [];
             int want = Math.Min(14, gemPool.Count / 6), made = 0;
+            // Start with the real branches in the design. Distance maxima alone can
+            // mistake a corner of the main plaza for the end of a side path.
+            foreach (var c in survey.Detours(edits?.NewGround?.RewardSites, p => Clear(p, 'g') && Free(p, ThingRoom)).Take(want))
+            {
+                var at = floor.Point(c);
+                ends.Add(at);
+                Put(gemPool[0], Stand(gemPool[0], at.X, at.Y, at.Z), Facing(at, survey.Arrival(at)), Spyro2ScatterWhere.Corner, group++, 2.2);
+                made++;
+            }
             foreach (var c in survey.Order.Where(c => survey.Depth(c) >= 0.15).OrderByDescending(c => survey.Walk[c]).ThenBy(c => c.X).ThenBy(c => c.Y).ThenBy(c => c.Layer))
             {
                 if (made >= want || gemPool.Count == 0) break;
@@ -488,9 +502,8 @@ public static partial class Spyro2Scatter
                         if (byColumn.TryGetValue((c.X + dx, c.Y + dy), out var list))
                             foreach (var n in list)
                                 if (Math.Abs(floor.Point(n).Z - at.Z) < 90 && survey.Walk[n] > w) { end = false; break; }
-                if (!end) continue;
+                if (!end || !Clear(at, 'g') || !Free(at, ThingRoom)) continue;
                 ends.Add(at);
-                if (!Free(at, ThingRoom)) continue;
                 Put(gemPool[0], Stand(gemPool[0], at.X, at.Y, at.Z), Facing(at, now.Start), Spyro2ScatterWhere.Corner, group++, 2.2);
                 made++;
             }
@@ -505,12 +518,24 @@ public static partial class Spyro2Scatter
             var where = rnd.Pick<Spyro2ScatterWhere>(kinds);
             var spots = spotsAt[where];
             var spot = rnd.Pick<(Spyro2ScatterFloor.Place C, Vector3f P, float FootX, float FootY, float OutX, float OutY, bool Wall)>([.. spots.Select(s => (s, SpotWeight(s.C)))]);
-            var pool = Spyro2Arrangements.By[where].Select(a => (a, 0.01 + Math.Pow(a.Members.Average(m => Need(m.Kind)), 2))).ToList();
+            // Teach with a short trail first. Save mixed fights and defended caches for broader floor.
+            double progress = survey.Depth(spot.C);
+            double Rhythm(Spyro2Arrangements.Arrangement a)
+            {
+                int foes = a.Members.Count(m => m.Kind == 'E');
+                if (foes == 0) return progress < 0.16 && a.Members.All(m => m.Kind == 'g') ? 2.5 : 1;
+                if (progress < 0.14 || foes > 1 && survey.Openness(spot.C) < 3) return 0.08;
+                if (foes > 1 && progress < 0.35) return 0.45;
+                return a.Members.Any(m => m.Kind is 'B' or 'V' or 'C') ? 1.8 : 1;
+            }
+            var pool = Spyro2Arrangements.By[where].Select(a => (a, Rhythm(a) * (0.01 + Math.Pow(a.Members.Average(m => Need(m.Kind)), 2)))).ToList();
             var arrangement = rnd.Pick<Spyro2Arrangements.Arrangement>(pool);
             List<(Spyro2Arrangements.Member M, Vector3f P)>? stood = null;
             foreach (bool mirror in rnd.Chance(0.5) ? new[] { false, true } : [true, false])
             {
-                stood = Fit(arrangement, spot, mirror, rnd.NextDouble() * Math.PI * 2);
+                double turn = EncounterLayout.Turn(arrangement.Members.Select(m => (m.Kind, m.U, m.V)), mirror,
+                    Coming(spot.P), spot.P, where == Spyro2ScatterWhere.Way, rnd.NextDouble() * Math.PI * 2);
+                stood = Fit(arrangement, spot, mirror, turn);
                 if (stood != null) break;
             }
             if (stood == null) continue;
@@ -522,7 +547,7 @@ public static partial class Spyro2Scatter
                 var p = Stand(o, at.X, at.Y, at.Z);
                 int heading = Role(o.Class) switch
                 {
-                    Spyro2ScatterRole.Enemy => Facing(p, Coming(p)),
+                    Spyro2ScatterRole.Enemy => Facing(p, survey.Arrival(p)),
                     Spyro2ScatterRole.Fodder => rnd.Next(256),
                     Spyro2ScatterRole.Holder => spot.Wall ? Facing(p, new(p.X + spot.OutX * 100, p.Y + spot.OutY * 100, p.Z)) : rnd.Next(256),
                     _ => release.Objects[o.Index].Heading,
@@ -553,12 +578,13 @@ public static partial class Spyro2Scatter
                 wanted++;
                 float u = mirror ? -m.U : m.U, v = (float)(m.V - middle);
                 float x = baseX + u * tx + v * ox, y = baseY + u * ty + v * oy;
-                if (Ground(x, y, spot.P.Z) is not { } at || !Clear(at, m.Kind) || fitted.Any(f => Dist2(f.Item2, at) < 40 * 40)) continue;
+                if (Ground(x, y, spot.P.Z) is not { } at || !Clear(at, m.Kind) || fitted.Any(f => Dist2(f.Item2, at) < (f.Item1.Kind == 'E' || m.Kind == 'E' ? 100 * 100 : 40 * 40))) continue;
                 if (m.Kind == 'g' && nearCap && NearStart(at)) { if (nearGems + nearHere >= NearStartGems) continue; nearHere++; }
                 fitted.Add((m, at));
                 claimed[k] = claimed.GetValueOrDefault(k) + 1;
             }
-            return wanted > 0 && fitted.Count >= Math.Max(1, (int)Math.Ceiling(0.7 * wanted)) ? fitted : null;
+            return wanted > 0 && fitted.Count >= Math.Max(1, (int)Math.Ceiling(0.7 * wanted)) &&
+                EncounterLayout.Together(fitted, survey.ClearWalk) ? fitted : null;
         }
 
         // What no group took: one at a time at a place of the kind its own kind stands at most in the game.
@@ -575,7 +601,11 @@ public static partial class Spyro2Scatter
             // weighted by each place's share).
             var candidates = order.Where(c => (c.X + c.Y) % 2 == 0).Select(c => (C: c, Key: Math.Pow(rnd.NextDouble(), 1.0 / SpotWeight(c)))).ToList();
             candidates = [.. candidates.OrderBy(c => Array.IndexOf(prefer, survey.Spot(c.C).At) is int k && k >= 0 ? k : prefer.Length).ThenByDescending(c => c.Key)];
-            foreach (var (c, _) in candidates)
+            // On new ground the old coordinates are not a safe fallback. Try the other
+            // half of the grid too before asking the generator to choose another layout.
+            var sites = candidates.Select(candidate => candidate.C);
+            if (newGround && kind is 'B' or 'g') sites = sites.Concat(order.Where(c => (c.X + c.Y) % 2 != 0));
+            foreach (var c in sites)
             {
                 if (pool.Count == 0) break;
                 var at = floor.Point(c);
@@ -585,6 +615,8 @@ public static partial class Spyro2Scatter
                 Put(o, p, kind == 'E' ? Facing(p, Coming(p)) : kind == 'g' ? release.Objects[o.Index].Heading : rnd.Next(256), s.At, group++, Hardness(c, s.At));
             }
         }
+        if (newGround && gemPool.Concat(holderPool).Any(o => o.Index >= 0 && o.Gems > 0))
+            throw new InvalidDataException($"{name} needs more reachable floor for all its treasure. Try a larger layout or a different seed.");
         foreach (var o in gemPool.Concat(holderPool).Concat(enemyPool).Concat(fodderPool).Where(o => o.Index >= 0)) { kept.Add(o.Index); Stay("no room left for them", o); }
 
         // Gem values: the level's own, dealt out again (so the total stays exactly), the better ones to the harder groups.
@@ -602,10 +634,38 @@ public static partial class Spyro2Scatter
         if (options.Spyro1 is { Count: > 0 } kindsOffered && options.Spyro1Share > 0)
         {
             Spyro2Spyro1Choice? Offer(int cls) => kindsOffered.FirstOrDefault(c => c.Kind.Class == cls && c.CanAdd);
+            // Preserve the native treasure budget. Only a Crash crate replaces a holder.
+            if (options.Spyro1Holders && Offer(CrossoverBonus.Crate) is { } crate)
+            {
+                foreach (var p in placed.Where(p => p.O.Index >= 0 && p.O.Class == 200).OrderByDescending(p => p.Hard))
+                {
+                    int value = values.GetValueOrDefault(p.O.Index, p.O.Gems);
+                    if (value is not (1 or 2 or 5 or 10 or 25) || floor.Under(p.P, 16, 128) is not { } cell ||
+                        !survey.Reached(cell) || survey.Depth(cell) < 0.18) continue;
+                    replaced.Add(p.O.Index);
+                    brought.Add(new(crate.Kind.Class, crate.SourceLevel, p.P, p.Heading, value, p.Group, p.O.Index));
+                    break;
+                }
+            }
+            int egg = CrossoverBonus.Pick(kindsOffered.Where(c => c.CanAdd).Select(c => c.Kind.Class), options.Seed, creature: false);
+            Spyro2Hunt? hunt = null;
+            foreach (int cls in new[] { CrossoverBonus.Sign, egg })
+            {
+                if (cls == 0 || Offer(cls) is not { } item) continue;
+                hunt ??= new(newGround || options.RequireReturn ? survey : floor.Survey(now.Start, requireReturn: true), options.Seed, edits?.NewGround?.RewardSites);
+                bool Available(Vector3f p, float space) => Free(p, space) && brought.All(b => Dist2(p, b.Position) >= space * space);
+                int wanted = cls == egg ? options.Sources?.HuntSize ?? 1 : 1;
+                var sites = hunt.Plan(cls == egg, wanted, Available);
+                if (sites.Count < wanted) words.Add(cls == egg
+                    ? $"Room for {sites.Count} of {wanted} dragonfly eggs on clear return routes."
+                    : "No clear flame stance for a guide sign.");
+                foreach (var site in sites)
+                    brought.Add(new(item.Kind.Class, item.SourceLevel, site.At, site.Heading, null, group++, null));
+            }
             var gemDraw = new LevelRandom(options.Seed ^ 0x47454D53);
             foreach (var g in placed.Where(p => p.O.Index >= 0 && Role(p.O.Class) is Spyro2ScatterRole.Gem or Spyro2ScatterRole.Holder).GroupBy(p => p.Group).OrderBy(g => g.Key))
             {
-                bool holders = bring.Chance(options.Spyro1Share);
+                bool holders = options.Sources?.Objects.HasFlag(SourceGames.Spyro2) == false || bring.Chance(options.Spyro1Share);
                 bool importGems = options.GemSource switch
                 {
                     RandomGemSource.SpyroTheDragon => gemDraw.Chance(options.GemImportShare ?? 1),
@@ -618,7 +678,7 @@ public static partial class Spyro2Scatter
                 {
                     int value = values.TryGetValue(p.O.Index, out int dealt) ? dealt : p.O.Gems;
                     bool gem = Role(p.O.Class) == Spyro2ScatterRole.Gem;
-                    if (value is not (1 or 2 or 5 or 10 or 25) || (gem ? !options.Spyro1Gems || !importGems : !options.Spyro1Holders || !holders)) continue;
+                    if (replaced.Contains(p.O.Index) || value is not (1 or 2 or 5 or 10 or 25) || (gem ? !options.Spyro1Gems || !importGems : !options.Spyro1Holders || !holders)) continue;
                     if ((gem ? Spyro1GemClass(value) : Spyro1HolderClass(p.O.Class)) is not int cls || Offer(cls) is not { } choice) continue;
                     replaced.Add(p.O.Index);
                     brought.Add(new(cls, choice.SourceLevel, p.P, p.Heading, value, p.Group, p.O.Index));

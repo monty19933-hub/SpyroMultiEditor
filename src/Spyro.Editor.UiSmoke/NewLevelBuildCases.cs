@@ -28,6 +28,7 @@ internal static partial class NewLevelBuildCases
         Environment.CurrentDirectory = project;
         // Create BIN ends by opening its output folder in Finder; keep that off the desktop during these runs.
         Environment.SetEnvironmentVariable("PATH", "/nonexistent");
+        RandomSourcesLab.BonusDiscs(project);
         MainWindow window = new() { Width = 1440, Height = 900 };
         window.Show();
         try

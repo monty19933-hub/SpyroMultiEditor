@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Spyro.Editor.Core.Exporting;
 
 namespace Spyro.Editor.Core.Universal;
@@ -24,6 +25,11 @@ public static partial class UniversalSpecialBehaviors
         public void Jal(uint target) => Part.Emit(UniversalMips.EncodeJ(3, target));
         public void Nop() => Part.Emit(0);
         public void L(string name) => Part.Label(name);
+        public void La(int reg, string label)
+        {
+            Part.Emit(UniversalMips.EncodeI(15, 0, reg, 0), new(UniversalFixKind.LabelAddrHi, Label: label));
+            Part.Emit(UniversalMips.EncodeI(9, reg, reg, 0), new(UniversalFixKind.LabelAddrLo, Label: label));
+        }
         public void La(int reg, uint addr) { I(15, 0, reg, UniversalMips.Hi(addr)); I(9, reg, reg, UniversalMips.Lo(addr)); }
     }
 
@@ -68,7 +74,7 @@ public static partial class UniversalSpecialBehaviors
 
     private const uint SpawnText = 0x800181AC;     // (text, position*, step*, width, style): native 3D HUD letters
     private const uint FlushHudText = 0x80018880;  // moves spawned letters into this frame's HUD list
-    public const int SignLineBytes = 28, SignLines = 3, SignRadius = 0x700, SignHeight = 0x900;
+    public const int SignLineBytes = 28, SignLines = 3, SignRadius = 0x700, SignHeight = 0x480;
     private const int SignTextStyle = 0xB, SignTextTop = 0x38;
 
     // Render hook. The engine rebuilds its visible-object list (0x800720F4) after the object updates,
@@ -76,7 +82,7 @@ public static partial class UniversalSpecialBehaviors
     // (0x8001EFE4: jal 0x80019300) is redirected to a small routine placed in an EXE function that
     // nothing in the game calls (0x8003A79C). It draws the gem HUD and the optional orb pickup display. Then, if the current
     // level's bound update function is preceded by SignHookMarker - the level's own sign drawing stub
-    // at update-8. Levels without signs are unaffected.
+    // at update-8. Levels without signs or bonus eggs are unaffected.
     public const uint SignHookCallSite = 0x8001EFE4, SignHookCallPreimage = 0x0C0064C0; // jal 0x80019300
     public const uint SignHookHost = 0x8003A79C;
     public const int SignHookHostBytes = 45 * 4;
@@ -264,12 +270,27 @@ public static partial class UniversalSpecialBehaviors
 
     /// <summary>The column's entries the game's counter counts for 100% and the doorway to Gnasty's Loot: every dragonfly egg
     /// or orb (not the Year of the Dragon eggs: the game counts them as its own eggs).</summary>
-    public static int CountedInColumn(IEnumerable<(int LevelIndex, int Row, int Colour)> entries) =>
-        entries.Count(e => e.Colour != Objectives.ObjectiveCollectibles.EggColumnColour);
+    public static int CountedInColumn(IEnumerable<(int LevelIndex, int Row, int Colour)> entries)
+    {
+        var column = InventoryEntries(entries);
+        return column.Count(e => e.Colour != Objectives.ObjectiveCollectibles.EggColumnColour);
+    }
+
+    // The US inventory has only one spare column. In a crossover the story rewards
+    // use it. Each bonus egg keeps its own physical save row and remains collectible
+    // on the side, without also becoming an invisible requirement at the last door.
+    private static List<(int LevelIndex, int Row, int Colour)> InventoryEntries(
+        IEnumerable<(int LevelIndex, int Row, int Colour)> entries)
+    {
+        var all = entries.ToList();
+        if (all.Any(e => Objectives.ObjectiveCollectibles.IsColumnMark(e.Colour)))
+            all.RemoveAll(e => (uint)e.Colour < UniversalDragonflyEggs.Variants.Length);
+        return all;
+    }
 
     /// <summary>Space for the HUD egg model: from <see cref="EggModelAddress"/> to the row code.</summary>
     public static int InventoryEggModelCapacity(IReadOnlyList<(int LevelIndex, int Row, int Colour)> eggs) =>
-        (int)(EggModelCaveEnd - EggModelAddress) - 4 * BuildEggInventory(eggs).Row.Length;
+        (int)(EggModelCaveEnd - EggModelAddress) - 4 * BuildEggInventory(InventoryEntries(eggs)).Row.Length;
 
     /// <summary>Installs the sign render hook, the orb pickup display and the dragonfly egg inventory column when needed. The EXE caves, the egg
     /// column's host functions and all call sites must be the retail bytes. <paramref name="inventoryEggModel"/> is
@@ -277,6 +298,7 @@ public static partial class UniversalSpecialBehaviors
     public static void PatchExeCave(byte[] exe, ReadOnlySpan<byte> originalExe, bool signs, IReadOnlyList<(int LevelIndex, int Row, int Colour)> eggs,
         byte[]? inventoryEggModel = null)
     {
+        eggs = InventoryEntries(eggs);
         if (!signs && eggs.Count == 0) return;
         byte[] original = originalExe.ToArray();
         void Retail(uint start, uint end, string what)
@@ -417,19 +439,20 @@ public static partial class UniversalSpecialBehaviors
     internal static UniversalAsmPart SignHookPreamble(bool hasSigns)
     {
         var p = new UniversalAsmPart();
-        p.Emit(hasSigns ? SignHookMarker : 0); // only levels with signs carry the marker
+        p.Emit(hasSigns ? SignHookMarker : 0); // only levels with signs or bonus eggs carry the marker
         if (hasSigns) p.Emit(UniversalMips.EncodeJ(2, 0), new(UniversalFixKind.JumpLabel, Label: "sign_draw"));
         else p.Emit(UniversalMips.JrRa);
         p.Emit(UniversalMips.Nop);
         return p;
     }
 
-    /// <summary>Render-time sign drawing: while Spyro is near a sign, show its own three message lines
+    /// <summary>Render-time sign drawing: after Spyro flames near a sign, show its own three message lines
     /// (stored in its private properties block) with the engine's native HUD letters.</summary>
-    internal static UniversalAsmPart SignDraw(IReadOnlyCollection<int> signClasses, string tag)
+    internal static UniversalAsmPart SignDraw(IReadOnlyCollection<int> signClasses, string tag, bool pickupHud, IReadOnlyList<int>? huntRows)
     {
-        if (signClasses.Count != 1) throw new InvalidOperationException("One sign class is supported.");
-        int cls = signClasses.First();
+        if (signClasses.Count > 1) throw new InvalidOperationException("One sign class is supported.");
+        int cls = signClasses.FirstOrDefault(-1);
+        bool countEggs = huntRows is { Count: > 1 and <= 9 } && huntRows.All(r => r is >= 0 and < 256);
         const int S2 = 18, S3 = 19;
         var a = new Asm();
         a.L(tag);
@@ -443,11 +466,33 @@ public static partial class UniversalSpecialBehaviors
         a.L(tag + "_counted");
         a.I(10, T1, V0, VisibleListLimit);
         a.Br(4, V0, Zero, tag + "_done"); a.Nop();
-        a.La(S0, ActiveList);
-        a.L(tag + "_loop");
-        a.I(35, S0, S1, 0); a.Nop();
-        a.Br(4, S1, Zero, tag + "_done"); a.I(9, S0, S0, 4);
-        a.I(37, S1, V0, 0x36); a.Nop();
+        if (pickupHud)
+        {
+            // This timer lives in the level overlay, never in the save or a retired object.
+            a.La(T0, "hunt_timer"); a.I(35, T0, T1, 0); a.Nop();
+            a.Br(4, T1, Zero, cls < 0 ? tag + "_done" : tag + "_signs"); a.Nop();
+            a.I(9, T1, T1, -1); a.I(43, T0, T1, 0);
+            a.La(S2, "hunt_found");
+            if (countEggs)
+            {
+                // Read the logical save rows, including eggs picked up on earlier visits.
+                a.I(15, Zero, T0, 0x8007); a.I(35, T0, T1, 0x5964); a.Nop();
+                a.I(11, T1, T2, 36); a.Br(4, T2, Zero, tag + "_done"); a.Nop();
+                a.R(0, T1, T1, 5, 0); a.La(T0, CollectedMasks); a.R(T0, T1, T0, 0, 0x21);
+                a.I(9, Zero, T2, 0);
+                foreach (int row in huntRows!)
+                {
+                    a.I(35, T0, T1, 4 * (row >> 5)); a.Nop();
+                    a.R(0, T1, T1, row & 31, 2); a.I(12, T1, T1, 1); a.R(T2, T1, T2, 0, 0x21);
+                }
+                a.I(9, Zero, T3, huntRows.Count);
+                a.Br(4, T2, T3, tag + "_draw"); a.Nop();
+                a.La(S2, "hunt_progress"); a.I(9, T2, T2, '0'); a.I(40, S2, T2, 0);
+            }
+            a.J(tag + "_draw"); a.Nop();
+        }
+        a.L(tag + "_signs");
+        BeginActiveScan(a, tag);
         a.I(9, Zero, At, cls);
         a.Br(5, V0, At, tag + "_loop"); a.Nop();
         a.I(36, S1, V0, 0x48); a.Nop(); a.I(11, V0, V0, 0x80);
@@ -455,14 +500,30 @@ public static partial class UniversalSpecialBehaviors
         a.La(T0, SpyroPosition);
         a.I(35, T0, T1, 0); a.I(35, T0, T2, 4); a.I(35, T0, T3, 8);
         a.I(35, S1, T4, 0xC); a.I(35, S1, T5, 0x10); a.I(35, S1, T6, 0x14); a.Nop();
-        foreach (var (d, sx, r, lbl) in new[] { (T4, T1, SignRadius, "_x"), (T5, T2, SignRadius, "_y"), (T6, T3, SignHeight, "_z") })
+        // Finish a message already opened even if Spyro turns or steps away.
+        a.I(36, S1, T2, 0x48); a.Nop();
+        a.Br(5, T2, Zero, tag + "_timer"); a.Nop();
+        a.I(35, T0, T2, 4); a.Nop();
+        foreach (var (d, sx, r) in new[] { (T4, T1, SignRadius), (T5, T2, SignRadius), (T6, T3, SignHeight) })
         {
-            a.R(d, sx, d, 0, 0x23); a.Br(1, d, 1, tag + lbl); a.Nop(); a.R(Zero, d, d, 0, 0x23);
-            a.L(tag + lbl);
-            a.I(11, d, V0, r); a.Br(4, V0, Zero, tag + "_loop"); a.Nop();
+            a.R(d, sx, d, 0, 0x23); a.I(9, d, V0, r); a.I(11, V0, V0, 2 * r + 1);
+            a.Br(4, V0, Zero, tag + "_loop"); a.Nop();
         }
+        // Compare the flame's axis with the signed direction to the sign, modulo one turn.
+        a.R(T4, Zero, A0, 0, 0x21); a.R(T5, Zero, A1, 0, 0x21);
+        a.Jal(0x80016AB4); a.I(9, Zero, A2, 1);
+        a.La(T0, SpyroPosition); a.I(36, T0, T1, 0x0E); a.R(0, V0, V0, 4, 2);
+        a.R(V0, T1, V0, 0, 0x23); a.I(9, V0, V0, 38); a.I(12, V0, V0, 255);
+        a.I(11, V0, V0, 77); a.Br(4, V0, Zero, tag + "_loop"); a.I(9, Zero, T2, 120);
+        // Show the control only at a usable stance, before opening the message.
+        a.I(15, Zero, V0, 0x8007); a.I(35, V0, V0, 0x7380); a.Nop();
+        a.I(12, V0, V0, 0x20); a.Br(5, V0, Zero, tag + "_timer"); a.Nop();
+        a.La(S2, "hunt_prompt"); a.J(tag + "_draw"); a.Nop();
+        a.L(tag + "_timer");
+        a.I(9, T2, T2, -1); a.I(40, S1, T2, 0x48);
         a.I(35, S1, S2, 0); a.Nop();                            // message = properties pointer
         a.Br(4, S2, Zero, tag + "_loop"); a.Nop();
+        a.L(tag + "_draw");
         a.I(9, Zero, S3, 0);                                     // line = 0
         a.L(tag + "_line");
         a.I(36, S2, T1, 0); a.Nop();
@@ -494,6 +555,19 @@ public static partial class UniversalSpecialBehaviors
         a.L(tag + "_done");
         a.I(35, Sp, Ra, 0x40); a.I(35, Sp, S0, 0x34); a.I(35, Sp, S1, 0x38); a.I(35, Sp, S2, 0x3C); a.I(35, Sp, S3, 0x44); a.Nop();
         a.Part.Emit(UniversalMips.JrRa); a.I(9, Sp, Sp, 0x48);
+        void Caption(string label, string text)
+        {
+            a.L(label);
+            var bytes = EncodeSignText([text]);
+            for (int i = 0; i < bytes.Length; i += 4) a.Part.Emit(BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i)));
+        }
+        Caption("hunt_prompt", "FLAME TO READ");
+        if (pickupHud)
+        {
+            a.L("hunt_timer"); a.Part.Emit(0);
+            Caption("hunt_found", countEggs ? "ALL DRAGONFLY EGGS" : "DRAGONFLY EGG FOUND");
+            if (countEggs) Caption("hunt_progress", $"0 OF {huntRows!.Count} EGGS FOUND");
+        }
         return a.Part;
     }
 
@@ -520,8 +594,27 @@ public static partial class UniversalSpecialBehaviors
     public static byte[] DragonflyEggUpdateCode(IReadOnlyCollection<int> eggClasses, uint baseAddress, bool remapSaveRows = false) =>
         UniversalBehaviorBundleBuilder.Assemble([DragonflyEggUpdate(eggClasses, "egg_update", remapSaveRows)], baseAddress).Code;
 
+    // Immediately after a rescue the active cache can still hold cutscene data (e.g.
+    // 0x01000100). End this frame's scan before reading even the class of such a row.
+    // Leave the stock list intact. The engine will populate it again on its own.
+    private static void BeginActiveScan(Asm a, string tag)
+    {
+        a.La(S0, ActiveList);
+        a.L(tag + "_loop");
+        a.I(35, S0, S1, 0); a.I(12, S0, T0, 0xFFFF);
+        a.I(11, T0, T0, (int)(ActiveList & 0xFFFF) + 1024 * 4);
+        a.Br(4, T0, Zero, tag + "_done"); a.I(9, S0, S0, 4);
+        a.I(12, S1, T0, 3); // word alignment
+        a.Br(5, T0, Zero, tag + "_done"); a.I(15, Zero, T0, 0x8000);
+        a.R(S1, T0, T0, 0, 0x23); // unsigned offset in the host's 2 MB of RAM
+        a.I(15, Zero, T1, 0x20); a.I(9, T1, T1, -0x58 + 1);
+        a.R(T0, T1, T0, 0, 0x2B); // includes the entire row and rejects the null terminator
+        a.Br(4, T0, Zero, tag + "_done"); a.Nop();
+        a.I(37, S1, V0, 0x36); a.Nop();
+    }
+
     /// <summary>Per-frame dragonfly egg update: spin, pick up near Spyro, persist and count.</summary>
-    internal static UniversalAsmPart DragonflyEggUpdate(IReadOnlyCollection<int> eggClasses, string tag, bool remapSaveRows = false)
+    internal static UniversalAsmPart DragonflyEggUpdate(IReadOnlyCollection<int> eggClasses, string tag, bool remapSaveRows = false, bool pickupHud = false)
     {
         int min = eggClasses.Min(), span = eggClasses.Max() - min + 1;
         if (span > 64) throw new InvalidOperationException("Dragonfly egg classes must span at most 64 IDs.");
@@ -530,11 +623,7 @@ public static partial class UniversalSpecialBehaviors
         var a = new Asm();
         a.L(tag);
         a.I(9, Sp, Sp, -0x20); a.I(43, Sp, Ra, 0x18); a.I(43, Sp, S0, 0x10); a.I(43, Sp, S1, 0x14);
-        a.La(S0, ActiveList);
-        a.L(tag + "_loop");
-        a.I(35, S0, S1, 0); a.Nop();
-        a.Br(4, S1, Zero, tag + "_done"); a.I(9, S0, S0, 4);
-        a.I(37, S1, V0, 0x36); a.Nop();                       // lhu v0, class
+        BeginActiveScan(a, tag);
         a.I(9, V0, V0, -min);
         a.I(11, V0, V1, span);                                 // sltiu v1, v0, span
         a.Br(4, V1, Zero, tag + "_loop"); a.Nop();
@@ -599,6 +688,10 @@ public static partial class UniversalSpecialBehaviors
         a.I(9, Zero, A1, SparkleParticle); a.I(9, S1, A2, 0xC);
         a.R(V0, 0, Ra, 0, 0x09); a.R(0, 0, A3, 0, 0x21);       // jalr v0 ; move a3, zero
         a.I(9, Zero, A0, 0); a.Jal(MarkCollected); a.R(S1, 0, A1, 0, 0x21);
+        if (pickupHud)
+        {
+            a.La(T0, "hunt_timer"); a.I(9, Zero, T1, 90); a.I(43, T0, T1, 0);
+        }
         // Dragonfly eggs are their own collectible: the stolen dragon egg counters are left alone.
         // The durable bit set above is what the inventory's dragonfly egg row counts.
         a.Jal(FreeMoby); a.R(S1, 0, A0, 0, 0x21);

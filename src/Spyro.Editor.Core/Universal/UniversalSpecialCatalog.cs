@@ -10,7 +10,7 @@ public static class UniversalSpecialCatalog
 {
     public const string SourceKey = "japan";
     public const string TemplatePrefix = "special:";
-    private const int EggModelBytes = 2056, SignModelBytes = 2664, EggCodeBytes = 0x150, SignCodeBytes = 0x1C0;
+    private const int EggModelBytes = 2056, SignModelBytes = 2664, EggCodeBytes = 0x150, SignCodeBytes = 0x200;
 
     public static bool IsSpecial(UniversalMobyVariant v) => v.SourceLevelKey is SourceKey or UniversalHighValueGems.SourceKey or UniversalCrashBoxes.SourceKey
         or UniversalCrashEnemies.YotdSourceKey or Objectives.ObjectiveCollectibles.SourceKey or Powers.Spyro1Powers.SourceKey;
@@ -26,13 +26,14 @@ public static class UniversalSpecialCatalog
     public static bool RequiresSpyro2Source(string? id) => id == Objectives.ObjectiveCollectibles.OrbId || Powers.Spyro1Powers.IsId(id);
 
     /// <summary>Placements the inventory's extra column lists: dragonfly eggs, or the other games' objectives (Spyro 2 orbs,
-    /// Year of the Dragon eggs); dragonfly eggs and the objectives are not in one game.</summary>
+    /// Year of the Dragon eggs). In mixed levels story objectives take priority.</summary>
     public static bool InColumn(string? id) => UniversalDragonflyEggs.VariantIndex(id ?? "") >= 0 || Objectives.ObjectiveCollectibles.InColumn(id);
 
     /// <summary>The column's colour byte of such a placement (a dragonfly egg's colour variant, or the orb's mark).</summary>
     public static int ColumnColour(string id) => Objectives.ObjectiveCollectibles.InColumn(id) ? Objectives.ObjectiveCollectibles.ColumnMark(id) : UniversalDragonflyEggs.VariantIndex(id);
 
-    public static bool NeedsRenderHook(string? id) => id == UniversalDragonflyEggs.SignId;
+    public static bool NeedsRenderHook(string? id) => id == UniversalDragonflyEggs.SignId ||
+        UniversalDragonflyEggs.VariantIndex(id ?? "") >= 0;
 
     public static string? SpecialIdForClass(int classId) =>
         classId == UniversalHighValueGems.TealClass ? UniversalHighValueGems.TealId
@@ -69,7 +70,7 @@ public static class UniversalSpecialCatalog
             new(eggs[0].ClassId, "Dragonfly Egg", "Collectibles", "Dragonfly Eggs", eggs, eggs[0], [SourceKey], restriction,
                 "Choose its color above. When Spyro picks it up, the inventory counts it for this level and for the whole game, the memory card remembers it, and it counts toward completing the game. The bonus level also needs every dragonfly egg you placed."),
             new(sign.ClassId, "Sign", "Interactive", "Signs", [sign], sign, [SourceKey], restriction,
-                "When Spyro stands next to it, your message (up to three short lines) appears on screen. After placing it, select it and press Edit to type the message."),
+                "Flame the sign from nearby to read your message (up to three short lines). After placing it, select it and press Edit to type the message."),
             .. CrashEntries(crashDiscAvailable),
             .. YotdEntries(yotdDiscAvailable)
         ];

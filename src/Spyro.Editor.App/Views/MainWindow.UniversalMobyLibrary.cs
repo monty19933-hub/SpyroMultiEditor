@@ -357,6 +357,7 @@ public sealed partial class MainWindow
     private UniversalSourceLibrary NewSourceLibrary(string image, LevelCatalog catalog)
     {
         var library = new UniversalSourceLibrary(image, catalog);
+        CrossoverBonus.Attach(library, UniversalJapaneseDiscLocator.Find(_workspace), CrashWarpedDiscLocator.Find(_workspace));
         AttachOtherGameDiscs(library);
         return library;
     }

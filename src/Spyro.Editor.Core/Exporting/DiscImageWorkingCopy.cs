@@ -31,7 +31,7 @@ internal static class DiscImageWorkingCopy
         }
 
         await Task.Run(
-            () => File.Copy(source, destination, overwrite: true),
+            () => DiscImageCopy.WritableCopy(source, destination),
             cancellationToken);
     }
 }

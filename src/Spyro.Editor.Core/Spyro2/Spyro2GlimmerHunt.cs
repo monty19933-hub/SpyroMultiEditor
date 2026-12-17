@@ -40,7 +40,7 @@ internal static class Spyro2GlimmerHunt
         var paths = Spyro2ScatterPlaces.Of(release.Level, entry);
         var logic = Spyro2LevelData.Subfile(entry, release.Level.Name)[3];
         var floor = Spyro2ScatterFloor.From(collision, kinds);
-        var walk = floor.Walk(start);
+        var walk = floor.Walk(start, requireReturn: true);
         var anchors = walk.Keys.Where(p => floor.IsPlain(p) && floor.IsLevel(p)).Select(floor.Point).ToList();
         var previous = moved.ToDictionary(m => m.Index, m => m.To);
         Dictionary<int, Vector3f> placements = [];

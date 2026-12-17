@@ -124,6 +124,13 @@ static class RandomGameCases
         check(loot == LogicNeed.All(LogicNeed.Item("dragon", 78), LogicNeed.Item("egg", 12), new LogicGems(12000, true)) && RandomGameLogic.Check(Spyro1RandomGameLogic.Build(lost), Spyro1RandomGameLogic.Rules).Finishable,
             "the doorway to Gnasty's Loot asks for every dragon the game holds (Create BIN writes the game's totals): two fewer, still finishable");
         var withObjectives = Spyro1RandomGameLogic.Build(Places(ordinaryAll: true).Select(p => p.LevelId == 11 ? p with { Orbs = 3, YotdEggs = 2 } : p));
+        var mixedRoute = RandomGameRoute.From(RandomGameLogic.Check(withObjectives, Spyro1RandomGameLogic.Rules));
+        check(mixedRoute.Goals.Single(g => g.Id == "hundred").Name == "100% (80 dragons, 14 eggs, 3 orbs, 12,000 treasure)" &&
+            mixedRoute.Goals.Single(g => g.Id == "loot").Name.Contains("14 eggs, 3 orbs"),
+            "the saved route describes all required guest eggs and orbs");
+        var oneOrb = Spyro1RandomGameLogic.Build(Places(ordinaryAll: true).Select(p => p.LevelId == 11 ? p with { Orbs = 1 } : p));
+        check(oneOrb.Map.Goals.Single(g => g.Id == "hundred").Name.Contains("12 eggs, 1 orb, 12,000"),
+            "the route uses the singular for one guest orb");
         check(withObjectives.Map.Connections.Single(c => c.Key == Spyro1RandomGameLogic.LootDoorway).Needs == LogicNeed.All(LogicNeed.Item("dragon", 80), LogicNeed.Item("egg", 14), new LogicGems(12000, true), LogicNeed.Item("orb", 3)),
             "orbs and Year of the Dragon eggs count at Gnasty's Loot (eggs with the game's own)");
         var short200 = Places(ordinaryAll: true).Select(p => p.LevelId == 11 ? p with { Treasure = 0 } : p).ToList();

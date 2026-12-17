@@ -292,7 +292,7 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
             token.ThrowIfCancellationRequested();
             ExportArtifactTransaction.RequireSourceSeparation(donors.ImagePath,null,outputImage,cue);
             UniversalNativeLayoutStore.Bind(identityWorkspace,Target.Key,0);
-            _=ExportArtifactTransaction.Publish(Path.GetDirectoryName(outputImage)!,[new(outputImage,stage),new(cue,stagedCue)]);
+            _=ExportArtifactTransaction.Publish(Path.GetDirectoryName(outputImage)!,[new(outputImage,stage),.. PocketHunt.Stage(outputImage,stage,1,PocketHunt.First(eggs)),new(cue,stagedCue)]);
             await using var hashStream = File.OpenRead(outputImage);
             return Convert.ToHexStringLower(await SHA256.HashDataAsync(hashStream,token));
         }

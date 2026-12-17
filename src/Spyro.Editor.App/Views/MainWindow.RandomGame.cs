@@ -86,6 +86,8 @@ public sealed partial class MainWindow
         ToolTip.SetTip(newSeed, "Roll a new seed for the whole game.");
         left.Children.Add(Label("Seed: the same seed and choices always make the same game"));
         var seedError = AddRandomGameSeed(left, seedBox, newSeed);
+        var sourcePanel = new StackPanel { Spacing = 4 };
+        left.Children.Add(sourcePanel);
         var difficulty = Combo("RandomGameDifficulty", ["Easy", "Medium", "Hard", "Kaizo"], (int)(previous?.Difficulty ?? LevelDifficulty.Medium));
         ToolTip.SetTip(difficulty, "Every level of the game this hard: its paths and jumps, its enemies and its animals for Sparx (Random Level's and Random objects' difficulty).");
         left.Children.Add(Label("Difficulty")); left.Children.Add(difficulty);
@@ -141,6 +143,15 @@ public sealed partial class MainWindow
         left.Children.Add(counts);
 
         // The places, world by world.
+        var sources = AddSourcePicker(sourcePanel, "RandomGame", SceneryGame.SpyroTheDragon, previous?.Sources,
+            true, spyro2Disc, yotdDisc, terrainControls[0], look, objectsFrom, gemsFrom, followLook, scenery);
+        void SyncRewards()
+        {
+            orbs.IsEnabled = spyro2Disc && sources.Value?.Collectibles.HasFlag(SourceGames.Spyro2) != false;
+            eggs.IsEnabled = yotdDisc && sources.Value?.Collectibles.HasFlag(SourceGames.Spyro3) != false;
+        }
+        sources.Changed += SyncRewards;
+        SyncRewards();
         var right = new StackPanel { Spacing = 4, Width = 400 };
         right.Children.Add(Label("Levels made anew"));
         right.Children.Add(Note("Ticked levels are made anew in their own places: the doorways that led to them lead to the new levels, and each keeps what the game counted there."));
@@ -205,11 +216,11 @@ public sealed partial class MainWindow
             return new RandomGameOptions
             {
                 Seed = seed, Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3),
-                Kinds = kinds, Terrain = terrainChoices,
-                Looks = looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
+                Sources = sources.Value, Kinds = sources.Value != null ? LookGames.AllGames : kinds, Terrain = sources.Value != null && terrainChoices != null ? terrainChoices with { Style = null } : terrainChoices,
+                Looks = sources.Value != null ? LookGames.AllGames : looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
                 SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
-                BothGamesObjects = objectsFrom.SelectedIndex >= 1 && (spyro2Disc || yotdDisc), AllGamesObjects = objectsFrom.SelectedIndex == 2 && yotdDisc,
-                GemSource = (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex),
+                BothGamesObjects = sources.Value?.Uses(SceneryGame.Spyro2) ?? objectsFrom.SelectedIndex >= 1 && (spyro2Disc || yotdDisc), AllGamesObjects = sources.Value?.Uses(SceneryGame.YearOfTheDragon) ?? objectsFrom.SelectedIndex == 2 && yotdDisc,
+                GemSource = sources.Value?.GemChoice() ?? (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex),
                 DragonRescues = (int?)dragonsCount.Value,
                 TreasureByLevel = setTreasure.IsChecked == true
                     ? treasureBoxes.Where(t => boxes[t.Key].IsChecked == true && t.Value.Value.HasValue)
@@ -219,7 +230,8 @@ public sealed partial class MainWindow
                 Size = size.SelectedIndex switch { 1 => LevelSize.Small, 2 => LevelSize.Medium, _ => null },
                 Swimming = swim.IsChecked,
                 Levels = [.. boxes.Where(b => b.Value.IsChecked == true && b.Value.IsEnabled).Select(b => b.Key).Order()],
-                Orbs = spyro2Disc ? (int)(orbs.Value ?? 0) : 0, YotdEggs = yotdDisc ? (int)(eggs.Value ?? 0) : 0, Powers = spyro2Disc && powers.IsChecked == true,
+                Orbs = sources.Value?.Count(SceneryGame.Spyro2, (int?)orbs.Value, boxes.Count(b => b.Value.IsChecked == true && b.Value.IsEnabled)) ?? (spyro2Disc ? (int)(orbs.Value ?? 0) : 0),
+                YotdEggs = sources.Value?.Count(SceneryGame.YearOfTheDragon, (int?)eggs.Value, boxes.Count(b => b.Value.IsChecked == true && b.Value.IsEnabled)) ?? (yotdDisc ? (int)(eggs.Value ?? 0) : 0), Powers = spyro2Disc && powers.IsChecked == true,
                 Turns = previous != null && previous.Seed == seed ? previous.Turns : null,
             };
         }
@@ -253,6 +265,7 @@ public sealed partial class MainWindow
         seedBox.TextChanged += (_, _) => Show();
         foreach (var c in new[] { difficulty, look, scenery, objectsFrom, size }.Concat(terrainControls)) c.SelectionChanged += (_, _) => Show();
         swim.IsCheckedChanged += (_, _) => Show();
+        sources.Changed += Show;
         orbs.ValueChanged += (_, _) => Show(); eggs.ValueChanged += (_, _) => Show(); dragonsCount.ValueChanged += (_, _) => Show();
         setTreasure.IsCheckedChanged += (_, _) =>
         {
@@ -274,9 +287,7 @@ public sealed partial class MainWindow
         content.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, MaxWidth = 780, HorizontalAlignment = HorizontalAlignment.Left, FontSize = 13,
-            Text = "Every level you tick is made anew from one seed, as Random Level makes it, in its own place in the game, then filled the way Random objects fills a level. " +
-                   "It keeps its role in the game: its dragons, its egg thieves, its treasure (so the game still comes to 100%), its locked chest and key where it had one, and its Return Home vortex. " +
-                   "The homeworlds' doorways lead to the new levels as they led to the old. Then press Create BIN once for the whole game.",
+            Text = "Choose the levels to rebuild from one seed. Each keeps its gem total, rescues, thieves, keys and exits. Portals keep their destinations. Use Create BIN to export the game.",
         });
         if (refusal != null) content.Children.Add(new TextBlock { Name = "RandomGameRefusal", Text = refusal, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(170, 60, 40)), MaxWidth = 780 });
         content.Children.Add(columns);
@@ -625,6 +636,18 @@ public sealed partial class MainWindow
             options = options with { Music = song };
             songsGiven?.Add(song);
         }
+        if (game.Sources != null && options.Music == null)
+        {
+            if (game.Sources.Music.HasFlag(SourceGames.Spyro1))
+            {
+                var songs = Spyro.Editor.Core.YearOfTheDragon.YotdRandomGame.Spyro1Songs.Where(n => MusicTrackCatalog.Find(n)?.IsSelectable == true).ToList();
+                new LevelRandom(options.Seed).Aside("native songs").Shuffle(songs);
+                int native = songs.OrderBy(n => songsGiven?.Contains(n) == true).First();
+                options = options with { Music = native };
+                songsGiven?.Add(native);
+            }
+            else notes.Add("No selected track fits the music slots here. The level keeps its default song.");
+        }
         RandomLevelResult? result = null;
         // The look's own objects first; when Create BIN would refuse them in this place (another level's creatures can
         // need things of their own level: its particles, its effects), the place's own level's objects, which always
@@ -660,7 +683,7 @@ public sealed partial class MainWindow
                 bool lean = kindsFrom == slot.Key && (kinds.Length > 1 || attempt > 0 && tooBig);
                 var choice = new RandomObjectsChoice(kindsFrom, kindsFrom, 0, RandomObjectsEnemies(game.Difficulty, treasureWanted), treasureWanted, 0,
                     Thieves: level.Thieves > 0, Seed: level.ObjectsSeed, Difficulty: game.Difficulty, Scenery: !lean, BothGames: both && !lean, Orbs: made.OrbsWanted, YotdEggs: made.YotdEggsWanted, Yotd: yotd && !lean, LockedChest: wantsChest)
-                { GemSource = lean ? RandomGemSource.MatchObjects : game.GemSource, DragonCount = level.Dragons };
+                { Sources = game.Sources, GemSource = lean && game.Sources == null ? RandomGemSource.MatchObjects : game.GemSource, DragonCount = level.Dragons };
                 // (Whatever stops one place's objects is said for that place; the game goes on.)
                 LastRandomObjects = new Dictionary<string, int>(); LastRandomObjectsRefusal = null;
                 try { await RandomizeObjectsAsync(choice); refused = LastRandomObjectsRefusal; }
@@ -715,6 +738,8 @@ public sealed partial class MainWindow
         int saveCapacity = _freshSceneDocument.Ledger.SaveCapacity(_freshSceneDocument.TargetBinding?.NativePrefixRows ?? 0);
         if (treasure != treasureWanted) notes.Add($"Placed {treasure:N0} of {treasureWanted:N0} treasure with {saveCapacity} save rows available for added objects{(treasure < treasureWanted ? "; the remaining treasure goes to the next level with room" : "")}.");
         if (refused != null) notes.Add(MayLeaveOutNote + refused);
+        if (!tooBig && game.Sources?.HuntResult(placed.GetValueOrDefault("dragonfly egg"), placed.GetValueOrDefault("Japanese sign") > 0) is { } hunt)
+            notes.Add(hunt);
         int orbsIn = placed.GetValueOrDefault("Spyro 2 orb"), eggsIn = placed.GetValueOrDefault("Year of the Dragon egg");
         if (made.OrbsWanted > level.Orbs || made.YotdEggsWanted > level.YotdEggs)
             notes.Add($"It holds {made.OrbsWanted - level.Orbs + made.YotdEggsWanted - level.YotdEggs} more orbs and eggs than its share: what earlier levels had no room for.");

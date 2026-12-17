@@ -756,7 +756,14 @@ internal sealed class TerrainPlan
 
     /// <summary>Whether a floor is a natural landform's (a hill's terraces, a mound's steps, a hollow, an islet, a stepping
     /// stone; the level's banks and peaks round it, and a canyon's rim, but not a castle's walls).</summary>
-    public bool NaturalFloor(int layer) => layer == Enclosure ? !Built : layer >= 0 && Zones[layer].Natural && !Zones[layer].IsLiquid;
+    public bool NaturalFloor(int layer) => layer switch
+    {
+        Enclosure => !Built || Kind != EnclosureKind.Cliff,
+        Fill => true,
+        >= 0 => !Zones[layer].IsLiquid && (Zones[layer].Natural ||
+            !Built && Zones[layer].Kind is "room" or "ledge" or "step" or "rise" or "terrace"),
+        _ => false,
+    };
 
     /// <summary>How high the rock roof is over a layer's floor at a point (0: open sky): a roof's height over the floor
     /// grows from its edge inwards, so caves are domes and tunnels low.</summary>

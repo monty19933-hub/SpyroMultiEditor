@@ -6,6 +6,7 @@ using Spyro.Editor.Core.Diagnostics;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Logic;
 using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.Universal;
 
 namespace Spyro.Editor.App.Views;
 
@@ -103,7 +104,7 @@ public sealed partial class MainWindow
         var asked = request.Only is int one && previous != null ? previous.Made.Where(m => m.Made || m.LevelId == one).Select(m => m.LevelId) : levels.Select(l => l.Index);
         var plan = keepRewards
             ? Spyro2GameLogic.ChooseWithRewards(asked, world: _spyro2Edits.NewWorld) with { Everything = everything }
-            : Spyro2GameLogic.Choose(asked, world: _spyro2Edits.NewWorld, onlyKeep: request.Only);
+            : Spyro2GameLogic.Choose(asked, world: _spyro2Edits.NewWorld, onlyKeep: request.Only, requireComplete: true);
         foreach (var (keep, why) in plan.Kept.Where(k => levels.Any(l => l.Index == k.Level)))
         {
             record = record.With(await KeepSpyro2OwnGroundAsync(Spyro2LevelAt(keep), why));
@@ -217,6 +218,17 @@ public sealed partial class MainWindow
             if (fitted.Count > 0) objectives = (objectives.Length > 0 ? objectives + " " : "") + "So that Create BIN makes it: " + string.Join("; ", fitted) + ".";
             if (LastSpyro2RandomGamePlanForTesting is { } replanned && keepRewards) plan = replanned;
         }
+        // Report the objects that survived the final memory pass, including retries.
+        if (options.Sources is { } sources && (sources.Extras & (BonusAssets.Signs | BonusAssets.DragonflyEggs)) != 0)
+        {
+            foreach (var m in record.Made.Where(m => m.Made && (request.Only == null || m.LevelId == request.Only)))
+            {
+                var imports = _spyro2Edits.Find(m.LevelId)?.FromSpyro1?.Objects.Where(o => o.Random == true).ToList() ?? [];
+                var result = sources.HuntResult(imports.Count(o => CrossoverBonus.IsEgg(o.Class)), imports.Any(o => o.Class == CrossoverBonus.Sign));
+                if (result != null) record = record.With(m with { Notes = [.. m.Notes.Where(n => !n.StartsWith("Bonus hunt · ", StringComparison.Ordinal)), result] });
+            }
+            record.Save(root);
+        }
         LastSpyro2RandomGameForTesting = record;
         LastSpyro2RandomGameStopsForTesting = stops;
         var kept = record.Made.Where(m => !m.Made).Select(m => m.Place).ToList();
@@ -246,9 +258,11 @@ public sealed partial class MainWindow
             return made with { Notes = [$"{level.Name} could not be opened."] };
         var options = dealt?.Options ?? RandomGamePlanner.Spyro2LevelOptions(game, level.Index);
         // Its look's game's song, where the disc has room for it (none given twice in the game).
-        var (song, spyro1Song) = dealt?.SongGame is { } songGame ? Spyro2RandomGameSong(songGame, options.Theme, level, songsGiven ?? new HashSet<int>()) : (null, null);
+        var (song, spyro1Song) = dealt?.SongGame is { } songGame ? Spyro2RandomGameSong(songGame, options.Theme, level, songsGiven ?? new HashSet<int>(), game.Sources != null ? options.Seed : null) : (null, null);
         // (An extra homeworld's place plays Spyro 2's own songs: the other games' are placed for the game's 29 levels.)
         if (level.IsExtraPlace) spyro1Song = null;
+        if (game.Sources != null && song == null && spyro1Song == null && !game.Sources.Music.HasFlag(SourceGames.Spyro2))
+            notes.Add("No selected track fits this song slot. The level keeps its existing music.");
         if (song is int s2) songsGiven?.Add(200_000 + s2);
         if (spyro1Song is int s1) songsGiven?.Add(s1);
         var tries = new List<(RandomLevelOptions Options, bool Fill)> { (options, fill) };
@@ -276,7 +290,7 @@ public sealed partial class MainWindow
             {
                 MixObjects = useLookObjects ? null : game.BothGamesObjects,
                 MixYotdObjects = game.AllGamesObjects,
-                GemSource = game.GemSource,
+                Sources = game.Sources, GemSource = game.GemSource,
             };
             if (!await NewSpyro2GroundAsync(random: true, choice))
             {
@@ -290,7 +304,12 @@ public sealed partial class MainWindow
             if (refusal == null)
             {
                 var (_, write) = await Task.Run(() => Spyro2Export.Preview(disc, level, edits, Spyro2Spyro1Library()));
-                if (write.Gems != write.ReleaseGems) notes.Add($"Its gems come to {write.Gems:N0}, not {write.ReleaseGems:N0}.");
+                if (write.Gems != write.ReleaseGems)
+                {
+                    notes.Add($"The layout only held {write.Gems:N0} of {write.ReleaseGems:N0} gems.");
+                    PutBackSpyro2Ground();
+                    continue;
+                }
                 if (asked.Size != options.Size || withObjects != fill) notes.Add(asked.Size != options.Size ? "Made small to fit its memory." : "Its objects were kept where they stood (placed afresh they did not fit).");
                 return made with
                 {
@@ -332,9 +351,11 @@ public sealed partial class MainWindow
         newSeed.Click += (_, _) => seedBox.Text = rnd.NextInt64(1, 999_999_999).ToString();
         left.Children.Add(Label("Seed: the same seed and choices always make the same game"));
         var seedError = AddRandomGameSeed(left, seedBox, newSeed);
+        var sourcePanel = new StackPanel { Spacing = 4 };
+        left.Children.Add(sourcePanel);
         var difficulty = Combo("Spyro2RandomGameDifficulty", ["Easy", "Medium", "Hard", "Kaizo"], (int)(previous?.Difficulty ?? LevelDifficulty.Medium));
         left.Children.Add(Label("Difficulty")); left.Children.Add(difficulty);
-        var terrain = AddRandomGameTerrain(left, "Spyro2RandomGame", previous == null ? LookGames.AllGames : previous.Kinds, previous?.Terrain, out _);
+        var terrain = AddRandomGameTerrain(left, "Spyro2RandomGame", previous == null ? LookGames.AllGames : previous.Kinds, previous?.Terrain, out var terrainControls);
         var looks = RandomLevelLookChoices("").Where(c => c.Theme == null && !c.Heading).ToList();
         var look = Combo("Spyro2RandomGameLooks", LookChoiceItems(looks), previous == null ? AllGamesLooks(looks) : Math.Max(0, looks.FindIndex(c => c.Games == previous.Looks && !c.Unavailable)));
         ToolTip.SetTip(look, RandomGameLooksTip);
@@ -386,6 +407,18 @@ public sealed partial class MainWindow
             new TextBlock { Text = "Year of the Dragon eggs", VerticalAlignment = VerticalAlignment.Center }, eggsBox } });
         int Total(TextBox box) => box.IsEnabled && int.TryParse(box.Text?.Trim(), out int n) ? Math.Clamp(n, 0, Spyro2ObjectiveExe.MaxObjectives) : 0;
 
+        var sources = AddSourcePicker(sourcePanel, "Spyro2RandomGame", SceneryGame.Spyro2, previous?.Sources,
+            spyro1, true, yotd, terrainControls[0], look, objectsFrom, gemsFrom, scenery);
+        void SyncSources()
+        {
+            dragonsBox.IsEnabled = spyro1 && sources.Value?.Collectibles.HasFlag(SourceGames.Spyro1) != false;
+            eggsBox.IsEnabled = yotd && sources.Value?.Collectibles.HasFlag(SourceGames.Spyro3) != false;
+            if (sources.Value != null) fill.IsChecked = true;
+            fill.IsEnabled = sources.Value == null;
+            objectsFrom.IsEnabled = gemsFrom.IsEnabled = sources.Value == null && fill.IsChecked == true;
+        }
+        sources.Changed += SyncSources;
+        SyncSources();
         var right = new StackPanel { Spacing = 4, Width = 380 };
         right.Children.Add(Label("Levels given a new ground"));
         var list = new StackPanel { Name = "Spyro2RandomGameLevels", Spacing = 1 };
@@ -400,11 +433,11 @@ public sealed partial class MainWindow
             Name = "Spyro2RandomGameEverything", FontWeight = FontWeight.SemiBold, IsChecked = wasEverything,
             Content = "Everything new (select all levels and homeworlds)",
         };
-        ToolTip.SetTip(everything, "Choose every ordinary level and homeworld. Keep all rewards reachable is on in this mode.");
+        ToolTip.SetTip(everything, "Choose every ordinary level and homeworld. Rewards for displaced missions become pickups.");
         right.Children.Add(everything);
         var rewardsReachable = new CheckBox
         {
-            Name = "Spyro2RandomGameKeepRewards", Content = "Keep all orbs and talismans reachable",
+            Name = "Spyro2RandomGameKeepRewards", Content = "Place displaced orbs and talismans as pickups",
             IsChecked = wasEverything || settings?.KeepRewards != false, IsEnabled = !wasEverything,
         };
         ToolTip.SetTip(rewardsReachable, "When a task needs its original terrain, its orb or talisman goes on a reachable ledge, at a dead end or near enemies. " +
@@ -437,8 +470,7 @@ public sealed partial class MainWindow
         {
             Name = "Spyro2RandomGameNote", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.8, MaxWidth = 780,
             Text = "Each level keeps its gem total. Speedways, boss arenas and Dragon Shores keep their original terrain. " +
-                   "Keep all orbs and talismans reachable moves rewards for tasks that depend on the original terrain. " +
-                   "Clearing that option checks the route to the ending and keeps original terrain where the story needs it.",
+                   "Both options check the route to 100%. Turn off replacement pickups to keep the original terrain where a mission needs it.",
         };
         everything.IsCheckedChanged += (_, _) =>
         {
@@ -463,12 +495,12 @@ public sealed partial class MainWindow
             return new()
             {
                 Seed = long.TryParse(seedBox.Text?.Trim(), out long s) && s > 0 ? s : 1, Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3),
-                Kinds = kinds, Terrain = terrainChoices, Looks = looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
+                Sources = sources.Value, Kinds = sources.Value != null ? LookGames.AllGames : kinds, Terrain = sources.Value != null && terrainChoices != null ? terrainChoices with { Style = null } : terrainChoices, Looks = sources.Value != null ? LookGames.AllGames : looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
                 SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From, Size = size.SelectedIndex == 1 ? LevelSize.Medium : LevelSize.Small,
                 Swimming = swim.IsChecked, Levels = [.. boxes.Where(b => b.Value.IsChecked == true && b.Value.IsEnabled).Select(b => b.Key).Order()],
-                BothGamesObjects = spyro1 && objectsFrom.SelectedIndex >= 2,
-                AllGamesObjects = yotd && objectsFrom.SelectedIndex == 3,
-                GemSource = (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex),
+                BothGamesObjects = sources.Value != null || spyro1 && objectsFrom.SelectedIndex >= 2,
+                AllGamesObjects = sources.Value?.Uses(SceneryGame.YearOfTheDragon) ?? yotd && objectsFrom.SelectedIndex == 3,
+                GemSource = sources.Value?.GemChoice() ?? (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex),
                 Turns = previous?.Seed == s ? previous.Turns : null,
             };
         }
@@ -478,7 +510,7 @@ public sealed partial class MainWindow
         var content = new StackPanel { Margin = new Thickness(20, 16, 20, 8), Spacing = 10 };
         content.Children.Add(new TextBlock { Text = "Make a random Spyro 2 game", FontSize = 20, FontWeight = FontWeight.SemiBold });
         content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 780, FontSize = 13,
-            Text = "Every level you tick gets a new ground from one seed, as Random Level Here makes it, and keeps its sounds and objects. Then press Create BIN once for the whole game." });
+            Text = "Choose the levels to rebuild from one seed. Mix sources for their layouts, music and objects. Required tasks and gem totals stay in place. Use Create BIN to export the game." });
         content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Children = { left, right } });
         var footer = new StackPanel { Margin = new Thickness(20, 6, 20, 16), Spacing = 8, Children = { note } };
         Spyro2RandomGameRequest? answer = null;
@@ -512,7 +544,7 @@ public sealed partial class MainWindow
         seedBox.TextChanged += (_, _) => Show();
         Show();
         cancel.Click += (_, _) => dialog.Close();
-        make.Click += (_, _) => { answer = new(Read(), fill.IsChecked == true) { Dragons = Total(dragonsBox), Eggs = Total(eggsBox), FlyIn = flyIn.IsChecked == true, Powers = powers.IsChecked == true, Everything = everything.IsChecked == true, KeepRewards = rewardsReachable.IsChecked == true, UseLookObjects = objectsFrom.SelectedIndex == 0 }; _spyro2ExtraHomeworldAsked = extraHomeworld.IsChecked == true; dialog.Close(); };
+        make.Click += (_, _) => { answer = new(Read(), fill.IsChecked == true) { Dragons = sources.Value?.Count(SceneryGame.SpyroTheDragon, Total(dragonsBox), boxes.Count(b => b.Value.IsChecked == true && b.Value.IsEnabled)) ?? Total(dragonsBox), Eggs = sources.Value?.Count(SceneryGame.YearOfTheDragon, Total(eggsBox), boxes.Count(b => b.Value.IsChecked == true && b.Value.IsEnabled)) ?? Total(eggsBox), FlyIn = flyIn.IsChecked == true, Powers = powers.IsChecked == true, Everything = everything.IsChecked == true, KeepRewards = rewardsReachable.IsChecked == true, UseLookObjects = sources.Value == null && objectsFrom.SelectedIndex == 0 }; _spyro2ExtraHomeworldAsked = extraHomeworld.IsChecked == true; dialog.Close(); };
         await dialog.ShowDialog(this);
         return answer;
     }

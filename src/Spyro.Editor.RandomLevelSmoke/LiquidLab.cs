@@ -161,7 +161,7 @@ internal static class LiquidLab
                 byKind[style.ToString()] = (was.Liquid + x.L, was.Solid + x.S, was.Wrong + x.W);
             }
         }
-        File.WriteAllLines(output, rows);
+        StudyReport.Write(output, rows);
         foreach (var (key, area) in why.OrderByDescending(w => w.Value).Take(40)) Console.WriteLine($"  {key}: {area:0}");
         foreach (var (kind, v) in byKind)
             Console.WriteLine($"{kind,-12} liquid {v.Liquid,10:0}   not a liquid {(v.Liquid > 0 ? v.Solid / v.Liquid : 0),6:P1}   wrong kind {(v.Liquid > 0 ? v.Wrong / v.Liquid : 0),6:P1}");

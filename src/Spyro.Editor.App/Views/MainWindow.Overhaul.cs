@@ -425,6 +425,7 @@ public sealed partial class MainWindow
         var randomGame = new StackPanel { Spacing = 8 };
         randomGame.Children.Add(TerrainNote().With("Every level of the game made anew from one seed: new levels in the game's own places, objects, looks and music, with the treasure, dragons and eggs each needs, checked so the game can still be finished. Its window also adds orbs and Year of the Dragon's eggs, and can make the homeworlds too."));
         randomGame.Children.Add(ShellCardButton(NewAsyncButton("Random Game…", RandomGameAsync), "GameRandomGame", "Make every level of Spyro the Dragon anew from one seed."));
+        randomGame.Children.Add(ShellCardButton(NewAsyncButton("PocketStation…", PocketStationAsync), "GamePocketStation", "Transfer saved dragonfly eggs and hatch them in the nursery."));
         panel.Children.Add(ShellDisclosure("Random Game", randomGame, false, "GameCardRandomGame"));
         panel.Children.Add(BuildEggThiefColourSection());
         panel.Children.Add(BuildHoverSection());

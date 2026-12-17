@@ -199,10 +199,43 @@ static class AllNewFree
             && at.Y >= 1580 && MathF.Abs(at.X - 3120) < 200 && facing == 128,
             "the attendant stays at its doorway on reachable floor and keeps its facing");
         Check(places[5] == standing, "an attendant already on the approach keeps its exact placement");
+        var beside = new Vector3f(2980, 1680, 422);
+        places[4] = (new(3008, 1728, 400), 96);
+        YearOfTheDragonSubDoorways.StandAttachedPeople(floor, beside, [door], attached, places, "Test");
+        Check(MathF.Abs(places[4].At.Y - beside.Y) > 300 && places[4].Heading == 96,
+            "a gate message cannot start before Spyro can move");
+        var approach = new Vector3f(256, 944, 422);
+        var open = new Spyro2ScatterFloor([
+            (new(0,0,400), new(3200,0,400), new(3200,1920,400), Spyro2ScatterFloor.Ground.Plain),
+            (new(0,0,400), new(3200,1920,400), new(0,1920,400), Spyro2ScatterFloor.Ground.Plain)]);
+        var walk = open.Survey(approach, requireReturn: true);
+        // The shared detour planner must respect storeys and direction of travel.
+        Spyro.Editor.Core.Editing.DesignSpot[] sites = [
+            new("end", new(1680, 944, 400), default, 0), new("nook", new(1720, 944, 400), default, 1),
+            new("top", new(2896, 944, 400), default, 2), new("end", new(2288, 944, 800), default, 3),
+            new("end", approach, default, 4), new("start", new(2272, 944, 400), default, 5)];
+        var detours = walk.Detours(sites, _ => true).Select(open.Point).ToList();
+        Check(detours.Count == 2 && detours[0].X > 2800 && detours[1].X is > 1600 and < 1800,
+            "distant lookouts first, one reward per bend, no wrong storey or start");
+        Check(!walk.Detours(sites, _ => false).Any() && !walk.Detours(null, _ => true).Any(),
+            "a reserved area or a missing survey never forces a side reward");
+        var clearing = walk.FindFinish([]) ?? throw new InvalidOperationException("No clearing on an open floor");
+        Check(clearing == walk.FindFinish([]) && clearing.Gate.X > 1800, "a repeatable late finish");
+        Check(walk.ClearWalk(clearing.Gate, clearing.Approach) && walk.ClearWalk(clearing.Speaker, clearing.Guard),
+            "the entire last approach to the speaker is clear");
+        var moved = walk.FindFinish([clearing.Gate]);
+        Check(moved != null && moved.Gate != clearing.Gate, "a reserved doorway displaces the whole encounter");
+        Check(open.Survey(new(-8000,-8000,422), requireReturn: true).FindFinish([]) == null, "no encounter without a route");
         int[] musicDoor = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3200 * 16, 1500 * 16, 400 * 16, 64 * 16, 256 * 16, 64, 0, 0];
         Check(YearOfTheDragonSubDoorways.NearMusicPause(musicDoor, new(3500, 1500, 400), 96)
             && !YearOfTheDragonSubDoorways.NearMusicPause(musicDoor, new(3200, 1750, 400), 96),
             "a rescue approach allows for the widened, rotated portal music pause box");
+        int[] skate = [2, 2707 * 16, 4410 * 16, 400 * 16, 0, 2514 * 16, 4410 * 16, 400 * 16, 768, 1024, 0,
+            2594 * 16, 4410 * 16, 400 * 16, 2560, 2560, 0, 4096, 255];
+        Check(YearOfTheDragonSubDoorways.InApproach([skate], new(2320, 4592, 400), 128)
+            && !YearOfTheDragonSubDoorways.InApproach([skate], new(2320, 4592, 700), 128)
+            && !YearOfTheDragonSubDoorways.InApproach([skate], new(3220, 4500, 400), 128),
+            "Sunny Villa's skate return and trigger stay clear for an egg approach, independently of another storey");
     }
 
     /// <summary>A homeworld's pieces kept whole: the vehicle (Sunrise Spring's three pieces at one spot, Midday Garden's

@@ -103,7 +103,9 @@ internal static partial class SpyroStructures
         }
         void Stand(double x, double y, double height, (double X, double Y) mouth)
         {
-            if (plan.Land(x, y) < 70) return;
+            // Do not bury a tower (or the generated substitute) in the mountain enclosing a route.
+            // Landmarks can still stand on the deliberately level summits and in the rooms.
+            if (TrueSpyro.On && !castle && style == LevelStyle.Mountain || plan.Land(x, y) < 70) return;
             double ground = plan.Height(TerrainPlan.Enclosure, x, y), floor = plan.Base(x, y);
             // One of the games' towers (its front to the path), else the look's own, else a round tower. Where the bank
             // is too steep for it there, a little further up it, where it levels out.
@@ -123,6 +125,7 @@ internal static partial class SpyroStructures
                     if (why is not ("too steep" or "no room")) break;
                 }
             }
+            if (TrueSpyro.On && !castle && !StableBank(plan, x, y)) return;
             if (Pick(tall) is { } prop && Room(x, y, prop.Radius)) { Use(prop, x, y, ground, 50); return; }
             if (!Room(x, y, 110) || tall.Count > 0 && rnd.Chance(0.5)) return;
             if (why != null) real!.MadeOne("tower", why);
@@ -299,6 +302,17 @@ internal static partial class SpyroStructures
         return pieces;
     }
 
+    private static bool StableBank(TerrainPlan plan, double x, double y)
+    {
+        double z = plan.Height(TerrainPlan.Enclosure, x, y);
+        for (int i = 0; i < 8; i++)
+        {
+            double a = i * Math.PI / 4, px = x + 110 * SpyroPlanner.Cos(a), py = y + 110 * SpyroPlanner.Sin(a);
+            if (plan.Land(px, py) < 0 || Math.Abs(plan.Height(TerrainPlan.Enclosure, px, py) - z) > 42) return false;
+        }
+        return true;
+    }
+
     private static double Range(LevelRandom rnd, double a, double b) => a + (b - a) * rnd.NextDouble();
 
     /// <summary>Whether Spyro, where he starts (his camera's eye, 190 over his floor), sees the point (x, y, z): no land of
@@ -335,7 +349,7 @@ internal static partial class SpyroStructures
         }
         // A tower or a keep on a bank's slope sinks into it on its uphill side (a third of it at most); anything else
         // stands on fairly level ground.
-        double most = piece.Kind is SceneryKind.Tower or SceneryKind.Castle ? Math.Clamp(0.5 * piece.Height, 80, 260) : Math.Min(90, Math.Max(30, 0.2 * piece.Height));
+        double most = piece.Kind is SceneryKind.Tower or SceneryKind.Castle ? Math.Clamp(0.2 * piece.Height, 38, 90) : Math.Min(90, Math.Max(30, 0.2 * piece.Height));
         return hi - lo > most ? null : lo;
     }
 }

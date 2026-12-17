@@ -310,6 +310,11 @@ public sealed class YotdNewGround
     /// per doorway [its sub-area, Spyro's place coming back out x, y, z and heading, the trigger box and the second box, the
     /// reach, the condition]; null: none move).</summary>
     public List<int[]>? SubDoors { get; set; }
+    /// <summary>Original object indices used by scripted encounters, chases and doorways. Keep the
+    /// game script's targets in place when using Random Objects again or swapping guest creatures.</summary>
+    public List<int>? LinkedObjects { get; set; }
+    /// <summary>Verify the playable random layout again after the editor has fitted all objects.</summary>
+    public bool CheckCompletion { get; set; }
     /// <summary>"Everything new" (<see cref="YearOfTheDragonEverythingNew"/>): the eggs whose task needed the old ground, put
     /// on the new ground to pick up, per egg [its number in the level, x, y, z in world units, heading] (written after the
     /// main area's objects as the game's own placed eggs; null: none).</summary>
@@ -798,7 +803,9 @@ public static class YearOfTheDragonTerrainCompiler
             {
                 if (!pinned.TryAdd(i, (place.At, place.Heading))) continue;
                 attachedObjects.Add(i);
-                if (YearOfTheDragonNewGroundObjects.Role(data.Objects[i]) == "character") subDoorPeople.Add(i, place.Area);
+                // Sunny Villa's Sheila notice is a proximity conversation too.
+                if (YearOfTheDragonNewGroundObjects.Role(data.Objects[i]) == "character" ||
+                    (level.Index == 1 && data.Objects[i].Class == 0x2AB)) subDoorPeople.Add(i, place.Area);
             }
             notes.Add($"{name}'s {subDoors.Count} doorways into its sub-areas stand in the random level, each leading to its sub-area as before; Spyro comes back out in front of each.");
         }
@@ -953,6 +960,12 @@ public static class YearOfTheDragonTerrainCompiler
         if (!options.EverythingNew)
             takenOut.AddRange(data.Objects.Where(o => YearOfTheDragonEverythingNew.ThiefClasses.Contains(o.Class))
                 .Select(YearOfTheDragonEverythingNew.ThiefWithoutRoute));
+        // These two inset grilles belong to the sides of the original pavilion.
+        // They have no posts of their own and would stand in mid-air on new ground.
+        // Match only the two decorative records, never the mission actors or portals.
+        if (level.Index == 1)
+            foreach (var grille in data.Objects.Where(o => o.Index is 115 or 119 && o.Class == 0x15B))
+                takenOut.Add(new(grille.Index, grille.Class, "Villa grille", "its original supporting wall is gone"));
         var leftOut = takenOut.Select(t => t.Index).ToHashSet();
         foreach (int i in leftOut) { pins.Remove(i); attachedObjects.Remove(i); subDoorPeople.Remove(i); }
 
@@ -969,7 +982,7 @@ public static class YearOfTheDragonTerrainCompiler
         Spyro2ScatterSurvey? groundSurvey = null;
         if (options.EverythingNew && doors.Count > 0)
         {
-            groundSurvey = groundFloor.Survey(startAt);
+            groundSurvey = groundFloor.Survey(startAt, requireReturn: true);
             // A piece that stood by a doorway or the boss's return place (Midday Garden's whirligig pad) goes with its group.
             var kept = YearOfTheDragonEverythingNew.Groups(level, data.Objects, data.Objects.Where(o => o.Class == DoorwayMarker).Select(o => o.Index).Concat(leftOut).ToHashSet());
             foreach (var m in kept.SelectMany(g => g.Members)) { pins.Remove(m.Index); attachedObjects.Remove(m.Index); }
@@ -1002,10 +1015,59 @@ public static class YearOfTheDragonTerrainCompiler
             notes.AddRange(takenOut.Where(o => YearOfTheDragonEverythingNew.ThiefClasses.Contains(o.Class)).Select(o => $"The egg thief is left out ({o.Why})."));
         ground.ThiefChases = chases.Count > 0 ? [.. chases] : null;
 
+        // Sunny Villa's mayor names the one Rhynoc he is waiting for in his own
+        // data. Keep that link, his arch and the final fight in the same clearing.
+        // Molten Crater ends with a simple conversation with the chief.
+        Spyro2ScatterSurvey? finishSurvey = null;
+        if (LevelFeel.On && level.Index is 1 or 3)
+        {
+            var free = data.Objects.Where(o => !leftOut.Contains(o.Index) && !pins.ContainsKey(o.Index)).ToList();
+            var words = YearOfTheDragonEverythingNew.OwnWords(mainLogic, name, 11);
+            var speaker = level.Index == 1
+                ? free.FirstOrDefault(o => o.Class == 0xF9 && words.TryGetValue(o.Index, out var row) &&
+                    free.Any(r => r.Index == row[10] && r.Class == 0xEE))
+                : free.FirstOrDefault(o => o.Class == 0xE5 && o.Index == 92);
+            if (speaker != null)
+            {
+                finishSurvey = groundFloor.Survey(startAt, requireReturn: true);
+                if (finishSurvey.FindFinish([.. pins.Values.Select(p => p.Item1)],
+                    at => !YearOfTheDragonSubDoorways.InApproach(ground.SubDoors, at, 112)) is { } finish)
+                {
+                    void Stage(int index, Vector3f at, Vector3f look)
+                    {
+                        pins[index] = (at, Spyro2Scatter.Facing(at, look));
+                        attachedObjects.Add(index);
+                    }
+                    Stage(speaker.Index, finish.Speaker, finish.Guard);
+                    if (level.Index == 1)
+                    {
+                        Stage(words[speaker.Index][10], finish.Guard, finish.Approach);
+                        if (free.FirstOrDefault(o => o.Class == 0xB6 && Math.Abs(o.Position.X - speaker.Position.X) < 200 &&
+                            Math.Abs(o.Position.Y - speaker.Position.Y) < 200) is { } arch)
+                            Stage(arch.Index, finish.Gate, finish.Approach);
+                        notes.Add("The mayor and the Rhynoc he watches share a clearing near the end of the walk.");
+                    }
+                    else notes.Add("The chief stands in a clearing near the end of the walk.");
+                }
+                else throw new InvalidDataException($"{name} needs a clear approach to its final egg giver. Try a different layout.");
+            }
+        }
+
+        List<Vector3f> runClear = [];
+        List<int[]> sceneWords = [];
+        if (level.Index == 1)
+        {
+            finishSurvey ??= groundFloor.Survey(startAt, requireReturn: true);
+            sceneWords = YearOfTheDragonVillaChase.Fit(mainLogic, name, data.Objects, finishSurvey, faces, ground.SubDoors, pins, runClear);
+            if (sceneWords.Count > 0) notes.Add("The chicken chase has a clear run for both actors and its own camera.");
+        }
+
         // In a homeworld, objects standing at one spot (a balloon's parts, an egg on its stand) are placed together.
-        var stacked = doors.Count > 0 ? YearOfTheDragonHomeworlds.Stacks(data.Objects, pins.Keys.ToHashSet()) : [];
+        var stacked = doors.Count > 0 ? YearOfTheDragonHomeworlds.Stacks(data.Objects, pins.Keys.Concat(leftOut).ToHashSet()) : [];
+        var linked = pins.Keys.Concat(stacked.Keys).Concat(stacked.Values).Distinct().Order().ToList();
+        ground.LinkedObjects = linked.Count == 0 ? null : linked;
         var placed = YearOfTheDragonNewGroundObjects.Place([.. data.Objects.Where(o => !stacked.ContainsKey(o.Index) && !leftOut.Contains(o.Index))], groundFloor, startAt, heading, options.Seed, name, notes,
-            FriendClass(level), pins, level.Index, ground.RewardSites);
+            FriendClass(level), pins, level.Index, ground.RewardSites, reserved: runClear, survey: finishSurvey ?? groundSurvey, subDoors: ground.SubDoors);
         placed = [.. placed.Select(p => attachedObjects.Contains(p.Index) ? p with { PlacesFollow = true } : p)];
         foreach (var (follower, leader) in stacked)
         {
@@ -1014,12 +1076,12 @@ public static class YearOfTheDragonTerrainCompiler
             placed.Add(new(follower, f.Class, YearOfTheDragonNewGroundObjects.Role(f), new(lead.Position.X + f.Position.X - l.Position.X, lead.Position.Y + f.Position.Y - l.Position.Y, lead.Position.Z + f.Position.Z - l.Position.Z),
                 (f.Heading + lead.Heading - l.Heading) & 0xFF, true));
         }
-        List<int[]> ownWords = [.. plan.OwnWords.Select(w => new[] { w.Index, w.Word, w.Value })];
+        List<int[]> ownWords = [.. sceneWords, .. plan.OwnWords.Select(w => new[] { w.Index, w.Word, w.Value })];
         // Moneybags' chase (Midnight Mountain) runs over the new ground from where it now stands.
         if (options.EverythingNew && doors.Count > 0 && data.Objects.FirstOrDefault(o => o.Class == YearOfTheDragonEverythingNew.ChaseClass) is { } chase
             && placed.FirstOrDefault(p => p.Index == chase.Index) is { } chaseAt)
         {
-            var run = YearOfTheDragonEverythingNew.ChasePath(entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), name, chase.Index, chaseAt.Position, groundFloor, groundSurvey ?? groundFloor.Survey(startAt));
+            var run = YearOfTheDragonEverythingNew.ChasePath(entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), name, chase.Index, chaseAt.Position, groundFloor, groundSurvey ?? groundFloor.Survey(startAt, requireReturn: true));
             if (run.Count > 0)
             {
                 ownWords.AddRange(run.Select(w => new[] { chase.Index, w.Word, w.Value }));
@@ -1034,15 +1096,15 @@ public static class YearOfTheDragonTerrainCompiler
             if (plan.Eggs.Count > 0)
             {
                 var yards = ground.SubDoors?.Select(r => new Vector3f(r[1] / 16f, r[2] / 16f, r[3] / 16f)).ToList() ?? [];
-                var laid = YearOfTheDragonNewGroundObjects.PlaceTaskEggs(YearOfTheDragonNewGroundObjects.FloorOf(collision, kinds.Kinds), startAt, [.. plan.Eggs.Select(e => e.Egg)], placed, yards, options.Seed, name, notes, ground.RewardSites);
+                var laid = YearOfTheDragonNewGroundObjects.PlaceTaskEggs(YearOfTheDragonNewGroundObjects.FloorOf(collision, kinds.Kinds), startAt, [.. plan.Eggs.Select(e => e.Egg)], placed, yards, options.Seed, name, notes, ground.RewardSites, ground.SubDoors);
                 ground.TaskEggs = YearOfTheDragonEverythingNew.Rows(laid, name);
             }
             ground.Eggs = [.. plan.Lying.Except(chases.Select(c => c.EggNumber)).Concat(plan.Eggs.Select(e => e.Egg)).Distinct().Order()];
             ground.OpenedRows = plan.OpenedRows.Count > 0 ? [.. plan.OpenedRows] : null;
-            ground.OwnWords = ownWords.Count > 0 ? ownWords : null;
             ground.TaskWords = plan.Words.Count > 0 ? [.. plan.Words] : null;
             notes.AddRange(plan.Words.Select(w => $"{name}: {w}"));
         }
+        ground.OwnWords = ownWords.Count > 0 ? ownWords : null;
         if (FriendClass(level) is not null)
             notes.Add($"{name} is played as {YearOfTheDragonAreas.Player(level)}, who stands ahead of the start as in the level; the random level has no glides or charge ramps (only Spyro has those moves).");
         int helpers = data.Objects.Count - placed.Count;
@@ -1054,7 +1116,7 @@ public static class YearOfTheDragonTerrainCompiler
         // Every sub-area doorway must be reached from the start (on foot, by a held jump or a glide).
         if (ground.SubDoors is { Count: > 0 } subRows)
         {
-            var survey = YearOfTheDragonNewGroundObjects.FloorOf(collision, kinds.Kinds).Survey(startAt);
+            var survey = finishSurvey ?? groundSurvey ?? groundFloor.Survey(startAt, requireReturn: true);
             foreach (var row in subRows)
             {
                 var back = new Vector3f(row[1] / 16f, row[2] / 16f, row[3] / 16f);

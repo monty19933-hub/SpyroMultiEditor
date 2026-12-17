@@ -1,3 +1,4 @@
+using Spyro.Editor.Core.Universal;
 using System.Text.Json.Serialization;
 using Spyro.Editor.Core.Primitives;
 
@@ -38,7 +39,9 @@ public sealed record YotdForeignKind(string Id, string Name, YotdForeignGame Gam
     public int? GemValue { get; init; }
     public int Part { get; init; }
     public IReadOnlyList<int>? Animations { get; init; }
-    public string GameName => Game == YotdForeignGame.SpyroTheDragon ? "Spyro the Dragon" : "Spyro 2";
+    public string GameName => CrossoverBonus.IsBonus(this)
+        ? CrossoverBonus.Flag(SourceClass) == Generation.BonusAssets.Crash ? "Crash Warped" : "Japanese Spyro"
+        : Game == YotdForeignGame.SpyroTheDragon ? "Spyro the Dragon" : "Spyro 2";
     /// <summary>The tab's kind words (gem, container, fodder, enemy, other), as Year of the Dragon's own kinds use.</summary>
     public string KindWord => Role switch
     {
@@ -67,14 +70,18 @@ public sealed class YotdForeignObject
     public Vector3f Position { get; set; }
     public int Heading { get; set; }
     public int? GemValue { get; set; }
+    /// <summary>Optional message for a Japanese sign. Null selects a hint for the level.</summary>
+    public string? SignText { get; set; }
     /// <summary>The main area's own object (its index) whose record and own data this one copies, when it takes that object's
     /// place (Random objects' swaps: a creature then wakes, walks and gives its gems as the one it replaces did); it must be
     /// of the kind's donor class. Null: the first of the donor's kind the area places.</summary>
     public int? Donor { get; set; }
     /// <summary>A power-up's or power shrine's settings (<see cref="Powers.YotdPowerSettings.Encode"/>); null for other kinds.</summary>
     public string? Power { get; set; }
-    /// <summary>Set on generated objectives so they can be rerolled without replacing hand-placed ones.</summary>
+    /// <summary>True for generated imports, false for hand placements, null for older projects.</summary>
     public bool? Random { get; set; }
+    /// <summary>The exact native row replaced by a random swap, including gems and holders which have no Donor.</summary>
+    public int? Replaces { get; set; }
 }
 
 /// <summary>Changes Add Object makes to a record it copies for an object of another game: its class (the one given to the
@@ -218,6 +225,7 @@ public static class YearOfTheDragonForeign
     ];
 
     public static YotdForeignKind? Find(string key) => Kinds.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.Ordinal))
+        ?? Universal.CrossoverBonus.Third.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.Ordinal))
         ?? YearOfTheDragonObjectives.Kinds.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.Ordinal))
         ?? Powers.YotdPowers.Kinds.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.Ordinal));
 
@@ -254,7 +262,7 @@ public static class YearOfTheDragonForeign
         if (gemValue is not null && k.Role is not (YotdForeignRole.Gem or YotdForeignRole.Holder)) throw new ArgumentException($"The {k.Name} holds no gems.", nameof(gemValue));
         var added = new YotdForeignObject
         {
-            Id = edits.Foreign.Count == 0 ? 1 : edits.Foreign.Max(o => o.Id) + 1, Kind = kind, Position = position,
+            Random = false, Id = edits.Foreign.Count == 0 ? 1 : edits.Foreign.Max(o => o.Id) + 1, Kind = kind, Position = position,
             Heading = YotdEdits.CheckHeading(heading), GemValue = gemValue is { } v ? YotdEdits.CheckGemValue(v) : null,
         };
         edits.Foreign.Add(added);

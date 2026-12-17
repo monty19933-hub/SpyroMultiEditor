@@ -47,6 +47,7 @@ public static class YearOfTheDragonSinkDeath
         if (subs[0].Size < YearOfTheDragonAreaData.VramBytes || from[0].Size < YearOfTheDragonAreaData.VramBytes) return (entry, null);
         byte[] vram = entry.AsSpan(subs[0].Offset, YearOfTheDragonAreaData.VramBytes).ToArray();
         var space = new Spyro2TextureSpace(vram);
+        YearOfTheDragonForeignWriter.ReserveRuntimePictures(space);
         try
         {
             foreach (var a in YearOfTheDragonAreas.Read(level, entry))

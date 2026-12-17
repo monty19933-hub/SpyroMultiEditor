@@ -74,7 +74,7 @@ public static class WorldAccess
     {
         var grid = new LevelFill.FloorGrid(homeworld);
         var spawn = homeworld.Spawn;
-        var walk = grid.Walk(spawn);
+        var walk = grid.RewardWalk(spawn, homeworld.Swimming);
         if (walk.Count == 0) return null;
         var taken = homeworld.Objects.Where(o => !o.Value.IsRemoved).Select(o => o.Value.Position).ToList();
         var doors = (homeworld.Portals ?? []).Select(p => p.Position).ToList();
@@ -84,7 +84,7 @@ public static class WorldAccess
         double bestScore = double.MaxValue;
         foreach (var (place, steps) in walk)
         {
-            if (steps < NearestSteps || !grid.IsLevel(place) || grid.Openness(place, 4) < 4) continue;
+            if (steps < NearestSteps || grid.IsWater(place) || !grid.IsLevel(place) || grid.Openness(place, 4) < 4) continue;
             var p = grid.Point(place);
             if (p.X < 256 || p.Y < 256 || p.X > 16127 || p.Y > 16127) continue;
             if (D2(p, spawn) < 256 * 256 || taken.Any(t => D2(t, p) < 160 * 160) || doors.Any(d => D2(d, p) < 320 * 320)) continue;

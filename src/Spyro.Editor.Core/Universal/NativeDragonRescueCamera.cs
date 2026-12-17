@@ -14,6 +14,49 @@ public static class NativeDragonRescueCamera
     private const int Length = 0x34, Reach = 0x4000, Record = 24;
     private static readonly int[] Headings = [0x14, 0x28, 0x30];
 
+    /// <summary>Offsets in editor units, taken from one actual rescue. A native dragon's
+    /// standing mark can be 256 units out, in a different direction from the statue.</summary>
+    public readonly record struct Stage(int SourceYaw, int StandingHeading, float Distance, float CameraX, float CameraY, float CameraZ)
+    {
+        public static Stage From(UniversalRowTemplate source)
+        {
+            var props = source.Properties;
+            var row = source.Row;
+            if (props.Length < Length || row.Length < 0x47)
+                throw new InvalidDataException("This statue is missing its rescue stage.");
+            return new(row[0x46], I(props, 0x28), I(props, 0x2C) / 16f,
+                (I(props, 0) - I(row, 12)) / 16f, (I(props, 4) - I(row, 16)) / 16f, (I(props, 8) - I(row, 20)) / 16f);
+        }
+
+        // Rotate the entire authored scene together. Only change the requested approach
+        // when the walk, the final mark or the opening sightline actually hits scenery.
+        public int Fit(int preferred, Func<float, float, bool> floor, Func<float, float, float, bool> view)
+        {
+            int best = -1, result = preferred;
+            for (int i = 0; i < 32; i++)
+            {
+                int yaw = (preferred + ((i + 1) / 2) * (i % 2 == 0 ? -8 : 8)) & 255;
+                double turn = (yaw - SourceYaw) * Math.PI / 128;
+                double mark = turn + StandingHeading * Math.PI / 2048;
+                float x = (float)Math.Cos(mark), y = (float)Math.Sin(mark);
+                float dx = Distance * x, dy = Distance * y;
+                float cx = CameraX * (float)Math.Cos(turn) - CameraY * (float)Math.Sin(turn);
+                float cy = CameraX * (float)Math.Sin(turn) + CameraY * (float)Math.Cos(turn);
+                int score = floor(dx, dy) ? 16 : 0;
+                if (floor(dx - y * 32, dy + x * 32) && floor(dx + y * 32, dy - x * 32)) score += 2;
+                for (int k = 1; k <= 4; k++)
+                {
+                    float t = k * 0.25f;
+                    if (k < 4 && floor(t * dx, t * dy)) score += 3;
+                    if (view(t * cx, t * cy, 64 + (CameraZ - 64) * t)) score++;
+                }
+                if (score > best) { best = score; result = yaw; }
+                if (score == 31) break;
+            }
+            return result;
+        }
+    }
+
     private sealed record Turn(int Ox, int Oy, int Oz, int X, int Y, int Z, int Delta)
     {
         public bool None => (X, Y, Z) == (Ox, Oy, Oz) && Delta == 0;

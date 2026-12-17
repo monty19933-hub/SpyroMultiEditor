@@ -390,7 +390,12 @@ public partial class MainWindow
         if (row.TaskEgg) { _yotdStatus.Text = YotdTaskEggWords; return; }
         if (OnYotdThiefChase(row)) { _yotdStatus.Text = YotdThiefChaseWords; return; }
         var place = at ?? YotdBeside(row.Position);
-        if (row.ForeignKind is { } foreign) { AddYotdForeign(foreign, place, row.Heading, row.Kind is "gem" or "container" ? row.Gems : null); return; }
+        if (row.ForeignKind is { } foreign)
+        {
+            string? text = row.ForeignId is int id ? CurrentYotdEdits()?.ForeignObject(id).SignText : null;
+            AddYotdForeign(foreign, place, row.Heading, row.Kind is "gem" or "container" ? row.Gems : null, text);
+            return;
+        }
         RememberYotdUndo();
         var edits = EditCurrentYotdArea();
         int? gem = row.Gems > 0 && row.Gems != (row.AddedId != null ? row.Gems : _yotdShown?.Objects.FirstOrDefault(o => o.Index == row.Index)?.Gems) ? row.Gems : null;

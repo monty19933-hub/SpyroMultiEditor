@@ -566,6 +566,8 @@ public static class Spyro2ObjectiveExe
         overlay.CopyTo(result, 0);
         for (int i = 0; i < code.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(at + 4 * i), code[i]);
         for (int i = 0; i < words.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(at + 4 * (code.Length + i)), words[i]);
+        GuidebookIcons.Install(result, Spyro2Overlay.Base, labels["GuideDraw"],
+            at + 4 * (code.Length + words.Length), result.Length, third: false);
         BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan((int)(updateReturn - Spyro2Overlay.Base)), J(routine));
         return result;
     }
@@ -843,7 +845,7 @@ public static class Spyro2ObjectiveExe
         // ---- Draw(a0 x, a1 y): Text with the Guidebook's small font (0x8004A59C: text, x, y, colour, wide spaces 0).
         c.Label("Draw");
         c.Addiu("sp", "sp", -32).Sw("ra", 24, "sp").Sw("zero", 16, "sp");
-        c.Move("a2", "a1").Move("a1", "a0").La("a0", "Text").Jal(DrawText).Li("a3", TextColour);
+        c.Move("a2", "a1").Move("a1", "a0").La("a0", "Text").Label("GuideDraw").Jal(DrawText).Li("a3", TextColour);
         c.Lw("ra", 24, "sp").Nop().Jr("ra").Addiu("sp", "sp", 32);
 
         // ---- Lines(a0 level or -1, a1 x, a2 y, a3 the most characters on one line): the row at (x, y) when it fits on one

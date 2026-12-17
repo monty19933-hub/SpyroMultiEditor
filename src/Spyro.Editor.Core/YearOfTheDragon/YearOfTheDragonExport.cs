@@ -9,7 +9,11 @@ namespace Spyro.Editor.Core.YearOfTheDragon;
 
 /// <summary>One level as written.</summary>
 public sealed record YotdExportLevel(YearOfTheDragonLevel Level, IReadOnlyList<YotdAreaWriteResult> Areas, int Gems, int ReleaseGems, int MemoryGrowth,
-    int MemoryRoom, int EntryBytes, int ReleaseEntryBytes);
+    int MemoryRoom, int EntryBytes, int ReleaseEntryBytes)
+{
+    /// <summary>Frame buffer allocation per frame on new ground, in KiB. Zero keeps the original table.</summary>
+    public byte DrawingKiB { get; init; }
+}
 
 /// <summary>What <see cref="YearOfTheDragonExport.Build"/> wrote.</summary>
 public sealed record YotdExportResult(string BinPath, string CuePath, IReadOnlyList<YotdExportLevel> Levels, int WadBytes, int ReleaseWadBytes, int SectorsWritten)
@@ -60,6 +64,7 @@ public static class YearOfTheDragonExport
             {
                 var r = WriteLevel(disc, level, levelEdits, sky, foreign, objectiveCount);
                 CheckGems(r);
+                YearOfTheDragonRandomObjects.CheckRoute(r, levelEdits);
                 r = objectives.Level(level, r);
                 powers.Level(level, r, levelEdits);
             }
@@ -133,6 +138,7 @@ public static class YearOfTheDragonExport
         try
         {
             var written = WriteLevel(disc, level, edits.OfLevel(level.Index), proposedSky ?? edits.LookOf(level.Index)?.Sky, foreign, objectives);
+            YearOfTheDragonRandomObjects.CheckRoute(written, edits.OfLevel(level.Index));
             if (reserve == 0 && objectives == 0) return null;
             byte[] overlay = written.Overlay ?? disc.WadEntry(level.WadEntry + 1);
             int room = YearOfTheDragonMemory.Room(disc.Executable(), disc.WadEntry(0), overlay.Length, level, written.Entry);
@@ -279,6 +285,19 @@ public static class YearOfTheDragonExport
                 throw new InvalidDataException($"{level.Name} has no memory left for its fly-in (the basket, its gems and the code): turn the fly-in off for {level.Name}, or take something out of it.");
             result = result with { Entry = flyEntry, Overlay = code };
         }
+        if (report != null && result.Overlay is { } existing)
+        {
+            byte[] code = JapanesePickups.ThirdGame(existing, level, result.Entry, report, out var eggBits);
+            if (code != existing)
+            {
+                int left = YearOfTheDragonMemory.Room(disc.Executable(), disc.WadEntry(0), code.Length, level, result.Entry);
+                if (left < YearOfTheDragonLevelWriter.MemoryMargin && dialoguePoseCount == null && hasRescue && rescueDetail < SilentRescueDetail)
+                    return WriteLevel(disc, level, requestedEdits, sky, foreign, objectiveCount, rescueDetail + 1);
+                if (left < YearOfTheDragonLevelWriter.MemoryMargin)
+                    throw new InvalidDataException($"{level.Name} needs more memory for the Japanese egg hunt and signs. Take something out of the level.");
+                result = result with { Overlay = code, DragonflyBits = eggBits };
+            }
+        }
         if (dialoguePoseCount == null && objectiveCount > 0 && hasRescue && rescueDetail < SilentRescueDetail)
         {
             byte[] exe = disc.Executable(), shared = disc.WadEntry(0), release = disc.WadEntry(level.WadEntry + 1);
@@ -339,6 +358,7 @@ public static class YearOfTheDragonExport
 
         Dictionary<int, byte[]> replaced = [];
         List<YotdExportLevel> written = [];
+        List<HuntEgg> hunt = [];
         var rescues = new List<(IReadOnlyList<YotdAreaEdits> Edits, YotdLevelWriteResult Written, int ReportIndex)>();
         int objectiveCount = ObjectiveCount(edits);
         var objectives = new YotdObjectivesBuild();
@@ -351,6 +371,7 @@ public static class YearOfTheDragonExport
             if (levelEdits.Count == 0 && sky == null) continue;
             var r = WriteLevel(disc, level, levelEdits, sky, foreign, objectiveCount);
             CheckGems(r);
+            YearOfTheDragonRandomObjects.CheckRoute(r, levelEdits);
             // Dragons and orbs: each given its collected bit (YearOfTheDragonObjectives); power shrines theirs (Powers.YotdPowers).
             r = objectives.Level(level, r);
             r = powers.Level(level, r, levelEdits);
@@ -358,6 +379,7 @@ public static class YearOfTheDragonExport
             if (YearOfTheDragonObjectives.ClassesOf(r.Foreign).ContainsKey(YotdObjectiveKind.Dragon)) rescues.Add((levelEdits, r, written.Count));
             if (!r.Entry.AsSpan().SequenceEqual(YearOfTheDragonLevels.ReadEntry(disc, level))) replaced[level.WadEntry] = r.Entry;
             if (r.Overlay is { } code) replaced[level.WadEntry + 1] = code;
+            hunt.AddRange(r.DragonflyBits.Select(bit => new HuntEgg(level.Index, bit)));
             written.Add(new(level, r.Areas, r.Gems, r.ReleaseGems, r.MemoryGrowth, r.MemoryRoom, r.Entry.Length, releaseBytes));
         }
         // Power-ups and shrines: their program in every level's overlay, before the dragons' and orbs' (whose program the
@@ -466,9 +488,30 @@ public static class YearOfTheDragonExport
         if (wadLba + sectors > nextLba)
             throw new InvalidDataException($"The edited levels need {(newSize - wadSize) / 1024:N0} KB more disc space than the {((long)(nextLba - wadLba) * User - wadSize) / 1024:N0} KB free before the game's speech and music.");
 
+        // Size the two primitive lists only after all model, overlay, dialogue and shared-data changes.
+        // The extra world's tables inherit the source settings, including the home with a longer program.
+        byte[] executable = disc.Executable(), shared = replaced.TryGetValue(0, out var finalShared) ? finalShared : disc.WadEntry(0);
+        for (int i = 0; i < written.Count; i++)
+        {
+            var level = written[i].Level;
+            if (!edits.OfLevel(level.Index).Any(a => a.Area == 0 && a.NewGround is { IsEmpty: false })) continue;
+            int row = level.WadEntry;
+            byte[] entry = replaced.TryGetValue(row, out var built) ? built : YearOfTheDragonLevels.ReadEntry(disc, level);
+            int bytes = replaced.TryGetValue(row + 1, out var overlay) ? overlay.Length : disc.WadEntry(row + 1).Length;
+            int room = YearOfTheDragonMemory.Room(executable, shared, bytes, level, entry);
+            if (extraHomeSource == level.Index)
+            {
+                var (dataRow, codeRow) = YearOfTheDragonNewWorld.Rows(YearOfTheDragonNewWorld.HomeIndex);
+                room = Math.Min(room, YearOfTheDragonMemory.Room(executable, shared, replaced[codeRow].Length, level, replaced[dataRow]));
+            }
+            if (room < 0) throw new InvalidDataException($"{level.Name} is too large for its drawing buffers. Make a smaller layout.");
+            byte original = executable[YearOfTheDragonMemory.BufferTableOffset + level.Index];
+            written[i] = written[i] with { DrawingKiB = YearOfTheDragonMemory.DrawingSize(original, room) };
+        }
+
         string? folder = Path.GetDirectoryName(output);
         if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
-        string temp = output + ".part";
+        string temp = output + "." + Guid.NewGuid().ToString("N") + ".part";
         // A disc image kept read-only (as copied from a CD, or protected) gives its copy the same mode: the copy is ours.
         DiscImageCopy.WritableCopy(source, temp);
         int changed = 0;
@@ -510,18 +553,31 @@ public static class YearOfTheDragonExport
                 }
                 if (newSize != wadSize) { PatchSize(fs, rootRecord, newSize); changed++; }
                 // Look › Music: the executable's music tables, then songs of the other games after the image's end (YearOfTheDragonSongs).
-                changed += YearOfTheDragonSongs.Write(fs, disc, edits);
+                changed += YearOfTheDragonSongs.Write(fs, disc, edits, written);
                 if (speechStart != 0) changed += dialogue!.Append(fs, speechStart);
             }
-            File.Move(temp, output, overwrite: true);
+            string tempCue = temp + ".cue";
+            File.WriteAllText(tempCue, $"FILE \"{Path.GetFileName(output)}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n", DiscCueSheet.TextEncoding);
+            try
+            {
+                _ = ExportArtifactTransaction.Publish(Path.GetDirectoryName(output)!,
+                    [new(output, temp), .. PocketHunt.Stage(output, temp, 3, hunt), new(Path.ChangeExtension(output, ".cue"), tempCue)]);
+            }
+            catch (ExportArtifactRollbackException) { throw; }
+            catch
+            {
+                File.Delete(tempCue);
+                File.Delete(temp + ".hunt.tmp");
+                throw;
+            }
         }
+        catch (ExportArtifactRollbackException) { throw; }
         catch
         {
             try { File.Delete(temp); } catch (IOException) { }
             throw;
         }
         string cue = Path.ChangeExtension(output, ".cue");
-        File.WriteAllText(cue, $"FILE \"{Path.GetFileName(output)}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n", DiscCueSheet.TextEncoding);
         return new(output, cue, written, newSize, wadSize, changed) { WadRoomSectors = nextLba - wadLba - sectors };
     }
 

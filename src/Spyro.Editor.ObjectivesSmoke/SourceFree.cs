@@ -680,7 +680,7 @@ static class SourceFree
         int x = UniversalSpecialBehaviors.OrbPickupHud.TextX, step = UniversalSpecialBehaviors.OrbPickupHud.TextStep;
         int lastDigit = x + step * 3, word = x + step * format.IndexOf("ORB", StringComparison.Ordinal);
         Check(format.StartsWith("A%3d", StringComparison.Ordinal) && UniversalSpecialBehaviors.OrbPickupHud.IconX == 240
-            && lastDigit is >= 196 and <= 206 && word is >= 270 and <= 280,
+            && step >= 16 && lastDigit is >= 196 and <= 206 && word is >= 270 and <= 280,
             $"the orb's middle at x 240, the count's last digit at x {lastDigit} (Spyro 2 ends it at 206), the word from x {word} (Spyro 2: 272)");
         Check(UniversalSpecialBehaviors.OrbPickupHud.TextDepth >= 0x1300 && UniversalSpecialBehaviors.OrbPickupHud.IconDepth < 0x400,
             "the word's letters about 9 pixels high and the orb about 32 high, as Spyro 2's (not same-size letters and a small orb)");

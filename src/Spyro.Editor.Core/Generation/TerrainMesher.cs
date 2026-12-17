@@ -387,7 +387,7 @@ internal sealed class TerrainMesher
             var light = v.Select(k => _plan.Light(layer, _x[k], _y[k])).ToArray();
             var piece = Clean(corners, role, light, _plan.KindOf(layer), layer, false);
             if (piece == null) continue;
-            if (_plan.NaturalFloor(layer)) piece = piece with { Natural = true };
+            if (_plan.NaturalFloor(layer) && (TextureNature.IsNaturalJob(role) || layer >= 0 && _plan.Zones[layer].Natural)) piece = piece with { Natural = true };
             // A lake to swim in: its water is seen from under it too, and under it lies its bed.
             if (layer >= 0 && _plan.Zones[layer].IsLake)
             {

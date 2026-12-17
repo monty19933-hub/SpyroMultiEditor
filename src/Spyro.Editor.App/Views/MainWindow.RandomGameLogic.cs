@@ -23,7 +23,7 @@ public sealed partial class MainWindow
 
     /// <summary>The levels built in the game's places as Create BIN takes them (what Fix It For Me left out is not), each
     /// counted from its saved objects (a level's file is read again only when it changed).</summary>
-    internal IReadOnlyList<Spyro1LogicPlace> ProjectLogicPlaces(string root)
+    internal IReadOnlyList<Spyro1LogicPlace> ProjectLogicPlaces(string root, bool forExport = false)
     {
         List<Spyro1LogicPlace> places = [];
         foreach (var slot in RandomGameSlots.SpyroTheDragon)
@@ -35,7 +35,11 @@ public sealed partial class MainWindow
             if (!_logicScenes.TryGetValue(path, out var hit) || hit.When != info.LastWriteTimeUtc || hit.Size != info.Length)
             {
                 try { hit = (info.LastWriteTimeUtc, info.Length, Spyro1RandomGameLogic.FromScene(SceneDocument.Read(path), slot.LevelId)); }
-                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) { continue; }
+                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    if (forExport) throw new InvalidDataException($"Could not verify the saved level for {slot.Name}. {e.Message}", e);
+                    continue;
+                }
                 _logicScenes[path] = hit;
             }
             places.Add(hit.Place);
@@ -105,9 +109,36 @@ public sealed partial class MainWindow
     {
         _createBinLogicLine = "";
         string root = _workspace.RootPath;
+        // Repairs can change a scene after the first check. Only verify the files that
+        // actually go into this export, including any newly written by the repair.
+        bool ValidRoutes()
+        {
+            try
+            {
+                if (ProjectLogicPlaces(root, forExport: true).FirstOrDefault(p => p.RouteProblem != null)?.RouteProblem is not { } why) return true;
+                _statusText.Text = $"Create BIN stopped. {why} Move it onto reachable ground or generate the level again.";
+                EditorDiagnostics.RecordWarning("Create BIN stopped", why);
+            }
+            catch (InvalidDataException e)
+            {
+                EditorDiagnostics.RecordException("Create BIN: saved level", e);
+                _statusText.Text = $"Create BIN stopped. {e.Message}";
+            }
+            return false;
+        }
         RandomGameLogicGame? game;
-        try { game = ProjectLogicGame(); }
-        catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or InvalidOperationException) { EditorDiagnostics.RecordException("Create BIN: the game's logic", e); return true; }
+        try
+        {
+            if (!ValidRoutes()) return false;
+            game = ProjectLogicGame();
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or InvalidOperationException)
+        {
+            EditorDiagnostics.RecordException("Create BIN: the game's logic", e);
+            if (RandomGameRecord.Read(root) == null) return true;
+            _statusText.Text = $"Create BIN stopped. The campaign could not be checked. {e.Message}";
+            return false;
+        }
         if (game == null) return true;
         var record = RandomGameRecord.Read(root);
         var verdict = RandomGameLogic.Check(game, Spyro1RandomGameLogic.Rules);
@@ -126,6 +157,7 @@ public sealed partial class MainWindow
                 outcome = new(RandomGameLogic.Check(ProjectLogicGame() ?? game, Spyro1RandomGameLogic.Rules), [$"(Fixing it stopped: {e.Message})"]);
             }
             finally { _createBinBusy = busy; }
+            if (!ValidRoutes()) return false;
         }
         LastRandomGameLogicForTesting = outcome;
         if (record != null) SaveRandomGameRoute(root, outcome);
@@ -135,7 +167,7 @@ public sealed partial class MainWindow
             return true;
         }
         EditorDiagnostics.RecordWarning("Create BIN: the game cannot be finished", outcome.Words);
-        if (record == null || _quietCreate) { _createBinLogicLine = " Note: " + outcome.Verdict.Refusal.Replace("This game cannot be finished.", "the game as a whole cannot be finished:", StringComparison.Ordinal); return true; }
+        if (record == null) { _createBinLogicLine = " Note: " + outcome.Verdict.Refusal.Replace("This game cannot be finished.", "the game as a whole cannot be finished:", StringComparison.Ordinal); return true; }
         _statusText.Text = "Create BIN stopped: " + outcome.Words + " Random Game… makes a level again; More › Left Out of the Game… shows what was left out.";
         return false;
     }
