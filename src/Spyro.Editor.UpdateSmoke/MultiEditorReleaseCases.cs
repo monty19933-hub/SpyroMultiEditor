@@ -168,7 +168,7 @@ internal static class MultiEditorReleaseCases
             Check((await CheckAsync(editor, current, [Release(m102, m102Package, editorRepo), Release(m102, m102Package, multiRepo)], m102Package)).Update == null,
                 $"Spyro Editor {current.CanonicalVersion} is offered no Spyro Multi-Editor 1.0.2, in either repository");
 
-        // The first update offered to a 1.0.2 installation must match this release's tag and asset names.
+        // The first update offered to a 1.0.2 installation must match the 1.0.3 release's tag and asset names.
         EditorStableReleaseVersion.TryParse("1.0.3", out var m103, multi);
         byte[] m103Package = Package(m103, multiDll, multi);
         object[] multi103List = [Release(m103, m103Package, multiRepo), .. multi102List];
@@ -178,6 +178,17 @@ internal static class MultiEditorReleaseCases
             "Multi-Editor 1.0.2 selects the 1.0.3 update for the current platform");
         Check((await CheckAsync(multi, m103, multi103List, m103Package)).Update == null,
             "Multi-Editor 1.0.3 does not offer to reinstall itself");
+
+        // The first update offered to a 1.0.3 installation must match this release's tag and asset names.
+        EditorStableReleaseVersion.TryParse("1.0.4", out var m104, multi);
+        byte[] m104Package = Package(m104, multiDll, multi);
+        object[] multi104List = [Release(m104, m104Package, multiRepo), .. multi103List];
+        var (offered104, _) = await CheckAsync(multi, m103, [.. strays, .. editorList, .. multi104List], m104Package);
+        Check(offered104?.DisplayName == "Spyro Multi-Editor 1.0.4" && offered104.ReleaseTag == "v1.0.4" &&
+              offered104.Asset.Name == $"SpyroMultiEditor-V1.0.4-{platform}.zip",
+            "Multi-Editor 1.0.3 selects the 1.0.4 update for the current platform");
+        Check((await CheckAsync(multi, m104, multi104List, m104Package)).Update == null,
+            "Multi-Editor 1.0.4 does not offer to reinstall itself");
 
         // The download: the Multi-Editor's package verifies; one with another product's README, manifest or app does not.
         string root = Path.Combine(Path.GetTempPath(), "spyro-multi-update-" + Guid.NewGuid().ToString("N"));
