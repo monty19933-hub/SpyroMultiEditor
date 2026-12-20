@@ -1,5 +1,8 @@
 using System.Reflection;
+using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.YearOfTheDragon;
 using Avalonia.Headless;
+using Avalonia.Input.Platform;
 using Spyro.Editor.Core.Universal;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -35,6 +38,149 @@ internal static class RandomGameUiCases
             window = new MainWindow(); window.Show(); Pump();
             Set(window, "_retailCatalog", catalog); Set(window, "_catalog", catalog); Set(window, "_currentLevel", catalog.FindByKey("artisans"));
 
+            var fleet = new RandomGameMade { Made = true, Place = "Lost Fleet", DragonsWanted = 1, OrbsWanted = 1 };
+            var ice = new RandomGameMade { Made = true, Place = "Icy Peak", DragonsWanted = 1, Dragons = 2 };
+            var splitReview = MainWindow.ReviewDistribution([fleet, ice]);
+            Check(!splitReview[0].Complete && splitReview[0].OrbsWanted == 1 && splitReview[0].DragonsWanted == 0 &&
+                splitReview[0].Notes.Any(n => n.Contains("Icy Peak")) && splitReview[1].Complete &&
+                fleet.DragonsWanted == 1 && fleet.Notes.Count == 0, "A redistributed dragon preserves the initial split and a real orb warning");
+            Check(MainWindow.ReviewDistribution([fleet with { Orbs = 1 }, ice]).All(m => m.Complete) &&
+                !MainWindow.ReviewDistribution([fleet with { Orbs = 1 }, ice with { Made = false }])[0].Complete,
+                "Only successful levels can take the campaign's extra collectibles");
+
+            var huntOrb = new MainWindow.Spyro2RewardRow(0, "Summer Forest", "summerforest.orb1", "Hunter’s challenge",
+                "Glide lesson", false, "raised ledge", 0, 0, 0);
+            var homes = window.ReviewRandomGameAsync(SceneryGame.Spyro2, "Random Game", "Summer Forest",
+                [new() { LevelId = 0, Place = "Summer Forest", Made = true }], "", replacements: [huntOrb, huntOrb]);
+            Pump(4);
+            var homeReview = window.OwnedWindows.Single();
+            Find<ComboBox>(homeReview, "ReviewActivityFilter").SelectedIndex = 2; Pump(3);
+            Check(Find<TextBlock>(homeReview, "ReviewActivity0").Text == "Task pickups · 1 orb" &&
+                Find<TextBlock>(homeReview, "ReviewCount").Text == "1 of 1 levels", "Homeworld missions count once by reward ID");
+            homeReview.Close(); Pump(3);
+            Check(homes.IsCompletedSuccessfully && !homes.Result, "Reviewing homeworld tasks leaves the campaign unchanged");
+
+            var paths = window.ReviewRandomGameAsync(SceneryGame.Spyro2, "Random Game", "Two stages",
+                [new() { LevelId = 4, Place = "Hurricos", Made = true, Treasure = 400, TreasureWanted = 400,
+                    UnverifiedBranchEnds = 2, Notes = ["Check the remaining paths in game."] },
+                 new() { LevelId = 6, Place = "Aquaria Towers", Made = true }], "");
+            Pump(4);
+            var pathReview = window.OwnedWindows.Single();
+            var pathFilter = Find<CheckBox>(pathReview, "ReviewProblems");
+            Check(pathFilter.IsVisible && Find<TextBlock>(pathReview, "ReviewNote4").IsVisible &&
+                Find<Button>(pathReview, "Spyro2RandomGameCreateBin").IsEnabled,
+                "unverified side paths stay visible beside balanced treasure without blocking export");
+            pathFilter.IsChecked = true; Pump(3);
+            Check(Find<TextBlock>(pathReview, "ReviewCount").Text == "1 of 2 levels" &&
+                pathReview.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("Check 2 side paths") == true),
+                "Check levels isolates the stage with unverified paths");
+            pathReview.Close(); Pump(3);
+            Check(paths.IsCompletedSuccessfully && !paths.Result, "checking paths leaves the game unchanged");
+
+            // A long campaign should still have searchable details and an accessible export button.
+            foreach (var host in Enum.GetValues<SceneryGame>())
+            {
+                bool allowed = host != SceneryGame.Spyro2;
+                var chosen = new RandomSources(SourceGames.Spyro2, SourceGames.Spyro3, SourceGames.Spyro3,
+                    SourceGames.Spyro1 | SourceGames.Spyro3, SourceGames.All, SourceGames.All, SourceGames.All,
+                    BonusAssets.DragonflyEggs | BonusAssets.Signs) { EggsPerLevel = 3 };
+                var review = window.ReviewRandomGameAsync(host, "Random Game", "Two stages, 600 gems",
+                    [new() { LevelId = 16, Place = "Shady Oasis", Name = "RED CANYON", Seed = 777, Size = LevelSize.Medium, Made = true,
+                        Treasure = 400, TreasureWanted = 400, Thieves = 2, Notes = ["Recover the three brass lamps for Bruno."] },
+                     new() { LevelId = 1, Place = "Glimmer", Name = "MOSSY CAVES", Made = true, Treasure = 195, TreasureWanted = 200, Notes = ["Check the last basket."] }],
+                    "Use Random Game to remake one level.", canBuild: allowed, music: ["Glimmer plays its own music."],
+                    tasks: ["Bamboo Terrace keeps the thief's egg on the ground."], campaignSeed: 4242,
+                    settings: new(LevelDifficulty.Medium, null, true, false, chosen));
+                Pump(4);
+                var reportWindow = window.OwnedWindows.Single();
+                var query = Find<TextBox>(reportWindow, "ReviewSearch");
+                var results = Find<TextBlock>(reportWindow, "ReviewCount");
+                var export = reportWindow.GetLogicalDescendants().OfType<Button>().Single(b => b.Name?.EndsWith("RandomGameCreateBin") == true);
+                Check(export.IsEnabled == allowed && results.Text == "2 levels", $"{host} opens every stage and respects export checks");
+                var levelNote = Find<TextBlock>(reportWindow, "ReviewNote16");
+                var detail = Find<CheckBox>(reportWindow, "ReviewDetails");
+                var attention = Find<CheckBox>(reportWindow, "ReviewProblems");
+                Check(Find<Button>(reportWindow, "ReviewCopySeed").Content?.ToString()?.Contains("4242") == true &&
+                    Find<TextBlock>(reportWindow, "ReviewNote1").IsVisible && levelNote.IsVisible == !allowed,
+                    $"{host} separates the whole game's seed from level seeds and keeps warnings visible");
+                var choices = Find<Expander>(reportWindow, "ReviewSettings");
+                choices.IsExpanded = true; Pump(3);
+                string? description = Find<TextBlock>(reportWindow, "ReviewChoices").Text;
+                Check(description != null && description.Contains("Loose gems · Spyro 2") &&
+                    description.Contains("Objects & scenery, Enemies · Spyro 3") && description.Contains("Music · Spyro 1 + Spyro 3") &&
+                    description.Contains("3 dragonfly eggs per level, Japanese signs") && description.Contains("Fit encounters") &&
+                    description.Contains("Swimming · Off") && !description.Contains("Chaos") && export.IsEnabled == allowed,
+                    $"{host} reviews each selected source and requested hunt without changing export readiness");
+                if (host == SceneryGame.SpyroTheDragon && Environment.GetEnvironmentVariable("SPYRO_CAPTURE_PREVIEWS") is { Length: > 0 } settingsFolder)
+                {
+                    Directory.CreateDirectory(settingsFolder);
+                    using var shot = reportWindow.CaptureRenderedFrame();
+                    shot?.Save(Path.Combine(settingsFolder, "Settings.png"));
+                }
+                choices.IsExpanded = false; Pump(2);
+                var stageCopy = Find<Button>(reportWindow, "ReviewLevelSeed16");
+                Check(stageCopy.Content?.ToString()?.Contains("777") == true && stageCopy.Bounds.Width > 0 &&
+                    !reportWindow.GetLogicalDescendants().OfType<Button>().Any(b => b.Name == "ReviewLevelSeed1"),
+                    $"{host} offers a copy button only for a real stage seed");
+                query.Text = "medium 777"; Pump(3);
+                Check(results.Text == "1 of 2 levels", $"{host} can find the actual built size and stage seed");
+                var copyAll = Find<Button>(reportWindow, "ReviewCopyReport");
+                Click(copyAll); Pump(4);
+                string? copied;
+                if (reportWindow.OwnedWindows.FirstOrDefault() is { } fallback)
+                {
+                    copied = Find<TextBox>(fallback, "ReviewReportText").Text;
+                    fallback.Close(); Pump(3);
+                }
+                else copied = reportWindow.Clipboard?.TryGetTextAsync().GetAwaiter().GetResult();
+                Check(copied != null && copied.Contains("Game seed 4242") && copied.Contains(description!) && copied.Contains("Level seed 777") &&
+                    copied.Contains("Check · Glimmer") && copied.Contains("195/200") && copied.Contains("brass lamps") &&
+                    copied.Contains("Glimmer plays its own music.") && copied.Contains("Bamboo Terrace") &&
+                    copied.Contains("Export blocked") == !allowed && export.IsEnabled == allowed && results.Text == "1 of 2 levels",
+                    $"{host} copies the whole review, including hidden levels, notes and export warnings, preserving the filter");
+                Click(Find<Button>(reportWindow, "ReviewClear")); Pump(3);
+                if (host == SceneryGame.SpyroTheDragon && Environment.GetEnvironmentVariable("SPYRO_CAPTURE_PREVIEWS") is { Length: > 0 } reviewFolder)
+                {
+                    Directory.CreateDirectory(reviewFolder);
+                    using var shot = reportWindow.CaptureRenderedFrame();
+                    shot?.Save(Path.Combine(reviewFolder, "Review.png"));
+                }
+                Click(stageCopy); Pump(3);
+                Check(stageCopy.Content?.ToString()?.Contains("Copied level seed") == true ||
+                    stageCopy.Content is SelectableTextBlock { Text: "777" },
+                    $"{host} copies the level seed or exposes the number for manual copying");
+                var activity = Find<ComboBox>(reportWindow, "ReviewActivityFilter");
+                if (host == SceneryGame.SpyroTheDragon)
+                {
+                    activity.SelectedIndex = 1; Pump(3);
+                    Check(activity.IsVisible && results.Text == "1 of 2 levels" && Find<TextBlock>(reportWindow, "ReviewActivity16").Text == "2 egg thieves",
+                        "Challenge filter shows the two thieves on one level");
+                    query.Text = "Glimmer"; Pump(3);
+                    Check(Find<TextBlock>(reportWindow, "ReviewEmpty").IsVisible, "Activity filter intersects with search");
+                    Click(Find<Button>(reportWindow, "ReviewClear"));
+                    Check(activity.SelectedIndex == 0 && results.Text == "2 levels", "Clear resets activity and search");
+                }
+                else Check(!activity.IsVisible, $"{host} hides an empty activity filter");
+                detail.IsChecked = true; Pump(3);
+                Check(levelNote.IsVisible, $"{host} can expand the placement notes");
+                detail.IsChecked = false; attention.IsChecked = true; Pump(3);
+                Check(results.Text == "1 of 2 levels" && export.IsEnabled == allowed, $"{host} filters only levels with missing totals");
+                query.Text = "Bruno"; Pump(3);
+                Check(Find<TextBlock>(reportWindow, "ReviewEmpty").IsVisible, $"{host} combines the two filters");
+                Click(Find<Button>(reportWindow, "ReviewClear"));
+                Check(attention.IsChecked == false && results.Text == "2 levels", $"{host} clears both filters together");
+                query.Text = "brUNO  777 canyon"; Pump(3);
+                Check(levelNote.IsVisible, $"{host} reveals matches in collapsed notes");
+                Check(results.Text == "1 of 2 levels" && !Find<StackPanel>(reportWindow, "YotdRandomGameTaskEggs").IsVisible, $"{host} matches tasks, names and seeds together");
+                query.Text = "Bamboo"; Pump(3);
+                Check(results.Text == "0 of 2 levels   ·   1 note" && Find<StackPanel>(reportWindow, "YotdRandomGameTaskEggs").IsVisible, $"{host} searches converted tasks");
+                query.Text = "unknown-place"; Pump(3);
+                Check(Find<TextBlock>(reportWindow, "ReviewEmpty").IsVisible, $"{host} explains an empty search");
+                Click(Find<Button>(reportWindow, "ReviewClear"));
+                Check(results.Text == "2 levels" && !Find<TextBlock>(reportWindow, "ReviewEmpty").IsVisible, $"{host} restores all details");
+                if (allowed) Click(export); else { reportWindow.Close(); Pump(3); }
+                Check(review.IsCompletedSuccessfully && review.Result == allowed, $"{host} closes with the correct build choice");
+            }
             // Create › Random Game… is a command (the Create menu and the command search).
             var create = (Array)Invoke(window, "CreateActions")!;
             var labels = create.Cast<object>().Select(a => a.GetType().GetProperty("Label")!.GetValue(a)?.ToString()).ToList();
@@ -141,6 +287,181 @@ internal static class RandomGameUiCases
                 replayTask.GetAwaiter().GetResult();
             }
 
+            Check(MainWindow.CampaignProgress.Estimate(TimeSpan.FromMinutes(2), 1, 10) == null &&
+                MainWindow.CampaignProgress.Estimate(TimeSpan.FromMinutes(3), 2, 10) == TimeSpan.FromMinutes(15) &&
+                MainWindow.CampaignProgress.Estimate(TimeSpan.FromMinutes(7), 10, 10) == null, "The time estimate waits for two levels and excludes final checks");
+            foreach (string host in new[] { "", "Spyro2", "Yotd" })
+            {
+                string control = host + "RandomGame";
+                bool hideOnly = host == "Spyro2";
+                int stops = 0;
+                using var progress = new MainWindow.CampaignProgress(window, host, "Random Game", 6, "Testing progress",
+                    true, hideOnly ? null : () => stops++, hideOnly ? () => "Placing rewards" : null);
+                var screen = window.OwnedWindows.Single(w => w.Name == control + "Progress");
+                progress.Begin(3, "Misty Hollow"); Pump();
+                Check(Find<ProgressBar>(screen, control + "ProgressBar").Value == 2 &&
+                    Find<TextBlock>(screen, control + "ProgressHeading").Text!.Contains("3 of 6") &&
+                    Find<TextBlock>(screen, control + "ProgressTime").Text!.StartsWith("Elapsed"),
+                    control + " counts only completed levels");
+                if (host == "Yotd")
+                {
+                    progress.CheckCampaign();
+                    Check(Find<ProgressBar>(screen, control + "ProgressBar").IsIndeterminate &&
+                        !Find<Button>(screen, control + "Stop").IsVisible, "Final campaign checks keep running after the level pass");
+                }
+                else
+                {
+                    var button = Find<Button>(screen, control + (hideOnly ? "Hide" : "Stop"));
+                    Click(button);
+                    Check(hideOnly ? !screen.IsVisible && stops == 0 && progress.Text.Text == "Placing rewards" :
+                        stops == 1 && !button.IsEnabled, control + " respects its stop or hide action");
+                }
+                progress.Dispose(); Pump();
+                Check(!window.OwnedWindows.Any(w => w.Name == control + "Progress"), control + " leaves no progress window");
+            }
+
+            foreach (string prefix in new[] { "RandomLevel", "Spyro2Ground", "YotdGround" })
+            {
+                var previewTask = (Task)Invoke(window, "RandomLevelWindowAsync", false,
+                    prefix == "Spyro2Ground" ? Spyro2Levels.All.First(l => l.Kind == Spyro2LevelKind.Level) : null!,
+                    prefix == "YotdGround" ? new YotdRandomHost(YearOfTheDragonLevels.All[1], [Spyro2Ground.Solid]) : null!)!;
+                Wait(() => window.OwnedWindows.Any(w => w.Name == prefix + "Dialog"), prefix);
+                var level = window.OwnedWindows.First(w => w.Name == prefix + "Dialog");
+                var seedBox = Find<TextBox>(level, prefix + "Seed");
+                var nameBox = Find<TextBox>(level, prefix + "Name");
+                var makeLevel = Find<Button>(level, prefix + "Make");
+                var picture = Find<Image>(level, prefix + "Map");
+                var text = Find<TextBlock>(level, prefix + "Summary");
+                seedBox.Text = "abc"; Pump();
+                Check(!makeLevel.IsEnabled && picture.Source == null && text.Text!.Contains("whole number"), prefix + " rejects an invalid seed");
+                seedBox.Text = "125"; seedBox.Text = "1207"; nameBox.Text = "CLIFF WALK";
+                Wait(() => makeLevel.IsEnabled && picture.Source != null, prefix + " preview");
+                var original = text.Text;
+                Check(nameBox.Text == "CLIFF WALK" && original!.Contains("CLIFF WALK"), prefix + " keeps a typed name");
+                var oldPicture = picture.Source;
+                Find<CheckBox>(level, prefix + "Routes").IsChecked = false;
+                Check(picture.Source != oldPicture && makeLevel.IsEnabled && text.Text == original, prefix + " map toggle leaves terrain unchanged");
+                var heights = Find<CheckBox>(level, prefix + "Elevation");
+                var key = Find<TextBlock>(level, prefix + "Key");
+                var climbLayer = Find<CheckBox>(level, prefix + "Climbs");
+                var withClimbs = key.Text;
+                var climbMap = picture.Source;
+                climbLayer.IsChecked = false;
+                Check(picture.Source != climbMap && !key.Text!.Contains("Lime") && seedBox.Text == "1207" &&
+                    makeLevel.IsEnabled && text.Text == original, prefix + " hides climb hints independently of path and height layers");
+                climbLayer.IsChecked = true;
+                Check(key.Text == withClimbs, prefix + " restores climb hints on the same preview");
+                var plainMap = picture.Source;
+                heights.IsChecked = true;
+                Check(picture.Source != plainMap && key.Text!.Contains("Higher ground") && !key.Text.Contains("Paths") &&
+                    makeLevel.IsEnabled && text.Text == original, prefix + " shows floor height independently of the route without rebuilding");
+                Check(key.Text!.Contains(prefix == "RandomLevel" ? "Blue · Swim     Orange · Hazard" : "Blue · Water"),
+                    prefix + " identifies the height map's water colours for this game");
+                Click(Find<Button>(level, prefix + "Generate"));
+                Wait(() => makeLevel.IsEnabled, prefix + " reroll");
+                string? rolled = seedBox.Text;
+                Click(Find<Button>(level, prefix + "PreviousSeed"));
+                Wait(() => makeLevel.IsEnabled, prefix + " previous");
+                Check(seedBox.Text == "1207" && text.Text == original, prefix + " restores a seed");
+                seedBox.Text = "12x"; Pump();
+                var restore = Find<Button>(level, prefix + "PreviousSeed");
+                Check(restore.IsEnabled && Equals(restore.Content, "Restore seed") &&
+                    !Find<Button>(level, prefix + "NextSeed").IsEnabled && !makeLevel.IsEnabled,
+                    prefix + " offers recovery after a typo");
+                Click(restore);
+                Wait(() => makeLevel.IsEnabled, prefix + " restore");
+                Check(seedBox.Text == "1207" && text.Text == original &&
+                    Find<Button>(level, prefix + "NextSeed").IsEnabled, prefix + " recovers the last map and forward history");
+                Click(Find<Button>(level, prefix + "NextSeed"));
+                Wait(() => makeLevel.IsEnabled, prefix + " next");
+                Check(seedBox.Text == rolled && nameBox.Text == "CLIFF WALK", prefix + " restores next seed");
+                seedBox.Text = "1207";
+                Find<ComboBox>(level, prefix + "Difficulty").SelectedIndex = 2;
+                Check(!makeLevel.IsEnabled && picture.Source == null && !Find<Button>(level, prefix + "Enlarge").IsEnabled, prefix + " hides the superseded map");
+                Wait(() => makeLevel.IsEnabled, prefix + " automatic refresh");
+                Check(text.Text!.Contains(", hard,") && !Find<Button>(level, prefix + "NextSeed").IsEnabled, prefix + " previews current difficulty");
+                Find<CheckBox>(level, prefix + "Routes").IsChecked = true;
+                Check(heights.IsChecked == true && key.Text!.Contains("Higher ground") && seedBox.Text == "1207",
+                    prefix + " keeps elevation across seed history and difficulty changes");
+                heights.IsChecked = false;
+                Check(!key.Text!.Contains("Higher ground") && makeLevel.IsEnabled, prefix + " restores the texture preview");
+                var fillBox = Find<CheckBox>(level, prefix + "FillIn");
+                Check(fillBox.IsChecked == true, prefix + " starts with objects and collectibles included");
+                var objBox = Find<ComboBox>(level, prefix + "Objects");
+                var placementNote = Find<TextBlock>(level, prefix + "ObjectsNote");
+                if (prefix == "Spyro2Ground")
+                {
+                    objBox.SelectedIndex = 1; Pump();
+                    Check(fillBox.IsChecked == false && placementNote.IsVisible && placementNote.Text!.Contains("Terrain only"), "Clearing the level warns that it needs treasure and objectives");
+                    objBox.SelectedIndex = 0; Pump();
+                    Check(fillBox.IsChecked == true && !placementNote.IsVisible, "Keeping objects again restores placement");
+                }
+                if (fillBox.IsVisible) fillBox.IsChecked = false;
+                if (prefix == "Spyro2Ground") objBox.SelectedIndex = 1;
+                bool? priorFill = fillBox.IsChecked;
+                var custom = Find<CheckBox>(level, prefix + "Sources");
+                custom.IsChecked = true; Pump();
+                Check(fillBox.IsChecked == true && !fillBox.IsVisible && !objBox.IsVisible && placementNote.IsVisible, prefix + " shows the mix without a competing object choice");
+                custom.IsChecked = false; Pump();
+                Check(fillBox.IsChecked == priorFill, prefix + " restores previous fill preference");
+                if (prefix == "Spyro2Ground")
+                {
+                    Check(objBox.SelectedIndex == 1 && placementNote.Text!.Contains("Terrain only"), "The clear option survives a temporary source mix");
+                    objBox.SelectedIndex = 0; Pump();
+                    Check(fillBox.IsChecked == false, "Keeping objects again respects a previously unticked placement choice");
+                }
+                fillBox.IsChecked = true;
+                Wait(() => makeLevel.IsEnabled, prefix + " original settings");
+                if (Environment.GetEnvironmentVariable("SPYRO_CAPTURE_PREVIEWS") is { Length: > 0 } folder)
+                {
+                    Directory.CreateDirectory(folder);
+                    using var frame = level.CaptureRenderedFrame();
+                    frame?.Save(Path.Combine(folder, prefix + ".png"));
+                    heights.IsChecked = true;
+                    Pump(5);
+                    using var relief = level.CaptureRenderedFrame();
+                    relief?.Save(Path.Combine(folder, prefix + "Height.png"));
+                }
+                Click(Find<Button>(level, prefix + "Enlarge"));
+                Wait(() => level.OwnedWindows.Any(w => w.Name == prefix + "MapDialog"), prefix + " large map");
+                var expanded = level.OwnedWindows.First(w => w.Name == prefix + "MapDialog");
+                var enlarged = Find<Image>(expanded, prefix + "LargeMap");
+                var same = picture.Source;
+                Check(expanded.CanResize && enlarged.Source == same && same != null, prefix + " enlarges the existing bitmap");
+                var trace = Find<ComboBox>(expanded, prefix + "Trace");
+                var routeKey = Find<TextBlock>(expanded, prefix + "TraceKey");
+                Check(trace.ItemCount > 1, prefix + " has destinations from the terrain survey");
+                trace.SelectedIndex = trace.ItemCount - 1;
+                var traced = enlarged.Source;
+                Check(traced != same && picture.Source == same && routeKey.Text!.Contains("Possible route") &&
+                    seedBox.Text == "1207" && makeLevel.IsEnabled, prefix + " traces a route without rerolling");
+                Find<CheckBox>(expanded, prefix + "ClimbsLarge").IsChecked = false;
+                Check(enlarged.Source != traced && enlarged.Source != picture.Source && trace.SelectedIndex > 0,
+                    prefix + " preserves the selected route on a layer change");
+                trace.SelectedIndex = 0;
+                Check(enlarged.Source == picture.Source && enlarged.Source != same && climbLayer.IsChecked == false,
+                    prefix + " keeps the two map sizes in sync");
+                Find<CheckBox>(expanded, prefix + "ClimbsLarge").IsChecked = true;
+                Find<CheckBox>(expanded, prefix + "ElevationLarge").IsChecked = true;
+                if (Environment.GetEnvironmentVariable("SPYRO_CAPTURE_PREVIEWS") is { Length: > 0 } screenshots)
+                {
+                    Pump(5);
+                    using var full = expanded.CaptureRenderedFrame();
+                    full?.Save(Path.Combine(screenshots, prefix + "Expanded.png"));
+                    trace.SelectedIndex = 1;
+                    Pump(5);
+                    using var pathFrame = expanded.CaptureRenderedFrame();
+                    pathFrame?.Save(Path.Combine(screenshots, prefix + "Route.png"));
+                }
+                Click(Find<Button>(expanded, prefix + "CloseMap")); Pump();
+                Check(heights.IsChecked == true && seedBox.Text == "1207" && makeLevel.IsEnabled && !expanded.IsVisible,
+                    prefix + " returns to the same level with the selected layers");
+                Click(makeLevel);
+                Wait(() => previewTask.IsCompleted, prefix + " preview accepted");
+                previewTask.GetAwaiter().GetResult();
+                Console.WriteLine(prefix + " preview OK");
+            }
+
             // The window, with no disc: it shows the plan and says why it can't make the game yet.
             var task = (Task)Invoke(window, "RandomGameAsync")!;
             Wait(() => window.OwnedWindows.Any(w => w.Name == "RandomGameDialog"), "the Random Game window");
@@ -190,7 +511,26 @@ internal static class RandomGameUiCases
             Check(window.LastRandomGamePlanForTesting!.Levels.Zip(expected.Levels).All(p => p.First.LevelId == p.Second.LevelId && p.First.Level.Seed != p.Second.Level.Seed), "another seed: every level another");
             Click(Find<Button>(dialog, "RandomGameNewSeed"));
             Check(seed.Text != "99" && long.Parse(seed.Text!) is >= 1 and < 999_999_999, "New Seed rolls one");
+            string? rolledCampaign = seed.Text;
+            Click(Find<Button>(dialog, "RandomGameSeedUndo"));
+            Check(seed.Text == "99" && !Find<Button>(dialog, "RandomGameSeedUndo").IsEnabled, "Undo restores the previous campaign seed");
+            var redo = Find<Button>(dialog, "RandomGameSeedRedo");
+            if (Environment.GetEnvironmentVariable("SPYRO_CAPTURE_PREVIEWS") is { Length: > 0 } campaignFolder)
+            {
+                Directory.CreateDirectory(campaignFolder);
+                var sizeBox = Find<ComboBox>(dialog, "RandomGameSize");
+                int previousSize = sizeBox.SelectedIndex;
+                sizeBox.SelectedIndex = 3; Pump(3);
+                using var campaignShot = dialog.CaptureRenderedFrame();
+                campaignShot?.Save(Path.Combine(campaignFolder, "RandomGame.png"));
+                sizeBox.SelectedIndex = previousSize; Pump(3);
+            }
+            Check(redo.IsEnabled && redo.Bounds.Width > 0 && seed.Bounds.Width >= 100, "Redo and the campaign seed fit together");
+            Click(redo); Pump(3);
+            Check(seed.Text == rolledCampaign && !redo.IsEnabled, "Redo restores the exact campaign roll");
+            Click(Find<Button>(dialog, "RandomGameSeedUndo"));
             seed.Text = "4242"; Pump(3);
+            Check(!redo.IsEnabled, "Typing a different seed clears redo");
             Check(window.LastRandomGamePlanForTesting!.Levels.Zip(expected.Levels).All(p => p.First == p.Second), "back to the seed: the same plan");
 
             // The ticks and the choices follow into the plan and the totals.
@@ -204,6 +544,9 @@ internal static class RandomGameUiCases
             Click(Find<Button>(dialog, "RandomGameOrdinary"));
             Check(window.LastRandomGamePlanForTesting!.Levels.Zip(expected.Levels).All(p => p.First == p.Second), "Ordinary Levels: back to the seed's 17");
             Find<ComboBox>(dialog, "RandomGameDifficulty").SelectedIndex = 2; Pump(3);
+            Check(Find<ComboBox>(dialog, "RandomGameSize").ItemsSource!.Cast<object>().ElementAtOrDefault(3)?.ToString() == RandomGamePlanner.FitLabel, "Fit encounters is available in RandomGameSize");
+            Find<ComboBox>(dialog, "RandomGameSize").SelectedIndex = 3; Pump(3);
+            Check(window.LastRandomGamePlanForTesting!.Levels.Select(l => l.Level.Size).Distinct().Count() == 2, "Fit encounters sizes individual places in one game");
             Find<ComboBox>(dialog, "RandomGameSize").SelectedIndex = 1; Pump(3);
             Find<CheckBox>(dialog, "RandomGameSwim").IsChecked = true; Pump(3);
             var styled = window.LastRandomGamePlanForTesting!;

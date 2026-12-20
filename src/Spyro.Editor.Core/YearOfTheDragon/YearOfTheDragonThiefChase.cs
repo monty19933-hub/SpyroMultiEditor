@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Spyro2;
 
@@ -8,6 +9,10 @@ namespace Spyro.Editor.Core.YearOfTheDragon;
 public sealed record YotdThiefChase(int Thief, int Egg, int EggNumber, Vector3f Start, Vector3f EggAt, int Heading,
     IReadOnlyList<Vector3f> Run, IReadOnlyList<Vector3f> Alternate)
 {
+    /// <summary>Bamboo Terrace switches between two circuits. Older homeworld
+    /// runs have a single circuit and a short escape path.</summary>
+    public bool TwoCircuits { get; init; }
+
     public bool Contains(int index) => index == Thief || index == Egg;
 }
 
@@ -17,8 +22,36 @@ internal static class YearOfTheDragonThiefChase
     private const int NodeBytes = 16;
     private const float Across = 40, FromStart = 640, FromDoor = 192, MaxTrackGrade = 0.4f;
 
-    private sealed record Run(int Pointer, int Source, bool Shared, int Loop, byte[] Data, IReadOnlyList<Vector3f> Points);
-    private sealed record Thief(int Index, int Egg, int EggNumber, Vector3f At, Vector3f EggAt, int Heading, Run Main, Run Alternate);
+    internal static ChaseLanes Lanes(IReadOnlyList<YotdThiefChase>? chases)
+    {
+        var lanes = new ChaseLanes();
+        foreach (var t in chases ?? [])
+        {
+            lanes.Add(t.Start, t.Run, 0);
+            lanes.Add(t.Start, t.Alternate, t.TwoCircuits ? 0 : -1);
+            if (t.TwoCircuits && t.Run.Count > 15 && t.Alternate.Count > 4)
+            {
+                lanes.Add(t.Run[15], [t.Alternate[4]]);
+                if (HatchStand(t.Run) is { } stand) lanes.Add(t.Run[^1], [stand]);
+            }
+        }
+        return lanes;
+    }
+
+    // The capture sequence stages Pee-wee on the last main node and
+    // Spyro 104 units back along the final tangent, even on a branch catch.
+    internal static Vector3f? HatchStand(IReadOnlyList<Vector3f> main)
+    {
+        if (main.Count < 2) return null;
+        var end = main[^1];
+        float length = MathF.Sqrt(Distance2(main[^2], end));
+        if (length < 1) return null;
+        return new(end.X + 104 * (main[^2].X - end.X) / length,
+            end.Y + 104 * (main[^2].Y - end.Y) / length, end.Z);
+    }
+
+    private sealed record Run(int Pointer, int Source, bool Shared, int Cursor, byte[] Data, IReadOnlyList<Vector3f> Points);
+    private sealed record Thief(int Index, int Egg, int EggNumber, Vector3f At, Vector3f EggAt, int Heading, Run Main, Run Alternate, bool TwoCircuits);
 
     private static int Word(byte[] b, int at) => BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(at));
     private static void Write(byte[] b, int at, int value) => BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(at), value);
@@ -54,18 +87,47 @@ internal static class YearOfTheDragonThiefChase
             int headerWord = at + 4 * field, header = Word(logic, headerWord);
             if (!file.Fixups.Contains(headerWord) || header <= own || header > end - 16
                 || Word(logic, header + 4) != 0 || Word(logic, header + 8) != 0x10000) return null;
-            int size = Word(logic, header), count = size & 0xFFFF, loop = (int)((uint)size >> 16);
+            int size = Word(logic, header), count = size & 0xFFFF, cursor = (int)((uint)size >> 16);
             int pointer = header + 12, data = Word(logic, pointer);
-            if (count is < 2 or > 256 || loop >= count || data <= own || data > end - count * NodeBytes
+            if (count is < 2 or > 256 || cursor >= count || data <= own || data > end - count * NodeBytes
                 || !file.Fixups.Contains(pointer)) return null;
             bool shared = file.Fixups.Any(f => f != pointer && Word(logic, f) >= data && Word(logic, f) < data + count * NodeBytes);
-            return new(pointer, data, shared, loop, logic.AsSpan(data, count * NodeBytes).ToArray(),
+            return new(pointer, data, shared, cursor, logic.AsSpan(data, count * NodeBytes).ToArray(),
                 [.. Enumerable.Range(0, count).Select(i => Point(data + i * NodeBytes))]);
         }
 
         if (Path(fields.Main) is not { } main || Path(fields.Alternate) is not { } alternate) return null;
+        // The upper halfword is a moving cursor, not a return node.
+        // Only accept the known branch topology for this scripted chase.
+        bool both = Type(actor) == 0x246;
+        if (both && (number != 5 || main.Points.Count != 50 || main.Cursor != 48 ||
+            alternate.Points.Count != 169 || alternate.Cursor != 165)) return null;
         return new(actor, egg, number, Point(Record(actor) + 0x0C), Point(Record(egg) + 0x0C),
-            logic[Record(actor) + 0x46], main, alternate);
+            logic[Record(actor) + 0x46], main, alternate, both);
+    }
+
+    // Check the final pointers after the writer has moved the object blocks and
+    // separated any shared path data. A valid egg number alone cannot prove a chase.
+    internal static void Verify(byte[] logic, string name, YotdThiefChase chase, Action<Vector3f> require)
+    {
+        var file = YearOfTheDragonLogicFile.Parse(logic, name);
+        if (Read(logic, file, chase.Thief) is not { } thief ||
+            !Ready(thief.Index) || !Ready(thief.Egg) || thief.TwoCircuits != chase.TwoCircuits ||
+            thief.Egg != chase.Egg || thief.EggNumber != chase.EggNumber || !Same(thief.At, chase.Start) ||
+            !Same(thief.EggAt, chase.EggAt) || !Matches(thief.Main, chase.Run) || !Matches(thief.Alternate, chase.Alternate))
+            throw new InvalidDataException($"The egg thief in {name} lost its egg or chase path. Make this layout again.");
+        require(thief.At);
+        foreach (var p in thief.Main.Points.Concat(thief.Alternate.Points)) require(p);
+
+        bool Ready(int index)
+        {
+            int state = file.Block(YearOfTheDragonLogicFile.ObjectBlock).Item1 + 8 + index * YotdAreaObject.RecordBytes + 0x48;
+            return logic[state] == 0 && logic[state + 1] == 0;
+        }
+        bool Same(Vector3f a, Vector3f b) =>
+            YearOfTheDragonLevelWriter.World(a, name) == YearOfTheDragonLevelWriter.World(b, name);
+        bool Matches(Run run, IReadOnlyList<Vector3f> saved) =>
+            run.Points.Count == saved.Count && run.Points.Select((v, i) => Same(v, saved[i])).All(ok => ok);
     }
 
     public static IReadOnlyList<YotdThiefChase> Plan(byte[] logic, string name, IReadOnlyList<YotdAreaObject> objects,
@@ -80,7 +142,7 @@ internal static class YearOfTheDragonThiefChase
         foreach (var actor in actors)
         {
             if (Read(logic, file, actor.Index) is not { } thief || Place(thief, survey, start, spots, seed) is not { } chase) continue;
-            routes.Add(chase);
+            routes.Add(chase with { TwoCircuits = thief.TwoCircuits });
             spots.AddRange(chase.Run);
             spots.AddRange(chase.Alternate);
         }
@@ -123,10 +185,24 @@ internal static class YearOfTheDragonThiefChase
                         center.Y + (p.X - midX) * sin + (p.Y - midY) * cos, center.Z);
                     if (Snap(Turn(thief.At)) is not { } at || Snap(Turn(thief.EggAt)) is not { } eggAt) continue;
                     if (Track(thief.Main, Turn) is not { } main || Track(thief.Alternate, Turn) is not { } alternate) continue;
-                    if (!Leg(at, main[0]) || !Leg(at, alternate[0])) continue;
+                    if (!Leg(at, main[0]) || !Leg(at, alternate[0]) || !Links(main, alternate)) continue;
                     return new(thief.Index, thief.Egg, thief.EggNumber, at, eggAt, (thief.Heading + eighths * 32) & 0xFF, main, alternate);
                 }
-        return null;
+        // Long courses can fit a narrower valley if the two axes are adjusted
+        // together across both branches. Keep every native movement flag and junction.
+        var adapted = new ChaseGround(survey, FromStart, Across);
+        foreach (var p in avoid) adapted.Reserve(p, FromDoor);
+        var fit = adapted.Place(thief.At, thief.EggAt, thief.Main.Points, 0,
+            thief.Alternate.Points, thief.TwoCircuits ? 0 : thief.Alternate.Points.Count - 1,
+            0.59, firstTurn, compact: true, extraClearance: thief.TwoCircuits ? Links : null);
+        return fit == null ? null : new(thief.Index, thief.Egg, thief.EggNumber, fit.At, fit.Cargo,
+            (thief.Heading + fit.Rotation) & 255, fit.Main, fit.Other);
+
+        bool Links(IReadOnlyList<Vector3f> a, IReadOnlyList<Vector3f> b)
+        {
+            if (!thief.TwoCircuits) return true;
+            return HatchStand(a) is { } stand && Leg(a[^1], stand) && Leg(a[15], b[4]);
+        }
 
         Vector3f? Snap(Vector3f p)
         {
@@ -144,7 +220,8 @@ internal static class YearOfTheDragonThiefChase
                 if (Snap(turn(source)) is not { } next || points.Count > 0 && !Leg(points[^1], next)) return null;
                 points.Add(next);
             }
-            return run.Loop == points.Count - 1 || Leg(points[^1], points[run.Loop]) ? points : null;
+            if (run == thief.Alternate && !thief.TwoCircuits) return points;
+            return Leg(points[^1], points[0]) ? points : null;
         }
 
         bool Leg(Vector3f a, Vector3f b)
@@ -172,7 +249,7 @@ internal static class YearOfTheDragonThiefChase
     /// <summary>Replacement node arrays, with a private copy where another object refers to the original.</summary>
     public static IReadOnlyList<(int Pointer, int Source, bool Shared, byte[] Nodes)> WriteRuns(byte[] logic, YearOfTheDragonLogicFile file, YotdThiefChase chase, string name)
     {
-        if (Read(logic, file, chase.Thief) is not { } thief || thief.Egg != chase.Egg || thief.EggNumber != chase.EggNumber)
+        if (Read(logic, file, chase.Thief) is not { } thief || thief.Egg != chase.Egg || thief.EggNumber != chase.EggNumber || thief.TwoCircuits != chase.TwoCircuits)
             throw new InvalidDataException($"The thief and its egg in {name} do not match their chase data. Make its ground again.");
         return [WriteRun(thief.Main, chase.Run), WriteRun(thief.Alternate, chase.Alternate)];
 

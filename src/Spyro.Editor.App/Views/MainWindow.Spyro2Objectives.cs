@@ -132,7 +132,7 @@ public partial class MainWindow
                 var data = copy.IsEmpty ? Spyro2LevelData.Parse(level, Spyro2Levels.ReadEntry(disc, level))
                     : Spyro2Export.Preview(disc, level, copy, library).Level;
                 var ground = new Spyro2RewardGround(data, requireReturn: true);
-                var spots = ground.Spots(dragons + eggs, seed ^ 0x0B7EC7, data.Objects, landmarks: copy.NewGround?.RewardSites, forCutscene: true);
+                var spots = ground.Spots(dragons + eggs, seed ^ 0x0B7EC7, data.Objects, landmarks: copy.NewGround?.RewardSites, forCutscene: true, routes: (level, copy));
                 return spots.Select(s => (s.At, Spyro2Scatter.Facing(s.At, ground.Survey.Approach(s.At)))).ToList();
             });
         }

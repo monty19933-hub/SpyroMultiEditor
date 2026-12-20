@@ -456,6 +456,13 @@ public static class YearOfTheDragonLevelWriter
             string task = $"The egg thief in {name}";
             CheckChasePosition(chase.Thief, chase.Start);
             CheckChasePosition(chase.Egg, chase.EggAt);
+            // Bamboo Terrace starts the pair underground (state 50) until a
+            // scene on the original ground. A fitted chase starts in the
+            // ordinary setup state, which checks the Atlas and takes the egg.
+            // Keep the original level and all other actors untouched.
+            var runner = records[chase.Thief];
+            if (Class(runner) == 0x246 && runner[0x48] == 50 && runner[0x49] == 0)
+                runner[0x48] = 0;
             foreach (var (pointer, source, shared, nodes) in YearOfTheDragonThiefChase.WriteRuns(logic, file, chase, name))
             {
                 int at = shared ? ownEnd + delta12 + grow13 : source + delta12;

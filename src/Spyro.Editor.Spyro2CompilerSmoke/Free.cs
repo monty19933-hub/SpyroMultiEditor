@@ -209,6 +209,22 @@ internal static class Free
         Check(file.Block5.Length == 0x1C && BinaryPrimitives.ReadInt32LittleEndian(file.Block5.AsSpan(12)) == 0 && file.Block3.Length == 4, "compile: block 5 without animated sectors, block 3 as the level's");
         // The start: on the floor, Spyro's height above it.
         Check(r.Start.X == 1320 && r.Start.Y == 1320 && MathF.Abs(r.Start.Z - (500 + Spyro2TerrainCompiler.SpyroHeight)) < 0.01f && r.Heading == 64, "compile: Spyro starts on the floor under the scene's spawn");
+        // Turn the remote slab and a triangle over using only the near flag. The far
+        // representation has to reverse their vertices while leaving the near UV order alone.
+        var slab = scene.Surfaces[^1] with { FrontReversed = true, Sector = 73, NoCollision = true };
+        var triangle = slab with { Id = "spire", Vertices = [new(5000, 5000, 900), new(5128, 5000, 900), new(5064, 5000, 1000)] };
+        var reversed = CompileScene(scene with { Surfaces = [.. scene.Surfaces.SkipLast(1), slab, triangle] });
+        var packed = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(
+            Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry()), "Synthetic"), reversed.Ground), "Synthetic");
+        foreach (var surface in new[] { slab, triangle })
+        {
+            var sector = packed.Sectors.Single(s => Enumerable.Range(0, s.NearFaces.Length).Any(i =>
+                s.FaceVertices(i).Distinct().Select(s.Near).SequenceEqual(surface.Vertices) && (s.FaceFlags(i) & 4) != 0));
+            var back = surface.Vertices.Take(1).Concat(surface.Vertices.Skip(1).Reverse());
+            Check(Enumerable.Range(0, sector.FarFaces.Length / 2).Any(i =>
+                sector.FarFaceCorners(i).Select(sector.Far).SequenceEqual(back)), $"compile: {surface.Id} faces the same way at both distances");
+        }
+
         // The far mesh of a dense sector is made coarser to fit 255 words.
         var dense = Enumerable.Range(0, 100).Select(k => new Vector3f(k % 10 * 16, k / 10 * 16, 0)).ToList();
         List<(int[], bool)> grid = [];

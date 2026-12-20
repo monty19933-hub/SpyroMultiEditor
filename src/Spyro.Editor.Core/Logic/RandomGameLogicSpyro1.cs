@@ -81,7 +81,20 @@ public static class Spyro1RandomGameLogic
     /// <summary>The game with these places made anew; the doorway to Gnasty's Loot asks for what <paramref name="goal"/>
     /// asks (the project's end goal; null: the game's own rule).</summary>
     public static RandomGameLogicGame Build(IEnumerable<Spyro1LogicPlace> places, ObjectiveEndGoal? goal = null, long seed = 0) =>
-        RandomGameLogic.Build(Map, places.OrderBy(p => p.LevelId).Select(Plan), EndGate(goal ?? ObjectiveEndGoal.Everything), Host, seed);
+        BuildPlaces(places.OrderBy(p => p.LevelId).ToList(), goal, seed);
+
+    private static RandomGameLogicGame BuildPlaces(List<Spyro1LogicPlace> places, ObjectiveEndGoal? goal, long seed)
+    {
+        var game = RandomGameLogic.Build(Map, places.Select(Plan), EndGate(goal ?? ObjectiveEndGoal.Everything), Host, seed);
+        return game with
+        {
+            RouteProblems = [.. places.Where(p => p.RouteProblem != null).Select(p =>
+            {
+                string key = RandomGameSlots.Find(p.LevelId)!.Key;
+                return new RandomGameLogicProblem("route", key, p.RouteProblem!) { Levels = [key] };
+            })],
+        };
+    }
 
     /// <summary>The doorway to Gnasty's Loot (and 100%) as the finished game asks: with the game's own rule, every dragon,
     /// egg and orb the game holds (Create BIN writes the game's totals: NativeDragonTotals, NativeEggTotals) and 12,000
@@ -162,8 +175,7 @@ public static class Spyro1RandomGameLogic
                 // the same ground anchor the importer used, even between storeys.
                 if (!m.IsGemLike && m.TreasureValue > 0 && UniversalGroundOffsets.For(m.ClassId) is float lift)
                     p = p with { Z = p.Z - lift };
-                var cell = floor.Nearest(p);
-                if (route.ContainsKey(cell) && !floor.IsWater(cell) && Math.Abs(floor.Point(cell).Z - p.Z) <= 48) return true;
+                if (floor.OnRewardFloor(p, route)) return true;
                 return scene.Swimming && m.IsGemLike &&
                     floor.DiveBed(p.X, p.Y, p.Z - Exporting.NativeSwimming.TreasureOverBed, route) != null;
             }

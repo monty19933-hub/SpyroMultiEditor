@@ -39,6 +39,7 @@ public static class Spyro2Grounding
         bool newGround = edits.NewGround is { IsEmpty: false };
         var items = new List<Item>();
         var hunt = Spyro2GlimmerHunt.Active(level, edits);
+        var lamps = Spyro2LampChase.Active(level, edits);
         int key = 0;
         bool Moves(int cls) => Spyro2Scatter.Role(cls) != Spyro2ScatterRole.Fixed || cls == FreeOrbClass;
         // What Spyro must reach: gems, gem holders, enemies (they give gems), the free orb.
@@ -47,7 +48,7 @@ public static class Spyro2Grounding
         foreach (var o in release.Objects)
         {
             var change = edits.Find(o.Index);
-            if (change?.Removed == true || o.Removed || hunt?.Actors.ContainsKey(o.Index) == true) continue;
+            if (change?.Removed == true || o.Removed || hunt?.Actors.ContainsKey(o.Index) == true || lamps?.Includes(o.Index) == true) continue;
             if (change?.Position is not { } at && !newGround) continue;
             var p = change?.Position ?? o.Position;
             int index = o.Index;

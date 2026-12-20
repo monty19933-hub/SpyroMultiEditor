@@ -56,8 +56,8 @@ public sealed partial class MainWindow
                 if (refusal == null) reach = await Task.Run(() => ReachSpyro2NewGround(disc, level, moved, library));
                 int people = movable.Count(o => o.Thing.Gems <= 0), gemsMoved = movable.Where(o => o.Thing.Gems > 0).Sum(o => o.Thing.Gems);
                 record = record.With(m with { Notes = [.. m.Notes, string.Join(" ", new[] {
-                    people > 0 ? $"{people} {(people == 1 ? "person" : "people")} Spyro's walk didn't reach moved onto it." : "",
-                    gemsMoved > 0 ? $"{gemsMoved} gems' worth moved onto his walk." : "" }.Where(s => s.Length > 0))] });
+                    people > 0 ? $"Moved {Count(people, "character", "characters")} onto reachable ground." : "",
+                    gemsMoved > 0 ? $"Moved treasure worth {gemsMoved} gems onto reachable ground." : "" }.Where(s => s.Length > 0))] });
             }
             var stillOff = reach.PeopleOff.Select(o => Spyro2Classes.Find(o.Thing.Class).Name).Distinct().ToList();
             real[level.Index] = new Spyro2NewGroundLogic(level.Index)
@@ -87,13 +87,15 @@ public sealed partial class MainWindow
     {
         var (data, write) = Spyro2Export.Preview(disc, level, edits, library);
         Spyro2Export.CheckGems(write);
+        if (Spyro2Scatter.ArrivalConflict(data.Start, data.Objects) is { } actor)
+            throw new InvalidDataException($"{Spyro2Classes.Find(actor.Class).Name} is too close to the start in {level.Name}.");
         Spyro2Rewards.CheckRoute(level, edits, data);
     }
 
     private static Spyro2Reach ReachSpyro2NewGround(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits edits, Spyro.Editor.Core.Universal.UniversalSourceLibrary? library)
     {
         var data = Spyro2Export.Preview(disc, level, edits, library).Level;
-        if (!level.IsHomeworld) return Spyro2GameLogic.Reach(data);
+        if (!level.IsHomeworld) return Spyro2GameLogic.Reach(data, edits: edits);
         var returns = edits.NewGround?.Returns;
         var doors = (edits.NewGround?.Portals ?? []).Select(p => Spyro2Homeworlds.BottomOf([.. Enumerable.Range(0, 5).Select(k => new Spyro.Editor.Core.Primitives.Vector3f(p[1 + 3 * k] / 16f, p[2 + 3 * k] / 16f, p[3 + 3 * k] / 16f))]))
             .Concat(data.Objects.Where(o => o.Class == Spyro2Homeworlds.BossDoor && !o.Removed).Select(o => o.Position)).ToList();
@@ -168,19 +170,21 @@ public sealed partial class MainWindow
                         try { await Task.Run(() => CheckSpyro2Layout(disc, level, candidate, library)); }
                         catch (InvalidDataException ex) { noRoom.Add(ex.Message); }
                     }
-                    if (movable.Count > 0) notes.Add($"{movable.Count} people and gems Spyro's walk didn't reach moved onto it.");
+                    if (movable.Count > 0 && noRoom.Count == 0)
+                        notes.Add($"Moved {Count(movable.Count, "object", "objects")} onto reachable ground.");
                     if (noRoom.Count == 0 || remake is null || again >= Spyro2RewardRemakes) break;
-                    // No spot for a reward even with the rules eased: the level is made again from another seed.
+                    // A missing reward, blocked return or unsafe start can all require a reroll.
                     again++;
-                    notes.Add($"No spot for {string.Join(", ", noRoom)}: made again from another seed.");
-                    EditorDiagnostics.RecordAction($"Spyro 2 Random Game (everything new): {level.Name}: no spot for {string.Join(", ", noRoom)}; made again ({again})");
+                    string reason = string.Join(", ", noRoom).TrimEnd('.');
+                    notes.Add($"Retried with a new seed. Previous layout issue — {reason}.");
+                    EditorDiagnostics.RecordAction($"Spyro 2 Random Game (everything new): {level.Name} retry {again} — {reason}");
                     record = await remake(level, record);
                     if (_spyro2Edits.Find(level.Index) is not { NewGround: not null } remade) { noRoom = [.. noRoom.Select(n => $"{n} (made again, it kept its own ground)")]; placed = []; break; }
                     edits = remade;
                 }
                 if (noRoom.Count > 0)
                 {
-                    string why = $"{level.Name} kept its original ground for 100% completion. The new layout could not fit {string.Join(", ", noRoom)}.";
+                    string why = $"{level.Name} kept its original ground. Layout check — {string.Join(", ", noRoom).TrimEnd('.')}.";
                     kept.Add((level.Index, why));
                     record = record.With(await KeepSpyro2OwnGroundAsync(level, why));
                     continue;
@@ -188,9 +192,12 @@ public sealed partial class MainWindow
                 if (_spyro2Edits.Find(level.Index) is not { NewGround: not null }) continue;
                 rows.AddRange(placed);
                 var names = placed.Select(p => p.Talisman ? "its talisman" : "orb “" + p.Name + "”").ToList();
-                if (Spyro2Rewards.NativeTasks(level, edits).Count > 0) notes.Add("Bounsa gives the lizard hunt orb after his original challenge on the new ground.");
-                if (placed.Count > 0) notes.Add("Placed as collectibles: " + string.Join(", ", names) + ".");
-                if (placed.Any(p => p.Stage > 0)) notes.Add($"{Count(placed.Count(p => p.Stage > 0), "reward")} found no spot by Spyro 2's own rules and stand where the eased rules let them.");
+                if (Spyro2Rewards.NativeTasks(level, edits).Count > 0)
+                    notes.Add(edits.NewGround?.LampHunt != null
+                        ? "Chase the three lamp thieves and return to Bruno for his orb."
+                        : "Bounsa gives the lizard hunt orb after his original challenge on the new ground.");
+                if (placed.Count > 0) notes.Add("Pick up " + string.Join(", ", names) + ".");
+                if (placed.Any(p => p.Stage > 0)) notes.Add($"Used alternate placement rules for {Count(placed.Count(p => p.Stage > 0), "reward")}.");
                 var m = record.Made.First(x => x.LevelId == level.Index);
                 record = record.With(m with { Notes = [.. m.Notes, .. notes] });
                 EditorDiagnostics.RecordAction($"Spyro 2 Random Game rewards: {level.Name}: {string.Join(" ", notes)}");

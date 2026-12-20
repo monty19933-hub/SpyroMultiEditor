@@ -34,6 +34,15 @@ public sealed record RandomSources(SourceGames Gems, SourceGames Objects, Source
         new(available, available, available, available, SourceGames.All, available, available,
             extras, true);
 
+    /// <summary>A space-constrained Spyro 1 fill uses one allowed source per object
+    /// category, preferring the host. Keep objectives, bonus hunts and all other choices.</summary>
+    public RandomSources CompactObjects()
+    {
+        static SourceGames One(SourceGames allowed) => allowed.HasFlag(SourceGames.Spyro1) ? SourceGames.Spyro1 :
+            allowed.HasFlag(SourceGames.Spyro2) ? SourceGames.Spyro2 : allowed & SourceGames.Spyro3;
+        return this with { Objects = One(Objects), Enemies = One(Enemies), Gems = One(Gems), Chaos = false };
+    }
+
     public bool Valid() =>
         new[] { Gems, Objects, Enemies, Music, Terrain, Looks, Collectibles }.All(m => m != 0 && (m & ~SourceGames.All) == 0)
         && EggsPerLevel is >= 1 and <= MaxHuntSize

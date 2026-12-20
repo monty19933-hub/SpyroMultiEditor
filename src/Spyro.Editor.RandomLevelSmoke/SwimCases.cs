@@ -170,7 +170,7 @@ internal static class SwimCases
             }
             check(swum is > 0 and < 8, $"swimming left to the seed: {swum} of 8 levels swim");
         }
-        // Islands: the sea round them is swum in, with beaches, a deep floor felt far out and a wall at its outer edge.
+        // On islands, verify the rendered geometry separately from the swim limits.
         foreach (long seed in new[] { 11L, 12L })
         {
             string what = $"swimming: Islands {seed}";
@@ -180,8 +180,27 @@ internal static class SwimCases
             var hidden = r.Scene.CollisionFaces ?? [];
             float seaZ = sea[0].Vertices[0].Z;
             int walls = hidden.Count(f => f.Vertices.Max(p => p.Z) > seaZ + 100 && Up(f.Vertices) is > -0.1 and < 0.1);
-            int deep = hidden.Count(f => Up(f.Vertices) > 0.9 && f.Vertices.All(p => p.Z < seaZ - 80));
-            check(walls >= 20 && deep >= 20, $"{what}: a wall round the sea's outer edge ({walls}) and a deep floor far out ({deep})");
+            var beds = r.Scene.Surfaces.Where((_, i) => r.Faces[i].Zone == "bed").ToList();
+            var rim = r.Scene.Surfaces.Where((_, i) => r.Faces[i].Zone == "sea rim").ToList();
+            int deep = beds.Count(f => Up(f.Vertices) > 0.9 && f.Vertices.All(p => p.Z < seaZ - 80));
+            check(walls >= 20 && deep >= 20, $"{what}: a wall round the sea's outer edge ({walls}) and a visible deep floor far out ({deep})");
+            check(hidden.All(f => Math.Abs(Up(f.Vertices)) < 0.1), $"{what}: no underwater floor exists only as collision");
+            check(rim.Count > 0 && rim.All(f => f.NoCollision && f.Material != null && f.NaturalJob &&
+                f.Vertices.All(p => p.Z <= seaZ)), $"{what}: textured rock walls stay below water and clear of the playable space ({rim.Count})");
+            var solid = beds.Where(f => !f.NoCollision && f.Material != null).Select(f => f.Vertices).ToList();
+            int missing = sea.Count(s =>
+            {
+                float x = s.Vertices.Average(p => p.X), y = s.Vertices.Average(p => p.Y);
+                return Under(solid, x, y, seaZ + 0.5f) == null;
+            });
+            check(missing == 0, $"{what}: a visible solid bed under every water face ({missing} missing)");
+            var prepared = NativeSwimming.Prepare(r.Scene);
+            try
+            {
+                NativeAuthoredMesh.Compile(prepared, prepared.Surfaces.Select(s => s.Material).OfType<AuthoredMaterial>().Distinct().ToList());
+                check(true, $"{what}: the complete coast and seabed compile");
+            }
+            catch (InvalidDataException e) { check(false, $"{what}: {e.Message}"); }
             check(r.Report.Unreached + r.Report.NoWayBack == 0, $"{what}: every island reached and left");
             check(NativeSwimming.Prepare(r.Scene).CollisionFaces!.Count(f => f.Kind == swim) == sea.Count, $"{what}: swim floors under the whole sea");
             var plan = RandomLevelCases.Scatter(r.Scene, seed, 300, LevelDifficulty.Medium);

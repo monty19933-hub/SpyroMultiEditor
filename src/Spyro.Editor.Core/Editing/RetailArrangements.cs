@@ -22,6 +22,8 @@ internal static class RetailArrangements
         /// <summary>Whether the members are measured from a wall's foot (else from the group's own middle).</summary>
         public bool FromWall => Wall <= 360;
         public double MiddleV => Members.Average(m => m.V);
+        public int EnemyCount { get; } = Members.Count(m => m.Kind == 'E');
+        public int ChestCount { get; } = Members.Count(m => m.Kind is 'B' or 'S' or 'F' or 'W' or 'P');
     }
 
     public static readonly IReadOnlyList<Arrangement> All = Parse();

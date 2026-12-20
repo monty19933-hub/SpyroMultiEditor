@@ -91,6 +91,19 @@ Open **Create → Random Game** and choose the stages to replace. Use **Choose s
 music, level types, terrain and collectibles from the games you have loaded. **Chaos** enables every available source.
 For a repeatable result, keep the same version, discs, selected stages, seed, difficulty and source settings.
 
+Choose **Fit encounters** under size for more room around busy fights. After generation, expand **Campaign
+settings and sources** to check the requested mix. **Check levels** shows stages to inspect, including unverified
+side paths. **Copy report** includes every row, even when the list is filtered.
+
+## Comparing individual levels
+
+Use **Enlarge** and the map switches to see side trips, climbs and floor height. Diamonds suggest reward locations
+and arrows point uphill. Lighter ground is higher in the height view. Use **Previous seed** and **Next seed** to
+compare layouts with the current settings.
+
+In Year of the Dragon, if a layout fails its checks, **Find a Fit** tries up to four more seeds with your settings.
+Review the map before choosing **Make Level**. You can change your choices or cancel at any time.
+
 Generate a fresh layout to get the new placement rules. If **Create BIN** flags a reward, move it to reachable ground
 or try a different layout. Check the return trip, side areas and guidebook totals in the exported game.
 

@@ -224,7 +224,7 @@ internal static class GroundingCases
                 }
                 foreach (var g in plan.Gems) Add(Spyro1Grounding.GemClass, g.Position);
                 // What Spyro must reach: everything but scenery and animals.
-                var reach = GroundReach.From(scene);
+                var reach = GroundReach.ForRewards(scene);
                 bool Must(Moby m) => m.ClassId is not (0xCD or 0x192 or 0x1D2 or 0x0A);
                 var was = Spyro1Grounding.Ground(floor, mobys, check: true, reach: reach, mustReach: Must);
                 var stood = Spyro1Grounding.Ground(floor, mobys, reach: reach, mustReach: Must);

@@ -10,6 +10,7 @@ using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Scene;
 using Spyro.Editor.Core.Spyro2;
 using Spyro.Editor.Core.Universal;
@@ -104,9 +105,9 @@ public sealed partial class MainWindow
     ];
     internal static readonly (LevelPaths Paths, string Label)[] RandomLevelPathChoices =
     [
-        (LevelPaths.Usual, "As the level's kind usually has (the usual)"),
-        (LevelPaths.Always, "Always (trodden paths in every level, as before)"),
-        (LevelPaths.Never, "Never (open ground; the way shown by other things)"),
+        (LevelPaths.Usual, "Match the level type"),
+        (LevelPaths.Always, "Always show paths"),
+        (LevelPaths.Never, "Open ground without paths"),
     ];
 
     private static readonly (SurfaceRole? Liquid, string Label)[] RandomLevelLiquids =
@@ -244,8 +245,8 @@ public sealed partial class MainWindow
         bool swim = grounds?.Contains(Spyro2Ground.Water) ?? true, sink = grounds == null || grounds.Contains(Spyro2Ground.Sink) || grounds.Contains(Spyro2Ground.DeadlySink),
             hot = grounds?.Contains(Spyro2Ground.Hot) ?? true;
         bool anyLiquid = swim || sink || hot;
-        var allPlaces = spyro2 != null ? [(RandomLevelPlace.Spyro2Ground, 0, $"In place of {spyro2.Name}'s ground (☰ › Restore Before Clear… undoes it)")]
-            : y3 ? [(RandomLevelPlace.YotdGround, 0, $"In place of {hostName}'s ground, its main area (☰ › Restore Before Clear… undoes it)")] : RandomLevelPlaces();
+        var allPlaces = spyro2 != null ? [(RandomLevelPlace.Spyro2Ground, 0, $"{spyro2.Name} terrain  ·  Undo with ☰ › Restore Before Clear…")]
+            : y3 ? [(RandomLevelPlace.YotdGround, 0, $"{hostName} main area  ·  Undo with ☰ › Restore Before Clear…")] : RandomLevelPlaces();
         var places = allPlaces;
         var rnd = new Random();
         RandomLevelResult? preview = null;
@@ -275,11 +276,12 @@ public sealed partial class MainWindow
             Name = n + "Size", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = hosted ? 0 : 1,
             ItemsSource = !hosted ? new[] { "Small", "Medium", "Large" } : new[]
             {
-                new ComboBoxItem { Content = "Small (fits most levels)" }, new ComboBoxItem { Content = "Medium" },
-                y3 ? new ComboBoxItem { Content = "Large (where it fits: the editor says when not)" }
+                new ComboBoxItem { Content = "Small" }, new ComboBoxItem { Content = "Medium" },
+                y3 ? new ComboBoxItem { Content = "Large" }
                     : NotOnSpyro2Yet(new ComboBoxItem { Content = "Large" }, "Not on Spyro 2 yet: a large level is more than a Spyro 2 level's memory holds."),
             },
         };
+        if (hosted) ToolTip.SetTip(size, "Small fits most levels. Larger layouts need more memory in the game.");
         var what = new ComboBox
         {
             Name = n + "Makes", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = homeworld && !hosted ? 1 : 0,
@@ -307,18 +309,28 @@ public sealed partial class MainWindow
         var difficulty = new ComboBox { Name = n + "Difficulty", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "Easy", "Medium", "Hard", "Kaizo" }, SelectedIndex = 1 };
         ToolTip.SetTip(difficulty, "Easy: wide paths, bridges, short hops, plenty of room. Hard: narrow paths, stepping stones, more ledges and lookouts, pools that cost a life. Kaizo: next to nothing to spare. Every jump and glide stays inside what Spyro can do.");
         left.Children.Add(Label("Make")); left.Children.Add(what); left.Children.Add(whatNote);
-        left.Children.Add(Label("Kind of level")); left.Children.Add(kind);
-        left.Children.Add(Label("Laid out as")); left.Children.Add(layout);
-        left.Children.Add(Label("In the style of")); left.Children.Add(look);
-        left.Children.Add(new TextBlock { Text = hosted ? $"{hostName}'s new ground is built from that level's own ground, rock and paths, in its colours." : "The level is built from that level's own ground, rock and paths, painted in its colours.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
-        left.Children.Add(new TextBlock { Name = n + "LookNote", Text = BothGamesLookNote + " " + AllGamesLookNote + (RandomLevelYearOfTheDragonDisc().Length > 0 ? "" : " " + NoYearOfTheDragonLookNote), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
+        var sourcePanel = new StackPanel { Spacing = 4 };
+        left.Children.Add(sourcePanel);
+        left.Children.Add(Label("Level type")); left.Children.Add(kind);
+        left.Children.Add(Label("Layout")); left.Children.Add(layout);
+        left.Children.Add(Label("Terrain look")); left.Children.Add(look);
+        var explainLook = new Avalonia.Controls.Primitives.ToggleButton
+        {
+            Name = n + "LookHelp", Content = "How terrain looks work", MinHeight = 26, Padding = new Thickness(8, 3),
+        };
+        var lookNote = new TextBlock { Name = n + "LookNote", Text = BothGamesLookNote + " " + AllGamesLookNote +
+            (RandomLevelYearOfTheDragonDisc().Length > 0 ? "" : " " + NoYearOfTheDragonLookNote),
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.85, IsVisible = false };
+        explainLook.IsCheckedChanged += (_, _) => lookNote.IsVisible = explainLook.IsChecked == true;
+        left.Children.Add(explainLook);
+        left.Children.Add(lookNote);
         var sizeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
         var sizeLabel = Label("Size"); var difficultyLabel = Label("Difficulty");
         Grid.SetColumn(difficultyLabel, 2); Grid.SetRow(size, 1); Grid.SetRow(difficulty, 1); Grid.SetColumn(difficulty, 2);
         sizeRow.Children.Add(sizeLabel); sizeRow.Children.Add(difficultyLabel); sizeRow.Children.Add(size); sizeRow.Children.Add(difficulty);
         left.Children.Add(sizeRow);
-        left.Children.Add(Label("What it has"));
-        left.Children.Add(new TextBlock { Text = "A filled square leaves it to chance; a tick asks for it; empty leaves it out.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
+        left.Children.Add(Label("Features"));
+        left.Children.Add(new TextBlock { Text = "A filled square lets the seed decide. Check to include a feature or clear to exclude it.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
         var featureGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto") };
         left.Children.Add(featureGrid);
         CheckBox Feature(string name, string text, string tip)
@@ -342,7 +354,8 @@ public sealed partial class MainWindow
         var cuts = Feature(n + "Cuts", "Parts of real levels", "A part of the level it looks like (a keep, a fort, a tower, a hedge maze) stands whole in a room of its own, joined to its ground, where a room is big enough for one. Needs that level's own textures and your project's levels.");
         // Swimming (the owner's choice: random levels swim in both games): lakes, and the sea round islands, Spyro swims in.
         const string swimTip = "Lakes Spyro swims in, as in Spyro 2: a beach to wade in from and walk back out on, deep water to dive in with □, treasure on the bottom, now and then an islet only a swim reaches. Islands in the water: the sea round them is swum in. On by default where the place can swim.";
-        var swimming = Feature(n + "Swim", "Swimming", swimTip);
+        var swimming = Feature(n + "Swim", "Swimming", hosted ? swimTip :
+            "Swim in lakes and along beaches. Use □ to dive. Rivers under bridges can still cost a life. Turn on Floor height to see where you can swim.");
         swimming.IsChecked = true;
         // Supercharge tracks down to metal chests (SuperchargeRules): Spyro the Dragon's own supercharge ground and metal
         // chest; on the Spyro 2 and Year of the Dragon tabs their own supercharge (SuperchargeProgram) and metal chest.
@@ -351,7 +364,8 @@ public sealed partial class MainWindow
         if (hosted && RandomLevelTracksRefusal(spyro2, yotd) is { } noTracks) { tracks.IsChecked = false; tracks.IsEnabled = false; ToolTip.SetTip(tracks, noTracks); }
         left.Children.Add(Label("Water, ooze or lava"));
         var liquid = new ComboBox { Name = n + "Liquid", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelLiquids.Select(l => l.Label).ToArray(), SelectedIndex = 0 };
-        ToolTip.SetTip(liquid, "What the level's rivers, marshes, pools and moats are full of. Surprise me: the look's own as a rule, now and then another. On Hard and Kaizo a fall in costs a life at once.");
+        ToolTip.SetTip(liquid, hosted ? "Choose the liquid for rivers, marshes, pools and moats." :
+            "Choose the hazard under bridges and in moats. With Surprise me, the editor uses ooze instead of dangerous water beside swimming areas. Selecting Water here still makes a hazard.");
         if (hosted)
         {
             // Spyro 2 (and Year of the Dragon) sink, burn or swim Spyro only in the kinds its level was made with: the
@@ -378,7 +392,7 @@ public sealed partial class MainWindow
         // Whether the level has paths (the owner: "not EVERY level needs a path").
         left.Children.Add(Label("Paths"));
         var paths = new ComboBox { Name = n + "Paths", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RandomLevelPathChoices.Select(c => c.Label).ToArray(), SelectedIndex = 0 };
-        ToolTip.SetTip(paths, "As the level's kind usually has (the usual): as often as the three games' own levels of that kind have trodden paths or paved roads; the others are open ground, the way on shown by landmarks, stone plazas, the trees and rocks standing clear of it and lines of gems, or ways over water (bridges, stepping stones). Always: trodden paths in every level, as before. Never: open ground in every level.");
+        ToolTip.SetTip(paths, "Match the level type: as often as the three games' own levels of that kind have trodden paths or paved roads; the others are open ground, the way on shown by landmarks, stone plazas, the trees and rocks standing clear of it and lines of gems, or ways over water (bridges, stepping stones). Always: trodden paths in every level, as before. Never: open ground in every level.");
         left.Children.Add(paths);
         left.Children.Add(Label("Textures"));
         var gameTextures = new RadioButton { Name = n + "GameTextures", GroupName = n + "Textures", Content = "That level's own textures and colours", IsChecked = true };
@@ -459,25 +473,100 @@ public sealed partial class MainWindow
         var right = new StackPanel { Spacing = 8, Width = 380 };
         var map = new Image { Name = n + "Map", Width = 300, Height = 300, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
         RenderOptions.SetBitmapInterpolationMode(map, BitmapInterpolationMode.None);
-        var mapFrame = new Border { Background = new SolidColorBrush(Color.FromRgb(24, 28, 40)), CornerRadius = new CornerRadius(6), Padding = new Thickness(8), Child = map };
+        var expand = NewButton("Enlarge");
+        expand.Name = n + "Enlarge";
+        expand.IsEnabled = false;
+        expand.HorizontalAlignment = HorizontalAlignment.Right;
+        expand.VerticalAlignment = VerticalAlignment.Top;
+        ToolTip.SetTip(expand, "Open a resizable map of this seed.");
+        var mapBox = new Grid();
+        mapBox.Children.Add(map);
+        mapBox.Children.Add(expand);
+        var mapFrame = new Border { Background = new SolidColorBrush(Color.FromRgb(24, 28, 40)), CornerRadius = new CornerRadius(6), Padding = new Thickness(8), Child = mapBox };
         var summary = new TextBlock { Name = n + "Summary", TextWrapping = TextWrapping.Wrap, MinHeight = 80, Text = "Making a level…" };
         var busy = new ProgressBar { IsIndeterminate = true, Height = 4, IsVisible = false };
-        var nameBox = new TextBox { Name = n + "Name", MaxLength = NewWorldDocument.MaxNameLength, Watermark = "LEVEL NAME" };
+        var nameBox = new TextBox { Name = n + "Name", MaxLength = NewWorldDocument.MaxNameLength, PlaceholderText = "Level name" };
         var seedBox = new TextBox { Name = n + "Seed", Text = rnd.NextInt64(1, 999_999_999).ToString() };
         var generate = NewButton("New Seed"); generate.Name = n + "Generate";
         ToolTip.SetTip(generate, "Roll a new seed and make another level with these choices.");
         var again = NewButton("Rebuild"); again.Name = n + "Rebuild";
         ToolTip.SetTip(again, "Make the level again from this seed with the choices on the left (and the name you typed).");
-        right.Children.Add(mapFrame); right.Children.Add(busy); right.Children.Add(summary);
-        right.Children.Add(Label("Name"));
-        right.Children.Add(nameBox);
-        right.Children.Add(Label("Seed: the same seed and choices always make the same level"));
+        var routes = new CheckBox { Name = n + "Routes", Content = "Paths & side trips", IsChecked = true };
+        ToolTip.SetTip(routes, "Dots trace outdoor paths. Diamonds mark possible rewards on side paths and high ground. Actual pickups are placed when filling the level.");
+        IReadOnlyList<Vector3f[]> climbs = [];
+        IReadOnlyList<RandomLevelMap.Route> traces = [];
+        var climbLayer = new CheckBox { Name = n + "Climbs", Content = "Climbs", IsChecked = true };
+        ToolTip.SetTip(climbLayer, "Lime arrows point uphill. Each dot marks a possible foothold. The game may place gems here if the route is clear and there are enough gems.");
+        var elevation = new CheckBox { Name = n + "Elevation", Content = "Floor height" };
+        ToolTip.SetTip(elevation, "Hide scenery and show the highest floor or liquid at each point. Lighter ground is higher. This does not check whether a jump is possible.");
+        var key = new TextBlock { Name = n + "Key", FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        void ShowMap()
+        {
+            expand.IsEnabled = preview != null;
+            var old = map.Source as WriteableBitmap;
+            bool details = routes.IsChecked == true;
+            bool heights = elevation.IsChecked == true;
+            bool uphill = climbLayer.IsChecked == true && climbs.Count > 0;
+            map.Source = preview == null ? null : MapBitmap(preview, details, heights, uphill ? climbs : null, markWaterHazards: !hosted);
+            old?.Dispose();
+            key.Text = preview == null ? "" : "Cyan · Start" +
+                (uphill ? $"     Lime · {climbs.Count} possible climb{(climbs.Count == 1 ? "" : "s")}" : "") +
+                (details && preview.Scene.Ways is { Count: > 0 } ? "     Dots · Paths" : "") +
+                (details && RewardLandmarks.FromScene(preview.Scene) != null ? "     ◇ Side trips" : "") +
+                (preview.Doorways.Count > 0 ? "     Gold · Portals" : "") +
+                (!heights ? "" : hosted ? "\nLight · Higher ground     Blue · Water     Orange · Lava or ooze"
+                    : "\nLight · Higher ground     Blue · Swim     Orange · Hazard");
+        }
+        routes.IsCheckedChanged += (_, _) => ShowMap();
+        climbLayer.IsCheckedChanged += (_, _) => ShowMap();
+        elevation.IsCheckedChanged += (_, _) => ShowMap();
+        var overlays = new WrapPanel { Orientation = Orientation.Horizontal };
+        routes.Margin = climbLayer.Margin = new Thickness(0, 0, 12, 0);
+        overlays.Children.Add(routes); overlays.Children.Add(climbLayer); overlays.Children.Add(elevation);
+        right.Children.Add(mapFrame); right.Children.Add(key); right.Children.Add(overlays); right.Children.Add(busy);
+        right.Children.Add(Label("Seed"));
         var seedRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         seedBox.Width = 140;
         seedRow.Children.Add(seedBox); seedRow.Children.Add(generate); seedRow.Children.Add(again);
         right.Children.Add(seedRow);
-        var sourcePanel = new StackPanel { Spacing = 4 };
-        right.Children.Add(sourcePanel);
+        var back = NewButton("Previous seed"); back.Name = n + "PreviousSeed";
+        var forward = NewButton("Next seed"); forward.Name = n + "NextSeed";
+        back.IsEnabled = forward.IsEnabled = false;
+        ToolTip.SetTip(back, "Revisit an earlier seed with the current choices.");
+        ToolTip.SetTip(forward, "Go forward through the seeds you previewed.");
+        right.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { back, forward } });
+        var history = new List<long>();
+        int atSeed = -1;
+        bool Unpreviewed() => atSeed >= 0 &&
+            (!long.TryParse(seedBox.Text?.Trim(), out long value) || value != history[atSeed]);
+        void SeedButtons()
+        {
+            bool restore = Unpreviewed();
+            back.Content = restore ? "Restore seed" : "Previous seed";
+            back.IsEnabled = restore || atSeed > 0;
+            forward.IsEnabled = !restore && atSeed + 1 < history.Count;
+        }
+        void RecordSeed(long seed)
+        {
+            if (atSeed < 0 || history[atSeed] != seed)
+            {
+                history.RemoveRange(atSeed + 1, history.Count - atSeed - 1);
+                history.Add(seed);
+                if (history.Count > 50) history.RemoveAt(0);
+                atSeed = history.Count - 1;
+            }
+            SeedButtons();
+        }
+        right.Children.Add(Label("Name"));
+        right.Children.Add(nameBox);
+        var overview = new TextBlock { Name = n + "Overview", TextWrapping = TextWrapping.Wrap, FontSize = 13 };
+        var details = new Avalonia.Controls.Primitives.ToggleButton { Name = n + "Details",
+            Content = "Level details", Padding = new Thickness(9, 4), IsVisible = false };
+        details.IsCheckedChanged += (_, _) => summary.IsVisible = details.IsChecked == true || preview == null;
+        right.Children.Add(overview);
+        right.Children.Add(details);
+        right.Children.Add(summary);
+
 
         right.Children.Add(Label("Collectibles"));
         ComboBox CountChoice(string key, string label, bool enabled, int max = 12)
@@ -550,24 +639,25 @@ public sealed partial class MainWindow
         // window is taller than the screen.
         var footer = new StackPanel { Margin = new Thickness(20, 6, 20, 16), Spacing = 8 };
         var place = new ComboBox { Name = n + "Place", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = places.Select(p => p.Label).ToArray(), SelectedIndex = 0 };
-        footer.Children.Add(new TextBlock { Text = "Put it", FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+        footer.Children.Add(new TextBlock { Text = "Destination", FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
         footer.Children.Add(place);
         // Spyro 2: the level's objects stand where they still can and move onto the new ground, or all go.
         var objects = new ComboBox
         {
             Name = n + "Objects", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0, IsVisible = hosted,
             ItemsSource = y3 ? YotdObjectsChoices
-                : new[] { "Keep its objects: those off the new ground move onto it (its gems still add up)", "Take all its objects out (its gems then no longer add up)" },
+                : new[] { "Keep objects and move any that need solid ground", "Clear all objects for manual editing" },
         };
-        footer.Children.Add(new TextBlock { Text = "Its objects", FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, IsVisible = hosted });
+        var objectLabel = new TextBlock { Text = "Objects", FontWeight = FontWeight.SemiBold, IsVisible = hosted };
+        footer.Children.Add(objectLabel);
         footer.Children.Add(objects);
-        if (y3) footer.Children.Add(new TextBlock { Name = n + "ObjectsNote", Text = YotdObjectsNote, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
+        var objectNote = new TextBlock { Name = n + "ObjectsNote", TextWrapping = TextWrapping.Wrap, FontSize = 13 };
+        footer.Children.Add(objectNote);
         var fill = new CheckBox
         {
-            Name = n + "FillIn", IsChecked = y3, IsVisible = !y3,
-            Content = s2
-                ? "Then fill it with random objects: its own gems, vases, baskets, animals and enemies placed afresh the way Spyro 2's levels place them (in a Spyro the Dragon look, both games' objects; Objects › Random Objects does it again another way)"
-                : "Then fill it with objects for me: enemies, chests, gems, dragons and the way out (in a Spyro 2 look, both games' objects; Objects › Random objects does it again another way)",
+            Name = n + "FillIn", IsChecked = true, IsVisible = !y3,
+            Content = s2 ? "Arrange the level’s gems, containers and enemies on the new terrain"
+                : "Add gems, chests, enemies, dragons and a way home",
         };
         footer.Children.Add(fill);
         var sources = AddSourcePicker(sourcePanel, n, y3 ? SceneryGame.YearOfTheDragon : s2 ? SceneryGame.Spyro2 : SceneryGame.SpyroTheDragon,
@@ -575,6 +665,17 @@ public sealed partial class MainWindow
         void EnableCollectibles()
         {
             bool canFill = y3 || fill.IsChecked == true;
+            bool manual = sources.Value == null;
+            objectLabel.IsVisible = objects.IsVisible = hosted && manual;
+            fill.IsVisible = !y3 && manual && (!s2 || objects.SelectedIndex != 1);
+            objectNote.Text = sources.Value is { } mix
+                ? mix.Chaos ? "Chaos uses all available game sources for objects and collectibles."
+                    : "Your source choices above control the objects and collectibles."
+                : y3 ? YotdObjectsNote
+                : s2 && objects.SelectedIndex == 1 ? "Terrain only. You’ll need to add the missing treasure and objectives before this level can be completed."
+                : !s2 && !canFill ? "Terrain only. Add objects and an exit before you play."
+                : "";
+            objectNote.IsVisible = objectNote.Text.Length > 0;
             dragonCount.IsEnabled = canFill;
             if (orbCount != null) orbCount.IsEnabled = canFill;
             if (eggCount != null) eggCount.IsEnabled = canFill;
@@ -590,21 +691,40 @@ public sealed partial class MainWindow
         fill.IsCheckedChanged += (_, _) => EnableCollectibles();
         EnableCollectibles();
         // Random objects arranges the level's own objects: none are left to arrange when they all go.
+        bool? fillBeforeClear = null;
         objects.SelectionChanged += (_, _) =>
         {
             bool none = !y3 && objects.SelectedIndex == 1;
-            if (none) fill.IsChecked = false;
+            if (none)
+            {
+                fillBeforeClear ??= fill.IsChecked == true;
+                fill.IsChecked = false;
+            }
+            else if (fillBeforeClear is bool restore)
+            {
+                fill.IsChecked = restore;
+                fillBeforeClear = null;
+            }
             fill.IsEnabled = !none;
             EnableCollectibles();
             ToolTip.SetTip(fill, none ? "Random objects places the level's own objects afresh: with all of them taken out there are none to place." : null);
             ToolTip.SetShowOnDisabled(fill, true);
         };
+        (int Objects, bool Fill, bool? BeforeClear)? previousFill = null;
         sources.Changed += () =>
         {
             if (sources.Value != null)
             {
+                previousFill ??= (objects.SelectedIndex, fill.IsChecked == true, fillBeforeClear);
                 if (hosted) objects.SelectedIndex = 0;
                 fill.IsChecked = true;
+            }
+            else if (previousFill is { } prior)
+            {
+                objects.SelectedIndex = prior.Objects;
+                fill.IsChecked = prior.Fill;
+                fillBeforeClear = prior.BeforeClear;
+                previousFill = null;
             }
             objects.IsEnabled = sources.Value == null;
             fill.IsEnabled = sources.Value == null && (!s2 || objects.SelectedIndex != 1);
@@ -614,6 +734,22 @@ public sealed partial class MainWindow
         Button cancel = NewButton("Cancel"), make = NewButton("Make Level");
         cancel.Name = n + "Cancel"; make.Name = n + "Make";
         StyleModernPrimaryButton(make, ModernBlue, 132);
+        bool rejectedLayout = false;
+        var fitMessage = new TextBlock { Name = n + "FitMessage", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold, IsVisible = false };
+        const int fitAttempts = 4;
+        bool checkingFit = false;
+        RandomLevelResult? checkedPreview = null;
+        string? checkedName = null;
+        var trySeed = NewButton("Find a Fit");
+        ToolTip.SetTip(trySeed, $"Check up to {fitAttempts} more seeds with these settings. Review the first fit before choosing Make Level.");
+        trySeed.Name = n + "TrySeed";
+        trySeed.IsVisible = false;
+        if (yotd?.CheckLayout != null)
+        {
+            footer.Children.Add(fitMessage);
+            StyleModernPrimaryButton(trySeed, ModernBlue, 132);
+            actions.Children.Add(trySeed);
+        }
         actions.Children.Add(cancel); actions.Children.Add(make); footer.Children.Add(actions);
         var body = new DockPanel();
         var footerFrame = new Border { BorderBrush = new SolidColorBrush(Color.FromArgb(40, 0, 0, 0)), BorderThickness = new Thickness(0, 1, 0, 0), Child = footer };
@@ -627,6 +763,97 @@ public sealed partial class MainWindow
         };
         // No taller than the free part of the screen (the Dock stays clear of Make Level).
         if (ScreenFit.MaxHeightOver(this) is { } tallest) dialog.MaxHeight = tallest;
+
+        expand.Click += async (_, _) =>
+        {
+            if (preview == null) return;
+            var large = new Image { Name = n + "LargeMap", Source = map.Source, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapInterpolationMode(large, BitmapInterpolationMode.None);
+            var legend = new TextBlock { Text = key.Text, TextWrapping = TextWrapping.Wrap };
+            var terrain = preview;
+            var choices = traces;
+            var picker = new ComboBox { Name = n + "Trace", Width = 194, SelectedIndex = -1,
+                ItemsSource = new[] { "Route from start…" }.Concat(choices.Select((r, i) => $"{i + 1}   {r.Name}")).ToList() };
+            picker.SelectedIndex = 0;
+            var routeKey = new TextBlock { Name = n + "TraceKey", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+            var guide = new DockPanel { IsVisible = choices.Count > 0, LastChildFill = true };
+            DockPanel.SetDock(picker, Dock.Left);
+            picker.Margin = new Thickness(0, 0, 14, 0);
+            guide.Children.Add(picker); guide.Children.Add(routeKey);
+            WriteableBitmap? overlay = null;
+            void DrawTrace()
+            {
+                var previous = overlay;
+                int index = picker.SelectedIndex - 1;
+                if (index < 0)
+                {
+                    overlay = null;
+                    large.Source = map.Source;
+                    routeKey.Text = "Pick a destination here or click near a side trip on the map.";
+                }
+                else
+                {
+                    var target = choices[index];
+                    overlay = MapBitmap(terrain, routes.IsChecked == true, elevation.IsChecked == true,
+                        climbLayer.IsChecked == true ? climbs : null, target, markWaterHazards: !hosted);
+                    large.Source = overlay;
+                    routeKey.Text = "Cyan · Possible route on terrain" +
+                        (target.Crossings > 0 ? $"     Dashed · {target.Crossings} gap{(target.Crossings == 1 ? "" : "s")}" : "") +
+                        (target.Water ? "     Includes swimming" : "") + "     Objects may change the path.";
+                }
+                previous?.Dispose();
+            }
+            picker.SelectionChanged += (_, _) => DrawTrace();
+            large.PointerPressed += (_, e) =>
+            {
+                if (choices.Count == 0 || !e.GetCurrentPoint(large).Properties.IsLeftButtonPressed) return;
+                var point = e.GetPosition(large);
+                var size = large.Bounds.Size;
+                int hit = RandomLevelMap.Pick(terrain, choices, size.Width, size.Height, point.X, point.Y);
+                picker.SelectedIndex = hit + 1;
+            };
+            DrawTrace();
+            var layers = new WrapPanel { Orientation = Orientation.Horizontal };
+            // Use the same layer controls as the small map. Closing this window
+            // keeps the chosen layers and never queues another generation.
+            foreach (var source in new[] { routes, climbLayer, elevation })
+            {
+                var box = new CheckBox { Name = source.Name + "Large", Content = source.Content, IsChecked = source.IsChecked,
+                    Margin = new Thickness(0, 0, 20, 0) };
+                ToolTip.SetTip(box, ToolTip.GetTip(source));
+                box.IsCheckedChanged += (_, _) =>
+                {
+                    large.Source = null;
+                    source.IsChecked = box.IsChecked;
+                    DrawTrace();
+                    legend.Text = key.Text;
+                };
+                layers.Children.Add(box);
+            }
+            var closeMap = NewButton("Back to level");
+            closeMap.Name = n + "CloseMap";
+            var topBar = new DockPanel();
+            DockPanel.SetDock(closeMap, Dock.Right);
+            topBar.Children.Add(closeMap);
+            topBar.Children.Add(new TextBlock { FontSize = 19, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+                Text = $"{RandomLevelTypedName(nameBox.Text, madeUpName) ?? preview.Scene.Name}    ·    Seed {seedBox.Text}" });
+            var bar = new StackPanel { Spacing = 6, Margin = new Thickness(14, 10) };
+            bar.Children.Add(topBar); bar.Children.Add(layers); bar.Children.Add(guide); bar.Children.Add(legend);
+            var panel = new DockPanel();
+            DockPanel.SetDock(bar, Dock.Top);
+            panel.Children.Add(bar);
+            panel.Children.Add(new Border { Background = mapFrame.Background, Child = large, Padding = new Thickness(12) });
+            var expanded = new Window { Name = n + "MapDialog", Title = "Level map", Content = panel, Width = 940, Height = 820,
+                MinWidth = 420, MinHeight = 320, WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = true };
+            closeMap.Click += (_, _) => expanded.Close();
+            expanded.KeyDown += (_, e) =>
+            {
+                if (e.Key == Avalonia.Input.Key.Escape) { e.Handled = true; expanded.Close(); }
+            };
+            await expanded.ShowDialog(dialog);
+            large.Source = null;
+            overlay?.Dispose();
+        };
 
         // Swimming where the place can have it: not the new level slot, nor a flight level's place (Spyro the Dragon).
         void ShowSwimming()
@@ -662,11 +889,11 @@ public sealed partial class MainWindow
             whatNote.Text = !home ? "" : places.Count == 0
                 ? "A generated homeworld goes in the place of one of the game's homeworlds or in the homeworld of a world of your own. Open a homeworld first (the level picker), or make a world with Create › New World…, then choose this again."
                 : $"Spyro arrives in the first of its parts. {(names.Count == 1 ? "A doorway" : $"{names.Count} doorways")} will stand round the land (a big part holds two or three at its edges, backs to the bank), each with open floor in front to fly back out onto: to {string.Join(", ", names)}.";
-            make.IsEnabled = !home || places.Count > 0;
+            make.IsEnabled = !checkingFit && !rejectedLayout && preview != null && !busy.IsVisible && (!home || places.Count > 0);
         }
         RandomLevelOptions Read()
         {
-            long seed = long.TryParse(seedBox.Text?.Trim(), out long s) ? s : 1;
+            long seed = long.Parse(seedBox.Text!.Trim());
             string? name = RandomLevelTypedName(nameBox.Text, madeUpName);
             var recipe = sources.Value;
             return new RandomLevelOptions
@@ -691,29 +918,54 @@ public sealed partial class MainWindow
                 Paths = RandomLevelPathChoices[Math.Clamp(paths.SelectedIndex, 0, RandomLevelPathChoices.Length - 1)].Paths,
             };
         }
-        async Task Preview(bool keepName)
+        bool opened = false;
+        void InvalidatePreview(string message)
         {
+            preview = null; previewOptions = null;
+            checkedPreview = null; checkedName = null;
+            rejectedLayout = false;
+            fitMessage.IsVisible = trySeed.IsVisible = false;
+            ShowMap();
+            summary.IsVisible = true;
+            details.IsVisible = overview.IsVisible = false;
+            summary.Text = message;
+            make.IsEnabled = false;
+        }
+        async Task Preview(bool debounce = true)
+        {
+            if (!opened) return;
             running?.Cancel();
-            var cancelSource = running = new CancellationTokenSource();
-            // (The level is made under the seed's own name; a name typed in the box is put on it after: it changes nothing else.)
-            string? typed = keepName ? Read().Name : null;
-            var options = Read() with { Name = null };
-            busy.IsVisible = true; summary.Text = "Making a level…"; make.IsEnabled = false;
+            using var cancelSource = running = new CancellationTokenSource();
             try
             {
+                if (!long.TryParse(seedBox.Text?.Trim(), out _))
+                {
+                    InvalidatePreview("Enter a whole number for the seed or choose New Seed.");
+                    return;
+                }
+                var options = Read() with { Name = null };
+                // Name, collectible counts and enemy choices do not change the terrain.
+                if (debounce && preview != null && SamePreview(previewOptions, options))
+                {
+                    ShowPreviewSummary();
+                    return;
+                }
+                busy.IsVisible = true;
+                InvalidatePreview("Making a level…");
+                if (debounce) await Task.Delay(325, cancelSource.Token);
                 var catalog = _retailCatalog;
                 var lookSource = RandomLevelLookSource();
                 // The games' own trees and rocks (read from the discs the first time); Spyro 2's need carrier slots for
                 // their pictures, in the folder the level will have, so the preview can be the level itself.
-                var library = await RandomLevelSceneryAsync(new Progress<string>(_ => { if (!cancelSource.IsCancellationRequested) summary.Text = "Reading the games' own buildings, trees and rocks from your discs (only the first time)…"; }));
+                var library = await RandomLevelSceneryAsync(new Progress<string>(_ => { if (running == cancelSource && !cancelSource.IsCancellationRequested) summary.Text = "Reading the games' own buildings, trees and rocks from your discs (only the first time)…"; }));
                 if (cancelSource.IsCancellationRequested) return;
                 // Spyro 2's looks, measured from the Spyro 2 disc the first time; their pictures ride in carrier slots too.
                 var looks = UsesCrossGameLooks(options)
-                    ? await RandomLevelLooksAsync(new Progress<string>(m => { if (!cancelSource.IsCancellationRequested) summary.Text = m + " (from your disc, only the first time)"; }))
+                    ? await RandomLevelLooksAsync(new Progress<string>(m => { if (running == cancelSource && !cancelSource.IsCancellationRequested) summary.Text = m + " (from your disc, only the first time)"; }))
                     : null;
                 if (cancelSource.IsCancellationRequested) return;
                 // Spyro 2: the new ground as Create › Random Level Here makes it (its pictures are brought in by the compiler).
-                var carriers = !hosted && (NeedsSpyro2Pictures(options, library) || looks is { Spyro2.Count: > 0 }) ? await RandomLevelCarriersAsync(RandomLevelPictureFolder(options.Seed)) : null;
+                var carriers = !hosted && (NeedsSpyro2Pictures(options, library) || looks is { Spyro2.Count: > 0 } or { Yotd.Count: > 0 }) ? await RandomLevelCarriersAsync(RandomLevelPictureFolder(options.Seed)) : null;
                 if (cancelSource.IsCancellationRequested) return;
                 var result = await Task.Run(() => spyro2 != null
                     ? RandomLevelGenerator.Generate(Spyro2GroundOptions(options, spyro2, grounds).Options, catalog, compile: false, token: cancelSource.Token, source: lookSource, scenery: library, looks: looks)
@@ -721,22 +973,51 @@ public sealed partial class MainWindow
                     ? RandomLevelGenerator.Generate(YotdGroundOptions(options, yotd.Level, grounds).Options, catalog, compile: false, token: cancelSource.Token, source: lookSource, scenery: library, looks: looks)
                     : RandomLevelGenerator.Generate(options with { Textures = LevelTextureMode.GameTextures, Pictures = new Dictionary<SurfaceRole, string>() }, catalog, carriers, token: cancelSource.Token, source: lookSource, scenery: library, looks: looks), cancelSource.Token);
                 if (cancelSource.IsCancellationRequested) return;
+                var potential = await Task.Run(() => RandomLevelMap.Survey(result.Scene), cancelSource.Token);
+                if (cancelSource.IsCancellationRequested) return;
+                (climbs, traces) = potential;
+                string? typed = RandomLevelTypedName(nameBox.Text, madeUpName);
                 preview = result; previewOptions = options;
-                map.Source = MapBitmap(result);
+                if (!checkingFit) RecordSeed(options.Seed);
+                ShowMap();
                 madeUpName = result.Scene.Name;
                 if (typed == null) nameBox.Text = madeUpName;
                 ShowPreviewSummary();
             }
             catch (OperationCanceledException) { }
-            catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException)
-            { summary.Text = "This one could not be made: " + e.Message + " Try another seed."; preview = null; }
-            finally { if (running == cancelSource) { busy.IsVisible = false; make.IsEnabled = what.SelectedIndex != 1 || places.Count > 0; } }
+            catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                if (running == cancelSource && !cancelSource.IsCancellationRequested)
+                    InvalidatePreview("Could not build this preview. " + e.Message + " Change the settings or try another seed.");
+            }
+            finally
+            {
+                if (running == cancelSource)
+                {
+                    running = null;
+                    busy.IsVisible = false;
+                    make.IsEnabled = !checkingFit && !rejectedLayout && preview != null && places.Count > 0;
+                }
+            }
         }
         // The plan described under the name the level will have: the one typed in the box, else the seed's own.
         void ShowPreviewSummary()
         {
             if (preview == null) return;
             var named = preview.Named(RandomLevelTypedName(nameBox.Text, madeUpName));
+            var report = named.Report;
+            bool warning = report.Unreached + report.NoWayBack > 0 || named.Doorways.Count < previewOptions!.Doorways ||
+                report.Notes.Any(t => t.Contains("no verified way", StringComparison.Ordinal));
+            string status = warning ? "Check the route before building." : "The floor check found routes out and back.";
+            if (rejectedLayout) status = $"Change the layout or choose Find a Fit for {yotd!.Level.Name}.";
+            else if (ReferenceEquals(checkedPreview, preview)) status = $"{yotd!.Level.Name} entrances, missions and return routes checked.";
+            if (previewOptions!.Textures != LevelTextureMode.GameTextures || previewOptions.Pictures.Count != 0)
+                status += " Preview uses game textures. Custom art is applied when you build.";
+            string type = report.Style switch { LevelStyle.SkyIslands => "Sky islands", LevelStyle.TempleTown => "Temple town", _ => report.Style.ToString() };
+            overview.Text = $"{type} · {report.Layout} · {report.Areas} areas · {report.Difficulty}\n{status}";
+            overview.IsVisible = details.IsVisible = true;
+            summary.IsVisible = warning || details.IsChecked == true;
+            if (warning) details.IsChecked = true;
             summary.Text = named.Report.Summary + (named.Report.Notes.Count > 0 ? "\n" + string.Join("\n", named.Report.Notes.Take(3)) : "");
         }
         RandomMusicRow? MusicChoice(long seed)
@@ -752,7 +1033,33 @@ public sealed partial class MainWindow
             var random = new LevelRandom(seed).Aside("soundtrack");
             return groups.Count > 0 ? random.Pick(random.Pick(groups).ToList()) : null;
         }
-        sources.Changed += async () => await Preview(true);
+        sources.Changed += async () => await Preview();
+        foreach (var choice in new[] { kind, look, layout, size, difficulty, liquid, paths, scenery, textureMix, music })
+            choice.SelectionChanged += async (_, _) => await Preview();
+        foreach (var feature in new Avalonia.Controls.Primitives.ToggleButton[]
+                 { caves, charge, tracks, glides, hazards, bridges, secrets, rivers, houses, walls, cuts, swimming, painted, paintedSky })
+            feature.IsCheckedChanged += async (_, _) => await Preview();
+        bool settingSeed = false;
+        seedBox.TextChanging += async (_, _) =>
+        {
+            if (settingSeed) return;
+            SeedButtons();
+            await Preview();
+        };
+        async Task SetSeed(long seed)
+        {
+            settingSeed = true;
+            try { seedBox.Text = seed.ToString(); }
+            finally { settingSeed = false; }
+            SeedButtons();
+            await Preview(false);
+        }
+        back.Click += async (_, _) =>
+        {
+            if (Unpreviewed()) await SetSeed(history[atSeed]);
+            else if (atSeed > 0) await SetSeed(history[--atSeed]);
+        };
+        forward.Click += async (_, _) => { if (atSeed + 1 < history.Count) await SetSeed(history[++atSeed]); };
         nameBox.TextChanged += (_, _) => ShowPreviewSummary();
         bool OwnLevel() => place.SelectedIndex >= 0 && place.SelectedIndex < places.Count && places[place.SelectedIndex].Place is RandomLevelPlace.NewLevel or RandomLevelPlace.World;
         if (!hosted) ShowMusic(OwnLevel());
@@ -771,29 +1078,105 @@ public sealed partial class MainWindow
             if (previewOptions is { } shown && shown.Doorways != Doorways().Count) await Preview(true);
         };
         if (homeworld) ShowPlaces();
-        generate.Click += async (_, _) => { seedBox.Text = rnd.NextInt64(1, 999_999_999).ToString(); await Preview(false); };
-        again.Click += async (_, _) => await Preview(true);
+        generate.Click += async (_, _) => await SetSeed(rnd.NextInt64(1, 999_999_999));
+        again.Click += async (_, _) => await Preview(false);
         ownPictures.Click += async (_, _) =>
         {
             await ShowRandomLevelPicturesAsync(dialog, pictures);
+            await Preview();
             ownNote.Text = pictures.Count == 0 ? "None chosen: every surface follows the choice above." : $"Your pictures for: {string.Join(", ", PictureRoles.Where(r => pictures.ContainsKey(r.Role)).Select(r => r.Label))}.";
         };
         bool accepted = false;
         cancel.Click += (_, _) => dialog.Close();
-        make.Click += (_, _) => { accepted = true; dialog.Close(); };
-        dialog.Opened += async (_, _) => await Preview(false);
+        // A checked result belongs to this dialog, this map and this name.
+        // The caller holds the detached native build until Make Level accepts it.
+        async Task<bool> CheckLayout(bool search)
+        {
+            if (checkingFit || !opened || preview == null || !long.TryParse(seedBox.Text?.Trim(), out long seed) ||
+                !SamePreview(previewOptions, Read())) return false;
+            if (yotd?.CheckLayout is not { } check) return !search;
+            if (!search && ReferenceEquals(checkedPreview, preview) && checkedName == preview.Named(Read().Name).Scene.Name) return true;
+            checkingFit = true;
+            var inputs = footer.Children.Where(c => c != actions && c != fitMessage && c.IsEnabled).ToList();
+            foreach (var c in inputs) c.IsEnabled = false;
+            content.IsEnabled = make.IsEnabled = trySeed.IsVisible = false;
+            int limit = search ? fitAttempts : 1;
+            try
+            {
+                for (int i = 1; i <= limit && opened; i++)
+                {
+                    if (search)
+                    {
+                        seed = seed == long.MaxValue ? 1 : seed + 1;
+                        await SetSeed(seed);
+                        if (!opened || preview == null || previewOptions?.Seed != seed) return false;
+                    }
+                    var candidate = preview;
+                    var named = candidate.Named(Read().Name);
+                    fitMessage.IsVisible = true;
+                    fitMessage.Text = search ? $"Checking seed {seed} for {yotd.Level.Name}  ·  {i} of {limit}"
+                        : $"Checking {yotd.Level.Name} entrances, missions and return routes…";
+                    try
+                    {
+                        await Task.Run(() => check(named, seed));
+                    }
+                    catch (Exception e) when (e is InvalidDataException or IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
+                    {
+                        if (!opened || !ReferenceEquals(preview, candidate)) return false;
+                        if (e is InvalidDataException && i < limit) continue;
+                        rejectedLayout = e is InvalidDataException;
+                        trySeed.IsVisible = rejectedLayout;
+                        fitMessage.Text = search && rejectedLayout
+                            ? $"No fit in {limit} tries. Seed {seed} failed. {e.Message}"
+                            : $"Seed {seed} could not be used. {e.Message}";
+                        ShowPreviewSummary();
+                        return false;
+                    }
+                    if (!opened || !ReferenceEquals(preview, candidate) || !SamePreview(previewOptions, Read())) return false;
+                    checkedPreview = candidate;
+                    checkedName = named.Scene.Name;
+                    rejectedLayout = false;
+                    fitMessage.Text = $"Seed {seed} fits {yotd.Level.Name}. Review the map, then choose Make Level.";
+                    ShowPreviewSummary();
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                checkingFit = false;
+                if (opened)
+                {
+                    if (search && previewOptions != null) RecordSeed(previewOptions.Seed);
+                    foreach (var c in inputs) c.IsEnabled = true;
+                    content.IsEnabled = true;
+                    make.IsEnabled = !rejectedLayout && preview != null && !busy.IsVisible && places.Count > 0;
+                }
+            }
+        }
+        trySeed.Click += async (_, _) => { if (trySeed.IsVisible) await CheckLayout(true); };
+        make.Click += async (_, _) =>
+        {
+            if (!make.IsEnabled || !await CheckLayout(false) || !opened) return;
+            accepted = true;
+            dialog.Close();
+        };
+        dialog.Opened += async (_, _) => { opened = true; await Preview(false); };
+        dialog.Closed += (_, _) =>
+        {
+            opened = false;
+            running?.Cancel();
+            var old = map.Source as WriteableBitmap;
+            map.Source = null;
+            old?.Dispose();
+        };
         await dialog.ShowDialog(this);
-        running?.Cancel();
         if (!accepted || place.SelectedIndex < 0 || place.SelectedIndex >= places.Count) return (null, null);
         var chosen = places[place.SelectedIndex];
         var final = Read();
         // The preview was made with the game's textures; it is the level itself when nothing but the name changed.
-        bool same = previewOptions is { } p && preview != null && final.Textures == LevelTextureMode.GameTextures && final.Pictures.Count == 0 &&
-            p.Seed == final.Seed && p.Style == final.Style && p.Kinds == final.Kinds && p.Layout == final.Layout && p.Size == final.Size && p.Theme == final.Theme && p.Caves == final.Caves &&
-            p.ChargePaths == final.ChargePaths && p.SuperchargeTracks == final.SuperchargeTracks && p.Glides == final.Glides && p.Hazards == final.Hazards && p.Bridges == final.Bridges &&
-            p.Secrets == final.Secrets && p.Rivers == final.Rivers && p.Houses == final.Houses && p.Walls == final.Walls && p.Cuts == final.Cuts && p.Liquid == final.Liquid &&
-            p.PaintedSky == final.PaintedSky && p.Difficulty == final.Difficulty && p.Doorways == final.Doorways && p.Music == final.Music && p.Swimming == final.Swimming &&
-            p.SceneryGames == final.SceneryGames && p.SceneryFrom == final.SceneryFrom && p.Looks == final.Looks && p.TextureMix == final.TextureMix && p.Paths == final.Paths;
+        bool same = preview != null && final.Textures == LevelTextureMode.GameTextures && final.Pictures.Count == 0 &&
+            SamePreview(previewOptions, final);
         // (A typed name is the level's name everywhere: its scene and the plan's description, which starts with it.)
         if (same) preview = preview!.Named(final.Name);
         var selectedSources = sources.Value;
@@ -853,8 +1236,15 @@ public sealed partial class MainWindow
     }
     private readonly Dictionary<string, LevelPropSource?> _randomLevelLookSources = new(StringComparer.OrdinalIgnoreCase);
 
-    private static WriteableBitmap MapBitmap(RandomLevelResult r)
+    // Compare all inputs, including future terrain options, except the cosmetic name.
+    private static bool SamePreview(RandomLevelOptions? preview, RandomLevelOptions options) =>
+        preview != null && preview.Pictures.Count == options.Pictures.Count &&
+        preview.Pictures.All(p => options.Pictures.TryGetValue(p.Key, out var v) && v == p.Value) &&
+        preview with { Name = options.Name, Pictures = options.Pictures } == options;
+
+    private static WriteableBitmap MapBitmap(RandomLevelResult r, bool details, bool elevation, IReadOnlyList<Vector3f[]>? climbs, RandomLevelMap.Route? trace = null, bool markWaterHazards = false)
     {
+        var pixels = RandomLevelMap.Annotate(r, details, elevation, climbs, trace, markWaterHazards);
         var bitmap = new WriteableBitmap(new PixelSize(r.MapWidth, r.MapHeight), new Vector(96, 96), PixelFormats.Rgba8888, AlphaFormat.Unpremul);
         using var locked = bitmap.Lock();
         byte[] row = new byte[r.MapWidth * 4];
@@ -862,7 +1252,7 @@ public sealed partial class MainWindow
         {
             for (int x = 0; x < r.MapWidth; x++)
             {
-                var p = r.Map[y * r.MapWidth + x];
+                var p = pixels[y * r.MapWidth + x];
                 row[x * 4] = p.R; row[x * 4 + 1] = p.G; row[x * 4 + 2] = p.B; row[x * 4 + 3] = 255;
             }
             Marshal.Copy(row, 0, locked.Address + y * locked.RowBytes, row.Length);
@@ -971,7 +1361,7 @@ public sealed partial class MainWindow
             var looks = UsesCrossGameLooks(options)
                 ? await RandomLevelLooksAsync(new Progress<string>(m => _statusText.Text = m + " (from your disc, only the first time)"))
                 : null;
-            if (carriers == null && (NeedsSpyro2Pictures(options, library) || looks is { Spyro2.Count: > 0 }) && await RandomLevelCarriersAsync(folder) is { } slots)
+            if (carriers == null && (NeedsSpyro2Pictures(options, library) || looks is { Spyro2.Count: > 0 } or { Yotd.Count: > 0 }) && await RandomLevelCarriersAsync(folder) is { } slots)
             {
                 // Spyro 2's trees and a Spyro 2 look's textures ride in the game's carrier slots, with their pictures in
                 // the level's folder.

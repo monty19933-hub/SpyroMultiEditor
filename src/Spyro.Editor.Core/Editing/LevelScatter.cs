@@ -8,7 +8,7 @@ namespace Spyro.Editor.Core.Editing;
 /// (facing the way Spyro comes in) and on the paths between, animals grazing in little groups, baskets and chests by
 /// the walls and in far corners, an extra life and a locked chest tucked away with its key somewhere else, and gems in
 /// trails along the way, in rings in the open and on the ledges and lookouts. The gems, with what the chests and
-/// enemies give, come to exactly the treasure asked for, in every colour. Nothing is put inside a tower or against a
+/// enemies give, come to exactly the treasure asked for. Nothing is put inside a tower or against a
 /// wall, nor in a homeworld's doorways or on the floor in front of them. Every press of Randomize is another seed,
 /// so another arrangement; the same seed gives the same one. Like <see cref="LevelFill"/> it reads the level's floor,
 /// so it works on any built level.</summary>
@@ -48,10 +48,12 @@ public static class LevelScatter
     {
         /// <summary>Save rows used by an enemy and the objects that must come with it.</summary>
         public int EnemySaveRows { get; init; } = 1;
+        public GemTrail? OriginalTrail { get; init; }
         public int Dragons { get; init; }
         public IReadOnlyList<Universal.NativeDragonRescueCamera.Stage> RescueStages { get; init; } = [];
         /// <summary>One entry per egg thief: the number of points its run has.</summary>
         public IReadOnlyList<int> ThiefRoutes { get; init; } = [];
+        public IReadOnlyList<ThiefCourse?> ThiefCourses { get; init; } = [];
         public bool Exit { get; init; }
         /// <summary>The kinds of chest to use (<see cref="Chests"/>); a locked chest comes with its key.</summary>
         public IReadOnlySet<Kind> ChestKinds { get; init; } = new HashSet<Kind>();
@@ -316,6 +318,49 @@ public static class LevelScatter
 
     private static float Dist2(Vector3f a, Vector3f b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z) / 4;
     private static double Range(LevelRandom rnd, double a, double b) => a + (b - a) * rnd.NextDouble();
+    // The same amount of treasure can lead Spyro through many small reds
+    // or a handful of valuable gems. Learn the host slot's loose denominations
+    // separately from chests and enemy drops. No positions are copied.
+    public sealed class GemTrail
+    {
+        private readonly int[] sorted;
+        public double Share { get; }
+        public double Mean { get; }
+
+        private GemTrail(int[] source, int total)
+        {
+            sorted = source;
+            Mean = source.Average();
+            Share = source.Sum() / (double)total;
+        }
+
+        public static GemTrail? Measure(IEnumerable<int> classes, int total)
+        {
+            if (total <= 0 || !LevelFeel.On) return null;
+            int[] values = [.. classes.Select(c => Scene.GemValue.TryFromIdByte(c, out var g) ? g.Value : 0)
+                .Where(v => v != 0).Order()];
+            return values.Length >= 5 && values.Sum() <= total ? new GemTrail(values, total) : null;
+        }
+
+        public static GemTrail? From(Universal.UniversalLevelData data, RandomGameSlot slot)
+        {
+            if (slot.Role is not (RandomGameRole.Level or RandomGameRole.Homeworld or RandomGameRole.Boss)) return null;
+            return Measure(Enumerable.Range(0, data.Scene().RowCount)
+                .Select(row => (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Row(row).AsSpan(0x36))), slot.Treasure);
+        }
+
+        internal int[] Match(int n, int total)
+        {
+            // Sample the full distribution even in a reduced slot. If the actual
+            // drops changed, use the smallest denomination adjustments that pay
+            // the difference, keeping trail positions wherever possible.
+            if (n <= 0 || total <= 0) return new int[n];
+            var preferred = Enumerable.Range(0, n).Select(i => sorted[(2 * i + 1) * sorted.Length / (2 * n)]).ToArray();
+            if (preferred.Sum() == total) return preferred;
+            return FitPlacedTreasure(preferred, n, total, preserveTrail: true);
+        }
+    }
+
     public static readonly int[] Colours = [1, 2, 5, 10, 25];
 
     /// <summary>The game's own figures, measured over its thirty levels on foot (study/objects.py): of a level's
@@ -563,9 +608,12 @@ public static class LevelScatter
         });
         // Teal and rainbow gems lie alone: nothing else is put within a few steps of one.
         List<(Vector3f Position, int Value)> highGems = [];
-        bool Clear(Vector3f p, float d, bool small = false) => taken.All(t => Dist2(t, p) >= d * d) && upright.Open(p, small) &&
+        var chases = new ChaseLanes();
+        bool Clear(Vector3f p, float d, bool small = false) => (small || chases.Clear(p, 128)) &&
+            taken.All(t => Dist2(t, p) >= d * d) && upright.Open(p, small) &&
             highGems.All(g => (g.Position.X - p.X) * (g.Position.X - p.X) + (g.Position.Y - p.Y) * (g.Position.Y - p.Y) >= 180 * 180);
-        bool ClearWalk(Vector3f a, Vector3f b)
+        bool ClearWalk(Vector3f a, Vector3f b) => WalkLane(a, b, false);
+        bool WalkLane(Vector3f a, Vector3f b, bool chase)
         {
             float dx = b.X - a.X, dy = b.Y - a.Y;
             int steps = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(dx * dx + dy * dy) / 16));
@@ -574,13 +622,21 @@ public static class LevelScatter
             {
                 float t = (float)i / steps, z = a.Z + (b.Z - a.Z) * t;
                 float x = a.X + dx * t, y = a.Y + dy * t;
-                if (grid.FloorNear(x, y, z + 20) is not { } h || MathF.Abs(z - h) > 24 ||
+                if (grid.FloorNear(x, y, z + 20) is not { } h || MathF.Abs(z - h) > (chase ? 20 : 24) ||
                     MathF.Abs(last - h) > 24 || !grid.Floors(x, y).Any(f => f.Plain && MathF.Abs(f.Z - h) < 4)) return false;
                 var at = new Vector3f(x, y, h);
                 if (!walk.ContainsKey(grid.Nearest(at)) || !upright.Open(at, true)) return false;
+                // The runner interpolates between waypoints. A low roof or the
+                // neighbouring storey can be clear at foot height alone.
+                if (chase)
+                {
+                    var path = new Vector3f(x, y, z);
+                    if (!walk.ContainsKey(grid.Nearest(path)) || !upright.Open(path, true)
+                        || !grid.Floors(x, y).Any(f => f.Plain && MathF.Abs(f.Z - z) <= 20)) return false;
+                }
                 last = h;
             }
-            return Math.Abs(last - b.Z) <= 6;
+            return Math.Abs(last - b.Z) <= (chase ? 18 : 6);
         }
         T? Pick<T>(IReadOnlyList<T> items, Func<T, double> weight) where T : struct =>
             items.Count == 0 ? null : rnd.Pick<T>([.. items.Select(i => (i, Math.Max(0.0001, weight(i))))]);
@@ -645,8 +701,13 @@ public static class LevelScatter
         };
         // How much of everything: what was asked for while the level's save rows hold it, else everything in proportion
         // (fewer objects then carry the same treasure). A dragon takes three rows, a locked chest and its key four.
+        var trail = request.OriginalTrail;
+        // The save-row fit for encounters is independent of the number of
+        // low-value gems. Use the extra rows left after those encounters.
         int wantChests = (int)Math.Round(total / 100.0 * ChestsPerHundred);
         int wantGems = (int)Math.Round(total * looseShare / LooseGemValue);
+        if (trail != null)
+            looseShare = Math.Clamp(trail.Share * looseShare / LooseShare, 0.06, 0.72);
         int fixedRows = (request.Exit ? 1 : 0) + request.ThiefRoutes.Count + 3 * request.Dragons + request.Eggs + (request.ChestKinds.Contains(Kind.LifeChest) ? 1 : 0) + (request.ChestKinds.Contains(Kind.LockedChest) ? 4 : 0);
         double wantAll = (double)request.Enemies * enemyRows + request.Animals + wantChests + wantGems;
         double fit = wantAll <= 0 ? 1 : Math.Clamp((rows - fixedRows) / wantAll, 0, 1);
@@ -703,8 +764,9 @@ public static class LevelScatter
         }
 
         // An egg thief: roomy open ground past the first room, with a loop to run.
-        foreach (int nodes in request.ThiefRoutes)
+        for (int index = 0; index < request.ThiefRoutes.Count; index++)
         {
+            int nodes = request.ThiefRoutes[index];
             if (rows <= 0) break;
             var roomy = order.Where(c => open[c] >= 6 && (first == null || !first.Cells.Contains(c) || rooms.Count == 1) && Clear(point[c], 520)).ToList();
             if (roomy.Count == 0) roomy = [.. order.Where(c => open[c] >= 4 && Clear(point[c], 400))];
@@ -712,7 +774,33 @@ public static class LevelScatter
             var p = point[spot];
             float radius = Math.Clamp(open[spot] * cell * 0.8f, 96, 320);
             double turn = rnd.NextDouble() * 6.2832;
-            var route = Enumerable.Range(0, Math.Max(1, nodes)).Select(i =>
+            var course = request.ThiefCourses.ElementAtOrDefault(index);
+            List<Vector3f> route;
+            if (LevelFeel.On && nodes > 0)
+            {
+                // Try separate clearings before shrinking a chase. Keep the seeded choice
+                // first and avoid spending the search on neighbouring tiles in one room.
+                var sites = roomy.OrderByDescending(c => open[c]).Prepend(spot)
+                    .Where(c => OffTracks(point[c], 112)).DistinctBy(c => (c.X >> 3, c.Y >> 3, c.Layer))
+                    .Take(10).Select(c => point[c]).ToList();
+                if (course is { Points.Count: >= 8 })
+                {
+                    // Across all the clearings, take a few open approaches at each
+                    // depth. Sorting by X alone clustered the candidates on one bank.
+                    var pools = roomy.Where(c => OffTracks(point[c], 112)).GroupBy(Tenth)
+                        .Select(g => g.OrderByDescending(c => open[c]).ThenBy(c => Dist2(point[c], p))
+                            .DistinctBy(c => (c.X >> 3, c.Y >> 3, c.Layer)).Take(8));
+                    sites.AddRange(pools.SelectMany(c => c).Select(c => point[c]).Except(sites).ToArray());
+                }
+                if (ThiefCourse.Fit(course, nodes, sites, turn, grid,
+                    (a, b) => WalkLane(a, b, chase: true), q => OffTracks(q, 112) && Clear(q, 110) && Dist2(q, spawn) >= 340 * 340) is not { } courseFit)
+                {
+                    notes.Add("No clear route for the egg thief. Try a larger layout.");
+                    break;
+                }
+                (p, route) = courseFit;
+            }
+            else route = Enumerable.Range(0, Math.Max(1, nodes)).Select(i =>
             {
                 double a = turn + 6.2832 * i / Math.Max(1, nodes);
                 float x = p.X + radius * (float)SpyroPlanner.Cos(a), y = p.Y + radius * (float)SpyroPlanner.Sin(a);
@@ -720,6 +808,25 @@ public static class LevelScatter
             }).ToList();
             items.Add(new Item(Kind.Thief, p, LevelFill.Facing(p, spawn)) { Route = route });
             taken.Add(p); rows--;
+            if (LevelFeel.On && nodes > 0)
+            {
+                // Include the approach, even for a one-point dash. The samples below
+                // retain the wider personal space needed by dragons and large enemies.
+                int startIndex = course?.First ?? 0;
+                chases.Add(p, [route[(uint)startIndex < route.Count ? startIndex : 0]]);
+                if (route.Count > 1) chases.Add(route[^1], route);
+                for (int j = 0; j < route.Count; j++)
+                {
+                    var a = route[j];
+                    var b = route[(j + 1) % route.Count];
+                    int n = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(Dist2(a, b)) / 84));
+                    for (int k = 0; k < n; k++)
+                    {
+                        float t = k / (float)n;
+                        taken.Add(new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z + (b.Z - a.Z) * t));
+                    }
+                }
+            }
         }
 
         // Dragons: one to a room while there are rooms, in the open with space for the rescue; from the middle of the
@@ -991,16 +1098,37 @@ public static class LevelScatter
             }
             int TenthOf(Vector3f p) => CellNear(p, 40) is { } c ? Tenth(c) : -1;
             var trailWays = scene.Ways is { Count: > 0 } known ? known : WalkLines();
+            // The exit approach and guarded formations already draw lines of
+            // gems. Reserve a larger share for knots on ledges and in alcoves.
+            // Keep enough for both an approach and a trail on a small map.
             int target = (int)Math.Round(0.34 * Math.Max(0, total) * looseShare / LooseGemValue), laid = 0;
+            if (LevelFeel.On && design.Count > 0)
+                target = Math.Min(target, Math.Max(8, (int)Math.Round(0.23 * wantGems)));
             var have = new double[10];
+            // When a path is drawn on the terrain, fund a full line on it first.
+            // Without one, guide the first climb before inventing flat trails.
+            bool guided = false;
+            void GuideClimbs()
+            {
+                if (guided || !LevelFeel.On || design.Count == 0) return;
+                guided = true;
+                foreach (var run in StairTrails.Find(grid, order, spawn, Math.Min(target - laid, StairTrails.Budget(wantGems)),
+                    p => Dist2(p, spawn) >= 450 * 450 && Clear(p, 84, small: true) && OffDoorways(p) && OffTracks(p, 120)))
+                {
+                    trailRuns.Add([.. run]);
+                    laid += run.Length;
+                    foreach (var p in run) { taken.Add(p); if (TenthOf(p) is int t and >= 0) have[t]++; }
+                }
+            }
+            if (scene.Ways is not { Count: > 0 }) GuideClimbs();
             // Lead into Return Home along the last continuous stretch. Do not bridge
             // a gap with a line of gems or consume a dead end's reward allowance.
-            if (parents != null && home is { } finish && target >= 6)
+            if (parents != null && home is { } finish && target >= 6 && target - laid >= 3)
             {
                 List<Vector3f> approach = [];
                 var previous = point[finish];
                 var cursor = finish;
-                while (approach.Count < 4 && parents.TryGetValue(cursor, out var back) && point.TryGetValue(back, out var p))
+                while (approach.Count < Math.Min(4, target - laid) && parents.TryGetValue(cursor, out var back) && point.TryGetValue(back, out var p))
                 {
                     cursor = back;
                     if (Dist2(p, previous) < (approach.Count == 0 ? 160 * 160 : 88 * 88)) continue;
@@ -1040,7 +1168,9 @@ public static class LevelScatter
                 starts.RemoveAll(st => st.Way == w && Math.Abs(st.At - k) <= n + 2);
                 trailRuns.Add(run); laid += run.Count;
                 foreach (var p in run) { taken.Add(p); if (TenthOf(p) is int t and >= 0) have[t]++; }
+                GuideClimbs();
             }
+            GuideClimbs();
             if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "along") Console.Error.WriteLine($"  trails {laid}/{target} in {trailRuns.Count} runs, ways {trailWays.Count}");
         }
         int arrangedEnemies = 0, arrangedChests = 0, arrangedAnimals = 0;
@@ -1141,7 +1271,12 @@ public static class LevelScatter
                     'E' => enemyLeft / (double)Math.Max(1, enemy0), 'A' => animalLeft / (double)Math.Max(1, animal0),
                     'g' => gemLeft / (double)Math.Max(1, gem0), _ => chestLeft / (double)Math.Max(1, chest0),
                 };
-                var pool = RetailArrangements.By[where].Select(a => (a, 0.02 + Math.Pow(a.Members.Sum(m => Need(m.Kind)) / a.Members.Length, 2))).ToList();
+                bool narrow = where == RetailArrangements.Where.Way || tenthAt[spot.P] == 0;
+                int roomFor = Math.Min(enemyLeft, ArrangementRoom() / enemyRows);
+                var pool = RetailArrangements.By[where].Select(a => (a,
+                    EncounterLayout.RoomWeight(a.EnemyCount, roomFor, together, narrow) *
+                    (Math.Min(chestLeft, a.ChestCount) switch { >= 4 => 3.0, >= 2 => 1.5, _ => 1 }) *
+                    (0.02 + Math.Pow(a.Members.Sum(m => Need(m.Kind)) / a.Members.Length, 2)))).ToList();
                 var arrangement = rnd.Pick<RetailArrangements.Arrangement>(pool);
                 List<(RetailArrangements.Member M, Vector3f P)>? stood = null;
                 foreach (bool mirror in rnd.Chance(0.5) ? new[] { false, true } : new[] { true, false })
@@ -1216,7 +1351,7 @@ public static class LevelScatter
                     for (int n = 0; n < want; n++)
                     {
                         // The first of a group well clear of other groups; the rest a few steps from it.
-                        var near = anchor is { } a ? cells.Where(c => Dist2(point[c], point[a]) <= 250 * 250 && Clear(point[c], 118)).ToList() : [.. cells.Where(c => Clear(point[c], 330))];
+                        var near = anchor is { } a ? cells.Where(c => Dist2(point[c], point[a]) <= 250 * 250 && Clear(point[c], 118) && ClearWalk(point[c], point[a])).ToList() : [.. cells.Where(c => Clear(point[c], 330))];
                         var along = Along(near, EnemiesAlong);
                         if (Pick(near, c => (nearWall.Contains(c) ? 6.0 : 1.0) * (anchor == null ? along(c) : 1)) is not { } spot) break;
                         anchor ??= spot;
@@ -1424,7 +1559,10 @@ public static class LevelScatter
         // The loose gems' share of the treasure: about a third in the game, less when the level is hard; never more than
         // the gems the level has rows for can carry at about a blue apiece.
         int gemRows = Math.Max(0, Math.Min(rows, 140));
-        double low = looseShare * 0.7 * total, most = Math.Min(looseShare * 1.35 * total, Math.Max(4.0 * gemRows, low));
+        // A few high-value containers can swallow a whole trail's worth of loose gems.
+        // Keep variation around the requested share when there is space for those gems.
+        double low = Math.Min(looseShare * (trail == null ? 0.9 : 0.98) * total, Math.Max(looseShare * 0.7 * total, 4.0 * gemRows));
+        double most = Math.Min(looseShare * (trail == null ? 1.15 : 1.02) * total, Math.Max(4.0 * gemRows, low));
         // Too much given for the treasure asked for: the biggest come down a colour at a time (never below a red).
         for (int guard = 0; guard < 2000 && total - Given() < low; guard++)
         {
@@ -1446,9 +1584,9 @@ public static class LevelScatter
         if (loose > 0 && rows > 0)
         {
             // As many loose gems as the game has for that much: mostly reds and greens, a little over two apiece.
-            int want = Math.Clamp((int)Math.Round(loose / LooseGemValue), Math.Min(Math.Min(loose, 5), gemRows), gemRows);
+            int want = Math.Clamp((int)Math.Round(loose / (trail?.Mean ?? LooseGemValue)), Math.Min(Math.Min(loose, 5), gemRows), gemRows);
             // Few enough that one of every colour fits the total (a pink, a gold, a blue and a green cost 38 more than reds).
-            if (loose >= 48) want = Math.Min(want, Math.Max(5, loose - 38));
+            if (trail == null && loose >= 48) want = Math.Min(want, Math.Max(5, loose - 38));
             if (loose > 25 * want) notes.Add($"Only {want} gems fit the level's save rows: the treasure comes to {Given() + 25 * want}, not {total}.");
             List<(Vector3f P, double Hard, int Group)> places = [];
             List<(string Stage, int Upto)> stageMarks = [];
@@ -1492,7 +1630,9 @@ public static class LevelScatter
                     return line;
                 }
                 // Three or more: now and then a knot (a triangle, a square, a ring of five) rather than a line.
-                if (size >= 3 && rnd.Chance(0.3))
+                // A compact pattern reads as a destination. Long gem lines
+                // still lead through paths and into the return portal.
+                if (size >= 3 && rnd.Chance(LevelFeel.On && design.Count > 0 ? 0.62 : 0.3))
                 {
                     double radius = step / (2 * SpyroPlanner.Sin(3.14159265358979 / size));
                     float cx = at.X - (float)radius * dx, cy = at.Y - (float)radius * dy;
@@ -1563,6 +1703,33 @@ public static class LevelScatter
                 if (places.Count + run.Count > want) continue;
                 int id = groups++;
                 foreach (var p in run) places.Add((p, 1.3, id));
+            }
+
+            // Before whole groups use the last few gems, pay a small number
+            // of otherwise empty climbs. Keep the authored trails intact. A
+            // prize below a bridge does not pay for getting up onto it.
+            if (every && design.Count > 0)
+            {
+                int singles = Math.Min(want / 8, upWant - upPlaced);
+                var tips = new List<LevelFill.FloorGrid.Place>();
+                foreach (var mark in design.Where(s => s.Kind is "top" or "nook"))
+                {
+                    bool Near(Vector3f p) => Math.Abs(p.Z - mark.At.Z) <= 48 && Dist2(p, mark.At) <= 230 * 230;
+                    if (items.Any(i => (Chests.Contains(i.Kind) || i.Kind is Kind.Dragon or Kind.Egg or Kind.Key) && Near(i.Position)) ||
+                        highGems.Any(g => Near(g.Position)) || arrangedGems.Any(g => Near(g.P)) || places.Any(g => Near(g.P))) continue;
+                    var tip = order.Where(c => Math.Abs(point[c].Z - mark.At.Z) <= 32 && Dist2(point[c], mark.At) < 144 * 144 &&
+                            Tenth(c) >= 1 && open[c] >= 1 && Free(point[c]) && Apart(point[c], -1, 215))
+                        .OrderBy(c => Dist2(point[c], mark.At)).Cast<LevelFill.FloorGrid.Place?>().FirstOrDefault();
+                    if (tip is { } found) tips.Add(found);
+                }
+                foreach (var c in tips.OrderByDescending(c => walk[c]))
+                {
+                    if (singles <= 0 || places.Count >= want) break;
+                    if (!Apart(point[c], -1, 230)) continue;
+                    places.Add((point[c], 2.2 + 0.8 * Tenth(c) / 9.0, groups++));
+                    upPlaced++;
+                    singles--;
+                }
             }
 
             // The gems of the game's own arrangements first, a whole group at a time while the treasure has gems for
@@ -1720,7 +1887,7 @@ public static class LevelScatter
             double Hard((Vector3f P, double Hard, int Group) q) { double h = q.Hard * (1 + Far(q.P) / reach); return h * Math.Max(0.3, 1 + (bias - 1) * (h - 1)); }
             var weights = places.Select(Hard).ToList();
             var groupIds = places.Select(q => q.Group).ToList();
-            var values = Values(weights, groupIds, loose, rnd);
+            var values = Values(weights, groupIds, loose, rnd, trail);
             for (int i = 0; i < places.Count; i++) if (values[i] > 0) { gems.Add((places[i].P, values[i])); hardness.Add(weights[i]); groupOf.Add(groupIds[i]); }
             if (places.Count > 0 && values.Sum() != loose && loose <= 25 * places.Count) notes.Add($"The treasure comes to {Given() + values.Sum()}, not {total}.");
         }
@@ -1897,6 +2064,17 @@ public static class LevelScatter
             string H(IEnumerable<Vector3f> ps) { var h = new int[10]; foreach (var p in ps) if (CellNear(p, 60) is { } c) h[Tenth(c)]++; return string.Join(" ", h); }
             Console.Error.WriteLine($"along: reach {walkReach} far {far} cells {order.Count}; gems {H(gems.Select(g => g.Item1))}; chests {H(items.Where(i => Chests.Contains(i.Kind)).Select(i => i.Position))}; enemies {H(items.Where(i => i.Kind == Kind.Enemy).Select(i => i.Position))}; dragons {H(items.Where(i => i.Kind == Kind.Dragon).Select(i => i.Position))}; floor {string.Join(" ", Enumerable.Range(0, 10).Select(t => order.Count(c => Tenth(c) == t)))}");
         }
+        if (LevelFeel.On && scene.Design is { Count: > 0 })
+        {
+            var food = items.Select((p, i) => (p, i)).Where(q => q.p.Kind == Kind.Animal).ToList();
+            var original = food.Select(q => q.p.Position).ToArray();
+            var stops = EncounterLayout.RestStops(request.Seed, spawn, order, original, foes,
+                EncounterLayout.Measure(original).Partners, c => point[c], c => (double)walk[c] / Math.Max(1, walkReach),
+                (_, c) => open[c] >= 3 && Clear(point[c], 124) && Accessible(point[c]) &&
+                    gems.All(g => Dist2(g.Item1, point[c]) >= 100 * 100), ClearWalk);
+            for (int i = 0; i < food.Count; i++)
+                items[food[i].i] = food[i].p with { Position = stops[i] };
+        }
         // Re-test the plan, including fitted formations and the last few gems used to
         // make up an exact total. Keep freehand scenes editable. A dive uses the layer
         // above its bed, never a dry floor elsewhere in the same column.
@@ -1930,10 +2108,10 @@ public static class LevelScatter
     /// out as the game lays them: a group's gems are one colour wherever the colours divide that way, and the better
     /// colours go to the harder groups, the best of all to a gem that lies alone at the hardest place.</summary>
     /// <param name="group">The group of each place (any numbers; one per place of <paramref name="hard"/>).</param>
-    public static int[] Values(IReadOnlyList<double> hard, IReadOnlyList<int> group, int total, LevelRandom rnd)
+    public static int[] Values(IReadOnlyList<double> hard, IReadOnlyList<int> group, int total, LevelRandom rnd, GemTrail? trail = null)
     {
         int n = hard.Count;
-        var mixed = Mix(hard, total, rnd);
+        var mixed = trail?.Match(n, total) ?? Mix(hard, total, rnd);
         if (group.Count != n || n == 0) return mixed;
         // The colours Mix chose, best first, dealt to the groups hardest first: a colour goes to a group it can fill
         // (or finish) before it is split over one it cannot.
@@ -1960,7 +2138,7 @@ public static class LevelScatter
 
     /// <summary>Fits the treasure after the real enemies and linked actors have been placed. Loose gems may use an
     /// empty spot; each reward still uses a native gem colour. Prefer changes to loose gems over changing enemy drops.</summary>
-    public static int[] FitPlacedTreasure(IReadOnlyList<int> preferred, int looseSlots, int wanted)
+    public static int[] FitPlacedTreasure(IReadOnlyList<int> preferred, int looseSlots, int wanted, bool preserveTrail = false)
     {
         int cap = Math.Min(wanted, preferred.Count * Colours[^1]);
         if (cap < 0) return preferred.ToArray();
@@ -1977,7 +2155,9 @@ public static class LevelScatter
             byte[] chosen = choices[i] = new byte[cap + 1];
             foreach (int value in candidates)
             {
-                int change = value == preferred[i] ? 0 : (loose ? 1 : 48) + Math.Abs(value - preferred[i]);
+                int delta = Math.Abs(value - preferred[i]);
+                int change = preserveTrail ? delta * delta + (value == 0 ? 1000 : 0)
+                    : delta == 0 ? 0 : (loose ? 1 : 48) + delta;
                 for (int sum = 0; sum <= cap - value; sum++)
                 {
                     if (cost[sum] == impossible || cost[sum] + change >= next[sum + value]) continue;

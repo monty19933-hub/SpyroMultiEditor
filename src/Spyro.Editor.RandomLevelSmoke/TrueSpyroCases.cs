@@ -93,7 +93,7 @@ internal static class TrueSpyroCases
             finally { TrueSpyro.Off = false; }
             string where = $"true levels: {style} {seed}";
             check(on.Scene.Fingerprint() == RandomLevelGenerator.Generate(options, catalog, compile: false).Scene.Fingerprint(), $"{where}: the same seed makes the same level");
-            check(on.Report.Summary.Contains("Every floor can be reached from the start and left again"), $"{where}: every floor can be reached from the start and left again");
+            check(on.Report is { RequiredFloors: > 0, Unreached: 0, NoWayBack: 0 }, $"{where}: every floor can be reached from the start and left again");
             sightOn.Add(Sight(on)); sightOff.Add(Sight(off));
             if (Math.Abs(on.Scene.Spawn.X - off.Scene.Spawn.X) + Math.Abs(on.Scene.Spawn.Y - off.Scene.Spawn.Y) > 60) moved++;
             // Nothing planted in the first view: no tree or rock group's foot within 200 of the line from the camera to 800 ahead.

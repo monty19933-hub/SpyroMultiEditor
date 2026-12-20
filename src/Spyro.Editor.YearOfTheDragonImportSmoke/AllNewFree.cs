@@ -163,6 +163,47 @@ static class AllNewFree
         var at = eggs[0].At;
         Check(at.Y > 2400 && MathF.Abs(at.X - 3000) < 200, $"at the end of the side way, off the main way ({at.X:0},{at.Y:0})");
         var returnable = floor.Survey(start, requireReturn: true);
+        var treasure = Enumerable.Range(0, 30).Select(i => new YotdAreaObject(i, 1,
+            new(1300 + i * 114, 1150, 400), 0, 0, (byte)(i < 20 ? 1 : 5))).ToList();
+        var tip = new Vector3f(3000, 2912, 400);
+        var sites = new Spyro.Editor.Core.Editing.DesignSpot[] {
+            new("top", new(4840, 1150, 400), default, 1),
+            new("end", tip, default, 2),
+            new("end", tip with { Z = 650 }, default, 3) };
+        var stops = returnable.Detours(sites, _ => true, true).ToArray();
+        Check(stops.Length == 2 && floor.Point(stops[0]).Y > 2800, "a real branch takes priority over a lookout and a floor on the wrong storey");
+        Check(returnable.ApproachGem(stops[0], 144) is { } cue && cue.Y < 2800 &&
+            returnable.ClearWalk(cue, floor.Point(stops[0])), "the cue leads up the branch on continuous floor");
+        List<YotdPlacement> Scatter(int seed) => YearOfTheDragonNewGroundObjects.Place(treasure, floor, start, 0,
+            seed, "Fork", [], landmarks: sites, survey: returnable, sourceStart: start);
+        for (int seed = 1; seed <= 12; seed++)
+        {
+            var given = Scatter(seed);
+            Check(given.SequenceEqual(Scatter(seed)) && given.Select(p => p.Index).Order().SequenceEqual(Enumerable.Range(0, treasure.Count)),
+                "repeated branch placements keep every original gem exactly once");
+            Check(given.Count(p => p.Position.Y > 2680) >= 2 && given.All(p => returnable.Reached(floor.Under(p.Position, 4, 4)!.Value)),
+                "both gems are on the last stretch of the branch and every placement has a way back");
+            Check(given.Count(p => Math.Pow(p.Position.X - start.X, 2) + Math.Pow(p.Position.Y - start.Y, 2) < 960 * 960)
+                is >= 1 and <= 7, "the opening has a cue and leaves later groups a share of the treasure");
+        }
+        bool FacesWalk(Vector3f p, int heading)
+        {
+            var angle = heading * Math.Tau / 256;
+            int arrival = Spyro2Scatter.Facing(p, returnable.Arrival(p));
+            var near = new Vector3f(p.X + 64 * (float)Math.Cos(angle), p.Y + 64 * (float)Math.Sin(angle), p.Z);
+            return Math.Abs(((arrival - heading + 128) & 255) - 128) < 32 && returnable.ClearWalk(near, p);
+        }
+        Check(FacesWalk(at, eggs[0].Heading), "the task egg accepts the approach along the side path");
+        var native = YearOfTheDragonNewGroundObjects.Place([new(0, 0x84, default, 0, 0, 0)], floor, start, 0, 37, "Test", []).Single();
+        Check(FacesWalk(native.Position, native.Heading), "the native egg faces its incoming walk on generated ground");
+        // The test walk reaches the middle of this small island but no side
+        // has room for a standing approach to the egg.
+        var islet = new Spyro2ScatterFloor([
+            (new(0, 0, 0), new(32, 0, 0), new(32, 32, 0), Spyro2ScatterFloor.Ground.Plain),
+            (new(0, 0, 0), new(32, 32, 0), new(0, 32, 0), Spyro2ScatterFloor.Ground.Plain)]);
+        var centre = new Vector3f(16, 16, 0);
+        Check(YearOfTheDragonNewGroundObjects.EggHeading(islet.Survey(centre, requireReturn: true), centre) == null,
+            "no pickup direction points out over the edge of an isolated perch");
         Check(MathF.Abs(at.Z - 400) < 1 && floor.Under(at) is { } spot && returnable.Reached(spot)
             && notes.Count == 1 && notes[0].Contains("1 by a creature"),
             "the guarded egg stands on floor with a route back to the start");
@@ -223,6 +264,18 @@ static class AllNewFree
         Check(clearing == walk.FindFinish([]) && clearing.Gate.X > 1800, "a repeatable late finish");
         Check(walk.ClearWalk(clearing.Gate, clearing.Approach) && walk.ClearWalk(clearing.Speaker, clearing.Guard),
             "the entire last approach to the speaker is clear");
+        // Only a diagonal approach fits between the two reserved strips. The
+        // shortest route comes from the other side of the clearing.
+        static bool Lane(Vector3f p) => p.X is >= 2100 and <= 2700 && p.Y is >= 300 and <= 920
+            && Math.Abs(p.X + p.Y - 3056) <= 112;
+        var diagonal = walk.FindFinish([], Lane);
+        Check(diagonal != null && diagonal.Approach.Y - diagonal.Gate.Y >= 224 &&
+            diagonal.Gate.X - diagonal.Approach.X >= 224 &&
+            new[] { diagonal.Gate, diagonal.Speaker, diagonal.Guard, diagonal.Approach }.All(Lane) &&
+            walk.ClearWalk(diagonal.Gate, diagonal.Approach) && walk.ClearWalk(diagonal.Speaker, diagonal.Guard),
+            "the whole finish can turn to face a clear approach between two reserved strips");
+        Check(walk.FindFinish([], p => Lane(p) && Math.Abs(p.X + p.Y - 3056) <= 16) == null,
+            "the finish still requires room for a speaker beside the route");
         var moved = walk.FindFinish([clearing.Gate]);
         Check(moved != null && moved.Gate != clearing.Gate, "a reserved doorway displaces the whole encounter");
         Check(open.Survey(new(-8000,-8000,422), requireReturn: true).FindFinish([]) == null, "no encounter without a route");

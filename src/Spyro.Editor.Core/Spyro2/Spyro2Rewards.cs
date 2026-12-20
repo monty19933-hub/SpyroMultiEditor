@@ -93,6 +93,44 @@ public static class Spyro2Rewards
         return bare is null ? null : Spyro2NewWorldLogic.IdPrefix(level) + bare;
     }
 
+    /// <summary>Orb records still to be written before the foreign objects. Count all possible
+    /// task conversions here because the reachability check can still displace a giver.
+    /// The homeworld's free orbs move in place and already allocated rewards count only once.</summary>
+    internal static int PendingOrbRows(Spyro2Level level, Spyro2LevelEdits edits, IReadOnlyList<Spyro2Object> objects)
+    {
+        var placed = Placed(level, edits);
+        string prefix = Spyro2NewWorldLogic.Bare(Key(level)) + ".orb";
+        return OrbBits.Count(kv => kv.Key.StartsWith(prefix, StringComparison.Ordinal)
+            && !placed.Contains(Spyro2NewWorldLogic.IdPrefix(level) + kv.Key)
+            && !FreeOrbs.Any(f => f.Level == level.TemplateIndex && f.Bit == kv.Value &&
+                objects.Any(o => o.Index == f.Index && o.Class == Spyro2ObjectImport.OrbGiver)));
+    }
+
+    private static void AddOrb(Spyro2Level level, Spyro2LevelEdits edits, int bit, Vector3f at)
+    {
+        edits.Imported ??= new Spyro2ImportEdits();
+        var (donorLevel, donorIndex) = DonorFor(level);
+        var o = edits.Imported.Add(Spyro2Levels.All[donorLevel], donorIndex, at with { Z = at.Z + OrbLift }, 0);
+        o.OwnWords = new Dictionary<int, int> { [OrbWord] = bit << 16 };
+    }
+
+    // Only the disposable writer preview receives these rows. Include the
+    // models, textures and memory of displaced tasks before fitting optional
+    // imports. The real placement pass chooses the actual spots afterwards.
+    internal static void PreviewPending(Spyro2Level level, Spyro2LevelEdits trial)
+    {
+        if (trial.NewGround?.CheckCompletion != true || level.IsHomeworld || level.IsExtraPlace ||
+            trial.Start?.Position is not { } at) return;
+        var placed = Placed(level, trial);
+        foreach (string id in Logic.Spyro2GameLogic.ToPlace(level, carried: NativeTasks(level, trial)))
+        {
+            if (placed.Contains(id)) continue;
+            if (id == TalismanId(level))
+                Spyro2Objectives.Add(trial.FromSpyro1 ??= new(), Spyro2ObjectiveKind.Talisman, "", at, 0);
+            else if (OrbBits.TryGetValue(id, out int bit)) AddOrb(level, trial, bit, at);
+        }
+    }
+
     /// <summary>The map's talisman of a level ("glimmer.talisman").</summary>
     public static string TalismanId(Spyro2Level level) => Key(level) + ".talisman";
 
@@ -146,6 +184,18 @@ public static class Spyro2Rewards
             if (l == level.TemplateIndex && edits.Find(index) is { Position: { } at, Removed: false }) Require(at, $"orb #{index}");
         foreach (var arrival in Spyro2Homeworlds.Arrivals(edits.NewGround.Returns))
             Require(arrival, "a homeworld return or load point");
+        if (Spyro2LampChase.Active(level, edits) is { } lamps)
+        {
+            Require(lamps.Bruno, "Bruno");
+            foreach (var thief in lamps.Thieves)
+            {
+                Require(thief.At, "a brass lamp thief");
+                foreach (var point in thief.Run) Require(point, "a brass lamp chase");
+                foreach (var point in thief.Return) Require(point, "a returning lamp");
+            }
+            if (OrbId(level, 0) is { } id && Placed(level, edits).Contains(id))
+                throw new InvalidDataException($"{level.Name} already awards an orb for Bruno's lamps. Remove the duplicate orb or rebuild the level.");
+        }
         if (level.IsExtraPlace) return;
         var placed = Placed(level, edits);
         var missing = Logic.Spyro2GameLogic.ToPlace(level, carried: NativeTasks(level, edits)).Where(id => !placed.Contains(id)).ToList();
@@ -155,7 +205,7 @@ public static class Spyro2Rewards
 
     /// <summary>Rewards the new terrain has preserved as original tasks.</summary>
     public static IReadOnlySet<string> NativeTasks(Spyro2Level level, Spyro2LevelEdits? edits) =>
-        Spyro2GlimmerHunt.Active(level, edits) is not null && OrbId(level, 0) is { } hunt
+        (Spyro2GlimmerHunt.Active(level, edits) is not null || Spyro2LampChase.Active(level, edits) is not null) && OrbId(level, 0) is { } hunt
             ? new HashSet<string>(StringComparer.Ordinal) { hunt } : new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>Takes the rewards placed before out of a level's edits (a game made again); a homeworld's own free orbs
@@ -182,7 +232,7 @@ public static class Spyro2Rewards
         List<Spyro2PlacedReward> placed = [];
         List<string> noRoom = [];
         if (wanted.Count == 0) return (placed, noRoom);
-        var spots = ground.Spots(wanted.Count, seed, objects, landmarks: edits.NewGround?.RewardSites);
+        var spots = ground.Spots(wanted.Count, seed, objects, landmarks: edits.NewGround?.RewardSites, routes: (level, edits));
         for (int i = 0; i < wanted.Count; i++)
         {
             string id = wanted[i];
@@ -205,10 +255,7 @@ public static class Spyro2Rewards
             }
             else
             {
-                edits.Imported ??= new Spyro2ImportEdits();
-                var (donorLevel, donorIndex) = DonorFor(level);
-                var o = edits.Imported.Add(Spyro2Levels.All[donorLevel], donorIndex, at with { Z = at.Z + OrbLift }, 0);
-                o.OwnWords = new Dictionary<int, int> { [OrbWord] = bit << 16 };
+                AddOrb(level, edits, bit, at);
             }
             placed.Add(new(id, false, bit, at, where, stage));
         }

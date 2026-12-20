@@ -30,6 +30,20 @@ static class RandomGameCases
 
         SharedLogicRegressions(check);
 
+        // Ice Cavern shared 90 with Cliff Town. The two missing gems are in Twilight Harbor.
+        foreach (int shortBy in new[] { 0, 2 })
+        {
+            var shared = new[] { Full(23) with { Treasure = 310 }, Full(22) with { Treasure = 490 },
+                Full(62) with { Treasure = 400 - shortBy, RouteProblem = "No return route in Twilight Harbor." } };
+            var blocked = RandomGameLogic.Check(Spyro1RandomGameLogic.Build(shared), Spyro1RandomGameLogic.Rules);
+            check(!blocked.Finishable && blocked.Offending.SequenceEqual(new[] { "twilightharbor" }),
+                $"Only the level with the blocked path needs repair (missing treasure {shortBy})");
+            var host = new FakeHost(shared) { Remake = (id, _) => Full(id) };
+            var repaired = RandomGameLogic.Fix(host, Spyro1RandomGameLogic.Rules);
+            check(repaired.Finishable && host.Calls.SequenceEqual(new[] { "move", "remake twilightharbor 1" }),
+                "The fix leaves shared treasure in Ice Cavern and Cliff Town untouched");
+        }
+
         // ---- a game made before the fix, with Gnasty Gnorc's level made anew: no ending ----
         var gnastyGone = Places(ordinaryAll: true).Append(Full(63)).ToList();
         var noEnding = RandomGameLogic.Check(Spyro1RandomGameLogic.Build(gnastyGone), Spyro1RandomGameLogic.Rules);

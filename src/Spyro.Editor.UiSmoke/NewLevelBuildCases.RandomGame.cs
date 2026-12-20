@@ -50,9 +50,10 @@ internal static partial class NewLevelBuildCases
         if (Environment.GetEnvironmentVariable("RANDOM_GAME_ONLY") is { Length: > 0 } onlyText && int.TryParse(onlyText, out int onlyId))
         {
             var previous = RandomGameRecord.Read(root) ?? throw new InvalidOperationException("RANDOM_GAME_ONLY needs a game made before.");
-            var redone = Run(new(previous.Options(), onlyId, AnotherWay: true));
+            bool same = Environment.GetEnvironmentVariable("RANDOM_GAME_SAME") == "1";
+            var redone = Run(new(previous.Options(), onlyId, AnotherWay: !same));
             var place = redone.Made.First(m => m.LevelId == onlyId);
-            Console.WriteLine($"again another way: {place.Place}: {place.Name} seed {place.Seed} treasure {place.Treasure}/{place.TreasureWanted} dragons {place.Dragons}/{place.DragonsWanted} doorways {place.Doorways} exit {place.Exit}");
+            Console.WriteLine($"again {(same ? "the same way" : "another way")}: {place.Place}: {place.Name} seed {place.Seed} treasure {place.Treasure}/{place.TreasureWanted} dragons {place.Dragons}/{place.DragonsWanted} doorways {place.Doorways} exit {place.Exit}");
             Console.WriteLine("logic: " + (window.LastRandomGameLogicForTesting?.Words ?? "(none)"));
             Console.WriteLine("NEW_LEVEL_RANDOM_GAME_OK");
             return;

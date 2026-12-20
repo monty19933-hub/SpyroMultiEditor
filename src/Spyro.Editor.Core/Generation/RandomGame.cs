@@ -129,6 +129,8 @@ public sealed record RandomGameOptions
     public LevelDifficulty Difficulty { get; init; } = LevelDifficulty.Medium;
     /// <summary>Deal selected source games throughout the campaign. Earlier saves use their original shuffle.</summary>
     public bool SpreadSourceGames { get; init; } = true;
+    /// <summary>Balance terrain and palettes over a whole set. Saved games without this setting keep their original deals.</summary>
+    public bool MatchCampaignLooks { get; init; } = true;
     /// <summary>Whose looks each level's seed picks from (null: Spyro the Dragon's, as File › Random Level does).</summary>
     public LookGames? Looks { get; init; }
     /// <summary>Whose kinds of level each level's seed picks from (null: Spyro the Dragon's).</summary>
@@ -151,6 +153,8 @@ public sealed record RandomGameOptions
     /// <summary>Every level the same size (null: each level's seed picks small or medium; large levels are left out of a
     /// whole game so every level fits its memory).</summary>
     public LevelSize? Size { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FitEncounters { get; init; }
     /// <summary>The places made anew (level ids); null: <see cref="RandomGameSlots.Ordinary"/>. Places that always stay
     /// (<see cref="RandomGameSlots.Kept"/>) are left out whatever is asked.</summary>
     public IReadOnlyList<int>? Levels { get; init; }
@@ -354,6 +358,33 @@ public static class RandomGamePlanner
         return null;
     }
 
+    public const string FitLabel = "Fit encounters";
+    public const string FitTip = "Fit encounters gives busy levels more room and keeps quieter ones compact. Homeworlds need room for their portals. A level can shrink to fit PlayStation memory.";
+
+    // Estimate the floor needed before compiling a campaign slot. A creature
+    // needs a clear approach, a healing animal a small clearing. Collectible
+    // trails can share ground. The normal compiler fit checks still run.
+    public static LevelSize EncounterSize(int enemies, int animals, int treasureObjects, int objectives = 0,
+        bool canTryLarge = false)
+    {
+        long demand = 4L * enemies + 2L * animals + treasureObjects + 5L * objectives;
+        // On the third disc, a full roster and long trails can
+        // need more than the 42-cell layout. Always try Medium on refusal.
+        if (canTryLarge && (enemies >= 30 || enemies >= 22 && demand >= 215)) return LevelSize.Large;
+        return demand >= 165 ? LevelSize.Medium : LevelSize.Small;
+    }
+
+    // Estimate the space to fight, turn and collect loot. A 400-unit square gives a
+    // creature an approach. Healing stops can be smaller, and gems share trails.
+    // Use this only to compare valid layouts of the chosen size. Never remove a
+    // reward, an encounter or a route to hit a density target.
+    public static int EncounterFloor(int enemies, int animals, int treasureObjects, int objectives = 0)
+    {
+        if (enemies < 12) return 0;
+        long area = 160_000L * enemies + 55_000L * animals + 22_000L * treasureObjects + 80_000L * objectives;
+        return (int)Math.Clamp(area, 0, 14_000_000);
+    }
+
     /// <summary>The random level's options for a place: its own seed, the game's choices, a homeworld with a doorway for
     /// each of its world's levels.</summary>
     public static RandomLevelOptions LevelOptions(RandomGameOptions options, RandomGameSlot slot)
@@ -361,12 +392,17 @@ public static class RandomGamePlanner
         int turn = options.TurnOf(slot.LevelId);
         long seed = SlotSeed(options.Seed, slot.LevelId, turn);
         var rnd = new LevelRandom(seed ^ 0x5349_5A45);
-        var size = options.Size ?? (rnd.Chance(0.35) ? LevelSize.Small : LevelSize.Medium);
+        var size = options.FitEncounters
+            ? EncounterSize(Editing.LevelScatter.EnemiesFor(slot.Treasure, options.Difficulty),
+                Editing.LevelScatter.AnimalsFor(options.Difficulty), slot.Treasure / 2, slot.Dragons + slot.Eggs)
+            : options.Size ?? (rnd.Chance(0.35) ? LevelSize.Small : LevelSize.Medium);
         bool home = slot.Role == RandomGameRole.Homeworld;
         return options.WithTerrain(new RandomLevelOptions
         {
             OriginalCampaignSeed = turn == 0 ? null : SlotSeed(options.Seed, slot.LevelId),
             Seed = seed, Size = home ? LevelSize.Medium : size, Difficulty = options.Difficulty, Looks = options.Looks, Kinds = options.Kinds,
+            EncounterFloor = !home && options.FitEncounters ? EncounterFloor(Editing.LevelScatter.EnemiesFor(slot.Treasure, options.Difficulty),
+                Editing.LevelScatter.AnimalsFor(options.Difficulty), slot.Treasure / 2, slot.Dragons + slot.Eggs) : 0,
             SceneryFrom = options.SceneryFrom, Swimming = home ? false : options.Swimming,
             // Supercharge tracks down to metal chests: left to each level's seed and kind (none in a homeworld).
             SuperchargeTracks = home ? false : null,
@@ -389,6 +425,9 @@ public static class RandomGamePlanner
         // Supercharge tracks down to metal boxes (Spyro2Supercharge): left to the seed and kind, as Spyro the Dragon's levels.
         SuperchargeTracks = levelIndex is >= 0 and < Spyro2.Spyro2Levels.Count && SuperchargeRules.Spyro2TracksRefusal(Spyro2.Spyro2Levels.All[levelIndex]) is null ? null : false,
     }, levelIndex is >= 0 and < Spyro2.Spyro2Levels.Count && Spyro2.Spyro2Levels.All[levelIndex].IsHomeworld);
+
+    /// <summary>One reproducible alternative to a layout whose compiled side paths are cut off.</summary>
+    public static long BranchRetrySeed(long initialSeed) => (initialSeed - 1 + 104_729L) % 999_999_999 + 1;
 
     /// <summary>Random objects' seed for a Spyro 2 level of the game.</summary>
     public static long Spyro2ObjectsSeed(RandomGameOptions options, int levelIndex) => SlotSeed(options.Seed ^ 0x4F42_4A53, 1000 + levelIndex, options.TurnOf(levelIndex));
@@ -455,6 +494,8 @@ public sealed record RandomGameRecord
     public LevelDifficulty Difficulty { get; init; } = LevelDifficulty.Medium;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SpreadSourceGames { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MatchCampaignLooks { get; init; }
     public LookGames? Looks { get; init; }
     public LookGames? Kinds { get; init; }
     public SceneryFrom? SceneryFrom { get; init; }
@@ -467,6 +508,8 @@ public sealed record RandomGameRecord
     public bool? ObjectsFollowLook { get; init; }
     public bool? Swimming { get; init; }
     public LevelSize? Size { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FitEncounters { get; init; }
     public List<int> Levels { get; init; } = [];
     public int Orbs { get; init; }
     public int YotdEggs { get; init; }
@@ -480,8 +523,9 @@ public sealed record RandomGameRecord
     public RandomGameOptions Options() => new()
     {
         SpreadSourceGames = SpreadSourceGames,
+        MatchCampaignLooks = MatchCampaignLooks,
         Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, BothGamesObjects = BothGamesObjects, AllGamesObjects = AllGamesObjects, Sources = Sources, GemSource = GemSource, Terrain = Terrain, TreasureByLevel = TreasureByLevel, ObjectsFollowLook = ObjectsFollowLook,
-        Swimming = Swimming, Size = Size, Levels = Levels, Orbs = Orbs, YotdEggs = YotdEggs, DragonRescues = DragonRescues, Turns = Turns, Powers = Powers,
+        Swimming = Swimming, Size = Size, FitEncounters = FitEncounters, Levels = Levels, Orbs = Orbs, YotdEggs = YotdEggs, DragonRescues = DragonRescues, Turns = Turns, Powers = Powers,
     };
 
     private static readonly int[] Spyro2OrdinaryPlaces =
@@ -490,8 +534,9 @@ public sealed record RandomGameRecord
     public static RandomGameRecord From(RandomGameOptions o, string host, IEnumerable<RandomGameMade>? made = null) => new()
     {
         SpreadSourceGames = o.SpreadSourceGames,
+        MatchCampaignLooks = o.MatchCampaignLooks,
         Host = host, Seed = o.Seed, Difficulty = o.Difficulty, Looks = o.Looks, Kinds = o.Kinds, SceneryFrom = o.SceneryFrom, BothGamesObjects = o.BothGamesObjects, AllGamesObjects = o.AllGamesObjects, Sources = o.Sources, GemSource = o.GemSource, Terrain = o.Terrain, TreasureByLevel = o.TreasureByLevel is { Count: > 0 } targets ? new(targets) : null, ObjectsFollowLook = o.ObjectsFollowLook,
-        Swimming = o.Swimming, Size = o.Size, Levels = [.. o.Levels ?? (host == "spyro2" ? Spyro2OrdinaryPlaces : RandomGameSlots.Ordinary)], Orbs = o.Orbs, YotdEggs = o.YotdEggs, DragonRescues = o.DragonRescues, Powers = o.Powers,
+        Swimming = o.Swimming, Size = o.Size, FitEncounters = o.FitEncounters, Levels = [.. o.Levels ?? (host == "spyro2" ? Spyro2OrdinaryPlaces : RandomGameSlots.Ordinary)], Orbs = o.Orbs, YotdEggs = o.YotdEggs, DragonRescues = o.DragonRescues, Powers = o.Powers,
         Turns = o.Turns is { Count: > 0 } t ? new Dictionary<int, int>(t) : null, Made = [.. made ?? []],
     };
 
@@ -559,6 +604,12 @@ public sealed record RandomGameMade
     public bool LockedChestWanted { get; init; }
     public bool Exit { get; init; }
     public int Doorways { get; init; }
+    /// <summary>Optional side paths with no verified round trip. Independent of collectible totals.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int UnverifiedBranchEnds { get; init; }
+    /// <summary>Original campaign slot seed when a better connected layout replaced it. Seed is the actual built level.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long BranchRetryOf { get; init; }
     public List<string> Notes { get; init; } = [];
     /// <summary>The bytes the level as made leaves below a PlayStation's 2 MB limit, measured by the editor's composition
     /// when it was made (Spyro the Dragon; null: not measured). Every level Random Game makes keeps some room: Create BIN

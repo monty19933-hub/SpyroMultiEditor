@@ -67,6 +67,9 @@ internal static class YotdRandomGameUiCases
             // The Random Game window.
             var task = (Task<MainWindow.YotdRandomGameRequest?>)Invoke(window, "YotdRandomGameWindowAsync", [null])!;
             var dialog = Dialog(window, "YotdRandomGameDialog");
+            Check(Find<ComboBox>(dialog, "YotdRandomGameSize").ItemsSource!.Cast<object>().ElementAtOrDefault(2)?.ToString() == RandomGamePlanner.FitLabel, "Fit encounters is available in YotdRandomGameSize");
+            Check(Find<ComboBox>(dialog, "YotdRandomGameSize").SelectedIndex == 1,
+                "A new campaign tries Medium before falling back to Small");
             string[] names = ["Seed", "NewSeed", "Difficulty", "Kinds", "Looks", "Scenery", "ObjectsFrom", "Grounds", "Size", "Swim", "Songs", "Skies", "Levels", "PlanNote", "Note", "Cancel", "Make"];
             var named = dialog.GetLogicalDescendants().OfType<Control>().Where(c => c.Name?.StartsWith("YotdRandomGame", StringComparison.Ordinal) == true).Select(c => c.Name!["YotdRandomGame".Length..]).ToHashSet();
             var missing = names.Where(x => !named.Contains(x)).ToList();
@@ -123,6 +126,24 @@ internal static class YotdRandomGameUiCases
             Check(Find<TextBlock>(dialog, "YotdRandomGameSeedError").IsVisible && !Find<Button>(dialog, "YotdRandomGameMake").IsEnabled,
                 "A zero seed disables Make Game and explains how to fix the seed.");
             seed.Text = "4242";
+            Find<Button>(dialog, "YotdRandomGameNewSeed").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            var campaignRoll = seed.Text;
+            Find<Button>(dialog, "YotdRandomGameSeedUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            var redoSeed = Find<Button>(dialog, "YotdRandomGameSeedRedo");
+            Check(seed.Text == "4242" && redoSeed.IsEnabled && redoSeed.Bounds.Width > 0 && seed.Bounds.Width >= 100, "The last seed can be restored and both history buttons fit");
+            redoSeed.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            Check(seed.Text == campaignRoll && !redoSeed.IsEnabled, "Redo brings back the same roll");
+            Find<Button>(dialog, "YotdRandomGameSeedUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            if (Environment.GetEnvironmentVariable("SPYRO_CAPTURE_PREVIEWS") is { Length: > 0 } captureFolder)
+            {
+                Directory.CreateDirectory(captureFolder);
+                var sizeBox = Find<ComboBox>(dialog, "YotdRandomGameSize");
+                int previousSize = sizeBox.SelectedIndex;
+                sizeBox.SelectedIndex = 2; Pump();
+                using var campaignShot = dialog.CaptureRenderedFrame();
+                campaignShot?.Save(Path.Combine(captureFolder, "YotdRandomGame.png"));
+                sizeBox.SelectedIndex = previousSize; Pump();
+            }
             Find<CheckBox>(dialog, "YotdRandomGameLevel1").IsChecked = false;
             Find<ComboBox>(dialog, "YotdRandomGameSize").SelectedIndex = 1;
             yotdKinds.SelectedIndex = Array.FindIndex(MainWindow.RandomLevelKinds, k => k.Style == LevelStyle.Ruins);
@@ -173,6 +194,9 @@ internal static class YotdRandomGameUiCases
             dialog = Dialog(window, "YotdRandomObjectsDialog");
             Check(Find<TextBlock>(dialog, "YotdRandomObjectsNote").Text!.Contains("Its eggs, people, keys and everything else stay") && Find<ComboBox>(dialog, "YotdRandomObjectsFrom").ItemCount == 2,
                 "Random Objects says what moves on a level's own ground and offers all three games' kinds.");
+            Find<TextBox>(dialog, "YotdRandomObjectsSeed").Text = "abc"; Pump();
+            Check(!Find<Button>(dialog, "YotdRandomObjectsMake").IsEnabled &&
+                Find<TextBlock>(dialog, "YotdRandomObjectsSeedError").IsVisible, "Invalid object seeds are rejected");
             Find<TextBox>(dialog, "YotdRandomObjectsSeed").Text = "99";
             Find<ComboBox>(dialog, "YotdRandomObjectsFrom").SelectedIndex = 1;
             Find<Button>(dialog, "YotdRandomObjectsMake").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -186,6 +210,8 @@ internal static class YotdRandomGameUiCases
             var objects = Find<ComboBox>(dialog, "YotdGroundObjects");
             Check(objects.ItemCount == 2 && Find<TextBlock>(dialog, "YotdGroundObjectsNote").Text == MainWindow.YotdObjectsNote, "Random Level Here offers this game's objects or all three games'.");
             objects.SelectedIndex = 1; Pump();
+            // The user can only accept the current, completed preview.
+            Wait(() => Find<Button>(dialog, "YotdGroundMake").IsEnabled, 60);
             Find<Button>(dialog, "YotdGroundMake").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Wait(() => levelTask.IsCompleted, 60);
             var (choice, _) = ((Task<(MainWindow.RandomLevelChoice? Choice, RandomLevelResult? Preview)>)levelTask).Result;
@@ -258,7 +284,9 @@ internal static class YotdRandomGameUiCases
                 Game = new RandomGameOptions
                 {
                     Seed = seed, Levels = levels ?? [.. YotdRandomGame.Randomized.Select(l => l.Index)], Kinds = LookGames.BothGames, Looks = LookGames.AllGames,
-                    AllGamesObjects = !plain, BothGamesObjects = !plain, Size = LevelSize.Small, Difficulty = LevelDifficulty.Medium, Powers = Environment.GetEnvironmentVariable("YOTD_RG_POWERS") == "1",
+                    AllGamesObjects = !plain, BothGamesObjects = !plain,
+                    Size = Environment.GetEnvironmentVariable("YOTD_RG_MEDIUM") == "1" ? LevelSize.Medium : LevelSize.Small,
+                    Difficulty = LevelDifficulty.Medium, Powers = Environment.GetEnvironmentVariable("YOTD_RG_POWERS") == "1",
                 },
                 NewGrounds = Environment.GetEnvironmentVariable("YOTD_RG_GROUNDS") != "0", Songs = plain ? YotdSongShuffle.Own : YotdSongShuffle.AllGames, Skies = plain ? YotdSkyShuffle.Own : YotdSkyShuffle.AllGames,
                 Homeworlds = Environment.GetEnvironmentVariable("YOTD_RG_HOMEWORLDS") == "1",
@@ -340,7 +368,33 @@ internal static class YotdRandomGameUiCases
             foreach (var m in record.Made)
             {
                 var level = YearOfTheDragonLevels.All[m.LevelId];
-                var back = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(level, 0), YearOfTheDragonExport.ReadBuiltEntry(bin, level.WadEntry));
+                var entry = YearOfTheDragonExport.ReadBuiltEntry(bin, level.WadEntry);
+                var back = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(level, 0), entry);
+                var ground = window.YotdEditsForTesting.Find(m.LevelId, 0)?.NewGround;
+                foreach (var chase in ground?.ThiefChases ?? [])
+                {
+                    var logic = YearOfTheDragonAreaData.Subfiles(entry, level.Name)[3];
+                    int verified = 0;
+                    var bytes = entry.AsSpan(logic.Offset, logic.Size).ToArray();
+                    YearOfTheDragonThiefChase.Verify(bytes, level.Name, chase, _ => verified++);
+                    if (level.Index == 13)
+                    {
+                        var file = YearOfTheDragonLogicFile.Parse(bytes, level.Name);
+                        int state = file.Block(YearOfTheDragonLogicFile.ObjectBlock).Item1 + 8 + chase.Thief * YotdAreaObject.RecordBytes + 0x48;
+                        Check(chase.TwoCircuits && chase.EggNumber == 5 && bytes[state] == 0 &&
+                            back.Objects.Where(o => o.Class == 0x233).All(o =>
+                                YearOfTheDragonNewGroundObjects.SafeForHatch(o.Position, o.Class, ground!.ThiefChases)),
+                            "Bamboo Terrace starts the thief above ground and keeps ranged guards away from his reward");
+                        bytes[state] = 50;
+                        bool rejected = false;
+                        try { YearOfTheDragonThiefChase.Verify(bytes, level.Name, chase, _ => { }); }
+                        catch (InvalidDataException) { rejected = true; }
+                        Check(rejected, "A hidden Bamboo Terrace thief fails the exported route check");
+                    }
+                    Check(verified == 1 + chase.Run.Count + chase.Alternate.Count &&
+                        ground!.Eggs?.Contains(chase.EggNumber) != true,
+                        $"{level.Name} keeps egg {chase.EggNumber} with the thief and both runs ({verified - 1} points) in the exported BIN");
+                }
                 Say($"  built {level.Name}: {back.Sectors.Sum(s => s.NearFaces.Count)} faces, {back.Objects.Count} objects, start {back.Start}");
             }
             Say("BIN: " + bin);

@@ -12,6 +12,7 @@ internal sealed record TerrainPiece(Vector3f[] Corners, SurfaceRole Role, double
     public string? Group { get; init; }
     public bool TwoSided { get; init; }
     public bool FrontReversed { get; init; }
+    public bool Tower { get; init; }
     /// <summary>A face lifted from the look's level keeps that level's texture and its own colours, not a role's.</summary>
     public int? Texture { get; init; }
     public ColorRgba[]? Paint { get; init; }
@@ -394,16 +395,17 @@ internal sealed class TerrainMesher
                 piece = piece with { TwoSided = true };
                 if (LakeBed(layer, v) is { } bed) Pieces.Add(bed);
             }
-            // A sea to swim in: near the coasts its bed is drawn, further out only felt (a floor Spyro dives to).
+            // Keep the old near-shore face budget while comparing plans. Save the
+            // exact outer bed corners for the selected mesh, including their depth noise.
             if (layer == TerrainPlan.Sea && _plan.SeaDepth > 0)
             {
                 piece = piece with { TwoSided = true };
                 var bedCorners = v.Select(k => Point(k, _plan.SeaBedAt(_x[k], _y[k]))).ToArray();
-                if (v.Any(k => _plan.Land(_x[k], _y[k]) < _plan.SeaBedDrawn))
+                if (v.Any(k => _plan.Land(_x[k], _y[k]) < _plan.SeaShelfReach))
                 {
                     if (Bed(bedCorners, _plan.SeaLevel, _plan.SeaDepth, SurfaceRole.Sand) is { } bed) Pieces.Add(bed);
                 }
-                else Hidden.Add(bedCorners);
+                else _deepWater.Add(bedCorners);
             }
             // Under a sewn cut: the game's own floor is there; kept only for the way-through check.
             if (Sewn.Contains(layer)) { Floors.Add((layer, v, piece)); continue; }
@@ -546,14 +548,72 @@ internal sealed class TerrainMesher
         return bed != null && !TextureNature.LiquidOff ? bed with { Natural = true } : bed;
     }
 
-    /// <summary>Faces Spyro collides with that are not drawn (<see cref="SceneDocument.CollisionFaces"/>): a swum sea's deep
-    /// floor far from the coasts, and the wall at the sea's outer edge that keeps a swimmer in the level.</summary>
+    private readonly List<Vector3f[]> _deepWater = [];
+    private readonly List<(int A, int B)> _rim = [];
+
+    /// <summary>Complete the view below the surface after layout selection. The visible
+    /// floor replaces its former collision-only copy, retaining the same corners.
+    /// The rock face bows out beyond the barrier so swimming space stays clear.</summary>
+    internal void FinishSea()
+    {
+        foreach (var corners in _deepWater)
+            if (Bed(corners, _plan.SeaLevel, _plan.SeaDepth, SurfaceRole.Sand) is { } bed) Pieces.Add(bed);
+        _deepWater.Clear();
+        if (_rim.Count == 0) return;
+
+        // Water polygons wind counterclockwise. Both edges meeting at a
+        // vertex share one outward direction and one intermediate rock lip.
+        var normals = new Dictionary<int, (double X, double Y)>();
+        foreach (var (a, b) in _rim)
+        {
+            double dx = _x[b] - _x[a], dy = _y[b] - _y[a];
+            double length = Math.Max(1, Math.Sqrt(dx * dx + dy * dy));
+            Add(a); Add(b);
+            void Add(int k)
+            {
+                var n = normals.GetValueOrDefault(k);
+                normals[k] = (n.X + dy / length, n.Y - dx / length);
+            }
+        }
+        var columns = new Dictionary<int, (Vector3f Top, Vector3f Lip, Vector3f Foot)>();
+        foreach (var (k, n) in normals)
+        {
+            var foot = Point(k, _plan.SeaBedAt(_x[k], _y[k]));
+            var top = Point(k, TerrainPlan.Sea);
+            double depth = top.Z - foot.Z;
+            if (depth <= 0) { columns[k] = (top, top, top); continue; }
+            double shape = _plan.Noise.At(_x[k] / 260 + 13, _y[k] / 260 + 25);
+            double shift = Math.Min(depth * 0.24, 32 + 12 * shape) / Math.Max(1, Math.Sqrt(n.X * n.X + n.Y * n.Y));
+            var lip = new Vector3f((float)Math.Round(foot.X + n.X * shift), (float)Math.Round(foot.Y + n.Y * shift),
+                (float)Math.Round(foot.Z + depth * (0.48 + 0.17 * shape)));
+            columns[k] = (top, lip, foot);
+        }
+        foreach (var (a, b) in _rim)
+        {
+            var p = columns[a]; var q = columns[b];
+            Band(p.Top, q.Top, q.Lip, p.Lip);
+            Band(p.Lip, q.Lip, q.Foot, p.Foot);
+        }
+        _rim.Clear();
+
+        void Band(Vector3f a, Vector3f b, Vector3f c, Vector3f d)
+        {
+            Vector3f[] vertices = [a, b, c, d];
+            var light = vertices.Select(v => Math.Clamp(0.50 - 0.35 * (_plan.SeaLevel - v.Z) / _plan.SeaDepth,
+                0.12, 0.50)).ToArray();
+            if (Clean(vertices, SurfaceRole.Rock, light, null, TerrainPlan.SeaRim, true) is { } rock)
+                Pieces.Add(rock with { Natural = true, Collides = false });
+        }
+    }
+
+    /// <summary>Collision-only barriers around the outer edge of the swimmable sea.</summary>
     public List<Vector3f[]> Hidden { get; } = [];
 
     /// <summary>The wall at a swum sea's outer edge (a -> b in the sea face's own direction): from its deep floor to well
     /// over the water, in two bands (a collision piece spans at most 255 units).</summary>
     private void Barrier(int a, int b)
     {
+        _rim.Add((a, b));
         double low = _plan.SeaLevel - _plan.SeaDepth - 30, mid = _plan.SeaLevel, high = _plan.SeaLevel + 200;
         foreach (var (z0, z1) in new[] { (low, mid), (mid, high) })
             Hidden.Add([Point(a, z1), Point(b, z1), Point(b, z0), Point(a, z0)]);
@@ -836,6 +896,28 @@ internal sealed class TerrainMesher
 
     private double WallLight(double t, Vector3f p) =>
         Math.Clamp(0.2 + 0.78 * t * Math.Sqrt(t) + 0.08 * _plan.Noise.At(p.X / 300.0 + 61, p.Y / 300.0 + 3), 0, 1);
+
+    /// <summary>Horizontal area on dry walkable ground. The perimeter, deep water,
+    /// hazards and supercharge ramps cannot serve as standing room for a fight.</summary>
+    internal double EncounterArea()
+    {
+        double area = 0;
+        double limit = Math.Cos(SpyroMoves.MaxWalkSlopeDegrees * Math.PI / 180);
+        foreach (var (layer, _, piece) in Floors)
+        {
+            if (layer < 0 || _plan.Zones[layer].IsLake || _plan.Zones[layer].Kind == "charge" ||
+                !piece.Collides || piece.Kind != null || piece.Wall || Up(piece.Corners) < limit) continue;
+            var corners = piece.Corners;
+            double twice = 0;
+            for (int i = 0; i < corners.Length; i++)
+            {
+                var a = corners[i]; var b = corners[(i + 1) % corners.Length];
+                twice += a.X * (double)b.Y - b.X * (double)a.Y;
+            }
+            area += Math.Abs(twice) / 2;
+        }
+        return area;
+    }
 
     private static double Up(Vector3f[] p)
     {

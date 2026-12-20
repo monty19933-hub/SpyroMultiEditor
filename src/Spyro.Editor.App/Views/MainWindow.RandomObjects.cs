@@ -43,6 +43,7 @@ public sealed partial class MainWindow
         bool BothGames = false, int Orbs = 0, int YotdEggs = 0, bool Yotd = false, bool? LockedChest = null)
     {
         public int? DragonCount { get; init; }
+        public int? ModelBudget { get; init; }
         public RandomSources? Sources { get; init; }
         public RandomGemSource GemSource { get; init; }
     }
@@ -536,7 +537,13 @@ public sealed partial class MainWindow
                     else trial.Add(member with { PersistentSlot = trial.Count });
                 }
             }
-            return DryRunFresh(compilation, lib, trial, special).Error;
+            var (preview, failure) = DryRunFresh(compilation, lib, trial, special);
+            // A campaign export adds its own registrations. Leave those slots
+            // free while choosing optional variants, before scattering a level.
+            if (failure == null && preview != null && choice.ModelBudget is int budget &&
+                new Spyro.Editor.Core.Universal.UniversalLevelData(preview.LevelData).Registrations().Count > budget)
+                return "The campaign needs the remaining model slots for export.";
+            return failure;
         }
         UniversalMobyPlacement TrialPlacement(UniversalMobyVariant v)
         {
@@ -561,7 +568,7 @@ public sealed partial class MainWindow
         }
         // Together, too: some kinds cannot share a level (their code looks at the kind of other objects), and every kind
         // takes memory. The wanted kinds are tried all at once; when the level refuses them together they are taken on
-        // one at a time (gems first, then chests, enemies, animals) and whatever will not go with the rest is left out.
+        // one at a time (gems, route requirements, enemies, animals, then optional props) and whatever will not go with the rest is left out.
         var gemKinds = GemValue.Known.Where(g => g.Value is 1 or 2 or 5 or 10 or 25).Select(g => Of(g.IdByte, key, choice.LevelKey)).Where(g => g != null).Select(g => g!.Value).ToList();
         var chestKinds = chest.ToList();
         // Spyro 2's kinds are tried with the rest; those the level cannot take are left out and named.
@@ -590,13 +597,22 @@ public sealed partial class MainWindow
                     return false;
                 }
                 foreach (var g in gemKinds) Take(g.Variant, g.Entry.Name);
-                foreach (var c in chestKinds) if (Take(c.Value.Variant, c.Value.Entry.Name)) chests[c.Key] = c.Value;
+                // Keep the route's lock and track, then try the fighting cast
+                // before spending the remaining model slots on extra chest
+                // variants. A fixed patrol may fail every site on new terrain.
+                bool Required(LevelScatter.Kind kind) => kind is LevelScatter.Kind.LockedChest or LevelScatter.Kind.MetalChest;
+                foreach (var c in chestKinds.Where(c => Required(c.Key)))
+                    if (Take(c.Value.Variant, c.Value.Entry.Name)) chests[c.Key] = c.Value;
                 if (keyKind is { } k1) keyOk = Take(k1.Variant, k1.Entry.Name);
                 if (guestThief is { } g1) guestOk = Take(g1.Variant, "egg thief");
                 foreach (var f in foeKinds) { if (foes.Count >= 4) break; if (Take(f.Variant, f.Entry.Name)) foes.Add(f); }
+                foreach (var f in foeS2)
+                    if (Take(f.Variant, f.Entry.Name)) lock (keptS2) keptS2.Add(f.Variant);
                 foreach (var a in animalKinds) { if (animals.Count >= 2) break; if (Take(a.Variant, a.Entry.Name)) animals.Add(a); }
+                foreach (var c in chestKinds.Where(c => !Required(c.Key)))
+                    if (Take(c.Value.Variant, c.Value.Entry.Name)) chests[c.Key] = c.Value;
                 // Spyro 2's (both games): what will go with the rest, before the scenery.
-                foreach (var p in spyro2Kinds.Where(p => !sceneryS2.Any(q => q.Variant == p.Variant)))
+                foreach (var p in spyro2Kinds.Where(p => !foeS2.Contains(p) && !sceneryS2.Any(q => q.Variant == p.Variant)))
                     if (Take(p.Variant, p.Entry.Name)) lock (keptS2) keptS2.Add(p.Variant);
                 // Scenery last: what the level has room for after everything that is played with.
                 foreach (var p in sceneryKinds) if (Take(p.Variant, p.Entry.Name)) scenery.Add(p);
@@ -684,12 +700,15 @@ public sealed partial class MainWindow
         if (extras.HasFlag(BonusAssets.Signs)) Landmark(UniversalDragonflyEggs.SignClass);
         if (extras.HasFlag(BonusAssets.Crash)) Landmark(0x112);
         var frog = extras.HasFlag(BonusAssets.Crash) ? specials.FirstOrDefault(e => e.Placeable && e.ClassId == UniversalCrashEnemies.Frog.Class) : null;
+        var trail = _freshSceneDocument.Design is { Count: > 0 } && key != null && RandomGameSlots.Find(key) is { } host
+            ? LevelScatter.GemTrail.From(lib.Get(key).Data, host) : null;
         var request = new LevelScatter.Request(seed, foeKinds.Count > 0 ? choice.Enemies : frog != null ? Math.Min(1, choice.Enemies) : 0, animalKinds.Count > 0 ? LevelScatter.AnimalsFor(choice.Difficulty) : 0,
             wantedTreasure, budget)
         {
             GuidePosts = landmarks.Any(l => l.Variant.ClassId == UniversalDragonflyEggs.SignClass) ? 1 : 0,
             RescueStages = [.. dragonRows.Select(r => NativeDragonRescueCamera.Stage.From(lib.Get(dragonKey!).Data.CaptureRow(dragonKey!, r)))],
-            EnemySaveRows = enemyRows, Dragons = dragonRows.Count, ThiefRoutes = [.. thieves.Select(t => t.Nodes)], Exit = exit,
+            OriginalTrail = trail, EnemySaveRows = enemyRows, Dragons = dragonRows.Count, ThiefRoutes = [.. thieves.Select(t => t.Nodes)],
+            ThiefCourses = [.. thieves.Select(t => ThiefCourse.Read(t.Template))], Exit = exit,
             ChestKinds = chest.Keys.Concat(chestS2.Keys).ToHashSet(), Eggs = eggs + orbs + yotdEggs, Difficulty = choice.Difficulty,
             // About as many of each sort as a level of the game has; fewer where the level has no room or no rows left.
             Scenery = sceneryKinds.Select(p => p.Kind).Concat(Enumerable.Repeat(LevelScatter.Kind.Light, landmarks.Count)).Distinct().ToDictionary(k => k, k => k switch
@@ -961,8 +980,12 @@ public sealed partial class MainWindow
             // chests are down to red gems and the loose gems still have too little (a level's enemies that all give
             // gold and pink), the enemies come down a colour at a time too.
             int planned = plan.Gems.Sum(g => g.Value);
-            // One gem of every colour costs 43; with a few reds beside them the loose gems need 48 at least.
-            double least = Math.Max(planned * 0.8 - 2, choice.Treasure >= 100 ? 48 : 0);
+            // A short trail can run out of save slots. Move the extra value to containers
+            // so that a short opening path can still use the original low-value colours.
+            if (trail != null) planned = Math.Min(planned, (int)Math.Ceiling(trail.Mean * plan.Gems.Count));
+            // Only the generic mix reserves enough treasure for every colour.
+            double least = trail == null ? Math.Max(planned * 0.8 - 2, choice.Treasure >= 100 ? 48 : 0)
+                : Math.Max(plan.Gems.Count, planned - 2);
             for (int guard = 0; guard < 900 && givers.Count + foeGivers.Count > 0 && planned > 0; guard++)
             {
                 int left = choice.Treasure - _currentMobys.Where(m => !m.IsRemoved).Sum(m => m.TreasureValue);
@@ -980,18 +1003,18 @@ public sealed partial class MainWindow
                     int lower = LevelScatter.Colours[Array.IndexOf(LevelScatter.Colours, givers[rich]) - 1];
                     Give(rich, lower); givers[rich] = lower;
                 }
-                else if (left > planned * 1.2 + 2)
+                else if (left > (trail == null ? planned * 1.2 : planned) + 2)
                 {
                     var poor = givers.Where(g => g.Value < 25).OrderBy(g => g.Value).ThenBy(g => g.Key.TrueIndex).Select(g => g.Key).FirstOrDefault();
                     if (poor == null) break;
                     int higher = LevelScatter.Colours[Array.IndexOf(LevelScatter.Colours, givers[poor]) + 1];
-                    if (left - (higher - givers[poor]) < planned * 0.8 - 2) break;
+                    if (left - (higher - givers[poor]) < (trail == null ? planned * 0.8 - 2 : least)) break;
                     Give(poor, higher); givers[poor] = higher;
                 }
                 else break;
             }
             // Gems last: what is in the level by now (chests, enemies, anything that was there) is counted as the editor
-            // counts it, and the loose gems make up the rest of the treasure exactly, in every colour.
+            // counts it, and the loose gems make up the rest of the treasure exactly.
             int soFar = _currentMobys.Where(m => !m.IsRemoved).Sum(m => m.TreasureValue);
             int loose = choice.Treasure - soFar;
             // As many of the planned gems as the rows left hold (whole groups first, in the plan's order).
@@ -999,9 +1022,9 @@ public sealed partial class MainWindow
             if (gemRoom < plan.Gems.Count) leftOut += plan.Gems.Count - gemRoom;
             // Few enough that one of every colour fits what is left for them (a pink, a gold, a blue and a green cost 38
             // more than reds): what enemies give is their own, so the loose gems' share is only known now.
-            if (loose >= 48) gemRoom = Math.Min(gemRoom, Math.Max(5, loose - 38));
+            if (trail == null && loose >= 48) gemRoom = Math.Min(gemRoom, Math.Max(5, loose - 38));
             var values = gemRoom > 0 && loose > 0
-                ? LevelScatter.Values([.. plan.GemHardness.Take(gemRoom)], [.. plan.GemGroups.Take(gemRoom)], loose, new LevelRandom(seed ^ 0x47454D53)) : [];
+                ? LevelScatter.Values([.. plan.GemHardness.Take(gemRoom)], [.. plan.GemGroups.Take(gemRoom)], loose, new LevelRandom(seed ^ 0x47454D53), trail) : [];
             if (soFar + values.Sum() != choice.Treasure)
             {
                 // Native enemies, especially imported ones, may drop less than their planned share. Preserve the seed's
@@ -1100,7 +1123,7 @@ public sealed partial class MainWindow
             }
             // Everything placed stands on the floor as the games stand theirs: its whole footprint, not only its middle.
             _groundingDeferred = false;
-            LastRandomObjectsGrounding = GroundSpyro1Mobys(toGround);
+            LastRandomObjectsGrounding = GroundSpyro1Mobys(toGround, requireReturn: _freshSceneDocument?.Design is { Count: > 0 });
         }
         catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or InvalidOperationException)
         { missing.Add(e.Message); }
@@ -1168,7 +1191,9 @@ public sealed partial class MainWindow
         if (choice.Scenery && sceneryKinds.Count == 0 && _retailCatalog.FindByKey(choice.LevelKey) is { } sceneryLevel)
             notes.Add($"{sceneryLevel.DisplayName} has no scenery objects to place: its trees and torches are part of its land.");
         if (choice.Difficulty == LevelDifficulty.Kaizo && (choice.Animals || choice.Chests)) notes.Add("Kaizo: no animals for Sparx and no extra life.");
-        if (choice.Enemies > 0 && foeKinds.Count == 0) notes.Add($"{_retailCatalog.FindByKey(enemyLevel)?.DisplayName ?? "That level"} has no enemies that can be placed.");
+        if (choice.Enemies > 0 && placed.GetValueOrDefault("enemy") == 0 && foeKinds.Count > 0)
+            notes.Add("No enemy could use the available patrol routes. Try another enemy source or more open ground.");
+        if (choice.Enemies > 0 && foeKinds.Count == 0 && placed.GetValueOrDefault("enemy") == 0) notes.Add($"{_retailCatalog.FindByKey(enemyLevel)?.DisplayName ?? "That level"} has no enemies that can be placed.");
         if (gemFallbacks > 0) notes.Add($"{gemFallbacks} gems used Spyro the Dragon's models to keep the treasure total.");
         if (choice.DragonCount is { } requestedDragons && requestedDragons > dragonRows.Count)
             notes.Add($"This place can use {dragonRows.Count} of the {requestedDragons} dragon rescues requested.");

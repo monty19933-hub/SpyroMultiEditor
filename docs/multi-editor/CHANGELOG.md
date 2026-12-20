@@ -1,26 +1,31 @@
-# Spyro Multi-Editor 1.0.3
+# Spyro Multi-Editor 1.0.4
 
-## Changes since Spyro Multi-Editor 1.0.2
+## Changes since Spyro Multi-Editor 1.0.3
 
-### Random levels and campaigns
+### Plan a level before you build it
 
-- Use **Choose sources** to mix gems, enemies, scenery, music, level types, terrain and collectibles from the three games. **Chaos** enables all available sources.
-- Look for treasure down side paths and on high ledges. These rewards come from the existing gem budget.
-- The editor checks the route back from pickups, including jumps, swimming and supercharge tracks. **Create BIN** reports unreachable rewards in saved Spyro 1 levels and rechecks repairs.
-- Spyro 1 completion reports now include imported eggs and orbs. Spyro 2 checks required orbs and talismans when a layout replaces a mission. Spyro 3 checks egg identities, sub-area doors and return points.
+- Enlarge the preview and toggle **Paths & side trips**, **Climbs** and **Floor height**. Follow a possible route up a ridge, spot a detour and check the landing on the other side.
+- Move back and forth through preview seeds while keeping your settings. Random Game also lets you undo and redo a seed roll.
+- In Year of the Dragon, **Find a Fit** can try up to four more seeds if a layout fails its checks. It keeps your choices and stops for review before **Make Level**.
 
-### Sunny Villa
+### Build a campaign across the trilogy
 
-- Fixed a graphics stall reproduced in Iron Docks on campaign seed 3379. The level can use a larger drawing buffer when memory allows.
-- The chase camera follows both runners on the new terrain. Scenery and containers leave more room for the chase and egg hatches.
+- Choose **Fit encounters** under size to give busy stages more room and keep quieter ones compact. When space is tight, the generator can compare up to three layouts. Allow extra time for those stages.
+- The generator checks for a safe arrival and a route back. Gem trails guide climbs, enemies guard rewards and small animals give Sparx a chance to recover. Spyro 1 can put more treasure in containers to leave room for trails of low-value gems.
+- Sunny Villa can fit the chase across diagonal clearings, search more sites for its two side entrances and reserve space for mission characters before placing gems. Spyro 2 can retry a layout when a side path is cut off on the exported terrain.
+- Expand **Campaign settings and sources** to check the mix you requested. Use **Check levels** to find stages worth inspecting and **Copy report** to save the full results, including hidden rows.
+
+### Swimming and storage
+
+- New swimming layouts have a textured seabed and a rocky boundary. The Spyro 1 underwater camera adjusts when it gets too close.
+- Checking a Spyro 1 replacement level in memory avoids writing two temporary disc images per check. **Create BIN** still writes a separate playable copy.
 
 ### Playing the update
 
-- Keep a backup of your project. Regenerate older layouts to use the new placement rules. A seed can produce different placements after updating.
-- Use your own game discs. The editor includes no games, BIOS files or saves.
-- Automated checks found routes to the full collection goals in the tested campaigns. Play through missions and optional areas before sharing a seed. The checks cannot guarantee every possible layout.
+- Back up your project and generate fresh layouts to see the changes. A seed may produce a different layout after an update. Use your own supported discs. No games, BIOS files or saves are included.
+- The route checks estimate reachability. Play through missions, side areas and return trips and check collection totals before sharing a campaign.
 
 ### Downloads
 
-- **Apple silicon Mac** — Extract the entire osx-arm64 ZIP and open **Spyro Multi-Editor.app**. See MACOS-OPEN-INSTRUCTIONS.txt in the package for first-launch help.
+- **Apple silicon Mac** — Extract the entire osx-arm64 ZIP and open **Spyro Multi-Editor.app**. The app is signed but has not been notarized by Apple. See MACOS-OPEN-INSTRUCTIONS.txt in the package for first-launch help.
 - **Windows x64** — Extract the entire win-x64 ZIP and run **Launch Spyro Multi-Editor.bat**.

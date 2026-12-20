@@ -96,12 +96,51 @@ foreach (string host in new[] { "spyro1", "spyro2" })
     Check(RandomGameRecord.FromJson(RandomGameRecord.From(customGame, host).ToJson())?.Options().Sources == customSources, "remember all source settings for " + host);
 Check(YotdRandomGameRecord.FromJson(YotdRandomGameRecord.From(new() { Game = customGame }).ToJson())?.Options().Game.Sources == customSources,
     "remember all source settings for Year of the Dragon");
+var fit = customGame with { Size = null, FitEncounters = true };
+Check(RandomGamePlanner.EncounterFloor(11, 16, 140) == 0 &&
+    RandomGamePlanner.EncounterFloor(20, 6, 100, 4) > RandomGamePlanner.EncounterFloor(20, 6, 100) &&
+    RandomGamePlanner.EncounterFloor(45, 6, 100) > RandomGamePlanner.EncounterFloor(20, 6, 100) &&
+    RandomGamePlanner.EncounterFloor(int.MaxValue, 6, 100) == 14_000_000,
+    "Room for encounters accounts for objectives and saturates, leaving light levels alone");
+var busy = RandomGameSlots.Find(64)!;
+Check(RandomGamePlanner.LevelOptions(fit, busy).EncounterFloor > 0 &&
+    RandomGamePlanner.LevelOptions(fit with { FitEncounters = false }, busy).EncounterFloor == 0 &&
+    RandomGamePlanner.LevelOptions(fit, RandomGameSlots.Find(10)!).EncounterFloor == 0,
+    "Only Fit encounters requests more fighting room and homeworlds keep their doorways");
+Check(RandomGamePlanner.EncounterSize(3, 1, 34) == LevelSize.Small &&
+    RandomGamePlanner.EncounterSize(23, 5, 102) == LevelSize.Medium &&
+    RandomGamePlanner.EncounterSize(15, 2, 88, 5) == LevelSize.Medium,
+    "encounter sizing accounts for fights, rewards and objectives");
+Check(RandomGamePlanner.EncounterSize(36, 0, 75) == LevelSize.Medium &&
+    RandomGamePlanner.EncounterSize(36, 0, 75, canTryLarge: true) == LevelSize.Large &&
+    RandomGamePlanner.EncounterSize(22, 1, 125, canTryLarge: true) == LevelSize.Large &&
+    RandomGamePlanner.EncounterSize(22, 1, 124, canTryLarge: true) == LevelSize.Medium,
+    "only hosts that can try Large expand crowded encounters");
+foreach (string host in new[] { "spyro1", "spyro2" })
+{
+    var stored = RandomGameRecord.From(fit, host).ToJson();
+    var legacy = RandomGameRecord.From(customGame, host).ToJson();
+    Check(RandomGameRecord.FromJson(stored)?.Options() is { FitEncounters: true, Size: null } &&
+        !legacy.Contains("fitEncounters", StringComparison.OrdinalIgnoreCase) &&
+        RandomGameRecord.FromJson(legacy)?.Options().FitEncounters == false, "size choice and older saves for " + host);
+}
+Check(YotdRandomGameRecord.FromJson(YotdRandomGameRecord.From(new() { Game = fit }).ToJson())?.Options().Game
+    is { FitEncounters: true, Size: null }, "remember encounter sizing in Year of the Dragon");
 var malformed = customGame with { Sources = customSources with { Gems = SourceGames.None } };
 Check(RandomGameRecord.FromJson(RandomGameRecord.From(malformed, "spyro1").ToJson()) == null, "refuse empty source pools on load");
 foreach (var host in Enum.GetValues<SceneryGame>())
 {
     var chaos = RandomSources.Everything(SourceGames.All, BonusAssets.Crash | BonusAssets.Signs | BonusAssets.DragonflyEggs, host);
     Check(chaos.Chaos && chaos.Valid() && chaos.Extras.HasFlag(BonusAssets.DragonflyEggs), "Chaos includes the bonus hunt in all three games");
+    var compact = chaos.CompactObjects();
+    Check(compact is { Chaos: false, Enemies: SourceGames.Spyro1, Gems: SourceGames.Spyro1, Objects: SourceGames.Spyro1 }
+        && compact.Collectibles == chaos.Collectibles && compact.Extras == chaos.Extras && chaos.Enemies == SourceGames.All,
+        "a space-limited fill reduces model variety without changing the campaign or its objectives");
+    var guests = chaos with { Enemies = SourceGames.Spyro3, Gems = SourceGames.Spyro2, Objects = SourceGames.Spyro2 | SourceGames.Spyro3, EggsPerLevel = 3 };
+    var limited = guests.CompactObjects();
+    Check(limited.Valid() && limited.Enemies == guests.Enemies && limited.Gems == guests.Gems &&
+        limited.Objects == SourceGames.Spyro2 && limited.HuntSize == 3 && limited.CompactObjects() == limited,
+        "a retry keeps guest-only choices, hunt count and repeatability");
     var draw = RandomGameDeal.Deal(customGame with { Sources = chaos }, customLevels, null);
     Check(draw.Chunk(3).All(c => c.Select(d => d.SongGame).Distinct().Count() == c.Length && c.Select(d => LevelKinds.GameOf(d.Options.Style!.Value)).Distinct().Count() == c.Length),
         "Chaos balances kinds and music within each three levels");
@@ -182,6 +221,9 @@ Check(targetPlan.TreasureRefusal == null && targetPlan.For(11)?.Treasure == 275 
 Check(targetPlan.TreasureRefusal == null && RandomGamePlanner.Make(targets with { Levels = [11], TreasureByLevel = new Dictionary<int, int> { [11] = 201 } }).TreasureRefusal != null,
     "a fixed world with an unassigned balance is refused with a reason");
 var savedTargets = RandomGameRecord.From(targets, "spyro1").Options();
+Check(RandomGamePlanner.BranchRetrySeed(394131230) == 394235959 &&
+    RandomGamePlanner.BranchRetrySeed(999999999) == 104729,
+    "the next branch layout preserves the editor's seed range and repeats for the Hurricos case");
 var s2Ground = RandomGamePlanner.Spyro2LevelOptions(savedTargets, 1);
 var s3Ground = YotdRandomGame.GroundOptions(YotdRandomGameRecord.From(new() { Game = savedTargets }).Options().Game, 1);
 Check(savedTargets.TreasureByLevel?[11] == 275 && new[] { targetPlan.For(11)!.Level, s2Ground, s3Ground }

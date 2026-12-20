@@ -804,6 +804,8 @@ public static class Spyro2Spyro1Import
                 settings = Spyro2ObjectImport.OwnData(a, template, what, dest, out inner, out start);
                 var (x0, y0, z0) = Spyro2LevelWriter.World(o.Position, what);
                 if (settings is not null) Spyro2ObjectImport.MoveCoordinates(settings, inner, (I32(template, 0x0C), I32(template, 0x10), I32(template, 0x14)), (x0, y0, z0));
+                if (Spyro2ObjectImport.DetachBugLinks(settings, start, h.Class, a.Level.TemplateIndex, level.TemplateIndex, objectsBefore))
+                    warnings.Add($"{what} uses the green bug's behaviour alone, without its Crystal Glacier neighbours.");
                 if (k.Spyro1.Role == Spyro2Spyro1Role.Talker && settings is not null)
                     settings = Words(settings, inner, Spyro2Spyro1Catalog.DragonName, Spyro2Spyro1Catalog.DragonWords, what, dest);
             }

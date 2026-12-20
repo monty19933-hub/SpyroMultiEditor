@@ -4,6 +4,15 @@ using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Universal;
 
+if (args.Length == 2 && args[0] == "--opening-routes") return OpeningCases.Sample(LevelCatalog.Load(args[1]));
+if (args.Length == 1 && args[0] == "--campaign-looks")
+{
+    int failures = 0;
+    CampaignLookCases.Run(RandomLevelCases.Looks() ?? throw new InvalidOperationException("Set RANDOM_LOOK_CACHE to the project editor-cache."),
+        (ok, text) => { Console.WriteLine((ok ? "OK " : "FAIL ") + text); if (!ok) failures++; }, 100);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Length == 2 && args[0] == "--grounding-cases")
 {
     // Objects always stand on the floor (GroundingCases; also in the default run).
@@ -746,10 +755,11 @@ if (args.Length >= 3 && args[0] == "--surface-kinds")
 }
 if (args.Length >= 2 && args[0] == "--scatter-facts")
 {
-    // --scatter-facts <repo> [treasure] [difficulty]: Random objects on a level of every kind, measured the way
+    // --scatter-facts <repo> [treasure] [difficulty] [first seed]: Random objects on a level of every kind, measured the way
     // study/objects.py measures the game's own levels, to be set beside its figures.
     var catalog = LevelCatalog.Load(args[1]);
     int treasure = args.Length > 2 ? int.Parse(args[2]) : 300;
+    long firstSeed = args.Length > 4 ? long.Parse(args[4]) : 5000;
     var difficulty = args.Length > 3 ? Enum.Parse<Spyro.Editor.Core.Generation.LevelDifficulty>(args[3]) : Spyro.Editor.Core.Generation.LevelDifficulty.Medium;
     static double Pct(List<double> v, double q) { v.Sort(); return v.Count == 0 ? 0 : v[Math.Min(v.Count - 1, (int)(q * v.Count))]; }
     static double D(Spyro.Editor.Core.Primitives.Vector3f a, Spyro.Editor.Core.Primitives.Vector3f b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z));
@@ -772,7 +782,7 @@ if (args.Length >= 2 && args[0] == "--scatter-facts")
     foreach (var style in Enum.GetValues<Spyro.Editor.Core.Generation.LevelStyle>())
         for (int k = 0; k < 2; k++)
         {
-            long seed = 5000 + (int)style * 10 + k;
+            long seed = firstSeed + (int)style * 10 + k;
             var r = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(new() { Seed = seed, Style = style, Difficulty = difficulty }, catalog, source: RandomLevelCases.LookSource());
             var plan = LevelScatter.Make(r.Scene, new LevelScatter.Request(seed, LevelScatter.EnemiesFor(treasure, difficulty), LevelScatter.AnimalsFor(difficulty), treasure, 236)
             { Exit = true, ChestKinds = LevelScatter.Chests.ToHashSet(), Difficulty = difficulty }, r.Scene.GemSpots);

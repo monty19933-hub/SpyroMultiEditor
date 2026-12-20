@@ -169,7 +169,8 @@ internal static class NativeAuthoredMesh
                 ?? throw new InvalidDataException("The chosen sky level has no native sky.");
         }
         // Below the horizon in the ground's colour (generated levels): gaps between finely cut tiles show ground.
-        return document.SkyBelow is { } ground ? Spyro.Editor.Core.Sky.NativeSkyBelow.Paint(block, ground).Block : block;
+        return Generation.RandomLevelGenerator.ExportGroundColour(document) is { } ground
+            ? Sky.NativeSkyBelow.ForTerrain(block, ground) : block;
     }
     /// <summary>A built level has one view group, so its sky group lists every part of the borrowed sky.
     /// Retail groups use the same form: part ids terminated by 255, padded to a word.</summary>

@@ -407,17 +407,37 @@ public static class LevelFill
         internal Dictionary<Place, int> RewardWalk(Vector3f start, bool swim, Dictionary<Place, Place>? from = null)
             => Walk(start, from, swim, requireReturn: true, stable: true);
 
-        private Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from, bool swim, bool requireReturn, bool stable)
+        // Preview paths should follow the ground around short cuts across a
+        // cliff. Only change the order of visiting the exact same legal edges.
+        // The generator retains its seeded breadth-first traversal.
+        internal Dictionary<Place, int> PreviewWalk(Vector3f start, bool swim, Dictionary<Place, Place> from)
+            => Walk(start, from, swim, requireReturn: true, stable: true, preferWalking: true);
+
+        // A nearby cell can lie across a drop or on another storey. Check the actual
+        // cell after snapping to the collision floor, both at placement and on reload.
+        internal bool OnRewardFloor(Vector3f point, IReadOnlyDictionary<Place, int> route)
+        {
+            var cell = Nearest(point);
+            return route.ContainsKey(cell) && !IsWater(cell) && Math.Abs(Point(cell).Z - point.Z) <= 48;
+        }
+
+        private Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from, bool swim, bool requireReturn, bool stable, bool preferWalking = false)
         {
             Dictionary<Place, int> seen = [];
             Dictionary<Place, List<Place>>? incoming = requireReturn ? [] : null;
             var first = At((int)MathF.Floor(start.X / Cell), (int)MathF.Floor(start.Y / Cell), start.Z, 8, 400, swim, stable);
             if (first is not { } s) return seen;
             var queue = new Queue<Place>();
-            seen[s] = 0; queue.Enqueue(s);
-            while (queue.Count > 0)
+            PriorityQueue<Place, (int Cost, int Order)>? paths = preferWalking ? new() : null;
+            int sequence = 0;
+            seen[s] = 0;
+            if (paths == null) queue.Enqueue(s);
+            else paths.Enqueue(s, (0, sequence++));
+            while (queue.Count > 0 || paths is { Count: > 0 })
             {
-                var c = queue.Dequeue();
+                Place c;
+                if (paths == null) c = queue.Dequeue();
+                else if (!paths.TryDequeue(out c, out var priority) || seen[c] != priority.Cost) continue;
                 float z = _cells[(c.X, c.Y)][c.Layer].Z;
                 bool onWater = swim && IsWater(c);
                 float up = onWater ? (float)Generation.TerrainMesher.SwimJumpOut : StepUp;
@@ -461,6 +481,17 @@ public static class LevelFill
                         {
                             if (!incoming.TryGetValue(next, out var previous)) incoming[next] = previous = [];
                             previous.Add(c);
+                        }
+                        if (paths != null)
+                        {
+                            // Tenths of a cell, plus the cost of a short run-up
+                            // when a route depends on the glide search.
+                            int cost = seen[c] + step * (dx == 0 || dy == 0 ? 10 : 14) + (step > 1 ? 120 : 0);
+                            if (seen.TryGetValue(next, out int old) && old <= cost) continue;
+                            seen[next] = cost;
+                            from![next] = c;
+                            paths.Enqueue(next, (cost, sequence++));
+                            continue;
                         }
                         if (seen.ContainsKey(next)) continue;
                         from?.TryAdd(next, c);

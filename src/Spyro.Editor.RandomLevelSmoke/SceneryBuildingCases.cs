@@ -32,8 +32,52 @@ internal static class SceneryBuildingCases
         return new(id, game, level, level, kind, look, faces, r, h, trunk, 1, new(1000, 1000, 0)) { Reviewed = true, Front = 0, HalfWidth = r, HalfDepth = r };
     }
 
+    private static void TowerCases(Action<bool, string> check)
+    {
+        var tower = Rings([(0, 126, 0), (90, 104, 1), (180, 82, 2), (270, 76, 3), (360, 68, 4), (500, 0, 5)]);
+        // The old castle hid more than half the foundation and one upper wall. In the
+        // library the origin is the centre of the visible fragment, offset from the axis.
+        var clipped = tower.Where((_, i) => i < 2 || i is >= 6 and <= 8 || i >= 13)
+            .Select(f => f with { Corners = [.. f.Corners.Select(v => new Vector3f(v.X - 25, v.Y + 60, v.Z))] }).ToList();
+        var input = Piece("test", SceneryGame.SpyroTheDragon, "test", SceneryKind.Tower, SceneryLook.Castle, clipped);
+        var fixedTower = TowerGeometry.Freestanding(input);
+        check(fixedTower.Faces.Count == tower.Count && clipped.Count == 22 && fixedTower.Pictures.SetEquals(input.Pictures),
+            "standalone shaft restores missing sides without altering its library or adding texture slots");
+        for (int z = 0; z <= 360; z += 90)
+        {
+            var points = fixedTower.Faces.SelectMany(f => f.Corners).Where(v => v.Z == z).Distinct().ToArray();
+            check(points.Length == 6 && points.Average(v => v.X) == 0 && points.Average(v => v.Y) == 0 &&
+                fixedTower.Faces.Count(f => f.Corners.Min(v => v.Z) == z && f.Picture == 1 + z / 90 && f.Solid) == 6,
+                $"shaft at {z} has six centred sides with the right course, texture and collision");
+        }
+        check(ReferenceEquals(TowerGeometry.Freestanding(fixedTower), fixedTower), "complete tower is idempotent");
+        void Reject(SceneryPiece piece, string why) => check(ReferenceEquals(piece, TowerGeometry.Freestanding(piece)), why);
+        Reject(input with { Reviewed = false }, "unreviewed scenery is unchanged");
+        Reject(input with { Kind = SceneryKind.Arch }, "a passage stays open");
+        Reject(input with { Faces = clipped.SkipLast(1).ToList() }, "partial roofs are not regular shafts");
+        Reject(input with { Faces = [.. clipped, clipped[0]] }, "duplicate faces are ambiguous");
+        Reject(input with { Faces = [clipped[0] with { Solid = false }, .. clipped.Skip(1)] }, "non-solid detail is left alone");
+        Reject(input with { Faces = tower.Where((_, i) => i != 1).ToList() }, "a single door stays open");
+        Reject(input with { Radius = 70 }, "repair cannot enlarge the reserved footprint");
+        var placed = SpyroStructures.PlaceReal(fixedTower, 150, 200, 50, 0.31, 10, "tower 1").ToList();
+        var other = placed[0] with { Tower = false, Group = "rock 1" };
+        var pieces = placed.Append(other).ToList();
+        int[] sectors = [.. pieces.Select((_, i) => i % 2)];
+        int[] original = [.. sectors];
+        TowerGeometry.KeepTogether(pieces, sectors, 2, 2);
+        check(sectors.SequenceEqual(original), "a full sector budget preserves the grid");
+        TowerGeometry.KeepTogether(pieces, sectors, 2, 3);
+        check(sectors.Take(placed.Count).Distinct().Count() == 1 && sectors[^1] != sectors[0] && sectors.Max() == 1,
+            "a spare sector protects the whole shaft, leaving the adjacent rock separate and sector numbers dense");
+        var oversized = Enumerable.Repeat(placed[0], 128).ToList();
+        int[] packed = [.. oversized.Select((_, i) => i % 2)];
+        TowerGeometry.KeepTogether(oversized, packed, 2, 3);
+        check(packed.Distinct().Count() == 2, "a shaft over the distant mesh budget stays on the grid");
+    }
+
     public static void Run(LevelCatalog catalog, Action<bool, string> check, string temp)
     {
+        TowerCases(check);
         int Wad(string key) => catalog.FindByKey(key)!.SourceWadEntry;
         SceneryPicture[] pictures =
         [

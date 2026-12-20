@@ -179,6 +179,7 @@ public static class YearOfTheDragonObjectives
         // Some native sub-area portals pause the disc stream in an enlarged return box.
         // Prefer a spot where Spyro can also approach the statue outside that box.
         var doors = main.NewGround?.SubDoors ?? [];
+        var lanes = YearOfTheDragonThiefChase.Lanes(main.NewGround?.ThiefChases);
         var dragonSites = rescueSites.Concat(candidates)
             .OrderBy(p => doors.Any(row => YearOfTheDragonSubDoorways.NearMusicPause(row, p, 96))).ToList();
         var kinds = Enumerable.Repeat(YotdObjectiveKind.Dragon, Math.Max(0, dragons)).Concat(Enumerable.Repeat(YotdObjectiveKind.Orb, Math.Max(0, orbs))).OrderBy(_ => rnd.Next()).ToList();
@@ -198,6 +199,7 @@ public static class YearOfTheDragonObjectives
             {
                 spot = sites.Where(p => Math.Abs(progress[p] - target) <= band && Flat(p, start) >= StartClear && taken.All(t => Flat(p, t) >= spacing)
                     && eggs.All(e => MathF.Abs(p.Z - e.Z) >= 160 || Flat(p, e) >= spacing)
+                    && lanes.Clear(p, kind == YotdObjectiveKind.Dragon ? 240 : 160)
                     && own.All(o => Flat(p, o) >= radius)).Select(p => (Primitives.Vector3f?)p).FirstOrDefault();
                 if (spot != null) break;
             }

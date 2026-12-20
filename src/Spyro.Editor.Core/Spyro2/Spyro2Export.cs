@@ -587,6 +587,17 @@ public static class Spyro2Export
                 Spyro2Supercharge.NeedsCode(level, edits), Spyro2Supercharge.NeedsRoutine(level, edits) && (edits.Imported?.Objects ?? []).Any(Powers.Spyro2Powers.IsMetalBox));
             result = result with { Overlay = code, Entry = charged };
         }
+        // Apply this cosmetic layer last, after the budget for all gameplay objects,
+        // dialogue and scripted events has been accounted for.
+        if (edits.NewGround is { IsEmpty: false, FloorTint: { } tint })
+        {
+            var file = Spyro2LevelData.Subfile(result.Entry, level.Name)[1];
+            int padding = file.Size - Spyro2Memory.Kept(result.Entry.AsSpan(file.Offset, file.Size));
+            int spare = result.MemoryRoom - result.MemoryGrowth - Spyro2LevelWriter.MemoryMargin;
+            var (backed, extra) = Sky.NativeSkyBelow.BackSequel(result.Entry, tint, padding, spare,
+                () => Spyro2Sky.Read(level, result.Entry).Block, block => Spyro2Sky.Replace(level, result.Entry, block));
+            if (extra > 0) result = result with { Entry = backed, MemoryGrowth = result.MemoryGrowth + extra };
+        }
         CheckGems(result, options);
         return result;
     }

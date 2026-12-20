@@ -32,6 +32,7 @@ static class SourceFree
         BreathingBubbles();
         DiveFloorContinuity();
         UnderwaterCamera();
+        SwimFollowCamera();
         Sounds();
         SwimLoopEnvelope();
         SwimPauseRelease();
@@ -766,7 +767,7 @@ static class SourceFree
         const uint specialTable = 0x80180000, swimRecord = 0x80180200;
         uint[] floorResults = [0x80077368, 0x8007736C, 0x80077370, 0x800757E4, 0x80075808, NativeSwimming.FloorFlag, 0x80076B88];
         Dictionary<string, uint> labels = [];
-        var (code, _, data, _) = NativeSwimming.ControllerParts(at, 0x8007B000, 0x8007C100, schedule: true, labels);
+        var (code, _, data, _) = NativeSwimming.ControllerParts(at, 0x8007B000, 0x8007C100, schedule: true, labels, swimView: false);
         var cpu = new ObjectivesCpu();
         cpu.Put(at, code);
         uint camera = labels["clear_swim_camera"];
@@ -836,6 +837,84 @@ static class SourceFree
         Check(View(NativeSwimming.ModeDive, 8500).X == 83000 &&
             samples.Any(sample => sample.X == 82000),
             "a dry midpoint keeps the camera on Spyro's side of a gap between the water columns");
+    }
+
+    static void SwimFollowCamera()
+    {
+        const uint at = 0x80089000, floor = 9000, eye = NativeSwimming.CameraZ - 8, work = NativeSwimming.CameraWorkZ - 8;
+        const uint x = 84000, y = 70000, table = 0x80180000, record = 0x80180200;
+        uint[] collision = [0x80077368, 0x8007736C, 0x80077370, 0x800757E4, 0x80075808, NativeSwimming.FloorFlag, 0x80076B88];
+        Dictionary<string, uint> labels = [];
+        var (code, _, data, _) = NativeSwimming.ControllerParts(at, 0x8007B000, 0x8007C100, schedule: true, labels);
+        var cpu = new ObjectivesCpu();
+        cpu.Put(at, code);
+        cpu.Regs[16] = data;
+        cpu.SetWord(data + NativeSwimming.FloorOffset, floor);
+        cpu.SetWord(NativeSwimming.SpyroX, x); cpu.SetWord(NativeSwimming.SpyroX + 4, y);
+        cpu.SetWord(NativeSwimming.SpecialTable, table); cpu.SetWord(table, record);
+        cpu.SetByte(record, NativeSwimming.SwimRecordType);
+        cpu.Handlers[0x80016C58] = s => (s.Regs[4] & 4095) == 1024 ? 4096u : 0u;
+        cpu.Handlers[0x80016CB0] = s => (s.Regs[4] & 4095) switch { 0 => 4096u, 2048 => unchecked((uint)-4096), _ => 0u };
+        uint dry = 0;
+        bool bank = false;
+        var queries = new List<uint>();
+        cpu.Handlers[NativeSwimming.FloorSearch] = s =>
+        {
+            uint q = s.Regs[4], column = s.Word(q);
+            queries.Add(column);
+            foreach (uint field in collision) s.SetWord(field, 0);
+            uint z = s.Word(q + 8);
+            if (z > floor + 320) return 9670;
+            if (z == floor + 320) return bank || column == dry ? 0 : floor;
+            return 7000;
+        };
+        (uint X, uint Y, uint Z) Point(uint address) =>
+            (cpu.Word(address), cpu.Word(address + 4), cpu.Word(address + 8));
+        (uint X, uint Y, uint Z) View(uint mode, uint dx, uint z, uint heading = 0, uint swimmer = 7800)
+        {
+            queries.Clear();
+            cpu.Regs[17] = mode;
+            cpu.SetWord(NativeSwimming.SpyroX + 8, swimmer);
+            cpu.SetWord(NativeSwimming.CameraPitchNow - 4, heading);
+            cpu.SetWord(NativeSwimming.CameraPitchNow, 37);
+            cpu.SetWord(eye + 0x24, (490u << 16) | 17u);
+            cpu.SetWord(eye, x + dx); cpu.SetWord(eye + 4, y); cpu.SetWord(eye + 8, z);
+            cpu.SetWord(work, 123); cpu.SetWord(work + 4, 456); cpu.SetWord(work + 8, 789);
+            for (int i = 0; i < collision.Length; i++) cpu.SetWord(collision[i], (uint)(99 + i));
+            cpu.Call(labels["clear_swim_camera"]);
+            Check(collision.Select((field, i) => cpu.Word(field) == 99 + (uint)i).All(v => v) &&
+                cpu.Regs[29] == ObjectivesCpu.Stack && Point(NativeSwimming.SpyroX) == (x, y, swimmer),
+                "follow camera leaves contact results, stack and swimmer intact");
+            return Point(eye);
+        }
+        Check(View(NativeSwimming.ModeDry, 0, 9500) == (x, y, 9500u) && queries.Count == 0, "land cameras stay native");
+        Check(View(NativeSwimming.ModeSurface, 2380, 9900, swimmer: 9360) == (x + 2380, y, 9900u) && queries.Count == 0 &&
+            Point(work) == (123u, 456u, 789u), "steady surface play keeps the game's own orbit");
+        Check(View(NativeSwimming.ModeDive, 2100, 9400, swimmer: 8950) == (x + 2100, y, 9400u) && queries.Count == 0,
+            "a shallow entry can still show the splash");
+        Check(View(NativeSwimming.ModeDive, 1900, 9900, swimmer: 8850) == (x + 1536, y, 8960u) &&
+            cpu.Word(NativeSwimming.CameraPitchNow) == 55,
+            "crossing the swim plane brings the camera under it before the water covers the player");
+        Check(View(NativeSwimming.ModeDive, 2400, 6600) == (x + 2400, y, 7320u) &&
+            Point(work) == (123u, 456u, 789u) && cpu.Word(NativeSwimming.CameraPitchNow) == 37,
+            "a normal underwater orbit only needs height clearance from the bed");
+        Check(View(NativeSwimming.ModeDive, 2400, 9630) == (x + 1536, y, 8184u) && Point(eye) == Point(work),
+            "a deep swimmer pulls the eye below an obstructing surface");
+        Check(cpu.Word(eye + 0x24) == (NativeSwimming.CameraPitchHigh << 16 | 17u),
+            "the recovered eye and rendered pitch arrive together without overwriting camera roll");
+        Check(View(NativeSwimming.ModeSurface, 0, 9480, 1024, 9360) == (x, y - 1536, 9768u) && Point(eye) == Point(work),
+            "a collapsed surface view recovers along the camera yaw even without motion");
+        Check(View(NativeSwimming.ModeDive, 12, 8100, 2048) == (x - 1536, y, 8184u) && Point(eye) == Point(work),
+            "opposite yaw gives the opposite shoulder despite a misleading last eye position");
+        dry = x + 1200;
+        Check(View(NativeSwimming.ModeDive, 2400, 8250) == (x + 1536, y, 8184u) && queries.Contains(dry),
+            "a dry midpoint blocks the view between two level water columns");
+        dry = x + 1536;
+        Check(View(NativeSwimming.ModeDive, 0, 8200) == (x + 768, y, 8184u),
+            "a nearer wet point keeps separation in a narrow channel");
+        bank = true;
+        Check(View(NativeSwimming.ModeSurface, 0, 9400, swimmer: 9360) == (x + 768, y, 9990u) && Point(eye) == Point(work)
+            && queries.Count == 3, "a dry bank lifts the eye above the actual lip with bounded queries");
     }
 
     static void BreathingBubbles()

@@ -1,8 +1,8 @@
-# Spyro Multi-Editor 1.0.3 — supported scope and limitations
+# Spyro Multi-Editor 1.0.4 — supported scope and limitations
 
 - The route checker uses collision and collectible data to estimate what Spyro can reach. Test scripted missions,
   enemy encounters, save and reload, and optional areas in the game before sharing a randomized campaign.
-- Spyro Multi-Editor 1.0.3 is made from Spyro Editor's code: it has everything of Spyro Editor 2.6, and what
+- Spyro Multi-Editor 1.0.4 is made from Spyro Editor's code: it has everything of Spyro Editor 2.6, and what
   it adds (the Spyro 2 and Year of the Dragon tabs, crossovers between the three games,
   Random Game on every tab, swimming, Spyro 2's Spyro, the games' own buildings, trees and
   rocks) is newer and less played than the rest. Keep copies of work you care about.

@@ -229,7 +229,8 @@ internal sealed class SceneryPalette
         var weights = HouseKinds(kind);
         // (A made house's block is 240 to 390 long and 190 to 280 deep: buildings much bigger find room only in big rooms.)
         return Matching(Library.Pieces.Where(p => p.Reviewed && weights.Any(w => w.Kind == p.Kind) && p.Faces.Count <= MaxBuildingFaces && Allowed(p)
-            && p.HalfWidth is > 60 and <= 340 && p.HalfDepth is > 60 and <= 300 && p.Height is >= 150 and <= 900).OrderBy(p => p.Id, StringComparer.Ordinal), 4);
+            && p.Height is >= 150 and <= 900).Select(TowerGeometry.Freestanding)
+            .Where(p => p.HalfWidth is > 60 and <= 340 && p.HalfDepth is > 60 and <= 300).OrderBy(p => p.Id, StringComparer.Ordinal), 4);
     }
 
     /// <summary>The level's house models: one (a village repeats its house, as the games' do), and a second of the same
@@ -285,7 +286,8 @@ internal sealed class SceneryPalette
         palette.Houses.AddRange(Houses);
         foreach (var (id, made) in _made) palette._made[id] = made;
         int budget = Pictures.Count + BuildingPictureBudget(textureBudget, _options.ForGame);
-        var all = Library.Pieces.Where(p => p.Reviewed && (p.Building || p.Kind == SceneryKind.Statue) && p.Faces.Count <= MaxBuildingFaces && palette.Allowed(p)).OrderBy(p => p.Id, StringComparer.Ordinal).ToList();
+        var all = Library.Pieces.Where(p => p.Reviewed && (p.Building || p.Kind == SceneryKind.Statue) && p.Faces.Count <= MaxBuildingFaces && palette.Allowed(p))
+            .Select(TowerGeometry.Freestanding).OrderBy(p => p.Id, StringComparer.Ordinal).ToList();
         if (all.Count == 0) return palette;
         // (Matching textures: each kind of building from the family's levels where it has one, else painted with the level's
         // own textures; the same by kind below.)
@@ -581,10 +583,10 @@ internal static partial class SpyroStructures
             // (A face painted with one of the level's own textures (SceneryPalette.Repaint): that surface, lit as it was.)
             if (f.Picture < 0)
                 yield return new TerrainPiece(corners, (SurfaceRole)(-1 - f.Picture), [.. f.Paint.Select(p => p.R / 255.0)], null, TerrainPlan.None, true)
-                { TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock };
+                { TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock, Tower = piece.Kind == SceneryKind.Tower };
             else
                 yield return new TerrainPiece(corners, SurfaceRole.Brick, [.. corners.Select(_ => 0.5)], null, TerrainPlan.None, true)
-                { Scenery = f.Picture, Paint = f.Paint, TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock };
+                { Scenery = f.Picture, Paint = f.Paint, TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock, Tower = piece.Kind == SceneryKind.Tower };
         }
     }
 

@@ -233,6 +233,24 @@ public static class YotdRandomGame
         return said;
     }
 
+    /// <summary>Original rooms sometimes hide most of the sky behind walls. On generated
+    /// ground, prefer a sky that draws more than its flat background across the horizon.
+    /// Sample from the horizon up to about 34 degrees, ignoring tiny shading differences.</summary>
+    public static bool HasOpenHorizon(Sky.SkyImage panorama, Primitives.ColorRgba background)
+    {
+        int end = panorama.Height / 2, start = end - Math.Max(1, panorama.Height * 3 / 16);
+        if (end == 0) return false;
+        int visible = 0;
+        for (int y = start; y < end; y++)
+            for (int x = 0; x < panorama.Width; x++)
+            {
+                var c = panorama.Pixels[y * panorama.Width + x];
+                if (Math.Abs(c.R - background.R) >= 12 || Math.Abs(c.G - background.G) >= 12 ||
+                    Math.Abs(c.B - background.B) >= 12) visible++;
+            }
+        return 2 * visible >= (end - start) * panorama.Width;
+    }
+
     /// <summary>The skies the levels are offered, in order of trying (deterministic by the game's seed): for each level, Year
     /// of the Dragon's levels' skies (not its own), and with <see cref="YotdSkyShuffle.AllGames"/> Spyro 2's levels' and Spyro
     /// the Dragon's too (where their discs are open). The caller tries them in order and keeps the first the level has memory
@@ -260,6 +278,8 @@ public sealed record YotdRandomGameRecord
     public LevelDifficulty Difficulty { get; init; } = LevelDifficulty.Medium;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SpreadSourceGames { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MatchCampaignLooks { get; init; }
     public LookGames? Looks { get; init; }
     public LookGames? Kinds { get; init; }
     public SceneryFrom? SceneryFrom { get; init; }
@@ -269,6 +289,8 @@ public sealed record YotdRandomGameRecord
     public RandomGameTerrain? Terrain { get; init; }
     public bool? Swimming { get; init; }
     public LevelSize? Size { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FitEncounters { get; init; }
     public bool NewGrounds { get; init; } = true;
     public bool Homeworlds { get; init; }
     public bool EverythingNew { get; init; }
@@ -295,8 +317,9 @@ public sealed record YotdRandomGameRecord
         Game = new RandomGameOptions
         {
             SpreadSourceGames = SpreadSourceGames,
+            MatchCampaignLooks = MatchCampaignLooks,
             Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, AllGamesObjects = AllGamesObjects, BothGamesObjects = AllGamesObjects, Sources = Sources, GemSource = GemSource, Terrain = Terrain,
-            Swimming = Swimming, Size = Size, Levels = Levels, Turns = Turns, Powers = Powers,
+            Swimming = Swimming, Size = Size, FitEncounters = FitEncounters, Levels = Levels, Turns = Turns, Powers = Powers,
         },
         NewGrounds = NewGrounds, Homeworlds = Homeworlds, EverythingNew = EverythingNew && NewGrounds, Songs = Songs, Skies = Skies, FlyIn = FlyIn, Dragons = Dragons, Orbs = Orbs,
     };
@@ -304,8 +327,9 @@ public sealed record YotdRandomGameRecord
     public static YotdRandomGameRecord From(YotdRandomGameOptions o, IEnumerable<RandomGameMade>? made = null) => new()
     {
         SpreadSourceGames = o.Game.SpreadSourceGames,
+        MatchCampaignLooks = o.Game.MatchCampaignLooks,
         Seed = o.Game.Seed, Difficulty = o.Game.Difficulty, Looks = o.Game.Looks, Kinds = o.Game.Kinds, SceneryFrom = o.Game.SceneryFrom, AllGamesObjects = o.Game.AllGamesObjects, Sources = o.Game.Sources, GemSource = o.Game.GemSource, Terrain = o.Game.Terrain,
-        Swimming = o.Game.Swimming, Size = o.Game.Size, NewGrounds = o.NewGrounds, Homeworlds = o.Homeworlds, EverythingNew = o.EverythingNew && o.NewGrounds, Songs = o.Songs, Skies = o.Skies, FlyIn = o.FlyIn, Powers = o.Game.Powers, Dragons = o.Dragons, Orbs = o.Orbs,
+        Swimming = o.Game.Swimming, Size = o.Game.Size, FitEncounters = o.Game.FitEncounters, NewGrounds = o.NewGrounds, Homeworlds = o.Homeworlds, EverythingNew = o.EverythingNew && o.NewGrounds, Songs = o.Songs, Skies = o.Skies, FlyIn = o.FlyIn, Powers = o.Game.Powers, Dragons = o.Dragons, Orbs = o.Orbs,
         Levels = [.. o.Game.Levels ?? YotdRandomGame.Randomized.Select(l => l.Index)], Turns = o.Game.Turns is { Count: > 0 } t ? new Dictionary<int, int>(t) : null, Made = [.. made ?? []],
     };
 

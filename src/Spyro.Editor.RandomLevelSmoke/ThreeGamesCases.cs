@@ -14,6 +14,7 @@ internal static class ThreeGamesCases
 {
     public static void Run(LevelCatalog catalog, Action<bool, string> check)
     {
+        OpeningCases.Test(check);
         Kinds(catalog, check);
         Shares(check);
         Deal(catalog, check);
@@ -127,6 +128,7 @@ internal static class ThreeGamesCases
         check(kindsFair && kindsSpread, "Random Game deal: all three games' kinds, six levels each, no kind twice before its game's others");
         check(same, "Random Game deal: the same seed and choices deal the same game; each level's song from its look's game");
         // One game's looks: spread over all of them, none more than once more than another.
+        CampaignLookCases.Run(looks, check, 24);
         var y = RandomGameDeal.Deal(new RandomGameOptions { Seed = 5, Looks = LookGames.YearOfTheDragon }, Levels(new RandomGameOptions { Seed = 5 }), looks).Select(d => d.Options.Theme!).ToList();
         check(y.All(RandomLevelLooks.IsYotdKey) && y.GroupBy(t => t).Max(g => g.Count()) - y.GroupBy(t => t).Min(g => g.Count()) <= 1 && y.Distinct().Count() == looks.Yotd.Count,
             $"Random Game deal: Year of the Dragon's looks, each as often as the others ({string.Join(", ", y.GroupBy(t => t).Select(g => $"{g.Key} {g.Count()}"))})");
@@ -257,13 +259,13 @@ internal static class ThreeGamesCases
             {"schema":1,"seed":11,"looks":"mixedAll","kinds":"allGames","levels":[1,2,3]}
             """;
         var options = new RandomGameOptions { Seed = 11, Looks = LookGames.MixedAll, Kinds = LookGames.AllGames };
-        check(RandomGameRecord.FromJson(oldRecord)?.Options().SpreadSourceGames == false
-            && YotdRandomGameRecord.FromJson(oldRecord)?.Options().Game.SpreadSourceGames == false,
+        check(RandomGameRecord.FromJson(oldRecord)?.Options() is { SpreadSourceGames: false, MatchCampaignLooks: false }
+            && YotdRandomGameRecord.FromJson(oldRecord)?.Options().Game is { SpreadSourceGames: false, MatchCampaignLooks: false },
             "Random Game deal: earlier saves use their original shuffled source order");
         check(new[] { "spyro1", "spyro2" }.All(host => RandomGameRecord.FromJson(RandomGameRecord.From(options, host).ToJson())
-                ?.Options().SpreadSourceGames == true)
+                ?.Options() is { SpreadSourceGames: true, MatchCampaignLooks: true })
             && YotdRandomGameRecord.FromJson(YotdRandomGameRecord.From(new YotdRandomGameOptions { Game = options }).ToJson())
-                ?.Options().Game.SpreadSourceGames == true,
+                ?.Options().Game is { SpreadSourceGames: true, MatchCampaignLooks: true },
             "Random Game deal: all three editors save the campaign source order for future remakes");
     }
 

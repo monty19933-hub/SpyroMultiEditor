@@ -230,6 +230,37 @@ public static class NativeSkyBuilder
         return density.Select(d => d + lift).ToArray();
     }
 
+    // Ground behind a sparse sky. Keep the horizon at the original background colour
+    // and fade below it. Rings use the same packing and visibility limits as painted skies.
+    internal static byte[] LowerHemisphere((byte R, byte G, byte B) horizon, (byte R, byte G, byte B) ground, bool bandOnly = false)
+    {
+        List<SkyVector> corners = [];
+        List<(int A, int B, int C)> faces = [];
+        int[]? previous = null;
+        foreach (var (degrees, count) in new[] { (-2, 16), (-10, 16), (-32, 16), (-54, 12), (-74, 8) })
+        {
+            if (bandOnly && degrees < -32) break;
+            double angle = degrees * Math.PI / 180;
+            int[] ring = [.. Enumerable.Range(corners.Count, count)];
+            for (int i = 0; i < count; i++)
+            {
+                double a = i * Math.Tau / count;
+                corners.Add(new SkyVector(Math.Cos(angle) * Math.Cos(a), Math.Cos(angle) * Math.Sin(a), Math.Sin(angle)));
+            }
+            if (previous != null) Strip(previous, ring, corners, faces);
+            previous = ring;
+        }
+        if (!bandOnly)
+        {
+            corners.Add(new SkyVector(0, 0, -1));
+            Fan(corners.Count - 1, previous!, corners, faces);
+        }
+        var points = corners.Select(d => (X: (int)Math.Round(d.X * Radius), Y: (int)Math.Round(d.Y * Radius),
+            Z: (int)Math.Round(d.Z * Radius))).ToArray();
+        var colors = points.Select(p => p.Z > -Radius / 10 ? horizon : ground).ToArray();
+        return Encode(Partition(faces, corners, points), points, colors, horizon);
+    }
+
     private static double Azimuth(SkyVector d) { double a = Math.Atan2(d.Y, d.X); return a < 0 ? a + 2 * Math.PI : a; }
 
     private static void Fan(int pole, int[] ring, List<SkyVector> corners, List<(int, int, int)> triangles)

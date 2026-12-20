@@ -15,10 +15,45 @@ internal static partial class SourceFree
         if (!ok) throw new InvalidOperationException("check failed: " + what);
     }
 
+    private static void CreatureLinks()
+    {
+        // Crystal Glacier, green bug 67. A guest using this behaviour in seed 777
+        // tried to read object 84358 when the link at +0x30 moved with its home.
+        var from = (X: 32696, Y: 23552, Z: 11049);
+        var to = (X: 116992, Y: 119552, Z: 12900);
+        byte[] data = new byte[0x48];
+        void Set(int offset, int value) => BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(offset), value);
+        int Get(int offset) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset));
+        Set(12, from.X); Set(16, from.Y); Set(20, from.Z);
+        Set(0x30, 62); Set(0x34, 63); Set(0x38, 2);
+        Set(0x3C, from.X); Set(0x40, from.Y); Set(0x44, from.Z);
+        int moved = Spyro2ObjectImport.MoveCoordinates(data, [(0x40, 0)], from, to);
+        Check(moved == 1 && (Get(12), Get(16), Get(20)) == to, "move the guest's home");
+        Check((Get(0x30), Get(0x34), Get(0x38)) == (62, 63, 2), "preserve both object links and their count");
+        Check((Get(0x3C), Get(0x40), Get(0x44)) == from, "a pointer blocks movement of the whole triple");
+        bool Detached(int destination) => Spyro2ObjectImport.DetachBugLinks(data, 0, 80, 11, destination, 233);
+        Check(!Detached(11) && Get(0x38) == 2, "valid local neighbours stay connected");
+        bool Rejected()
+        {
+            try { Detached(11); return false; }
+            catch (InvalidDataException) { return true; }
+        }
+        Set(0x30, 84358);
+        Check(Rejected(), "reject an out-of-range neighbour before export");
+        Set(0x30, 62); Set(0x38, 3);
+        Check(Rejected(), "reject a count that overruns the two neighbour slots");
+        Set(0x38, 2);
+        Check(!Spyro2ObjectImport.DetachBugLinks(data, 0, 372, 11, 1, 233) && Get(0x38) == 2,
+            "Robotica Farms' bug uses different settings");
+        Check(Detached(1) && !Detached(1) && (Get(0x30), Get(0x34), Get(0x38)) == (0, 0, 0) && Get(0x3C) == from.X,
+            "cross-level copies clear only the two links and count, even when both numbers exist in the destination");
+    }
+
     public static int Run()
     {
         try
         {
+            CreatureLinks();
             Overlays();
             Bundle();
             Refusals();

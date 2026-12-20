@@ -37,6 +37,27 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
         string scratchBaselinePath, CancellationToken token=default, NativeFreeFlightCompositionPlan? flight=null, NativeHubPortals? portals=null)
     {
         ExportArtifactTransaction.RequireSourceSeparation(originalUSA,null,scratchBaselinePath);
+        var k = await BuildKernelAsync(originalUSA, document, scratchBaselinePath, token, flight, portals);
+        return new(document, scratchBaselinePath, k.Body, k.Overlay, k.Executable, flight, k.Stages,
+            k.RewardFallbacks, k.DrawPlan, k.Supercharge);
+    }
+
+    // A replacement only consumes the compiled parts. Keep this type separate from
+    // a standalone compilation, which also needs a verified image for later exports.
+    internal sealed record Kernel(byte[] Body, byte[] Overlay, byte[] Executable,
+        IReadOnlyList<NativeId65FreshExecutableWindow> Stages, NativeFreshRewardFallbackResources RewardFallbacks,
+        NativeAuthoredMeshRenderer.DrawPlan? DrawPlan, NativeSuperchargeAnimations? Supercharge)
+    {
+        internal int NearDistance => DrawPlan?.NearDistance ?? NativeDrawBufferGuard.MaxNearDistance;
+    }
+
+    internal static Task<Kernel> ReplacementKernelAsync(string originalUSA, SceneDocument document,
+        CancellationToken token, NativeHubPortals? portals) =>
+        BuildKernelAsync(originalUSA, document, null, token, null, portals);
+
+    private static async Task<Kernel> BuildKernelAsync(string originalUSA, SceneDocument document, string? scratchBaselinePath,
+        CancellationToken token, NativeFreeFlightCompositionPlan? flight, NativeHubPortals? portals)
+    {
         NativeAuthoredSpawn.RequireSupported(document);
         var materials=document.Surfaces.Where(s=>s.Material!=null).Select(s=>s.Material!).Distinct().ToArray();
         // Faces whose far colours were never chosen are drawn far away in their texture's own colour.
@@ -125,6 +146,16 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
         rewardFallbacks.RequireInstalled(body.Bytes);
         if(body.Scene().RowCount!=0)throw new InvalidDataException("Fresh native bootstrap unexpectedly contains source actors.");
         _=UniversalMobyComposer.RuntimeEnd(body,new UniversalOverlay(issued.DiscPlan.CopyOverlay(),UniversalExeBindings.Read(issued.DiscPlan.CopyExecutable(),65)).CopyBuffer);
+        var kernel = new Kernel(body.Bytes, issued.DiscPlan.CopyOverlay(), issued.DiscPlan.CopyExecutable(),
+            issued.DiscPlan.Executable.SequentialStages, rewardFallbacks, drawPlan, supercharge);
+        if (scratchBaselinePath == null)
+        {
+            // Check the same sectors against the same source, without writing a
+            // complete intermediate game that the replacement never opens.
+            await using var input = new FileStream(originalUSA, FileMode.Open, FileAccess.Read, FileShare.Read);
+            _ = NativeId65FreshDiscStreaming.Measure(issued.DiscPlan, input, token);
+            return kernel;
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(scratchBaselinePath)!);
         string stage=scratchBaselinePath+".pending-"+Guid.NewGuid().ToString("N");
         try
@@ -140,7 +171,7 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
             if(!read.EntryBytes(80).AsSpan().SequenceEqual(body.Bytes))throw new InvalidDataException("Fresh native scene readback differs from authored output.");
             ExportArtifactTransaction.RequireSourceSeparation(originalUSA,null,scratchBaselinePath);
             File.Move(stage,scratchBaselinePath,true);
-            return new(document,scratchBaselinePath,body.Bytes,issued.DiscPlan.CopyOverlay(),issued.DiscPlan.CopyExecutable(),flight,issued.DiscPlan.Executable.SequentialStages,rewardFallbacks,drawPlan,supercharge);
+            return kernel;
         }
         finally {if(File.Exists(stage))File.Delete(stage);}
     }

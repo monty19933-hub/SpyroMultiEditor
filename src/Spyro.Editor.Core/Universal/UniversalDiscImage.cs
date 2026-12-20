@@ -75,13 +75,31 @@ public sealed class UniversalDiscImage
         return wad;
     }
 
+    /// <summary>Check the same aligned entry lengths as RebuildWad without copying the movie tracks or the disc.</summary>
+    internal void RequireReplacementRoom(IReadOnlyDictionary<int, byte[]> replacements, byte[] exe)
+    {
+        int bytes = User;
+        for (int i = 0; i < 256; i++)
+        {
+            int size = replacements.TryGetValue(i, out var data) ? data.Length : Entry(i).Length;
+            bytes = checked(bytes + UniversalLevelData.Align(size, User));
+        }
+        _ = Placement(bytes, exe.Length);
+    }
+
+    private (int Lba, int Sectors) Placement(int wadBytes, int exeBytes)
+    {
+        if (wadBytes % User != 0) throw new InvalidDataException("WAD image must be sector aligned.");
+        int exeLba = WadLba + wadBytes / User, exeSectors = (exeBytes + User - 1) / User;
+        if (exeLba + exeSectors > NextFileLba)
+            throw new InvalidDataException("The grown WAD and executable exceed the free disc space before the movie files.");
+        return (exeLba, exeSectors);
+    }
+
     /// <summary>Writes a new image: copy of this image with the new WAD at its LBA and the executable after it.</summary>
     public void WriteImage(string outputPath, byte[] wad, byte[] exe)
     {
-        if (wad.Length % User != 0) throw new InvalidDataException("WAD image must be sector aligned.");
-        int wadSectors = wad.Length / User, exeLba = WadLba + wadSectors, exeSectors = (exe.Length + User - 1) / User;
-        if (exeLba + exeSectors > NextFileLba)
-            throw new InvalidDataException("The grown WAD and executable exceed the free disc space before the movie files.");
+        var (exeLba, exeSectors) = Placement(wad.Length, exe.Length);
         if (!string.Equals(System.IO.Path.GetFullPath(outputPath), System.IO.Path.GetFullPath(Path), StringComparison.Ordinal))
         {
             DiscImageCopy.WritableCopy(Path, outputPath);

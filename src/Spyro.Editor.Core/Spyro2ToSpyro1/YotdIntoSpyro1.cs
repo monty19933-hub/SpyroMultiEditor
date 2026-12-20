@@ -268,12 +268,45 @@ public static class YotdIntoSpyro1
             shape = Spyro2Shape.Static(kind.Name, Spyro2StaticModels.Read(area.ModelBytes(entry))[kind.Part]);
             size *= DrawScale;
         }
+        if (kind.Id == "sword-rhynoc") shape = ShadeSwordRhynoc(shape);
         int count = shape.Animations.Count;
         var pick = Enumerable.Range(0, donor.FrameCounts.Count).Select(a => Math.Min(a, count - 1)).ToArray();
         sheet.Source = area.Vram;
         return Spyro2ToSpyro1Model.Build(shape, donor, pick, sheet, size, kind.LitColour,
             collision: kind.Collision != Spyro2IntoSpyro1Collision.None, donorCollision: kind.Collision == Spyro2IntoSpyro1Collision.Donor, maxFrames: kind.MaxFrames,
             hidesParts: kind.HidesParts).Package;
+    }
+
+    // On the Molten Crater sword rhynoc the blade and shield have 23
+    // completely white polygons. In the first game those lose every edge
+    // against each other. Bake a cool metal highlight into the existing
+    // corners in the idle pose. The same colours then move with the weapon.
+    internal static Spyro2Shape ShadeSwordRhynoc(Spyro2Shape shape)
+    {
+        var points = shape.Animations[0][0];
+        bool Metal(Spyro2ShapeFace f) => f.Texture == null && !f.Lit && f.Vertices.Length >= 3 &&
+            f.Colours.Length == f.Vertices.Length && f.Colours.All(c => c == (255, 255, 255)) &&
+            f.Vertices.All(i => i >= 0 && i < points.Length);
+        var corners = shape.Faces.Where(Metal).SelectMany(f => f.Vertices).ToArray();
+        if (corners.Length == 0) return shape;
+        int top = corners.Min(i => points[i].Z), bottom = corners.Max(i => points[i].Z);
+        System.Numerics.Vector3 Vertex(int i) => new(points[i].X, points[i].Y, points[i].Z);
+        var light = new System.Numerics.Vector3(0.35f, 0.30f, -0.89f);
+        Spyro2ShapeFace Shade(Spyro2ShapeFace face)
+        {
+            if (!Metal(face)) return face;
+            var v = face.Vertices;
+            var normal = System.Numerics.Vector3.Cross(Vertex(v[1]) - Vertex(v[0]), Vertex(v[2]) - Vertex(v[0]));
+            float exposure = Math.Abs(System.Numerics.Vector3.Dot(normal, light)) / Math.Max(1, normal.Length());
+            (byte, byte, byte) Steel(int i)
+            {
+                float height = (bottom - points[i].Z) / (float)Math.Max(1, bottom - top);
+                int tone = (int)MathF.Round(78 + 104 * height + 48 * exposure);
+                return ((byte)(tone - 8), (byte)tone, (byte)(tone + 20));
+            }
+            return face with { Colours = [.. v.Select(Steel)] };
+        }
+        return shape with { Faces = [.. shape.Faces.Select(Shade)] };
     }
 
     /// <summary>A piece the donor throws when it breaks, drawn as a part of a Year of the Dragon still model (its own origin

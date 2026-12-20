@@ -261,6 +261,9 @@ public sealed record RandomLevelOptions
     public long Seed { get; init; }
     /// <summary>The place's seed before its first remake, when making the place again in a campaign.</summary>
     internal long? OriginalCampaignSeed { get; init; }
+    /// <summary>Dry floor to aim for in square editor units. Set by Fit encounters for busy stages.
+    /// Zero keeps the first layout that passes the route checks.</summary>
+    public int EncounterFloor { get; init; }
     public LevelStyle? Style { get; init; }
     /// <summary>Which game's kinds the seed picks from when <see cref="Style"/> is null: Spyro the Dragon's (null or
     /// <see cref="LookGames.SpyroTheDragon"/>, as before), Spyro 2's, or both.</summary>

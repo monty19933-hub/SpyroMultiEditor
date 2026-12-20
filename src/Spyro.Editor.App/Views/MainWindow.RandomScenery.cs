@@ -21,9 +21,9 @@ public sealed partial class MainWindow
     /// choices before Year of the Dragon came in, in their old places).</summary>
     internal static (string Label, SceneryFrom? From)[] SceneryChoices(SceneryGame game) =>
     [
-        ("All three games, where they suit the look (the usual)", null),
-        (game switch { SceneryGame.Spyro2 => "Spyro 2's only", SceneryGame.YearOfTheDragon => "Year of the Dragon's only", _ => "Spyro the Dragon's only" }, SceneryFrom.ThisGame),
-        ("Spyro the Dragon and Spyro 2, always mixed", SceneryFrom.BothGames),
+        ("All three games, matched to the scenery", null),
+        (game switch { SceneryGame.Spyro2 => "Spyro 2 only", SceneryGame.YearOfTheDragon => "Year of the Dragon only", _ => "Spyro the Dragon only" }, SceneryFrom.ThisGame),
+        ("Spyro 1 and 2, always mixed", SceneryFrom.BothGames),
         ("All three games, always mixed", SceneryFrom.AllGames),
     ];
 

@@ -247,8 +247,13 @@ public static class Spyro2LevelWriter
                 }
         }
         // An object moved with its places (Spyro2ObjectChange.PlacesFollow): its home and path move with it.
+        var lamps = Spyro2LampChase.Active(level, edits);
         foreach (var (i, from, to) in followed)
-            Spyro2ScatterPlaces.Shift(level, Class(records[i]), block9, ownAt, starts, fixups, I32(records[i], 0), from, to);
+        {
+            if (lamps?.Thieves.FirstOrDefault(t => t.Index == i) is { } thief)
+                Spyro2LampChase.Write(thief, block9, ownAt, I32(records[i], 0), starts, fixups);
+            else Spyro2ScatterPlaces.Shift(level, Class(records[i]), block9, ownAt, starts, fixups, I32(records[i], 0), from, to);
+        }
         if (Spyro2GlimmerHunt.Active(level, edits) is { } hunt)
             Spyro2GlimmerHunt.WriteEscort(hunt, block9, ownAt, I32(records[Spyro2GlimmerHunt.Guide], 0), starts, fixups);
         var blocks = file.Blocks.Select(x => (byte[])x.Clone()).ToList();

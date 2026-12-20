@@ -126,9 +126,23 @@ public static class YearOfTheDragonSubDoorways
     /// <summary>How far each place a random level keeps stands from the others and from Spyro's start
     /// (<see cref="Spyro2Homeworlds.PlacesFor"/>), for a level's sub-area doorways; for a homeworld its doorways' places
     /// (<see cref="RandomLevelResult.Doorways"/>).</summary>
-    public static IReadOnlyList<DoorwaySpot> Places(YearOfTheDragonLevel level, RandomLevelResult made) =>
-        YearOfTheDragonAreas.Play(level) == YearOfTheDragonPlay.Homeworld || YearOfTheDragonAreas.SubAreaCount(level) == 0 ? made.Doorways
-            : [.. Spyro2Homeworlds.PlacesFor(made, YearOfTheDragonAreas.SubAreaCount(level)).Select(s => s with { Face = s.Face ?? made.DoorwayMaterial, Side = s.Side ?? made.DoorwayMaterial })];
+    public static IReadOnlyList<DoorwaySpot> Places(YearOfTheDragonLevel level, RandomLevelResult made)
+    {
+        int count = YearOfTheDragonAreas.SubAreaCount(level);
+        if (YearOfTheDragonAreas.Play(level) == YearOfTheDragonPlay.Homeworld || count == 0) return made.Doorways;
+        var places = Spyro2Homeworlds.PlacesFor(made, count);
+        if (places.Count < count)
+        {
+            // This frame is only 172 wide. On a smaller island require clear
+            // floor out to the longest return, with a walk back from that point.
+            var floor = new Spyro2ScatterFloor(BlankGround.SurveyTriangles(made.Scene));
+            var walk = floor.Survey(made.Scene.Spawn, requireReturn: true);
+            bool Reached(float x, float y, float z) => floor.Under(new(x, y, z), 24, 24) is { } c && walk.Reached(c);
+            var island = Spyro2Homeworlds.PlacesFor(made, count, ArriveFar, Spyro2Homeworlds.PlacesApart, Reached, ArriveFar);
+            if (island.Count > places.Count) places = island;
+        }
+        return [.. places.Select(s => s with { Face = s.Face ?? made.DoorwayMaterial, Side = s.Side ?? made.DoorwayMaterial })];
+    }
 
     /// <summary>One doorway as planned on the new ground (scene units, before the turn into place): its door, the place's
     /// opening (bottom middle on the floor), the way Spyro walks in, the opening's half width, how far in front he comes

@@ -1,6 +1,6 @@
-# Spyro Multi-Editor 1.0.3
+# Spyro Multi-Editor 1.0.4
 
-Internal build: `1.0.3`.
+Internal build: `1.0.4`.
 
 Spyro Multi-Editor changes the levels of the original PlayStation games *Spyro the Dragon*
 (USA), *Spyro 2: Ripto's Rage!* (USA) and *Spyro: Year of the Dragon* (USA) and builds new,
@@ -16,12 +16,25 @@ Open **Create → Random Game** and choose the stages to replace. Use **Choose s
 music, level types, terrain and collectibles from the games you have loaded. **Chaos** enables every available source.
 For a repeatable result, keep the same version, discs, selected stages, seed, difficulty and source settings.
 
+Choose **Fit encounters** under size for more room around busy fights. After generation, expand **Campaign
+settings and sources** to check the requested mix. **Check levels** shows stages to inspect, including unverified
+side paths. **Copy report** includes every row, even when the list is filtered.
+
+## Comparing individual levels
+
+Use **Enlarge** and the map switches to see side trips, climbs and floor height. Diamonds suggest reward locations
+and arrows point uphill. Lighter ground is higher in the height view. Use **Previous seed** and **Next seed** to
+compare layouts with the current settings.
+
+In Year of the Dragon, if a layout fails its checks, **Find a Fit** tries up to four more seeds with your settings.
+Review the map before choosing **Make Level**. You can change your choices or cancel at any time.
+
 Generate a fresh layout to get the new placement rules. If **Create BIN** flags a reward, move it to reachable ground
 or try a different layout. Check the return trip, side areas and guidebook totals in the exported game.
 
 ## Spyro Multi-Editor and Spyro Editor
 
-Spyro Multi-Editor 1.0.3 is a separate app from Spyro Editor:
+Spyro Multi-Editor 1.0.4 is a separate app from Spyro Editor:
 
 - **Its own app.** **Spyro Multi-Editor.app** on a Mac (bundle `local.spyro.multieditor`),
   **Launch Spyro Multi-Editor.bat** on Windows. It can be installed beside Spyro Editor;
@@ -54,7 +67,7 @@ Spyro Multi-Editor 1.0.3 is a separate app from Spyro Editor:
   (USA) for Crash's boxes and enemies and Play as Crash.
 
 Everything below is the same as in Spyro Editor (version numbers in it are Spyro Editor's:
-Spyro Multi-Editor 1.0.3 has everything of Spyro Editor 2.6), except where it names the Multi-Editor's own app and folders.
+Spyro Multi-Editor 1.0.4 has everything of Spyro Editor 2.6), except where it names the Multi-Editor's own app and folders.
 
 ## The short version
 

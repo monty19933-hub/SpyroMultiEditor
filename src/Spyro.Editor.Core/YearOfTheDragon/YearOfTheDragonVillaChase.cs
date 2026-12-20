@@ -51,34 +51,41 @@ internal static class YearOfTheDragonVillaChase
             }
             return true;
         }
+        // Preserve a successful original placement. If the four compass headings
+        // miss a diagonal path, turn the entire scene together in 22.5 degree
+        // increments, including the camera and both actors' starting headings.
         var choices = survey.Order.Where(c => survey.Walk[c] > 26 && D(floor.Point(c), survey.Start) > 900*900 &&
-                c.X % 2 == 0 && c.Y % 2 == 0 && survey.Openness(c) >= 3)
+                survey.Openness(c) >= 3)
             .OrderBy(c => Math.Abs(survey.Depth(c) - 0.44)).ToList();
-        foreach (float scale in new[] { 1f, 0.8f, 0.62f })
+        Vector3f[] run = new Vector3f[2 * Nodes];
+        // On small islands try shorter versions only after the full sweep.
+        // Even the shortest keeps the runners over 110 units apart at the start.
+        foreach (bool refine in new[] { false, true })
+        foreach (float scale in new[] { 1f, 0.8f, 0.62f, 0.52f, 0.44f, 0.38f })
         foreach (var cell in choices)
-        for (int turns = 0; turns < 4; turns++)
+        for (int turn = 0; turn < 256; turn += refine ? 16 : 64)
         {
+            bool coarse = cell.X % 2 == 0 && cell.Y % 2 == 0 && turn % 64 == 0;
+            if (!refine && (!coarse || scale < 0.62f)) continue;
+            if (refine && coarse && scale >= 0.62f) continue;
             var home = floor.Point(cell);
+            var (sin, cos) = MathF.SinCos((turn % 64) * (MathF.Tau / 256));
             Vector3f Move(Vector3f at, float size)
             {
                 float dx = (at.X - origin.X) * size, dy = (at.Y - origin.Y) * size;
-                for (int i = 0; i < turns; i++) (dx, dy) = (-dy, dx);
-                return new(home.X + dx, home.Y + dy, home.Z + at.Z - origin.Z);
+                (dx, dy) = (dx * cos - dy * sin, dx * sin + dy * cos);
+                for (int i = 0; i < turn / 64; i++) (dx, dy) = (-dy, dx);
+                // Check new headings at the precision the game will actually use.
+                static float Snap(float f) => MathF.Round(f * 16) / 16;
+                return new(refine ? Snap(home.X + dx) : home.X + dx, refine ? Snap(home.Y + dy) : home.Y + dy,
+                    home.Z + at.Z - origin.Z);
             }
             bool Free(Vector3f at) => D(at, survey.Start) > 520*520 &&
                 !YearOfTheDragonSubDoorways.InApproach(doors, at, 88) && avoid.All(p => D(at, p) > 175*175);
             if (!Free(home)) continue;
             var camera = Move(Point(a, Camera), 1);
-            if (floor.WallNear(camera, 48, -180, 64) || !Free(camera)) continue;
-            List<int[]> words = [];
-            List<Vector3f> run = [];
-            void Write(int actor, int word, Vector3f p)
-            {
-                words.Add([actor, word, (int)MathF.Round(p.X * 16)]);
-                words.Add([actor, word + 1, (int)MathF.Round(p.Y * 16)]);
-                words.Add([actor, word + 2, (int)MathF.Round(p.Z * 16)]);
-            }
-            bool Lay(int actor, int[] row, int first)
+
+            bool Lay(int offset, int[] row, int first)
             {
                 var last = home;
                 for (int k = 0; k < Nodes; k++)
@@ -88,17 +95,39 @@ internal static class YearOfTheDragonVillaChase
                     if (floor.Under(q, 36, 36) is not { } at || !survey.Reached(at) || survey.Openness(at) < 1) return false;
                     q = q with { Z = floor.Point(at).Z };
                     if (!Free(q) || !survey.ClearWalk(last, q)) return false;
-                    Write(actor, i, q);
-                    run.Add(q);
+                    run[offset + k] = q;
                     last = q;
                 }
                 return true;
             }
-            if (!Lay(bird.Index, a, BirdFirst) || !Lay(runner.Index, b, RunnerFirst)) continue;
-            if (!InView(camera, run[Nodes - 1])) continue;
+            if (!Lay(0, a, BirdFirst) || !Lay(Nodes, b, RunnerFirst)) continue;
+            bool Shot(Vector3f eye) => !floor.WallNear(eye, 48, -180, 64) && Free(eye) && InView(eye, run[Nodes - 1]);
+            bool TryView(Vector3f eye)
+            {
+                if (Shot(eye)) { camera = eye; return true; }
+                // A low bank may block the shot even when both paths fit.
+                if (!refine) return false;
+                var raised = eye with { Z = eye.Z + 80 };
+                if (!Shot(raised)) return false;
+                camera = raised;
+                return true;
+            }
+            // When the tracks shrink the actors stay full size. Leave headroom
+            // during the first pan by pulling the camera back along its original
+            // bearing. Fall back to the normal eye if the wide view is blocked.
+            if (!(refine && scale < 1 && TryView(Move(Point(a, Camera), 1.75f))) && !TryView(camera)) continue;
+            List<int[]> words = [];
+            void Write(int actor, int word, Vector3f p)
+            {
+                words.Add([actor, word, (int)MathF.Round(p.X * 16)]);
+                words.Add([actor, word + 1, (int)MathF.Round(p.Y * 16)]);
+                words.Add([actor, word + 2, (int)MathF.Round(p.Z * 16)]);
+            }
+            for (int k = 0; k < Nodes; k++) Write(bird.Index, BirdFirst + k * 4, run[k]);
+            for (int k = 0; k < Nodes; k++) Write(runner.Index, RunnerFirst + k * 4, run[Nodes + k]);
             Write(bird.Index, Camera, camera);
-            pins[bird.Index] = (home, (bird.Heading + 64 * turns) & 255);
-            pins[runner.Index] = (run[Nodes], (runner.Heading + 64 * turns) & 255);
+            pins[bird.Index] = (home, (bird.Heading + turn) & 255);
+            pins[runner.Index] = (run[Nodes], (runner.Heading + turn) & 255);
             // Keep scenery (especially tall railings and trees) clear of the lens as well
             // as the runners. The camera looks down the track, not just at its first point.
             // The placer treats each sample as a fixed object with a 95-unit exclusion.

@@ -356,6 +356,9 @@ public sealed class YotdNewGround
     /// <summary>Reward landmarks on the compiled ground, used when arranging collectibles in the editor.</summary>
     public List<DesignSpot>? RewardSites { get; set; }
 
+    /// <summary>Automatic tint underneath generated terrain. Absent for an open void.</summary>
+    public ColorRgba? FloorTint { get; set; }
+
     [JsonIgnore] public bool IsEmpty => Sectors.Length == 0;
 }
 
@@ -917,6 +920,7 @@ public static class YearOfTheDragonTerrainCompiler
             Name = options.Name ?? scene.Name, Level = level.Index, Against = Convert.ToHexStringLower(SHA256.HashData(terrain)),
             Sectors = sectorBlock, Collision = collision.Build(), Faces = total, Triangles = collision.Count, Portals = portals,
             RewardSites = RewardLandmarks.FromScene(scene),
+            FloorTint = Spyro2TerrainCompiler.FloorTint(scene, materialTexture, textures),
             TextureBlock = pictures is { Patches.Count: > 0 } ? pictures.TextureBlock(file.TextureBlock) : null,
             Pictures = pictures is { Patches.Count: > 0 } ? [.. pictures.Patches] : null,
             Spray = sprayWords is { } sw ? [(int)sw.UvPalette, (int)sw.UvPage] : null,
@@ -1067,7 +1071,7 @@ public static class YearOfTheDragonTerrainCompiler
         var linked = pins.Keys.Concat(stacked.Keys).Concat(stacked.Values).Distinct().Order().ToList();
         ground.LinkedObjects = linked.Count == 0 ? null : linked;
         var placed = YearOfTheDragonNewGroundObjects.Place([.. data.Objects.Where(o => !stacked.ContainsKey(o.Index) && !leftOut.Contains(o.Index))], groundFloor, startAt, heading, options.Seed, name, notes,
-            FriendClass(level), pins, level.Index, ground.RewardSites, reserved: runClear, survey: finishSurvey ?? groundSurvey, subDoors: ground.SubDoors);
+            FriendClass(level), pins, level.Index, ground.RewardSites, reserved: runClear, survey: finishSurvey ?? groundSurvey, subDoors: ground.SubDoors, chases: chases, sourceStart: data.Start);
         placed = [.. placed.Select(p => attachedObjects.Contains(p.Index) ? p with { PlacesFollow = true } : p)];
         foreach (var (follower, leader) in stacked)
         {
@@ -1096,7 +1100,7 @@ public static class YearOfTheDragonTerrainCompiler
             if (plan.Eggs.Count > 0)
             {
                 var yards = ground.SubDoors?.Select(r => new Vector3f(r[1] / 16f, r[2] / 16f, r[3] / 16f)).ToList() ?? [];
-                var laid = YearOfTheDragonNewGroundObjects.PlaceTaskEggs(YearOfTheDragonNewGroundObjects.FloorOf(collision, kinds.Kinds), startAt, [.. plan.Eggs.Select(e => e.Egg)], placed, yards, options.Seed, name, notes, ground.RewardSites, ground.SubDoors);
+                var laid = YearOfTheDragonNewGroundObjects.PlaceTaskEggs(YearOfTheDragonNewGroundObjects.FloorOf(collision, kinds.Kinds), startAt, [.. plan.Eggs.Select(e => e.Egg)], placed, yards, options.Seed, name, notes, ground.RewardSites, ground.SubDoors, chases);
                 ground.TaskEggs = YearOfTheDragonEverythingNew.Rows(laid, name);
             }
             ground.Eggs = [.. plan.Lying.Except(chases.Select(c => c.EggNumber)).Concat(plan.Eggs.Select(e => e.Egg)).Distinct().Order()];

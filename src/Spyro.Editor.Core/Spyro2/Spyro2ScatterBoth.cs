@@ -36,6 +36,7 @@ public static partial class Spyro2Scatter
             if (result.Brought.Count == 0) continue;
             var trial = Copy(start, level);
             result.ApplyTo(trial);
+            Spyro2Rewards.PreviewPending(level, trial);
             why = Spyro2Spyro1Import.Refusal(disc, level, trial, spyro1);
             if (why != null) continue;
             if (step == options) return result;

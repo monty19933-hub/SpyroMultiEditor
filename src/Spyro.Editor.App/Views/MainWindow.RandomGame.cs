@@ -84,7 +84,8 @@ public sealed partial class MainWindow
         var seedBox = new TextBox { Name = "RandomGameSeed", Width = 150, Text = (previous?.Seed ?? rnd.NextInt64(1, 999_999_999)).ToString() };
         var newSeed = NewButton("New Seed"); newSeed.Name = "RandomGameNewSeed";
         ToolTip.SetTip(newSeed, "Roll a new seed for the whole game.");
-        left.Children.Add(Label("Seed: the same seed and choices always make the same game"));
+        left.Children.Add(Label("Campaign seed"));
+        ToolTip.SetTip(seedBox, "Use this number with the same settings to recreate the campaign.");
         var seedError = AddRandomGameSeed(left, seedBox, newSeed);
         var sourcePanel = new StackPanel { Spacing = 4 };
         left.Children.Add(sourcePanel);
@@ -115,8 +116,8 @@ public sealed partial class MainWindow
         left.Children.Add(Label("Enemies and objects from")); left.Children.Add(objectsFrom); left.Children.Add(followLook);
         var gemsFrom = GemSourceChoice("RandomGameGemsFrom", previous?.GemSource ?? RandomGemSource.MatchObjects, spyro2Disc, yotdDisc);
         left.Children.Add(Label("Loose gems from")); left.Children.Add(gemsFrom);
-        var size = Combo("RandomGameSize", ["Each level's seed: small or medium", "Every level small", "Every level medium"], previous?.Size switch { LevelSize.Small => 1, LevelSize.Medium => 2, _ => 0 });
-        ToolTip.SetTip(size, "Large levels are left out of a whole game so that every level fits its memory.");
+        var size = Combo("RandomGameSize", ["Each level's seed: small or medium", "Every level small", "Every level medium", RandomGamePlanner.FitLabel], previous?.FitEncounters == true ? 3 : previous?.Size switch { LevelSize.Small => 1, LevelSize.Medium => 2, _ => 0 });
+        ToolTip.SetTip(size, RandomGamePlanner.FitTip);
         left.Children.Add(Label("Size")); left.Children.Add(size);
         var swim = new CheckBox { Name = "RandomGameSwim", Content = "Lakes to swim in", IsThreeState = true, IsChecked = previous?.Swimming };
         ToolTip.SetTip(swim, "A filled square leaves it to each level's seed; a tick asks every level for lakes Spyro swims in; empty: none. Homeworlds never have them.");
@@ -227,6 +228,7 @@ public sealed partial class MainWindow
                         .ToDictionary(t => t.Key, t => (int)t.Value.Value!.Value)
                     : null,
                 ObjectsFollowLook = followLook.IsEnabled && followLook.IsChecked == true,
+                FitEncounters = size.SelectedIndex == 3,
                 Size = size.SelectedIndex switch { 1 => LevelSize.Small, 2 => LevelSize.Medium, _ => null },
                 Swimming = swim.IsChecked,
                 Levels = [.. boxes.Where(b => b.Value.IsChecked == true && b.Value.IsEnabled).Select(b => b.Key).Order()],
@@ -261,7 +263,6 @@ public sealed partial class MainWindow
             bool validSeed = ValidRandomGameSeed(seedBox, seedError);
             make.IsEnabled = refusal == null && plan.TreasureRefusal == null && plan.Levels.Count > 0 && planned?.Finishable != false && !tooManyRescues && validSeed;
         }
-        newSeed.Click += (_, _) => { seedBox.Text = rnd.NextInt64(1, 999_999_999).ToString(); Show(); };
         seedBox.TextChanged += (_, _) => Show();
         foreach (var c in new[] { difficulty, look, scenery, objectsFrom, size }.Concat(terrainControls)) c.SelectionChanged += (_, _) => Show();
         swim.IsCheckedChanged += (_, _) => Show();
@@ -371,7 +372,10 @@ public sealed partial class MainWindow
         { _statusText.Text = "Random Game: " + planned.Refusal; return; }
         record.Save(root);
         _randomGameStop = false;
-        var (progressWindow, progressText) = RandomGameProgressWindow(levels.Count);
+        using var progress = new CampaignProgress(this, "", "Spyro the Dragon", levels.Count,
+            "Stopping keeps the finished levels. Campaign checks run after all levels are built.",
+            RandomGameChoiceForTesting == null, () => _randomGameStop = true);
+        var progressText = progress.Text;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         EditorDiagnostics.RecordAction($"Random Game: seed {options.Seed}, {levels.Count} levels");
         int done = 0;
@@ -393,7 +397,9 @@ public sealed partial class MainWindow
             {
                 if (_randomGameStop || _workspace.RootPath != root) break;
                 string line = $"Random Game: {++done} of {levels.Count}: a new level in {level.Slot.Name}'s place…";
-                _statusText.Text = line; progressText.Text = line;
+                _statusText.Text = line;
+                progress.Begin(done, level.Slot.Name);
+                progressText.Text = "Generating the terrain…";
                 // One place made again: what the game asked of it before (its own treasure and any it took over).
                 var before = request.Only is null ? null : previous?.Made.FirstOrDefault(m => m.LevelId == level.LevelId);
                 int wanted = before?.TreasureWanted ?? level.Treasure;
@@ -413,7 +419,7 @@ public sealed partial class MainWindow
                     $"{(chestOf ? $"{RandomGameSlots.Find(take.LockedChests[0])?.Name}'s locked chest with its key" : "")}: what {take.From} had no room for." : null;
                 string? chestWent = before?.Notes.FirstOrDefault(n => n.StartsWith(PairWentNote, StringComparison.Ordinal));
                 bool? chestWanted = chestWent != null ? false : chestOf || before?.LockedChestWanted == true ? true : null;
-                var result = await MakeRandomGameLevelAsync(level, options, s => progressText.Text = line + "\n" + s, wanted + extra, carried, orbsWanted, eggsWanted, chestWanted,
+                var result = await MakeRandomGameLevelAsync(level, options, s => progressText.Text = s, wanted + extra, carried, orbsWanted, eggsWanted, chestWanted,
                     dealt.GetValueOrDefault(level.LevelId)?.SongGame, songsGiven);
                 if (chestWent != null) result = result with { Notes = [.. result.Notes, chestWent] };
                 // What it could not hold goes on (a chest it took and could not hold, as its own place's).
@@ -430,6 +436,7 @@ public sealed partial class MainWindow
             // may move is moved, the offending level made again with other seeds, then its place keeps the game's level.
             if (!_randomGameStop && _workspace.RootPath == root)
             {
+                progress.CheckCampaign();
                 progressText.Text = "Random Game: checking that every boss, the ending and every level can be reached…";
                 logic = await RandomGameLogicAfterMakingAsync(record, s => progressText.Text = "Random Game: " + s, request.Only);
                 record = RandomGameRecord.Read(root) ?? record;
@@ -443,7 +450,7 @@ public sealed partial class MainWindow
         }
         finally
         {
-            progressWindow?.Close();
+            progress.Dispose();
             LastRandomGameForTesting = record;
         }
         // Back to where the game starts (New Game starts in Artisans or what stands in its place).
@@ -514,23 +521,6 @@ public sealed partial class MainWindow
             (ownLevel.Length > 0 ? $" Keeping the game's own level, so the game can be finished: {ownLevel}." : "") +
             (ownRoom.Length > 0 ? $" Keeping the game's own level, because no level made there fits a PlayStation's 2 MB: {ownRoom}." : "") +
             (chestsLost.Count > 0 ? $" {string.Join(" and ", chestsLost)}'s locked chest{(chestsLost.Count == 1 ? "" : "s")} and key{(chestsLost.Count == 1 ? "" : "s")} could not go in anywhere: the game has {chests - chestsLost.Count} locked chests, not {chests}." : "");
-    }
-
-    /// <summary>A small window while the game is made, with a Stop button (stopping keeps the levels made so far).</summary>
-    private (Window? Window, TextBlock Text) RandomGameProgressWindow(int levels)
-    {
-        var text = new TextBlock { Name = "RandomGameProgressText", TextWrapping = TextWrapping.Wrap, Text = "Random Game…" };
-        if (RandomGameChoiceForTesting != null) return (null, text);
-        var stop = NewButton("Stop After This Level"); stop.Name = "RandomGameStop";
-        stop.Click += (_, _) => { _randomGameStop = true; stop.IsEnabled = false; text.Text += "\nStopping after this level…"; };
-        var content = new StackPanel { Margin = new Thickness(22), Spacing = 12 };
-        content.Children.Add(new TextBlock { Text = $"Making {Count(levels, "level", "levels")}", FontSize = 18, FontWeight = FontWeight.SemiBold });
-        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75, Text = "Each level takes about a minute (making it, checking its textures fit, placing its objects and checking Create BIN takes them). The levels made so far are kept if you stop." });
-        content.Children.Add(text);
-        content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { stop } });
-        var window = new Window { Name = "RandomGameProgress", Title = "Random Game", Width = 520, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
-        window.Show(this);
-        return (window, text);
     }
 
     /// <summary>Opens a level of the game in the editor and waits until it is ready to work on.</summary>
@@ -677,13 +667,13 @@ public sealed partial class MainWindow
             foreach (string kindsFrom in kinds)
             {
                 progress(kindsFrom == slot.Key && kinds.Length > 1 ? $"Placing {slot.Name}'s own kinds of object…" : "Placing its objects…");
-                // The place's own kinds after another level's were refused: only this game's objects and no scenery
-                // objects, so the level registers few models (and takes less game RAM: also when it is made again small
-                // because it did not fit 2 MB).
-                bool lean = kindsFrom == slot.Key && (kinds.Length > 1 || attempt > 0 && tooBig);
+                // Both model registrations and level RAM can run out. The source recipe
+                // normally overrides BothGames and Yotd, so narrow the retry recipe too.
+                bool lean = kindsFrom == slot.Key && (kinds.Length > 1 || attempt > 0 && refused != null);
+                var sources = lean ? game.Sources?.CompactObjects() : game.Sources;
                 var choice = new RandomObjectsChoice(kindsFrom, kindsFrom, 0, RandomObjectsEnemies(game.Difficulty, treasureWanted), treasureWanted, 0,
                     Thieves: level.Thieves > 0, Seed: level.ObjectsSeed, Difficulty: game.Difficulty, Scenery: !lean, BothGames: both && !lean, Orbs: made.OrbsWanted, YotdEggs: made.YotdEggsWanted, Yotd: yotd && !lean, LockedChest: wantsChest)
-                { Sources = game.Sources, GemSource = lean && game.Sources == null ? RandomGemSource.MatchObjects : game.GemSource, DragonCount = level.Dragons };
+                { Sources = sources, GemSource = lean && sources == null ? RandomGemSource.MatchObjects : game.GemSource, DragonCount = level.Dragons, ModelBudget = RandomGameModelSlots };
                 // (Whatever stops one place's objects is said for that place; the game goes on.)
                 LastRandomObjects = new Dictionary<string, int>(); LastRandomObjectsRefusal = null;
                 try { await RandomizeObjectsAsync(choice); refused = LastRandomObjectsRefusal; }
@@ -696,6 +686,13 @@ public sealed partial class MainWindow
                 // few of its own: such a level is placed again with fewer kinds.
                 // (The composer's own refusal for room, held to 2 MB here, is the 2 MB limit too.)
                 tooBig = refused?.Contains(RandomGameNoRoomWords, StringComparison.Ordinal) == true;
+                // A borrowed cast can consist entirely of fixed patrols that
+                // cannot fit the generated floor. Try the slot's own cast before
+                // accepting a silent stage, respecting the selected games.
+                if (refused == null && kindsFrom != slot.Key && slot.Role == RandomGameRole.Level &&
+                    choice.Enemies > 0 && LastRandomObjects.GetValueOrDefault("enemy") == 0 &&
+                    (game.Sources == null || game.Sources.Enemies.HasFlag(SourceGames.Spyro1)))
+                    refused = "none of the selected enemies could be placed";
                 if (refused == null && await RandomGameModelSlotsAsync() is var (used, slotError, left))
                 {
                     room = left;
@@ -708,7 +705,11 @@ public sealed partial class MainWindow
                         tooBig = true;
                     }
                 }
-                if (refused == null) break;
+                if (refused == null)
+                {
+                    if (lean) notes.Add("Used fewer types of objects to fit the level's memory and model limits.");
+                    break;
+                }
                 string from = _retailCatalog.FindByKey(kindsFrom)?.DisplayName ?? kindsFrom;
                 notes.Add($"Create BIN would have refused {from}'s objects here ({refused})" +
                     (kindsFrom != slot.Key ? $": {slot.Name}'s own kinds were placed instead." : attempt == 0 ? ": the level was made again small." : "."));
@@ -732,6 +733,8 @@ public sealed partial class MainWindow
         else if (LeftOutItems().FirstOrDefault(i => i.Part == built) is { } was && was.Why.Contains(KeptOwnRoomNote, StringComparison.Ordinal))
             PutBack(built);
         var placed = LastRandomObjects;
+        if (slot.Role != RandomGameRole.Homeworld && placed.GetValueOrDefault("enemy") == 0)
+            notes.Add("No regular enemies fit this layout and object selection. Try another seed or another enemy source.");
         var standing = _currentMobys.Where(m => !m.IsRemoved).ToList();
         int treasure = standing.Sum(m => m.TreasureValue);
         if (extraNote != null) notes.Add(extraNote);
@@ -764,37 +767,11 @@ public sealed partial class MainWindow
     /// totals, and Create BIN.</summary>
     private async Task ShowRandomGameMadeAsync(RandomGameRecord record, RandomGamePlan plan, RandomGameLogicOutcome? logic = null)
     {
-        var content = new StackPanel { Margin = new Thickness(22), Spacing = 10 };
-        content.Children.Add(new TextBlock { Text = "Your random game is made", FontSize = 20, FontWeight = FontWeight.SemiBold });
-        content.Children.Add(new TextBlock { Name = "RandomGameMadeSummary", TextWrapping = TextWrapping.Wrap, Text = RandomGameSummary(record, plan) });
-        if (logic != null)
-            content.Children.Add(new TextBlock
-            {
-                Name = "RandomGameLogicLine", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold, Text = logic.Words + " (The route is in random-game-route.json in the project.)",
-                Foreground = logic.Finishable ? null : new SolidColorBrush(Color.FromRgb(170, 60, 40)),
-            });
-        var rows = new StackPanel { Spacing = 2 };
-        foreach (var m in record.Made.OrderBy(m => m.LevelId))
-        {
-            string holds = !m.Made ? "not made: it stays as it was" :
-                $"{m.Treasure:N0}/{m.TreasureWanted:N0} treasure, dragons {m.Dragons}/{m.DragonsWanted}" + (m.ThievesWanted > 0 ? $", egg thieves {m.Thieves}/{m.ThievesWanted}" : "") +
-                (m.LockedChestWanted ? m.LockedChest ? ", locked chest" : ", no locked chest" : "") + (m.OrbsWanted > 0 ? $", orbs {m.Orbs}/{m.OrbsWanted}" : "") +
-                (m.YotdEggsWanted > 0 ? $", eggs {m.YotdEggs}/{m.YotdEggsWanted}" : "") + (m.Doorways > 0 ? $", {m.Doorways} doorways" : "");
-            var row = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Text = $"{m.Place}: {(m.Made ? m.Name + $" ({m.Look}, seed {m.Seed})" : "")} — {holds}" + (m.Notes.Count > 0 ? " · " + string.Join(" ", m.Notes) : "") };
-            if (m.Made && !m.Complete || !m.Made) row.Foreground = new SolidColorBrush(Color.FromRgb(170, 80, 30));
-            rows.Children.Add(row);
-        }
-        content.Children.Add(new ScrollViewer { Content = rows, MaxHeight = 420 });
-        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75,
-            Text = "Create BIN puts the whole game on one disc: New Game starts in Artisans, and each homeworld's doorways lead to the new levels. A level Create BIN cannot fit is said in plain words, and Fix It For Me leaves it out. Random Game… makes any one level again." });
-        var create = NewButton("Create BIN"); create.Name = "RandomGameCreateBin";
-        var ok = NewButton("OK"); ok.Name = "RandomGameMadeOk"; StyleModernPrimaryButton(ok, ModernBlue, 100);
-        bool build = false;
-        var dialog = new Window { Name = "RandomGameMadeDialog", Title = "Random Game", Width = 720, SizeToContent = SizeToContent.Height, CanResize = true, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
-        create.Click += (_, _) => { build = true; dialog.Close(); };
-        ok.Click += (_, _) => dialog.Close();
-        content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Children = { create, ok } });
-        await dialog.ShowDialog(this);
-        if (build) await CreateObjectTestBinAsync();
+        string? route = logic == null ? null : logic.Words + " See random-game-route.json in the project.";
+        if (await ReviewRandomGameAsync(SceneryGame.SpyroTheDragon, "Your random game is made",
+            RandomGameSummary(record, plan), record.Made,
+            "Create BIN puts the campaign on one disc. New Game starts in Artisans. If a level won't fit, Fix It For Me can leave it out. Use Random Game to remake an individual level.",
+            logic: route, campaignSeed: record.Seed,
+            settings: new(record.Difficulty, record.Size, record.FitEncounters, record.Swimming, record.Sources))) await CreateObjectTestBinAsync();
     }
 }

@@ -123,6 +123,8 @@ public sealed record RandomLevelResult(SceneDocument Scene, RandomLevelReport Re
     /// it is a wall, and the kind of floor it belongs to (a zone's kind, or the enclosure, fill, sea or a lake's bed).</summary>
     internal IReadOnlyList<(SurfaceRole Role, bool Wall, string Zone, string? Group)> Faces { get; init; } = [];
     /// <summary>The level's layout by name (for reports and the study tools).</summary>
+    internal int ReroutedTrails { get; init; }
+    internal OpeningRoute.Result Opening { get; init; }
     internal string Shape { get; init; } = "";
     /// <summary>For the study tools: every face's texture as the level shows it (<see cref="TextureCoherence"/>).</summary>
     internal IReadOnlyList<TextureSwatch> Swatches { get; init; } = [];
@@ -319,9 +321,12 @@ public static class RandomLevelGenerator
         bool gamePictures = options.Textures == LevelTextureMode.GameTextures || options.ForGame == SceneryGame.Spyro2;
         var basePalette = gamePictures ? SceneryPalette.Choose(scenery, theme.Spyro1Key, options, carriers is { Slots.Count: >= 40 }, textureBudget,
             new LevelRandom(options.Seed ^ 0x5CE7E2 ^ shrink), theme.Spyro2Level, kind, new LevelRandom(options.Seed ^ 0x484F555345 ^ shrink), theme) : null;
-        (PlannedLevel Planned, TerrainMesher Mesher, (int Required, int Unreached, int NoWayBack, List<(double X, double Y)> Bad, int SwimRegions, int StrandedSwimRegions) Check, long Seed, SceneryPalette? Palette)? best = null;
+        (PlannedLevel Planned, TerrainMesher Mesher, (int Required, int Unreached, int NoWayBack, List<(double X, double Y)> Bad, int SwimRegions, int StrandedSwimRegions) Check, bool Arrival, SceneryPalette? Palette)? best = null;
         bool wantsSwim = options.Swimming == true && style != LevelStyle.SkyIslands;
         int SwimFaults(int regions, int stranded) => stranded + (wantsSwim && regions == 0 ? 1 : 0);
+        (int Land, int Swim, int Draft)? bestScore = null;
+        double bestArea = -1;
+        int viable = 0;
         int attempts = 0, squeeze = 0;
         long planSeed = (long)rnd.Fork("plan0").Next64();
         // Side branches cost faces (a cliff's walls round each nook; far fewer between banks): a level with too many has
@@ -333,9 +338,18 @@ public static class RandomLevelGenerator
         bool grown = false;
         int? branchBase = null;
         (int Faces, int Count)? withBranches = null;
-        for (int attempt = 0, plans = 0; attempt < 16 + branchAttempts && plans < 8; attempt++)
+        // Keep the normal budget for every usable map. If none of the first
+        // eight plans has a safe landing and a way back, give the same recipe
+        // four more tries before presenting a warning. Never drop the requested
+        // features, change the seed or relax a route check to make it pass.
+        for (int attempt = 0, plans = 0; attempt < 24 + branchAttempts && plans < 12; attempt++)
         {
             token.ThrowIfCancellationRequested();
+            if (plans >= 8 || attempt >= 16 + branchAttempts)
+            {
+                if (!LevelFeel.On || best == null) break;
+                if (best.Value.Arrival && bestScore is { Land: 0, Swim: 0 }) break;
+            }
             attempts++;
             PlannedLevel tried;
             SpyroPlanner.RealHouses = basePalette?.Houses;
@@ -392,42 +406,91 @@ public static class RandomLevelGenerator
                 else if (over && branched > 0) { branchCap = branched / 2; branchSteps++; branchAttempts++; continue; }
             }
             if (over && squeeze < 5) { if (squeeze < 0) grown = true; squeeze++; branchCap = 0; branchBase = null; continue; }
-            var reach = mesh.Reach(tried.Start.X, tried.Start.Y, tried.Glides.Select(g => (g.From, g.To)));
+            // Face budgeting is done on the draft. Paths, shoreline edges and the
+            // landing pad can move vertices afterwards. Check the exact mesh we
+            // will return, including any change made for a portal landing.
+            var at = new Vector3f((float)Math.Round(tried.Start.X), (float)Math.Round(tried.Start.Y),
+                (float)Math.Round(tried.Plan.Height(tried.StartZone, tried.Start.X, tried.Start.Y)) + 32);
+            bool Arrival(TerrainMesher m) => !compile || NativeAuthoredSpawn.PortalArrivalCovered(at,
+                m.Pieces.Where(p => p.Collides).Select(p => p.Corners)
+                    .Concat(tried.Plan.Zones.Where(z => z.Cut != null && m.Sewn.Contains(z.Id))
+                    .SelectMany(z => z.Cut!.Faces()).Where(p => p.Collides).Select(p => p.Corners)));
+            TerrainMesher Finish(long seed)
+            {
+                var laid = new TerrainMesher(tried.Plan, tried.Spacing);
+                laid.Build(new LevelRandom(seed));
+                if (!Arrival(laid))
+                {
+                    laid = new TerrainMesher(tried.Plan, tried.Spacing) { Keep = tried.Start };
+                    laid.Build(new LevelRandom(seed));
+                }
+                return laid;
+            }
+            // A route that works on both alignments is preferable to one
+            // depending on a single fortunate vertex. Keep the draft check
+            // for this distinction, but only report the final surface.
+            var draft = mesh.Reach(tried.Start.X, tried.Start.Y, tried.Glides);
+            int draftFaults = draft.Unreached + draft.NoWayBack + SwimFaults(draft.SwimRegions, draft.StrandedSwimRegions);
+            bool arrival = Arrival(mesh);
+            long warp = planSeed ^ 0x6D657368;
+            var final = Finish(warp);
+            var reach = final.Reach(tried.Start.X, tried.Start.Y, tried.Glides);
+            // A narrow ledge can miss by one triangle. Try another alignment
+            // of the same rooms before deleting a reward branch or replacing
+            // the layout. Never spend this retry on a missing water feature.
+            if (LevelFeel.On && (reach.Unreached + reach.NoWayBack > 0 || reach.StrandedSwimRegions > 0))
+            {
+                for (int retry = 1; retry <= 2; retry++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var candidate = Finish(warp ^ (retry * 0x4C414E45L));
+                    if (candidate.Pieces.Count > Math.Max(final.Pieces.Count, target) ||
+                        !candidate.Sewn.SetEquals(final.Sewn) || !Arrival(candidate)) continue;
+                    var test = candidate.Reach(tried.Start.X, tried.Start.Y, tried.Glides);
+                    if (test.Required == 0 || test.Unreached + test.NoWayBack > reach.Unreached + reach.NoWayBack ||
+                        SwimFaults(test.SwimRegions, test.StrandedSwimRegions) > SwimFaults(reach.SwimRegions, reach.StrandedSwimRegions) ||
+                        test.Unreached + test.NoWayBack + test.StrandedSwimRegions >= reach.Unreached + reach.NoWayBack + reach.StrandedSwimRegions)
+                        continue;
+                    final = candidate;
+                    reach = test;
+                    if (reach.Unreached + reach.NoWayBack + reach.StrandedSwimRegions == 0) break;
+                }
+            }
             if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "first")
                 Console.Error.WriteLine($"plan {plans} {tried.Shape}: {reach.Unreached} unreached, {reach.NoWayBack} no way back of {reach.Required}; {string.Join(" ", reach.Bad.Take(12).Select(b => $"{b.X:0},{b.Y:0}"))}");
-            var score = (Land: reach.Unreached + reach.NoWayBack, Swim: SwimFaults(reach.SwimRegions, reach.StrandedSwimRegions));
-            if (best is not { } prior || score.CompareTo((prior.Check.Unreached + prior.Check.NoWayBack,
-                    SwimFaults(prior.Check.SwimRegions, prior.Check.StrandedSwimRegions))) < 0)
-                best = (tried, mesh, reach, planSeed, triedPalette);
-            if (score == (0, 0) || Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "first") break;
+            var score = (Land: reach.Unreached + reach.NoWayBack, Swim: SwimFaults(reach.SwimRegions, reach.StrandedSwimRegions), Draft: draftFaults);
+            // Compare floor area only between fully reachable layouts. Keep the same
+            // size, theme and features. Leave a fitting first plan alone and bound
+            // the additional work even if every candidate is cramped.
+            bool landed = arrival && Arrival(final);
+            bool valid = score == (0, 0, 0) && landed;
+            double area = valid && options.EncounterFloor > 0 ? final.EncounterArea() : 0;
+            // A route score alone cannot qualify an unusable spawn. In
+            // particular, a tied later plan with a safe start must win.
+            bool improves = bestScore == null || score.CompareTo(bestScore.Value) < 0 ||
+                valid && options.EncounterFloor > 0 && area > bestArea;
+            if (best is { } previous && previous.Arrival != landed) improves = landed;
+            if (improves)
+            {
+                bestScore = score;
+                bestArea = valid ? area : -1;
+                best = (tried, final, reach, landed, triedPalette);
+            }
+            if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "first") break;
+            if (valid)
+            {
+                if (options.EncounterFloor <= 0 || area >= options.EncounterFloor || ++viable >= 3) break;
+            }
             // A floor not proved reachable on a plan with side branches: the same plan with fewer of them, then none, before
             // another plan altogether (a branch never costs a level its layout).
-            if (branched > 0 && reachSteps < 2) { branchCap = reachSteps == 0 ? branched / 2 : 0; reachSteps++; branchSteps++; branchAttempts++; continue; }
+            if (score != (0, 0, 0) && branched > 0 && reachSteps < 2) { branchCap = reachSteps == 0 ? branched / 2 : 0; reachSteps++; branchSteps++; branchAttempts++; continue; }
             // Another plan altogether.
             plans++; squeeze = 0; branchCap = -1; branchSteps = 0; reachSteps = 0; branchBase = null; withBranches = null; grown = false;
             planSeed = (long)rnd.Fork("plan" + plans).Next64();
         }
-        var (planned, asPlanned, check, meshSeed, palette) = best!.Value;
-        // The ground as laid, its trodden paths in it. Where the game checks Spyro's start lands on a wide enough floor
-        // a little under him (Create BIN refuses the level otherwise; the level is then built smaller), the check is
-        // made on the ground as first planned, so the level is built at the size it always was; and should the
-        // laid paths' lines have raised the floor round the start, the ground there is laid as first planned.
-        var mesher = new TerrainMesher(planned.Plan, planned.Spacing);
-        mesher.Build(new LevelRandom(meshSeed ^ 0x6D657368));
-        if (compile)
-        {
-            var at = new Vector3f((float)Math.Round(planned.Start.X), (float)Math.Round(planned.Start.Y),
-                (float)Math.Round(planned.Plan.Height(planned.StartZone, planned.Start.X, planned.Start.Y)) + 32);
-            IEnumerable<Vector3f[]> Solid(TerrainMesher m) => m.Pieces.Where(p => p.Collides).Select(p => p.Corners)
-                .Concat(planned.Plan.Zones.Where(z => z.Cut != null && m.Sewn.Contains(z.Id)).SelectMany(z => z.Cut!.Faces()).Where(p => p.Collides).Select(p => p.Corners));
-            if (!NativeAuthoredSpawn.PortalArrivalCovered(at, Solid(asPlanned)))
-                throw new InvalidDataException("Portal arrival needs a continuous solid landing area round the start.");
-            if (!NativeAuthoredSpawn.PortalArrivalCovered(at, Solid(mesher)))
-            {
-                mesher = new TerrainMesher(planned.Plan, planned.Spacing) { Keep = (planned.Start.X, planned.Start.Y) };
-                mesher.Build(new LevelRandom(meshSeed ^ 0x6D657368));
-            }
-        }
+        var (planned, mesher, check, landing, palette) = best ??
+            throw new InvalidDataException("The terrain did not fit. Try a smaller level.");
+        if (!landing) throw new InvalidDataException("Portal arrival needs a continuous solid landing area round the start.");
         if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "plan")
         {
             foreach (var a in planned.Areas) Console.Error.WriteLine($"area {a.Id} {a.Kind} at {a.X:0},{a.Y:0} r {a.R:0} out {a.Reach:0} z {a.Z:0} look {a.Look} group {a.Group} want {a.Want} piece {a.Piece}");
@@ -437,6 +500,7 @@ public static class RandomLevelGenerator
         }
         var plan = planned.Plan;
         var pieces = mesher.Pieces;
+        var opening = OpeningRoute.Aim(planned, mesher);
         planned.Look = theme.Name;
         pieces.AddRange(SpyroStructures.Build(planned, style, rnd.Fork("structures"), props, features, theme.Spyro1Key, palette));
         // The games' own arch round each of a homeworld's doorways, where one was chosen (else their made frames, counted).
@@ -452,6 +516,9 @@ public static class RandomLevelGenerator
             if (mesher.Sewn.Contains(zone.Id)) pieces.AddRange(zone.Cut!.Faces());
             else notes.Add($"{zone.Cut!.Cut.Name} could not be joined to the ground round it and was left out.");
         }
+        // Finish the outer sea after ground, structures and doorway placement.
+        // Appending also preserves existing surface IDs for the same seed.
+        mesher.FinishSea();
         if (check.Unreached + check.NoWayBack > 0)
             notes.Add($"{check.Unreached + check.NoWayBack} of {check.Required} floors could not be proved reachable both ways; play it through once.");
         token.ThrowIfCancellationRequested();
@@ -710,13 +777,14 @@ public static class RandomLevelGenerator
                 of[k] = id;
             }
             if (sectors.Count > MaxSectors && size < 4096) continue;
+            TowerGeometry.KeepTogether(pieces, of, sectors.Count, MaxSectors);
             for (int k = 0; k < surfaces.Count; k++) surfaces[k] = surfaces[k] with { Sector = of[k], CloseDetail = true };
             break;
         }
         // The start, facing into the level.
         var spawn = new Vector3f((float)Math.Round(planned.Start.X), (float)Math.Round(planned.Start.Y),
             (float)Math.Round(plan.Height(planned.StartZone, planned.Start.X, planned.Start.Y)) + 32);
-        int heading = (int)Math.Round(Math.Atan2(planned.Facing.Y - planned.Start.Y, planned.Facing.X - planned.Start.X) / (2 * Math.PI) * 256) & 0xFF;
+        int heading = opening.Heading;
         // The made-up name is always drawn, so a name typed in its place changes nothing else about the level.
         string madeUp = Name(theme, rnd);
         string name = options.Name is { } given && TextTargetName(given) ? given.Trim().ToUpperInvariant() : madeUp;
@@ -730,11 +798,12 @@ public static class RandomLevelGenerator
             // Below the horizon the sky takes the ground's colour, so the hairline gaps the game leaves between finely
             // cut and whole tiles near the camera show ground, not sky (NativeSkyBelow). Sky islands keep their sky:
             // what is under them is meant to be seen.
-            SkyBelow = style == LevelStyle.SkyIslands ? null : GroundColour(surfaces),
+            // Historical layouts retain their original automatic tint in the saved scene.
+            SkyBelow = style == LevelStyle.SkyIslands ? null : GroundColour(surfaces, legacy: !TrueSpyro.On),
             Ways = Ways(planned),
             Design = Design(planned, pieces),
-            // Its lakes are swum in (NativeSwimming in Spyro the Dragon; Spyro 2's own swimming on the Spyro 2 tab), and a
-            // swum sea's deep floor and outer wall are felt, not drawn.
+            // The seabed is ordinary visible ground. The outer movement limit
+            // remains separate from the rocky outline the player sees.
             Swimming = surfaces.Any(f => f.Kind == AuthoredSurfaceKind.SwimWater),
             CollisionFaces = mesher.Hidden.Count > 0 ? [.. mesher.Hidden.Select(v => new AuthoredCollisionFace(v))] : null,
         };
@@ -836,10 +905,10 @@ public static class RandomLevelGenerator
                 if (col >= 0 && col < mw && row >= 0 && row < mh) map[(mh - 1 - row) * mw + col] = new Rgba32(255, 236, 96, 255);
             }
         }
-        return new(scene, report, pictures, materials) { Map = map, MapWidth = mw, MapHeight = mh, Doorways = doorways, DoorwayMaterial = doorwayMaterial, PlayFloor = playFloor, Shape = planned.Shape, Swatches = swatches, FaceTextures = faceTextures, FaceLiquids = faceLiquids, FaceJobs = faceJobs,
+        return new(scene, report, pictures, materials) { Map = map, MapWidth = mw, MapHeight = mh, Opening = opening, ReroutedTrails = planned.ReroutedTrails, Doorways = doorways, DoorwayMaterial = doorwayMaterial, PlayFloor = playFloor, Shape = planned.Shape, Swatches = swatches, FaceTextures = faceTextures, FaceLiquids = faceLiquids, FaceJobs = faceJobs,
             Faces = [.. pieces.Select(p => (p.Role, p.Wall, p.Group != null || p.Scenery != null || p.Texture != null ? "scenery" : p.Layer >= 0 && p.Layer < plan.Zones.Count ? plan.Zones[p.Layer].Kind : p.Layer switch
             {
-                TerrainPlan.Enclosure => "enclosure", TerrainPlan.Sea => "sea", TerrainPlan.Fill => "fill", TerrainPlan.Bed => "bed", _ => "other",
+                TerrainPlan.Enclosure => "enclosure", TerrainPlan.Sea => "sea", TerrainPlan.Fill => "fill", TerrainPlan.Bed => "bed", TerrainPlan.SeaRim => "sea rim", _ => "other",
             }, p.Group))] };
     }
 
@@ -1080,9 +1149,18 @@ public static class RandomLevelGenerator
         return ways.Count > 0 ? ways : null;
     }
 
-    /// <summary>The ground's colour as it is seen: the faces that look up (not water, ooze or lava), each its distant
-    /// colours (its texture's look under its paint), weighted by area.</summary>
-    internal static ColorRgba? GroundColour(IReadOnlyList<AuthoredSurface> surfaces)
+    /// <summary>Upgrade an automatically chosen ground tint on export. Respect a custom tint, scenes
+    /// with no automatic tint and skies intentionally left open under floating islands.</summary>
+    internal static ColorRgba? ExportGroundColour(SceneDocument scene)
+    {
+        if (scene.SkyBelow is not { } saved || scene.Design is not { Count: > 0 }) return scene.SkyBelow;
+        var floor = GroundColour(scene.Surfaces);
+        return floor != saved && saved == GroundColour(scene.Surfaces, legacy: true) ? floor ?? saved : saved;
+    }
+
+    /// <summary>Estimate the visible colour of the floors, weighted by surface area.
+    /// The old calculation included decorative ocean tiles extending far beyond the shore.</summary>
+    internal static ColorRgba? GroundColour(IReadOnlyList<AuthoredSurface> surfaces, bool legacy = false)
     {
         double r = 0, g = 0, b = 0, w = 0;
         foreach (var s in surfaces)
@@ -1097,6 +1175,10 @@ public static class RandomLevelGenerator
             }
             double area = Math.Sqrt(nx * nx + ny * ny + nz * nz) / 2;
             if (area <= 0 || Math.Abs(nz) / (2 * area) < 0.8) continue;
+            if (!legacy && (s.NoCollision || s.Group != null || (s.FrontReversed ? -nz : nz) <= 0 ||
+                s.Job is SurfaceRole.Water or SurfaceRole.Goo or SurfaceRole.Lava or SurfaceRole.Underside or
+                    SurfaceRole.Roof or SurfaceRole.Ceiling or SurfaceRole.Cliff or SurfaceRole.CliffTop or
+                    SurfaceRole.Bark or SurfaceRole.Leaves or SurfaceRole.Needles)) continue;
             var c = s.DistantColors ?? s.NearColors ?? [s.Color];
             r += area * c.Average(x => x.R); g += area * c.Average(x => x.G); b += area * c.Average(x => x.B); w += area;
         }
@@ -1107,7 +1189,7 @@ public static class RandomLevelGenerator
     /// first, in its texture's colour under its paint.</summary>
     private static (Rgba32[] Pixels, int W, int H) Map(IReadOnlyList<TerrainPiece> pieces, IReadOnlyList<AuthoredSurface> surfaces, Dictionary<AuthoredMaterial, ColorRgba> averages)
     {
-        const float unit = 30;
+        const float unit = RandomLevelMap.Units;
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
         foreach (var s in surfaces) foreach (var v in s.Vertices) { x0 = Math.Min(x0, v.X); y0 = Math.Min(y0, v.Y); x1 = Math.Max(x1, v.X); y1 = Math.Max(y1, v.Y); }
         int w = Math.Max(1, (int)Math.Ceiling((x1 - x0) / unit) + 2), h = Math.Max(1, (int)Math.Ceiling((y1 - y0) / unit) + 2);
@@ -1157,8 +1239,8 @@ public static class RandomLevelGenerator
             .Select(c => c.Key == "doorway" ? $"a place for {(c.Value == 1 ? "its doorway" : $"each of its {c.Value} doorways")}" : $"{c.Value} {Plural(c.Key, c.Value)}").ToList();
         string own = r.Counts.TryGetValue(SpyroStructures.OwnThings, out int things) && things > 0
             ? $"{things} of {theme.Title}{(theme.Title.EndsWith('s') ? "'" : "'s")} own towers, trees and rocks stand in it. " : "";
-        string reach = r.Unreached + r.NoWayBack == 0 ? "Every floor can be reached from the start and left again." :
-            $"Almost every floor is proved reachable ({r.RequiredFloors - r.Unreached - r.NoWayBack} of {r.RequiredFloors}).";
+        string reach = r.Unreached + r.NoWayBack == 0 ? "The floor check found routes out and back." :
+            $"Check the red marks on the map. {r.Unreached} floor sections have no confirmed route in and {r.NoWayBack} have no confirmed route back.";
         bool homeworld = r.Counts.ContainsKey("doorway");
         string layout = r.Layout switch
         {

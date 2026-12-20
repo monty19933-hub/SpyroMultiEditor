@@ -80,7 +80,56 @@ public sealed partial class MainWindow
 
     private static TextBlock AddRandomGameSeed(StackPanel panel, TextBox seed, Button newSeed)
     {
-        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { seed, newSeed } });
+        // Remember complete rolls, never intermediate digits as a seed is typed.
+        var undo = new Button { Name = seed.Name + "Undo", Content = "Undo", MinHeight = 32, IsEnabled = false };
+        var redo = new Button { Name = seed.Name + "Redo", Content = "Redo", MinHeight = 32, IsEnabled = false };
+        var past = new List<string>();
+        var future = new List<string>();
+        ToolTip.SetTip(undo, "Return to the seed before the last roll. All other settings stay the same.");
+        ToolTip.SetTip(redo, "Restore the roll you just undid, with the current settings.");
+        bool restoring = false;
+        void SaveSeed(List<string> list)
+        {
+            if (!long.TryParse(seed.Text?.Trim(), out long current) || current <= 0) return;
+            list.Add(seed.Text!);
+            if (list.Count > 50) list.RemoveAt(0);
+        }
+        void Restore(List<string> from, List<string> to)
+        {
+            if (from.Count == 0) return;
+            SaveSeed(to);
+            restoring = true;
+            try { seed.Text = from[^1]; }
+            finally { restoring = false; }
+            from.RemoveAt(from.Count - 1);
+            undo.IsEnabled = past.Count > 0;
+            redo.IsEnabled = future.Count > 0;
+        }
+        seed.TextChanging += (_, _) =>
+        {
+            if (restoring) return;
+            future.Clear();
+            redo.IsEnabled = false;
+        };
+        newSeed.Click += (_, _) =>
+        {
+            SaveSeed(past);
+            string roll;
+            do { roll = Random.Shared.NextInt64(1, 999_999_999).ToString(); } while (roll == seed.Text?.Trim());
+            seed.Text = roll;
+            undo.IsEnabled = past.Count > 0;
+        };
+        undo.Click += (_, _) => Restore(past, future);
+        redo.Click += (_, _) => Restore(future, past);
+        // Let the numeric field give up space first in the narrower campaign dialogs.
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 6 };
+        newSeed.VerticalAlignment = undo.VerticalAlignment = redo.VerticalAlignment = VerticalAlignment.Center;
+        newSeed.MinHeight = undo.MinHeight = redo.MinHeight = 34;
+        seed.Width = double.NaN;
+        seed.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Grid.SetColumn(newSeed, 1); Grid.SetColumn(undo, 2); Grid.SetColumn(redo, 3);
+        row.Children.Add(seed); row.Children.Add(newSeed); row.Children.Add(undo); row.Children.Add(redo);
+        panel.Children.Add(row);
         var error = new TextBlock
         {
             Name = seed.Name + "Error",

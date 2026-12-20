@@ -118,6 +118,15 @@ static class SourceFree
         var donor = new Spyro2ToSpyro1Model.Donor([4, 1, 6], [32, 64, 16], [0x41, 0x42, .. Enumerable.Repeat((byte)0xFF, 14)]) { Collision = [1, 2, 3, 4, 5, 6, 7, 8] };
         var frames = Enumerable.Range(0, 10).Select(f => parts[0].Vertices.Select(v => (v.X + f * 10, v.Y, v.Z)).ToArray()).ToArray();
         var shape = new Spyro2Shape("test", [frames, frames[..2]], [.. parts[0].Faces.Select(f => new Spyro2ShapeFace(f.Vertices, f.Colours, false, f.Texture, f.Lit))]);
+        var white = new Spyro2ShapeFace([0, 1, 2], [(255, 255, 255), (255, 255, 255), (255, 255, 255)], false, null, false);
+        var painted = white with { Colours = [(255, 255, 255), (180, 190, 200), (100, 150, 180)] };
+        var metal = new Spyro2Shape("metal", [[[(0, 0, 0), (0, 120, -80), (0, 0, -200)]]],
+            [white, painted, white with { Texture = t }, white with { Lit = true }]);
+        var shaded = YotdIntoSpyro1.ShadeSwordRhynoc(metal);
+        Check(shaded.Faces[0].Colours[2].R > shaded.Faces[0].Colours[0].R &&
+            shaded.Faces[0].Colours.All(c => c.B < 255 && c.B > c.R), "white metal has a highlight with room before saturation");
+        Check(metal.Animations == shaded.Animations && metal.Faces.Skip(1).SequenceEqual(shaded.Faces.Skip(1)) &&
+            metal.Faces[0].Colours.All(c => c == (255, 255, 255)), "the source, animations, painted, textured and lit faces stay intact");
         var sheet2 = new Spyro2PictureSheet(new byte[0x80000], new byte[0x80000], []) { Source = s2vram };
         var built = Spyro2ToSpyro1Model.Build(shape, donor, [0, 1, 0], sheet2, donorCollision: true, maxFrames: 3);
         byte[] p = built.Package;

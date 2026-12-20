@@ -132,9 +132,14 @@ public sealed class Spyro2NewGround
     public int? FallHeight { get; set; }
     /// <summary>Glimmer's original hunt fitted to this ground, when there is room for Bounsa and all six targets.</summary>
     public Spyro2GlimmerHuntRoute? GlimmerHunt { get; set; }
+    /// <summary>Bruno and all three thieves, only for a complete native lamp chase.</summary>
+    public Spyro2LampHunt? LampHunt { get; set; }
 
     /// <summary>Reward landmarks on the compiled ground, used when arranging collectibles in the editor.</summary>
     public List<DesignSpot>? RewardSites { get; set; }
+
+    /// <summary>Automatic tint underneath generated terrain. Absent for an open void.</summary>
+    public ColorRgba? FloorTint { get; set; }
 
     [JsonIgnore] public bool IsEmpty => Sectors.Length == 0;
 }
@@ -426,6 +431,7 @@ public static class Spyro2TerrainCompiler
             Sectors = sectorBlock, Drawing = drawing, SkyParts = skyParts, Collision = collision.Build(), Faces = total, Triangles = collision.Count,
             Portals = portals, Kinds = kinds.Brought ? [.. kinds.Kinds.Select(k => (int[])[k.Type, .. k.Parameters])] : null,
             RewardSites = RewardLandmarks.FromScene(scene),
+            FloorTint = Spyro2TerrainCompiler.FloorTint(scene, materialTexture, textures),
             FallHeight = holes.FallHeight is float fall ? (int)MathF.Floor(fall * 16) : null,
         };
         // A homeworld's places in the executable: on the new floor there (as high over it as the game's own over its floor);
@@ -566,6 +572,16 @@ public static class Spyro2TerrainCompiler
                 else { moved.Add((exit.Index, to)); kept--; }
                 notes.Add("The exit was placed on a clear floor connected to Spyro's start.");
             }
+        }
+        if (level.TemplateIndex == Spyro2LampChase.Level && options.Objects == Spyro2ObjectsOnNewGround.KeepStanding &&
+            Spyro2LampChase.Fit(data, entry, Spyro2ScatterFloor.From(collision, kinds.Kinds), startAt, moved, takenOut) is { } lamps)
+        {
+            int replaced = moved.RemoveAll(m => lamps.Includes(m.Item1));
+            kept -= 1 + lamps.Thieves.Length - replaced;
+            moved.Add((Spyro2LampChase.Bruno, lamps.Bruno));
+            moved.AddRange(lamps.Thieves.Select(t => (t.Index, t.At)));
+            ground.LampHunt = lamps;
+            notes.Add("Help Bruno recover all three brass lamps. Each thief has a route on the new ground.");
         }
         int placed = moved.Count(m => !takenOut.Contains(m.Item1));
         if (placed > 0) notes.Add($"{placed} objects that no longer stood on ground (gems, what holds them, creatures, people) were moved onto the nearest open floor of the new ground, so {name} keeps its gems.");
@@ -798,6 +814,38 @@ public static class Spyro2TerrainCompiler
 
     // ---- faces ----
 
+    /// <summary>The other games can substitute different textures when fitting a scene
+    /// to their texture pages. Sample the largest playable ground texture after that
+    /// substitution, using the same vertex lighting as the distant mesh.</summary>
+    internal static ColorRgba? FloorTint(SceneDocument scene, Dictionary<Face, int> assigned, TextureMatch textures)
+    {
+        if (scene.Design is not { Count: > 0 } || scene.SkyBelow is not { } fallback) return null;
+        var floors = new Dictionary<int, (double Weight, double R, double G, double B)>();
+        foreach (var (face, texture) in assigned)
+        {
+            if (face.NoCollision || face.Kind != null || face.Role != 0 ||
+                face.Job is not (SurfaceRole.Ground or SurfaceRole.GroundAlt or SurfaceRole.NaturalGround or
+                    SurfaceRole.Dirt or SurfaceRole.Sand or SurfaceRole.Paving or SurfaceRole.Path)) continue;
+            var p = face.Points;
+            double area = 0;
+            for (int i = 0; i < p.Length; i++)
+            {
+                var a = p[i]; var b = p[(i + 1) % p.Length];
+                area += (double)a.X * b.Y - (double)a.Y * b.X;
+            }
+            area = Math.Abs(area);
+            if (area <= 0) continue;
+            var f = floors.GetValueOrDefault(texture);
+            floors[texture] = (f.Weight + area, f.R + area * face.Near.Average(c => c.R),
+                f.G + area * face.Near.Average(c => c.G), f.B + area * face.Near.Average(c => c.B));
+        }
+        if (floors.Count == 0) return fallback;
+        var (id, lit) = floors.OrderByDescending(row => row.Value.Weight).ThenBy(row => row.Key).First();
+        var tex = textures.Average(id);
+        byte Channel(float mean, double light) => (byte)Math.Clamp(Math.Round(mean * light / (128 * lit.Weight)), 0, 255);
+        return new ColorRgba(Channel(tex.R, lit.R), Channel(tex.G, lit.G), Channel(tex.B, lit.B));
+    }
+
     /// <summary>A scene face in the game's steps: corners (3 or 4, perimeter order; x and y whole units, z in 2-unit steps),
     /// its near and far corner colours, texture, ground and sides.</summary>
     internal sealed record Face(int Index, Vector3f[] Points, ColorRgba[] Near, ColorRgba[] Far, AuthoredMaterial? Material, ColorRgba Color,
@@ -933,6 +981,9 @@ public static class Spyro2TerrainCompiler
                 var s = farSum[v[k]];
                 farSum[v[k]] = (s.R + avg.R * col.R / 128f, s.G + avg.G * col.G / 128f, s.B + avg.B * col.B / 128f, s.N + 1);
             }
+            // Distant faces have no near face direction bit. Keep corner zero and the quad
+            // diagonal fixed while matching the front used by close detail and collision.
+            if (f.FrontReversed) Array.Reverse(v, 1, v.Length - 1);
             farFaces.Add((v, v.Length == 3));
         }
         // Far mesh: the near faces untextured, one colour per corner, made coarser (corners near each other merged)

@@ -1,12 +1,13 @@
 # Spyro Multi-Editor
 
-**Current release: Spyro Multi-Editor 1.0.3.** Download it from this repository's
-[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V1.0.3-osx-arm64.zip`
-for an Apple Silicon Mac, `SpyroMultiEditor-V1.0.3-win-x64.zip` for Windows x64. Spyro Multi-Editor 1.0.2, 1.0.1, 1.0 and 0.1
+**Current release: Spyro Multi-Editor 1.0.4.** Download it from this repository's
+[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V1.0.4-osx-arm64.zip`
+for an Apple Silicon Mac, `SpyroMultiEditor-V1.0.4-win-x64.zip` for Windows x64. Spyro Multi-Editor 1.0.3, 1.0.2, 1.0.1, 1.0 and 0.1
 offer it under **Check for Updates**.
 
-**New in 1.0.3** — Mix sources by category or enable Chaos in Random Game. The new generator rewards side
-paths more often, checks the way back from collectibles and fixes a graphics stall in randomized Sunny Villa.
+**New in 1.0.4** — Inspect paths and climbs, revisit a seed and size stages with **Fit encounters**.
+Review the campaign mix before export. Sunny Villa has more room for its chase and side entrances, and
+Spyro 1 replacement checks use less temporary disk space.
 [Read the release notes](docs/multi-editor/CHANGELOG.md).
 
 Spyro Multi-Editor is [Spyro Editor](https://github.com/monty19933-hub/Spyro1Editor), the level editor for the
@@ -18,7 +19,7 @@ PlayStation game *Spyro the Dragon*, for all three games. It has everything Spyr
 - **crossovers** between all three games: each game's objects, collectibles (counted by the host's inventory,
   Guidebook or Atlas), songs, skies and levels in the other two;
 - **Random Game** on every tab: one seed makes the whole game anew (with **Everything new**, entirely new levels and
-  homeworlds on Spyro 2 and Year of the Dragon), checked so it can be finished;
+  homeworlds on Spyro 2 and Year of the Dragon), with checks for reachable rewards and return routes;
 - **swimming** in levels brought from Spyro 2 and Year of the Dragon and in random levels, with Spyro 2's own swims
   and clear water;
 - **Spyro's look**: Spyro 2's own Spyro in the whole game, with Spyro 2's animations in step with every move
@@ -96,8 +97,8 @@ This repository is the same code as Spyro Editor; a build-time switch makes the 
 
 ```sh
 dotnet build src/Spyro.Editor.App/Spyro.Editor.App.csproj -c Release -p:SpyroProduct=MultiEditor
-SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.3
-SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.3
+SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.4
+SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.4
 ```
 
 Without `-p:SpyroProduct=MultiEditor` the same code builds Spyro Editor. Every name, folder and repository of each app

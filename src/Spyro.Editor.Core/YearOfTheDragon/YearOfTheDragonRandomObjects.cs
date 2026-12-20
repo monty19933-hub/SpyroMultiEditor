@@ -131,7 +131,7 @@ public static class YearOfTheDragonRandomObjects
             .Concat(YearOfTheDragonEverythingNew.TaskEggsOf(data.Level, main.NewGround).Select(e => e.At));
         var placed = objects.Count == 0 && survey != null ? [] :
             YearOfTheDragonNewGroundObjects.Place(objects, floor, start, heading, seed, data.Level.Name, notes,
-                level: data.Level.Index, landmarks: main.NewGround?.RewardSites, reserved: reserved, survey: survey, subDoors: main.NewGround?.SubDoors);
+                level: data.Level.Index, landmarks: main.NewGround?.RewardSites, reserved: reserved, survey: survey, subDoors: main.NewGround?.SubDoors, chases: main.NewGround?.ThiefChases, generated: !own, sourceStart: data.Start);
         foreach (var p in placed)
         {
             var change = main.Change(p.Index);
@@ -193,7 +193,10 @@ public static class YearOfTheDragonRandomObjects
         if (want.Length > 0)
         {
             var logic = YearOfTheDragonAreaData.Subfiles(result.Entry, result.Level.Name)[3];
-            var own = YearOfTheDragonEverythingNew.OwnWords(result.Entry.AsSpan(logic.Offset, logic.Size).ToArray(), result.Level.Name, 1);
+            var bytes = result.Entry.AsSpan(logic.Offset, logic.Size).ToArray();
+            foreach (var chase in ground.ThiefChases ?? [])
+                YearOfTheDragonThiefChase.Verify(bytes, result.Level.Name, chase, p => Require(p, "the egg thief’s route"));
+            var own = YearOfTheDragonEverythingNew.OwnWords(bytes, result.Level.Name, 1);
             var numbers = data.Objects.Where(o => o.Class == YearOfTheDragonEverythingNew.EggClass && o.Position.Z >= -4096 &&
                     main.Find(o.Index)?.Removed != true && own.ContainsKey(o.Index))
                 .Select(o => own[o.Index][0]).ToHashSet();
@@ -333,6 +336,7 @@ public static class YearOfTheDragonRandomObjects
                 sources.Extras.HasFlag(CrossoverBonus.Flag(c.Kind.SourceClass))).ToList();
             int egg = CrossoverBonus.Pick(bonus.Select(c => c.Kind.SourceClass), seed, creature: false);
             int enemy = CrossoverBonus.Pick(bonus.Select(c => c.Kind.SourceClass), seed, creature: true);
+            var lanes = YearOfTheDragonThiefChase.Lanes(main.NewGround?.ThiefChases);
             Spyro2Hunt? hunt = null;
             foreach (var c in bonus.Where(c => c.Kind.SourceClass is CrossoverBonus.Sign or CrossoverBonus.Crate ||
                          c.Kind.SourceClass == egg || c.Kind.SourceClass == enemy).OrderByDescending(c => c.Kind.SourceClass == CrossoverBonus.Sign))
@@ -351,7 +355,7 @@ public static class YearOfTheDragonRandomObjects
                         .Concat(YearOfTheDragonEverythingNew.TaskEggsOf(data.Level, main.NewGround).Select(e => e.At)).ToList();
                     static float D2(Vector3f a, Vector3f b) => (a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y);
                     int wanted = cls == egg ? sources.HuntSize : 1;
-                    var sites = hunt.Plan(cls == egg, Math.Min(room, wanted), (p, space) => p.Z >= low &&
+                    var sites = hunt.Plan(cls == egg, Math.Min(room, wanted), (p, space) => p.Z >= low && lanes.Clear(p, 150) &&
                         !YearOfTheDragonSubDoorways.InApproach(main.NewGround?.SubDoors, p, 96) && occupied.All(q => D2(p, q) >= space * space));
                     if (sites.Count < wanted) notes.Add(cls == egg
                         ? $"Room for {sites.Count} of {wanted} dragonfly eggs on clear return routes."

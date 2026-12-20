@@ -3,6 +3,8 @@ using Spyro.Editor.Core.Diagnostics;
 using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Scene;
+using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Spyro2;
 using Spyro.Editor.Core.YearOfTheDragon;
 
@@ -10,7 +12,8 @@ namespace Spyro.Editor.App.Views;
 
 /// <summary>The Year of the Dragon level the shared Random Level window makes a new ground for, and its kinds of liquid
 /// ground (water Spyro swims in, sinking, burning; null: unknown, all offered).</summary>
-internal sealed record YotdRandomHost(YearOfTheDragonLevel Level, IReadOnlyList<Spyro2Ground>? Grounds);
+internal sealed record YotdRandomHost(YearOfTheDragonLevel Level, IReadOnlyList<Spyro2Ground>? Grounds,
+    Action<RandomLevelResult, long>? CheckLayout = null);
 
 /// <summary>A new ground made in a Year of the Dragon level: the random level's name ("QUIET FOLD"), its look's key, what it
 /// came to, and the notes said about it (its objects, the other games' kinds mixed in).</summary>
@@ -69,14 +72,13 @@ public partial class MainWindow
 
     /// <summary>Whose objects a Year of the Dragon level's new ground gets (the Random Level window's line).</summary>
     internal const string YotdObjectsNote =
-        "Objects from: this game's, or all three games'. The level's own gems, gem baskets, vases and bottles, eggs, creatures and people are placed afresh over the new ground; " +
-        "with all three games', some of its gems become Spyro the Dragon's gems of the same value, some baskets the other games' chests and pots giving the same gems, and some animals and creatures the other games' doing their jobs. Its gems still add up and every egg stays.";
+        "The editor keeps every egg and the original gem total. Mixing games can change the gems, containers, animals and enemies you see.";
 
-    /// <summary>The Random Level window's choices of objects for a Year of the Dragon level's new ground.</summary>
+    /// <summary>The two basic sources for a new Year of the Dragon ground.</summary>
     internal static readonly string[] YotdObjectsChoices =
     [
-        "This game's: its own objects placed afresh over the new ground (its gems still add up; every egg stays)",
-        "All three games': its own placed afresh, some swapped for Spyro the Dragon's and Spyro 2's kinds doing their jobs",
+        "Rearrange Year of the Dragon objects",
+        "Mix objects from all three games",
     ];
 
     /// <summary>Why a Year of the Dragon level's new ground can't swim: Spyro's swimming moves come with the levels that
@@ -128,12 +130,34 @@ public partial class MainWindow
         }
         var grounds = YotdGrounds(level, entry);
         RandomLevelChoice? choice; RandomLevelResult? preview = null;
+        bool replaceTasks = YearOfTheDragonRandomGameLogic.KeepsOwnGround(level) != null;
+        YotdTerrainCompileResult? prepared = null;
+        var catalog = _retailCatalog;
         if (YotdGroundChoiceForTesting != null) choice = YotdGroundChoiceForTesting();
-        else (choice, preview) = await RandomLevelWindowAsync(false, null, new YotdRandomHost(level, grounds));
-        if (choice == null || _yotdArea?.Level != level.Index) return;
-        // A single random level needs the same replacements for missions tied to old terrain as a campaign.
+        else (choice, preview) = await RandomLevelWindowAsync(false, null, new YotdRandomHost(level, grounds,
+            (made, seed) => prepared = CompileYotdLayout(disc, level, catalog, made, seed, replaceTasks, false)));
+        if (choice == null || _yotdArea?.Level != level.Index || _yotdSource?.Disc != disc) return;
         await MakeYotdGroundAsync(level, entry, grounds, choice, preview, quiet: false,
-            everythingNew: YearOfTheDragonRandomGameLogic.KeepsOwnGround(level) != null);
+            everythingNew: replaceTasks, prepared: preview == null ? null : prepared);
+    }
+
+    // Check the exact same mission replacements, doorways and return routes for a
+    // preview as for a campaign. This builds detached data and never edits a project.
+    private static YotdTerrainCompileResult CompileYotdLayout(YearOfTheDragonDisc disc, YearOfTheDragonLevel level,
+        LevelCatalog catalog, RandomLevelResult made, long seed, bool everythingNew, bool requireChase)
+    {
+        var compiled = YearOfTheDragonTerrainCompiler.Compile(disc, level, made.Scene, new YotdTerrainCompileOptions
+        {
+            MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog), Seed = seed,
+            Name = $"a random level ({made.Scene.Name}, seed {seed})", Doorways = YearOfTheDragonSubDoorways.Places(level, made),
+            EverythingNew = everythingNew,
+        });
+        if (requireChase && compiled.Ground.ThiefChases is not { Count: > 0 })
+            throw new InvalidDataException("The thief needs a wider stretch of connected ground.");
+        compiled.Ground.CheckCompletion = true;
+        var broken = YearOfTheDragonRandomGameLogic.Breaks(level, compiled.Ground);
+        if (broken.Count > 0) throw new InvalidDataException($"{level.Name} needs another layout. {broken[0].Why}");
+        return compiled;
     }
 
     /// <summary>The level's kinds of liquid ground (null: they can't be read).</summary>
@@ -148,7 +172,7 @@ public partial class MainWindow
     /// the other games' kinds). Null when it could not be made or the game could not take it (nothing changes then; the status
     /// line says why, and a window too unless <paramref name="quiet"/>: Random Game makes the levels one after another).</summary>
     internal async Task<YotdGroundMade?> MakeYotdGroundAsync(YearOfTheDragonLevel level, byte[] entry, IReadOnlyList<Spyro2Ground>? grounds, RandomLevelChoice choice, RandomLevelResult? preview, bool quiet, bool everythingNew = false,
-        YotdRandomGameOptions? campaign = null)
+        YotdRandomGameOptions? campaign = null, bool requireChase = false, YotdTerrainCompileResult? prepared = null)
     {
         if (_yotdSource?.Disc is not { } disc) return null;
         SaveYotdEdits();
@@ -173,14 +197,7 @@ public partial class MainWindow
                 (var options, liquidNote) = YotdGroundOptions(choice.Options, level, grounds);
                 var made = preview ?? RandomLevelGenerator.Generate(options, catalog, compile: false, source: lookSource, scenery: scenery, looks: looks);
                 string what = $"a random level ({made.Scene.Name}, seed {options.Seed})";
-                var compiled = YearOfTheDragonTerrainCompiler.Compile(disc, level, made.Scene, new YotdTerrainCompileOptions
-                {
-                    MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog), Seed = options.Seed, Name = what, Doorways = YearOfTheDragonSubDoorways.Places(level, made),
-                    EverythingNew = everythingNew,
-                });
-                compiled.Ground.CheckCompletion = true;
-                var broken = YearOfTheDragonRandomGameLogic.Breaks(level, compiled.Ground);
-                if (broken.Count > 0) throw new InvalidDataException($"{level.Name} needs another layout. {broken[0].Why}");
+                var compiled = prepared ?? CompileYotdLayout(disc, level, catalog, made, options.Seed, everythingNew, requireChase);
                 return (compiled, what, made.Scene.Name, made.Report.Theme);
             });
         }

@@ -783,6 +783,9 @@ internal static class Spyro2TabUiCases
                     Wait(() => window.OwnedWindows.Any(w => w.Name == "Spyro2RandomGameDialog"), 60);
                     var rg = window.OwnedWindows.First(w => w.Name == "Spyro2RandomGameDialog"); Pump();
                     var box = Find<CheckBox>(rg, "Spyro2RandomGameEverything");
+                    Check(Find<ComboBox>(rg, "Spyro2RandomGameSize").ItemsSource!.Cast<object>().ElementAtOrDefault(2)?.ToString() == RandomGamePlanner.FitLabel, "Fit encounters is available in Spyro2RandomGameSize");
+                    Check(Find<ComboBox>(rg, "Spyro2RandomGameSize").SelectedIndex == 1,
+                        "A new campaign tries Medium before falling back to Small");
                     if (everythingNew)
                     {
                         var levelBoxes = MainWindow.Spyro2RandomGameLevels.Concat(MainWindow.Spyro2RandomGameHomeworlds).Select(l => Find<CheckBox>(rg, $"Spyro2RandomGameLevel{l.Index}")).ToList();
@@ -793,6 +796,24 @@ internal static class Spyro2TabUiCases
                         bool blocked = Find<TextBlock>(rg, "Spyro2RandomGameSeedError").IsVisible && !Find<Button>(rg, "Spyro2RandomGameMake").IsEnabled;
                         seed.Text = "404"; Pump();
                         Check(blocked && Find<Button>(rg, "Spyro2RandomGameMake").IsEnabled, "An invalid seed blocks generation until corrected.");
+                        Find<Button>(rg, "Spyro2RandomGameNewSeed").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+                        var campaignRoll = seed.Text;
+                        Find<Button>(rg, "Spyro2RandomGameSeedUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+                        var redoSeed = Find<Button>(rg, "Spyro2RandomGameSeedRedo");
+                        Check(seed.Text == "404" && redoSeed.IsEnabled && redoSeed.Bounds.Width > 0 && seed.Bounds.Width >= 100, "The last seed can be restored and both history buttons fit");
+                        redoSeed.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+                        Check(seed.Text == campaignRoll && !redoSeed.IsEnabled, "Redo brings back the same roll");
+                        Find<Button>(rg, "Spyro2RandomGameSeedUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+                        if (Environment.GetEnvironmentVariable("SPYRO_CAPTURE_PREVIEWS") is { Length: > 0 } captureFolder)
+                        {
+                            Directory.CreateDirectory(captureFolder);
+                            var sizeBox = Find<ComboBox>(rg, "Spyro2RandomGameSize");
+                            int previousSize = sizeBox.SelectedIndex;
+                            sizeBox.SelectedIndex = 2; Pump();
+                            using var campaignShot = rg.CaptureRenderedFrame();
+                            campaignShot?.Save(Path.Combine(captureFolder, "Spyro2RandomGame.png"));
+                            sizeBox.SelectedIndex = previousSize; Pump();
+                        }
                         var objects = Find<ComboBox>(rg, "Spyro2RandomGameObjectsFrom");
                         var fill = Find<CheckBox>(rg, "Spyro2RandomGameFill");
                         fill.IsChecked = false; Pump();

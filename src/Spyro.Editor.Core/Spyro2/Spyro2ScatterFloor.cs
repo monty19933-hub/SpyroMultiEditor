@@ -512,7 +512,11 @@ public sealed class Spyro2ScatterSurvey
         // Try a late clearing first, saving the deepest corners for secrets. In
         // particular, a large opening room should not get the exit by default.
         var choices = Order.Where(c => Depth(c) >= 0.57 && D(Floor.Point(c), Start) >= 800 * 800 && Openness(c) >= 3)
-            .OrderBy(c => Math.Abs(Depth(c) - 0.83) - 0.018 * Openness(c));
+            .OrderBy(c => Math.Abs(Depth(c) - 0.83) - 0.018 * Openness(c)).ToList();
+        // Keep a good approach on the route itself. A shortest path can bend
+        // around a post or jump just before a perfectly usable plaza, though.
+        // Only then look for another straight approach from earlier on the walk.
+        foreach (bool alternate in new[] { false, true })
         foreach (var c in choices)
         {
             var gate = Floor.Point(c);
@@ -520,8 +524,28 @@ public sealed class Spyro2ScatterSurvey
             var back = c;
             while (D(Floor.Point(back), gate) < 416 * 416 && _parents.TryGetValue(back, out var p)) back = p;
             var from = Floor.Point(back);
+            if (!alternate)
+            {
+                if (Stage(gate, from) is { } finish) return finish;
+                continue;
+            }
+            float bearing = MathF.Atan2(from.Y - gate.Y, from.X - gate.X);
+            for (int step = 0; step < 16; step++)
+            {
+                int offset = step % 2 == 0 ? -step / 2 : (step + 1) / 2;
+                var (sin, cos) = MathF.SinCos(bearing + offset * (MathF.Tau / 16));
+                var entry = new Vector3f(gate.X + 416 * cos, gate.Y + 416 * sin, gate.Z);
+                if (Floor.Under(entry, 24, 24) is not { } cell ||
+                    !_walk.TryGetValue(cell, out int distance) || distance + 7 > _walk[c] || Openness(cell) < 1) continue;
+                if (Stage(gate, Floor.Point(cell)) is { } other) return other;
+            }
+        }
+        return null;
+
+        Finish? Stage(Vector3f gate, Vector3f from)
+        {
             float span = MathF.Sqrt(D(from, gate));
-            if (span < 384 || span > 480 || !ClearWalk(from, gate) || !Free(from)) continue;
+            if (span < 384 || span > 480 || !ClearWalk(from, gate) || !Free(from)) return null;
             float x = (from.X - gate.X) / span, y = (from.Y - gate.Y) / span;
             Vector3f? Spot(float ahead, float side)
             {
@@ -530,22 +554,33 @@ public sealed class Spyro2ScatterSurvey
                 var q = Floor.Point(cell);
                 return Free(q) && ClearWalk(q, gate) ? q : null;
             }
-            if (Spot(324, 0) is not { } guard || !ClearWalk(guard, from)) continue;
+            if (Spot(324, 0) is not { } guard || !ClearWalk(guard, from)) return null;
             foreach (float side in new[] { 96f, -96f })
                 if (Spot(112, side) is { } speaker && D(speaker, guard) >= 180 * 180 && ClearWalk(speaker, guard) &&
                     ClearWalk(from, speaker)) return new(gate, speaker, guard, from);
+            return null;
         }
-        return null;
     }
 
     /// <summary>Snap the ends of planned detours to actual, clear floor. A marker on a
     /// rounded edge may move slightly inward, never to the floor above or below a bridge.
     /// Favour longer detours when only a few loose gems remain.</summary>
     internal IEnumerable<Spyro2ScatterFloor.Place> Detours(IReadOnlyList<Editing.DesignSpot>? sites,
-        Func<Vector3f, bool> free)
+        Func<Vector3f, bool> free, bool followBranches = false)
     {
         if (sites is not { Count: > 0 }) yield break;
-        var candidates = new List<(Spyro2ScatterFloor.Place Cell, Vector3f At)>();
+        var candidates = new List<(Spyro2ScatterFloor.Place Cell, Vector3f At, bool End, int Effort)>();
+        // A path that forks early can cost more of a round trip than a distant
+        // corner on the main route. Count the extra walk after the last shared
+        // step, keeping the two storeys of a crossing distinct.
+        var spine = followBranches ? LongRoute().ToHashSet() : null;
+        int ExtraWalk(Spyro2ScatterFloor.Place tip)
+        {
+            if (spine == null) return 0;
+            var here = tip;
+            while (!spine.Contains(here) && _parents.TryGetValue(here, out var prev)) here = prev;
+            return _walk[tip] - _walk[here];
+        }
         foreach (var site in sites.Where(m => m.Kind is "end" or "nook" or "top"))
         {
             var p = site.At;
@@ -558,22 +593,64 @@ public sealed class Spyro2ScatterSurvey
                 var q = new Vector3f((i + 0.5f) * Spyro2ScatterFloor.Cell, (j + 0.5f) * Spyro2ScatterFloor.Cell, p.Z);
                 float d = (p.X-q.X)*(p.X-q.X) + (p.Y-q.Y)*(p.Y-q.Y);
                 if (d >= best || Floor.Under(q, 32, 32) is not { } c || !_walk.TryGetValue(c, out int steps) ||
-                    steps <= Spyro2Scatter.NearStartCells || Depth(c) < 0.15 || !Floor.IsLevel(c) || Openness(c) < 1) continue;
+                    steps <= Spyro2Scatter.NearStartCells || (!followBranches && Depth(c) < 0.15) || !Floor.IsLevel(c) || Openness(c) < 1) continue;
                 var at = Floor.Point(c);
                 d += 4 * (p.Z-at.Z)*(p.Z-at.Z);
                 if (d >= best || Floor.NearDoorway(at, 192) || Floor.WallNear(at, 32) || !free(at)) continue;
                 best = d;
                 choice = c;
             }
-            if (choice.HasValue) candidates.Add((choice.Value, Floor.Point(choice.Value)));
+            if (choice is { } tip) candidates.Add((tip, Floor.Point(tip), followBranches && site.Kind == "end", ExtraWalk(tip)));
         }
         List<Vector3f> used = [];
-        foreach (var (c, at) in candidates.OrderByDescending(k => _walk[k.Cell]))
+        foreach (var (c, at, _, _) in candidates.OrderByDescending(k => k.End)
+            .ThenByDescending(k => k.Effort).ThenByDescending(k => _walk[k.Cell]))
         {
+            if (followBranches && !free(at)) continue;
             if (used.Any(u => Math.Abs(u.Z-at.Z) < 96 && (u.X-at.X)*(u.X-at.X)+(u.Y-at.Y)*(u.Y-at.Y) < 420*420)) continue;
             used.Add(at);
             yield return c;
         }
+    }
+
+    // A second, lower-value gem on the approach gives a clue to a hidden
+    // reward. Stop at the first gap or bend that breaks the continuous line.
+    internal Vector3f? ApproachGem(Spyro2ScatterFloor.Place tip, float spacing)
+    {
+        var at = Floor.Point(tip);
+        var here = tip;
+        float step = Math.Clamp(spacing, 112, 176);
+        while (_parents.TryGetValue(here, out var prev))
+        {
+            var p = Floor.Point(prev);
+            float dx = p.X - at.X, dy = p.Y - at.Y, d2 = dx * dx + dy * dy;
+            if (d2 > 208 * 208 || !ClearWalk(p, at)) break;
+            if (d2 >= step * step)
+            {
+                if (Openness(prev) >= 1 && !Floor.NearDoorway(p, 192) && !Floor.WallNear(p, 32)) return p;
+                // A shortest walk often hugs a wall. Move the hint a cell
+                // into the corridor if both legs still have clear floor.
+                Vector3f? best = null;
+                float error = float.MaxValue;
+                for (int x = -1; x <= 1; x++)
+                for (int y = -1; y <= 1; y++)
+                {
+                    if (x == 0 && y == 0) continue;
+                    var q = new Vector3f(p.X + x * Spyro2ScatterFloor.Cell, p.Y + y * Spyro2ScatterFloor.Cell, p.Z);
+                    float a = q.X - at.X, b = q.Y - at.Y, r2 = a * a + b * b;
+                    if (r2 < step * step || r2 > 208 * 208 || r2 >= error ||
+                        Floor.Under(q, 16, 16) is not { } n || !_walk.TryGetValue(n, out int cost) || cost >= _walk[tip] ||
+                        Openness(n) < 1 || Floor.NearDoorway(q, 192) || Floor.WallNear(q, 32)) continue;
+                    q = Floor.Point(n);
+                    if (!ClearWalk(p, q) || !ClearWalk(q, at)) continue;
+                    best = q;
+                    error = r2;
+                }
+                if (best.HasValue) return best;
+            }
+            here = prev;
+        }
+        return null;
     }
 
     /// <summary>The shortest route to a distant part of the walk. Storeys remain distinct.</summary>
@@ -664,6 +741,26 @@ public sealed class Spyro2ScatterSurvey
     }
 
     public bool Reached(Spyro2ScatterFloor.Place p) => _walk.ContainsKey(p);
+
+    /// <summary>Test branch tips on a return-route survey of the compiled terrain.
+    /// Count a branch once, even if several cells around it are reachable. A floor
+    /// on a lower storey in the same column cannot stand in for the branch.</summary>
+    public (int Reached, int Total) BranchCoverage(IReadOnlyList<Editing.DesignSpot>? sites)
+    {
+        int reached = 0, total = 0;
+        foreach (var site in sites ?? [])
+        {
+            if (site.Kind != "end") continue;
+            total++;
+            var p = site.At;
+            if (Order.Any(c =>
+            {
+                var q = Floor.Point(c);
+                return Math.Abs(p.Z - q.Z) <= 60 && (p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y) < 236 * 236;
+            })) reached++;
+        }
+        return (reached, total);
+    }
     public bool Raised(Spyro2ScatterFloor.Place p) => _raised.Contains(p) || Raised0(p);
     /// <summary>How far along the walk a place is, as a share of the farthest (0 at the start).</summary>
     public double Depth(Spyro2ScatterFloor.Place p) => Far == 0 || !_walk.TryGetValue(p, out int w) ? 0 : w / (double)Far;

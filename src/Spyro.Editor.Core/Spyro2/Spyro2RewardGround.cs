@@ -249,7 +249,8 @@ public sealed class Spyro2RewardGround
     /// left out of the list (fewer spots than asked). Cutscenes prefer open ground away from enemies so the player can see the scene.
     /// The same seed gives the same spots.</summary>
     public List<(Vector3f At, string Where, int Stage)> Spots(int count, long seed, IEnumerable<Spyro2Object> things, IEnumerable<Vector3f>? avoid = null,
-        IReadOnlyList<DesignSpot>? landmarks = null, bool forCutscene = false)
+        IReadOnlyList<DesignSpot>? landmarks = null, bool forCutscene = false,
+        (Spyro2Level Level, Spyro2LevelEdits Edits)? routes = null)
     {
         var rng = new Random((int)(seed % int.MaxValue) ^ 0x5EED2);
         var taken = new HashSet<(int, int)>();
@@ -259,11 +260,13 @@ public sealed class Spyro2RewardGround
         foreach (var o in live) Take(o.Position);
         foreach (var p in avoid ?? []) Take(p);
         var enemies = live.Where(o => Spyro2Classes.Find(o.Class).Category == Spyro2ClassCategory.Enemy).Select(o => o.Position).ToList();
+        var lanes = routes is { } r ? Spyro2LampChase.Lanes(r.Level, r.Edits) : null;
         var all = new List<(Candidate C, double Tie, float Landmark)>();
         foreach (var c in Survey.Order)
         {
             var q = Floor.Point(c);
-            if (taken.Contains((c.X, c.Y)) || Floor.NearDoorway(q, Spyro2Rewards.ClearOfDoorways)) continue;
+            if (taken.Contains((c.X, c.Y)) || Floor.NearDoorway(q, Spyro2Rewards.ClearOfDoorways)
+                || lanes?.Clear(q, forCutscene ? 240 : 160) == false) continue;
             float fromStart = Dist(q, Start);
             if (fromStart < Spyro2Rewards.ClearOfStart / 2) continue;
             bool foot = OnFoot(c);

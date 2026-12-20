@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Spyro.Editor.App.Views;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.Primitives;
 
 /// <summary><c>--spyro2-random-game &lt;out folder&gt; &lt;Spyro 2 disc&gt; &lt;Spyro the Dragon disc&gt; [seed] [level indexes]</c> (lab, both
 /// discs): the Spyro 2 tab's Create › Random Game… on a throwaway workspace: every level asked for (default: every ordinary
@@ -85,6 +86,7 @@ internal static class Spyro2RandomGameLab
             // SPYRO2_RG_EVERYTHING=1: everything new (homeworlds too; lost tasks' rewards placed; checked to 100%).
             Seed = seed, Levels = levels ?? [.. MainWindow.Spyro2RandomGameLevels.Concat(Environment.GetEnvironmentVariable("SPYRO2_RG_HOMEWORLDS") == "1" || Everything ? MainWindow.Spyro2RandomGameHomeworlds : []).Select(l => l.Index).Order()],
             Kinds = LookGames.Spyro2, Looks = LookGames.Spyro2,
+            Size = Environment.GetEnvironmentVariable("SPYRO2_RG_MEDIUM") == "1" ? LevelSize.Medium : null,
             Difficulty = LevelDifficulty.Medium,
             // SPYRO2_RG_SWIM=1/0: lakes asked for or none (unset: each level's seed).
             Swimming = Environment.GetEnvironmentVariable("SPYRO2_RG_SWIM") switch { "1" => true, "0" => false, _ => null },
@@ -111,7 +113,14 @@ internal static class Spyro2RandomGameLab
         Check(clear || record.Made.Where(m => m.Made).All(m => m.Treasure == m.TreasureWanted), "every new ground keeps its level's gems");
         Check(record.Made.All(m => m.Made || m.Notes.Count > 0), "a level that kept its own ground says why");
         Check(RandomGameRecord.Read(root, "spyro2")?.Made.Count == record.Made.Count, "random-game-spyro2.json");
-        Check(record.Made.Where(m => m.Made).All(m => m.Seed == RandomGamePlanner.Spyro2LevelOptions(record.Options(), m.LevelId).Seed || Spyro2Homeworlds.Takes(Spyro2Levels.All[m.LevelId])), "each level its own seed from the game's (a homeworld may take another)");
+        Check(record.Made.Where(m => m.Made).All(m =>
+        {
+            long first = RandomGamePlanner.Spyro2LevelOptions(record.Options(), m.LevelId).Seed;
+            bool home = Spyro2Homeworlds.Takes(Spyro2Levels.All[m.LevelId]);
+            if (m.BranchRetryOf == 0) return home || m.Seed == first;
+            return !home && record.FitEncounters && m.BranchRetryOf == first &&
+                m.Seed == RandomGamePlanner.BranchRetrySeed(first) && m.Seed != first;
+        }), "each ordinary level uses its campaign seed or the recorded deterministic Fit encounters retry");
         // The logic (Spyro2GameLogic): the plan can be finished, the levels it kept say why, the route is beside the record,
         // and Moneybags who sold a gate of the old ground is taken out of every new ground.
         var plan = window.LastSpyro2RandomGamePlanForTesting ?? throw new InvalidOperationException("No logic plan: " + Status(window));
@@ -214,6 +223,16 @@ internal static class Spyro2RandomGameLab
             {
                 Say($"  built {level.Name}: {data.Collision.Count} collision triangles, gems {gems} (the game's own {wanted}), start {data.Start.X:0},{data.Start.Y:0},{data.Start.Z:0}");
                 Check(clear || gems == wanted, $"built {level.Name}: its gems add up as the game's own");
+                if (m.BranchRetryOf != 0)
+                {
+                    var sites = window.Spyro2EditsForTesting.Find(level.Index)?.NewGround?.RewardSites;
+                    var tips = Spyro2ScatterFloor.From(data).Survey(data.Start, requireReturn: true).BranchCoverage(sites);
+                    Check(tips.Reached > 0 && tips.Total - tips.Reached == m.UnverifiedBranchEnds,
+                        $"built {level.Name} verifies the retry's {tips.Reached} of {tips.Total} branch ends");
+                }
+                if (window.Spyro2EditsForTesting.Find(level.Index)?.NewGround?.CheckCompletion == true)
+                    Check(Spyro2Scatter.ArrivalConflict(data.Start, data.Objects) == null,
+                        $"built {level.Name}: final enemy positions leave the arrival clear");
             }
         }
         var glimmer = Spyro2Levels.All[1];
@@ -239,6 +258,52 @@ internal static class Spyro2RandomGameLab
             Check(Spyro2Rewards.NativeTasks(glimmer, changed).Count == 0 &&
                 Spyro.Editor.Core.Logic.Spyro2GameLogic.ToPlace(glimmer, carried: Spyro2Rewards.NativeTasks(glimmer, changed)).Contains("glimmer.orb1"),
                 "Glimmer: removing Bounsa invalidates the saved route and makes the hunt orb eligible for replacement");
+        }
+        var shady = Spyro2Levels.All[Spyro2LampChase.Level];
+        if (Spyro2LampChase.Active(shady, window.Spyro2EditsForTesting.Find(shady.Index)) is { } lamps)
+        {
+            var entry = made.WadEntry(shady.DataEntry);
+            var stock = original.WadEntry(shady.DataEntry);
+            var actors = Spyro2LevelData.Parse(shady, entry).Objects;
+            var stockActors = Spyro2LevelData.Parse(shady, stock).Objects;
+            var (offset, _) = Spyro2LevelData.Subfile(entry, shady.Name)[3];
+            var (oldOffset, _) = Spyro2LevelData.Subfile(stock, shady.Name)[3];
+            int Read(int i) => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(entry.AsSpan(offset + i));
+            int Old(int i) => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(stock.AsSpan(oldOffset + i));
+            bool Present(int i, Vector3f at) => !actors[i].Removed && actors[i].Class == stockActors[i].Class &&
+                actors[i].WorldPosition == Spyro2LevelWriter.World(at, shady.Name);
+            Check(Present(Spyro2LampChase.Bruno, lamps.Bruno) && lamps.Thieves.All(r => Present(r.Index, r.At)),
+                "Shady Oasis keeps Bruno and all three lamp thieves on their fitted ground");
+            foreach (var thief in lamps.Thieves)
+            {
+                bool Path(int pointer, IReadOnlyList<Vector3f> fitted)
+                {
+                    int a = Old((int)stockActors[thief.Index].PropertiesOffset + pointer);
+                    int b = Read((int)actors[thief.Index].PropertiesOffset + pointer);
+                    if ((Old(a) & 65535) != fitted.Count || Old(a) != Read(b) || Old(a + 4) != Read(b + 4) || Old(a + 8) != Read(b + 8)) return false;
+                    for (int k = 0; k < fitted.Count; k++)
+                    {
+                        int node = b + 12 + k * 16;
+                        if (Spyro2LevelWriter.World(fitted[k], shady.Name) != (Read(node), Read(node + 4), Read(node + 8)) ||
+                            Read(node + 12) != Old(a + 24 + k * 16)) return false;
+                    }
+                    return true;
+                }
+                Check(Path(0, thief.Run) && Path(20, thief.Return),
+                    $"Shady Oasis thief {thief.Index} keeps both path headers, all movement flags and every fitted waypoint");
+            }
+            Check(!actors.Any(o => !o.Removed && o.Class == Spyro2ObjectImport.OrbGiver && (Read((int)o.PropertiesOffset + 16) >> 16) == 0),
+                "Bruno's orb has no second copy on the ground");
+            var saved = window.Spyro2EditsForTesting.ToJson();
+            foreach (int id in lamps.Thieves.Select(t => t.Index).Append(Spyro2LampChase.Bruno))
+            {
+                var changed = Spyro2Edits.FromJson(saved).Find(shady.Index)!;
+                Check(Spyro2Rewards.NativeTasks(shady, changed).Contains("shadyoasis.orb1"), "Saving keeps the lamp hunt");
+                changed.Remove(id);
+                Check(Spyro.Editor.Core.Logic.Spyro2GameLogic.ToPlace(shady, carried: Spyro2Rewards.NativeTasks(shady, changed))
+                    .Contains("shadyoasis.orb1"), $"Removing actor {id} reopens the lamp reward");
+            }
+            Say($"Shady Oasis verified {lamps.Thieves.Sum(t => t.Run.Length + t.Return.Length)} lamp waypoints and movement flags in the disc.");
         }
         Say($"the built game's gems: {total:N0} (the game's own {release:N0})");
         Check(clear || total == release, "the whole game's gems add up as the game's own");

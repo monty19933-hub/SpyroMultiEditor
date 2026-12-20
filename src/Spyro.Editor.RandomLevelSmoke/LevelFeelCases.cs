@@ -1,5 +1,9 @@
 using Spyro.Editor.Core.Editing;
+using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.YearOfTheDragon;
+using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Generation;
+using Spyro.Editor.Core.Grounding;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Logic;
 using Spyro.Editor.Core.Scene;
@@ -21,9 +25,189 @@ internal static class LevelFeelCases
         finally { LevelFeel.Off = false; }
     }
 
+    private static void GroundColour(Action<bool, string> check)
+    {
+        var moss = new ColorRgba(64, 92, 32);
+        var blue = new ColorRgba(8, 255, 255);
+        var floor = new AuthoredSurface("grass", [new(0,0,0),new(100,0,0),new(100,100,0),new(0,100,0)], moss, null)
+            { Job = SurfaceRole.Ground };
+        var apron = new AuthoredSurface("ocean", [new(0,0,0),new(800,0,0),new(800,800,0),new(0,800,0)], blue, null)
+            { Job = SurfaceRole.Water, NoCollision = true };
+        var overhang = apron with { Job = SurfaceRole.Roof, NoCollision = false };
+        var ceiling = overhang with { Job = SurfaceRole.Ground, FrontReversed = true };
+        check(RandomLevelGenerator.GroundColour([floor, apron, ceiling, overhang]) == moss,
+            "decorative water, roofs and down-facing tiles cannot tint grass");
+        check(RandomLevelGenerator.GroundColour([apron with { Job = null }]) == null &&
+            RandomLevelGenerator.GroundColour([apron with { NoCollision = false }]) == null,
+            "non-solid scenery and untyped water panels are each excluded independently");
+        var old = SceneDocument.New("coast") with { Surfaces = [floor, apron], Design = [new("start", default, default, 0)],
+            SkyBelow = RandomLevelGenerator.GroundColour([floor, apron], legacy: true) };
+        check(old.SkyBelow != moss && RandomLevelGenerator.ExportGroundColour(old) == moss,
+            "a previous preview's sea-biased automatic tint can be repaired on export");
+        var coast = old with { Swimming = true, Surfaces = [floor, apron,
+            apron with { Kind = AuthoredSurfaceKind.SwimWater, NoCollision = false }] };
+        var wet = NativeSwimming.Prepare(coast);
+        check(wet.SkyBelow == moss && RandomLevelGenerator.ExportGroundColour(wet) == moss &&
+            NativeSwimming.Prepare(coast with { SkyBelow = blue }).SkyBelow == blue && coast.SkyBelow == old.SkyBelow,
+            "swimming export resolves the old tint before shading the bed, without changing the project");
+        check(RandomLevelGenerator.ExportGroundColour(old with { SkyBelow = blue }) == blue &&
+            RandomLevelGenerator.ExportGroundColour(old with { SkyBelow = null }) == null &&
+            RandomLevelGenerator.ExportGroundColour(old with { Design = [] }) == old.SkyBelow,
+            "explicit tints, open skies and hand-made scenes keep their choices");
+    }
+
+    private static void Chases(LevelCatalog catalog, Action<bool, string> check)
+    {
+        // Between waypoints, on slopes, across the closing leg and on a
+        // separate storey. A row of blocked dots misses the diagonal.
+        var lanes = new ChaseLanes();
+        lanes.Add(new(0, 0, 0), [new(800, 0, 80), new(800, 800, 80), new(0, 800, 0)], 0);
+        check(!lanes.Clear(new(400, 0, 145), 128) && lanes.Clear(new(400, 0, 165), 128) &&
+            !lanes.Clear(new(400, 400, 40), 128) && lanes.Clear(new(200, 350, 0), 128),
+            "a clear chase includes its approach and loop, leaving other storeys free");
+        YotdThiefChase chase = new(4, 9, 11, new(0, 0, 0), new(0, 0, 0), 0,
+            [new(600, 0, 0), new(600, 600, 0), new(0, 600, 0)], [new(-800, 0, 0), new(-800, 800, 0)]);
+        var home = YearOfTheDragonThiefChase.Lanes([chase]);
+        check(!home.Clear(new(300, 300, 0), 132) && !home.Clear(new(-800, 350, 0), 132)
+            && home.Clear(new(-400, 400, 0), 132), "both homeworld runs protected, only the main one closes");
+
+        // The thief changes tracks at main node 15, then reappears with
+        // Spyro at the last main node to hatch the egg after a catch.
+        var path = Enumerable.Repeat(new Vector3f(1500, 1000, 8), 50).ToArray();
+        path[15] = new(0, 1000, 8);
+        path[^2] = new(1520, 1000, 8);
+        var crossing = chase with
+        {
+            TwoCircuits = true, Run = path,
+            Alternate = Enumerable.Repeat(new Vector3f(0, 2000, 8), 169).ToArray(),
+            Start = new(1500, 0, 8)
+        };
+        var bamboo = YearOfTheDragonThiefChase.Lanes([crossing]);
+        check(!bamboo.Clear(new(0, 1500, 8), 32) && !bamboo.Clear(new(1600, 1000, 8), 32) &&
+            YearOfTheDragonThiefChase.HatchStand(path) == new Vector3f(1604, 1000, 8) &&
+            YearOfTheDragonThiefChase.HatchStand([path[0], path[0]]) == null,
+            "Bamboo Terrace protects its branch and the final hatch landing, rejecting a zero-length tangent");
+        check(!YearOfTheDragonNewGroundObjects.SafeForHatch(new(2232, 1000, 8), 0x233, [crossing]) &&
+            YearOfTheDragonNewGroundObjects.SafeForHatch(new(2710, 1000, 8), 0x233, [crossing]) &&
+            YearOfTheDragonNewGroundObjects.SafeForHatch(new(2232, 1000, 8), 0x233, [chase]) &&
+            YearOfTheDragonClasses.Find(0x233).Kind == "enemy",
+            "Bamboo Terrace leaves room for Pee-wee's hatch camera away from ranged attacks");
+
+        var level = Spyro2Levels.Find("Shady Oasis");
+        var edits = new Spyro2Edits().For(level);
+        var start = new Vector3f(300, 300, 0);
+        var guide = new Vector3f(900, 700, 0);
+        Spyro2LampRun Run(int id, int n) => new(id, new(id * 100, 1100, 0), new Vector3f[n], new Vector3f[3]);
+        var hunt = new Spyro2LampHunt(start, guide, [Run(35, 45), Run(34, 20), Run(13, 38)]);
+        edits.Start = new() { Position = start };
+        edits.NewGround = new() { LampHunt = hunt, CheckCompletion = true };
+        edits.Move(12, guide);
+        edits.Change(12).PlacesFollow = true;
+        foreach (var t in hunt.Thieves)
+        {
+            edits.Move(t.Index, t.At);
+            edits.Change(t.Index).PlacesFollow = true;
+        }
+        var lamps = Spyro2LampChase.Lanes(level, edits);
+        check(!lamps.Clear(new(1750, 550, 0), 120), "the approach to the first lamp waypoint stays clear");
+        Spyro2Rewards.PreviewPending(level, edits);
+        Spyro2Rewards.PreviewPending(level, edits);
+        check(Spyro2Rewards.Placed(level, edits).SetEquals(["shadyoasis.orb2", "shadyoasis.talisman"]) &&
+            edits.Imported?.Objects.Count == 1 && edits.FromSpyro1?.Objects.Count == 1,
+            "the writer trial counts Shady Oasis's displaced rewards once and leaves Bruno's orb with him");
+        edits.Move(12, start);
+        check(Spyro2LampChase.Lanes(level, edits).Clear(new(1750, 550, 0), 120),
+            "moving Bruno releases the obsolete chase corridor");
+
+        // Formerly the last two mountain layouts could fold failed turns back onto the thief.
+        foreach (var (seed, n) in new[] { (21197, 1), (21197, 16), (22396, 12), (23050, 24) })
+        {
+            var made = RandomLevelGenerator.Generate(new RandomLevelOptions
+            {
+                Seed = seed, Style = seed == 21197 ? LevelStyle.Valley : LevelStyle.Mountain, Size = LevelSize.Medium
+            }, catalog, compile: false);
+            var scene = made.Scene;
+            var req = new LevelScatter.Request(seed, 8, 2, 400, 236)
+            {
+                ThiefRoutes = [n], Exit = true, Dragons = 3, ChestKinds = LevelScatter.Chests.ToHashSet(),
+                ThiefCourses = [n switch
+                {
+                    1 => new ThiefCourse([new(138, 0, 0)], 0),
+                    16 => new ThiefCourse([.. Enumerable.Range(0, n).Select(i =>
+                        new Vector3f(1100 * MathF.Cos(i * MathF.Tau / n), 1100 * MathF.Sin(i * MathF.Tau / n), 0))], 3),
+                    _ => null
+                }]
+            };
+            LevelScatter.Plan Scatter() => LevelScatter.Make(scene, req, scene.GemSpots);
+            var plan = Scatter();
+            var thief = plan.Items.Single(i => i.Kind == LevelScatter.Kind.Thief);
+            var route = thief.Route!;
+            var grid = plan.Grid!;
+            var walk = grid.Walk(scene.Spawn);
+            check(route.Count == n && route.Distinct().Count() == n && !route.Contains(thief.Position),
+                $"egg thief {seed} has all {n} distinct waypoints");
+            check(plan.Gems.Sum(g => g.Value) + plan.Items.Sum(i => i.Reward) == 400,
+                $"egg thief {seed} leaves room for the full gem budget");
+            var sweep = new ChaseLanes();
+            sweep.Add(thief.Position, [route[req.ThiefCourses[0]?.First ?? 0]]);
+            if (n > 1) sweep.Add(route[^1], route);
+            check(plan.Items.All(i => i.Kind == LevelScatter.Kind.Thief || sweep.Clear(i.Position, 128)),
+                $"egg thief {seed} has no enemies or containers in its path");
+            if (n == 16)
+                check(route.Max(p => p.Z) - route.Min(p => p.Z) > 30 &&
+                    route.Max(p => route.Max(q => MathF.Abs(p.X - q.X) + MathF.Abs(p.Y - q.Y))) > 1200,
+                    "the valley chase spans a hillside instead of circling the starting point");
+            var again = Scatter().Items.Single(i => i.Kind == LevelScatter.Kind.Thief);
+            check(again.Position == thief.Position && route.SequenceEqual(again.Route!),
+                $"egg thief {seed} keeps the same course on a second roll");
+            bool open = true;
+            for (int j = 0; j < n; j++)
+            {
+                var a = n == 1 ? thief.Position : route[j];
+                var b = route[(j + 1) % n];
+                float dx = b.X - a.X, dy = b.Y - a.Y;
+                float length = MathF.Max(1, MathF.Sqrt(dx * dx + dy * dy));
+                int steps = (int)MathF.Ceiling(length / 16);
+                for (int i = 0; i <= steps; i++)
+                    foreach (int side in new[] { -32, 0, 32 })
+                    {
+                        float t = i / (float)steps;
+                        var at = new Vector3f(a.X + dx * t - side * dy / length, a.Y + dy * t + side * dx / length, a.Z + (b.Z - a.Z) * t);
+                        open &= grid.Floors(at.X, at.Y).Any(f => f.Plain && MathF.Abs(at.Z - f.Z) <= 24)
+                            && grid.Walls.Open(at, true) && walk.ContainsKey(grid.Nearest(at));
+                    }
+            }
+            check(open, $"egg thief {seed} has room for Spyro on both sides of every bend");
+        }
+    }
+
     public static void Run(LevelCatalog catalog, Action<bool, string> check)
     {
+        Chases(catalog, check);
+        GroundColour(check);
         Rocks(check);
+        var water = new TerrainPlan { Noise = new TerrainNoise(new LevelRandom(17)), LiquidRole = SurfaceRole.Water,
+            LiquidKind = AuthoredSurfaceKind.DeadlyWater };
+        var moat = new TerrainZone { Floor = SurfaceRole.Water, Liquid = water.LiquidKind };
+        var lake = new TerrainZone { Floor = SurfaceRole.Water, Liquid = AuthoredSurfaceKind.SwimWater, Depth = 200 };
+        water.Zones.Add(moat);
+        SpyroPlanner.SeparateWater(water, SceneryGame.SpyroTheDragon, null);
+        check(moat.Liquid == AuthoredSurfaceKind.DeadlyWater, "dry levels keep their original hazard choice");
+        water.Zones.Add(lake);
+        SpyroPlanner.SeparateWater(water, SceneryGame.SpyroTheDragon, SurfaceRole.Water);
+        SpyroPlanner.SeparateWater(water, SceneryGame.Spyro2, null);
+        SpyroPlanner.SeparateWater(water, SceneryGame.YearOfTheDragon, null);
+        check(moat.Liquid == AuthoredSurfaceKind.DeadlyWater && water.LiquidRole == SurfaceRole.Water,
+            "manual water and the sequels' liquid rules remain intact");
+        SpyroPlanner.SeparateWater(water, SceneryGame.SpyroTheDragon, null);
+        check(moat.Liquid == AuthoredSurfaceKind.DeadlyOoze && moat.Floor == SurfaceRole.Goo &&
+            lake.Liquid == AuthoredSurfaceKind.SwimWater && lake.Floor == SurfaceRole.Water,
+            "a swimming lake stays blue while a lethal bridge crossing becomes lethal ooze");
+        check(RandomLevelMap.HeightRole(SurfaceRole.Water, AuthoredSurfaceKind.Water, true, true) == SurfaceRole.Goo &&
+            RandomLevelMap.HeightRole(SurfaceRole.Water, lake.Liquid, true, true) == SurfaceRole.Water &&
+            RandomLevelMap.HeightRole(SurfaceRole.Water, lake.Liquid, false, true) == SurfaceRole.Goo &&
+            RandomLevelMap.HeightRole(SurfaceRole.Water, AuthoredSurfaceKind.Water, true, false) == SurfaceRole.Water,
+            "the first game's blue height overlay is reserved for enabled swim surfaces");
         static bool CanCross(float rise, float length, bool avoidSlides, bool charging = false)
         {
             AuthoredSurface Strip(string id, float a, float b, float low, float high) => new(id,
@@ -46,6 +230,24 @@ internal static class LevelFeelCases
         var divided = new SceneDocument(1, "wall", "Wall", new(80, 112, 0), 0, default, 0,
             [new("floor", [new(0,0,0), new(1024,0,0), new(1024,512,0), new(0,512,0)], default, null),
              new("wall", [new(512,0,0), new(512,512,0), new(512,512,300), new(512,0,300)], default, null)], [], new(1, []));
+        var nearWall = new Vector3f(528, 240, 0);
+        var strictReach = GroundReach.ForRewards(divided);
+        check(GroundReach.From(divided).Near(nearWall, 48, 28) && !strictReach.Near(nearWall, 48, 28),
+            "an adjacent reachable cell across a wall cannot stand in for the gem's actual cell");
+        var generated = divided with { Design = [new("end", nearWall, default, 1)] };
+        check(!GroundReach.From(generated).Near(nearWall, 48, 28),
+            "reopening a generated level for export keeps the wall between the player and the reward");
+        var upper = new Vector3f(688, 240, 664);
+        var deck = generated with { Spawn = new(80, 112, 664), Surfaces =
+            [new("lower", [new(0,0,547), new(1024,0,547), new(1024,512,547), new(0,512,547)], default, null),
+             new("ledge", [new(0,0,664), new(1024,0,664), new(1024,512,664), new(0,512,664)], default, null)] };
+        var savedReach = GroundReach.From(deck);
+        check(savedReach.Near(upper, 48, 28) && !savedReach.Near(upper with { Z = 547 }, 48, 28),
+            "the upper return route in a generated level does not authorize the storey beneath it");
+        var gemAtWall = new GroundObject(0, nearWall, 0, 8, 20) { Reach = true };
+        var corrected = ObjectGrounding.Ground(GroundFloor.From(divided), gemAtWall, reach: strictReach);
+        check(corrected.Changed && corrected.After.Fits && corrected.Position.X < 512,
+            "final snapping returns a stranded gem to the reachable side of the wall");
         var statue = new Moby { SourceByte36 = LevelCompletionCheck.DragonStatueClass, Position = new(800, 240, 0) };
         var moved = divided with { Design = [new("end", statue.Position, default, 0)], RandomObjects = ["statue"], Objects = [new("statue", statue)] };
         check(Spyro1RandomGameLogic.FromScene(moved, 11) is { Dragons: 0, RouteProblem: not null },
@@ -66,6 +268,26 @@ internal static class LevelFeelCases
         var decorative = divided with { Surfaces = [divided.Surfaces[0], divided.Surfaces[1] with { NoCollision = true }] };
         check(new LevelFill.FloorGrid(decorative).RewardWalk(divided.Spawn, false).Keys.Any(p => p.X > 24),
             "a decorative face does not block the walk");
+        check(!EncounterLayout.ClearStart(new(520,0,800), default, 520) &&
+            !EncounterLayout.ClearStart(new(615,0,0), default, 520) &&
+            EncounterLayout.ClearStart(new(618,0,0), default, 520),
+            "a ledge or a final ground adjustment cannot spend the start clearance");
+        var source = EncounterLayout.Measure([new(0,0,0), new(200,0,0), new(365,0,0),
+            new(200,0,300), new(205,0,300), new(1000,0,0)]);
+        check(source.Partners.SequenceEqual([-1, 2, 1, -1, -1, -1]),
+            "nearest source partners stay disjoint, separate from stacked actors and other floors");
+        check(EncounterLayout.Measure([new(0,0,0), new(120,0,91)]).Partners.All(i => i < 0) &&
+            EncounterLayout.Measure([new(0,0,0), new(120,0,90)]).Partners.SequenceEqual([1, 0]),
+            "height can separate two enemies that look close on a map");
+        check(EncounterLayout.Measure([new(0,0,0), new(320,0,0)]).Spacing == 380 &&
+            EncounterLayout.Measure([new(0,0,0), new(1500,0,0)]).Spacing == 560 &&
+            EncounterLayout.Measure([]).Spacing == 460,
+            "separate fights follow the source pace within bounds even for empty levels");
+        check(EncounterLayout.RoomWeight(4, 5, 4, false) > EncounterLayout.RoomWeight(1, 5, 4, false) &&
+            EncounterLayout.RoomWeight(4, 3, 4, false) == 0 && EncounterLayout.RoomWeight(4, 5, 3, false) == 0,
+            "larger encounters need room in both the enemy budget and the difficulty limit");
+        check(EncounterLayout.RoomWeight(3, 5, 4, true) == 0 && EncounterLayout.RoomWeight(0, 0, 3, true) == 1 &&
+            EncounterLayout.RoomWeight(2, 2, 4, true) == 1, "a narrow path accepts treasure and pairs without attracting a pack");
         List<(char, Vector3f)> formation = [('E', new(0, 0, 0)), ('g', new(0, 200, 0)), ('B', new(200, 200, 0))];
         check(EncounterLayout.Together(formation, (a, b) => a.X == b.X || a.Y == b.Y) &&
             !EncounterLayout.Together(formation, (a, b) => a.X == b.X), "a formation can bend around an obstruction but never split across it");
@@ -161,7 +383,7 @@ internal static class LevelFeelCases
             check(painted.Surfaces[index] is { Job: null, NaturalJob: false } &&
                 painted.Surfaces.Where((f, i) => i != index).Select(s => s.Job).SequenceEqual(saved.Surfaces.Where((f, i) => i != index).Select(s => s.Job)),
                 $"{where}: manual material override clears only the selected face's job");
-            check(on.Report.Summary.Contains("Every floor can be reached from the start and left again"), $"{where}: every floor can be reached from the start and left again");
+            check(on.Report is { RequiredFloors: > 0, Unreached: 0, NoWayBack: 0 }, $"{where}: every floor can be reached from the start and left again");
             sightOn.Add(TrueSpyroCases.Sight(on)); sightOff.Add(TrueSpyroCases.Sight(off));
             static int Branches(RandomLevelResult r) => r.Report.Counts.Where(c => c.Key is "alcove" or "nook up a side path" or "perch a jump up").Sum(c => c.Value);
             branchesOn += Branches(on); branchesOff += Branches(off);

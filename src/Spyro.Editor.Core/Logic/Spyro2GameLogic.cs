@@ -403,8 +403,10 @@ public static class Spyro2GameLogic
     /// <summary>The people on a level's new ground whom Spyro does not reach from his start (by the scatter's walk: on foot, a
     /// held jump, a glide), and the gems he reaches. <paramref name="data"/>: the level as Create BIN writes it
     /// (<see cref="Spyro2Export.Preview"/>).</summary>
-    public static Spyro2Reach Reach(Spyro2LevelData data, Func<Vector3f, bool>? talkerMay = null, IReadOnlyList<Vector3f>? stayNear = null)
+    public static Spyro2Reach Reach(Spyro2LevelData data, Func<Vector3f, bool>? talkerMay = null, IReadOnlyList<Vector3f>? stayNear = null,
+        Spyro2LevelEdits? edits = null)
     {
+        var lanes = Spyro2LampChase.Lanes(data.Level, edits);
         var floor = Spyro2ScatterFloor.From(data);
         var walk = floor.Walk(data.Start, requireReturn: true);
         HashSet<Spyro2ScatterFloor.Place>? dives = null;
@@ -424,6 +426,7 @@ public static class Spyro2GameLogic
             {
                 float d = (q.X - near.X) * (q.X - near.X) + (q.Y - near.Y) * (q.Y - near.Y);
                 if (d >= bestD || taken.Contains(Spyro2ScatterFloor.CellOf(q.X, q.Y)) || talker && talkerMay is not null && !talkerMay(q)) continue;
+                if (!lanes.Clear(q, talker ? 170 : 132)) continue;
                 best = q; bestD = d;
             }
             if (best is { } b) { Take(b); return b with { Z = b.Z + lift }; }

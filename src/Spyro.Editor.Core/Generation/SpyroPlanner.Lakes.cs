@@ -198,8 +198,8 @@ internal static partial class SpyroPlanner
         return true;
     }
 
-    /// <summary>A sea to swim in (<see cref="TerrainPlan.SeaDepth"/>): treasure on its bed, out where it lies deep but is
-    /// still drawn, round the islands, away from where Spyro starts.</summary>
+    /// <summary>A sea to swim in (<see cref="TerrainPlan.SeaDepth"/>): treasure near the foot of the shelf,
+    /// round the islands and away from where Spyro starts.</summary>
     private static void SeaSpots(PlannedLevel L, LevelRandom rnd)
     {
         var plan = L.Plan;
@@ -210,7 +210,7 @@ internal static partial class SpyroPlanner
         for (int tries = 0; tries < 600 && made < want; tries++)
         {
             double x = Range(rnd, x0, x1), y = Range(rnd, y0, y1), land = plan.Land(x, y);
-            if (land < TerrainPlan.ShelfWidth + 0.6 * TerrainPlan.DropWidth || land > plan.SeaBedDrawn - 30) continue;
+            if (land < TerrainPlan.ShelfWidth + 0.6 * TerrainPlan.DropWidth || land > plan.SeaShelfReach - 30) continue;
             if (Dist(x, y, at.X, at.Y) < 700 || L.Spots.Any(p => p.Kind == "underwater" && Dist(p.X, p.Y, x, y) < 520)) continue;
             // Clear of the bridges and stepping stones over it.
             if (plan.Zones.Any(z => z.Kind is "bridge" or "stone" && z.Sdf(x, y, plan.Noise) < 160)) continue;

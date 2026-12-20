@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Headless;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Spyro.Editor.App.Views;
@@ -80,7 +81,12 @@ internal static class YotdRandomUiCases
             Check(MainWindow.YotdNoSwimming("Cloud Spires").Contains("Sunny Villa, Seashell Shore, Bamboo Terrace, Lost Fleet, Crystal Islands and Dino Mines"), "Why a level can't swim names the levels that can.");
 
             // The shared Random Level window in Sunny Villa's place.
-            var host = new YotdRandomHost(villa, [Spyro2Ground.Solid, Spyro2Ground.Water]);
+            var attempts = new List<(long Seed, string Name)>();
+            var host = new YotdRandomHost(villa, [Spyro2Ground.Solid, Spyro2Ground.Water], (made, seed) =>
+            {
+                attempts.Add((seed, made.Scene.Name));
+                if (attempts.Count <= 6) throw new InvalidDataException("Sunny Villa needs room for the chicken chase.");
+            });
             var task = (Task)Invoke(window, "RandomLevelWindowAsync", false, null!, host)!;
             Wait(() => window.OwnedWindows.Any(w => w.Name == "YotdGroundDialog"), 60);
             var dialog = window.OwnedWindows.First(w => w.Name == "YotdGroundDialog"); Pump();
@@ -106,7 +112,36 @@ internal static class YotdRandomUiCases
                 "Swimming is offered where the level swims; its objects always come along, placed afresh (this game's, or all three games').");
             Check(Find<TextBlock>(dialog, "YotdGroundLookNote").Text!.Contains(MainWindow.AllGamesLookNote, StringComparison.Ordinal), "The looks note says what all three games' looks give.");
             Check(Find<TextBlock>(dialog, "YotdGroundObjectsNote").Text == MainWindow.YotdObjectsNote, "A line says whose objects go in.");
-            dialog.Close(); Wait(() => task.IsCompleted, 60);
+            var make = Find<Button>(dialog, "YotdGroundMake");
+            var change = Find<Button>(dialog, "YotdGroundTrySeed");
+            var seedBox = Find<TextBox>(dialog, "YotdGroundSeed");
+            var nameBox = Find<TextBox>(dialog, "YotdGroundName");
+            var objects = Find<ComboBox>(dialog, "YotdGroundObjects");
+            objects.SelectedIndex = 1;
+            seedBox.Text = "11";
+            nameBox.Text = "GOLD COVE";
+            Wait(() => make.IsEnabled, 60);
+            make.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => task.IsCompleted || change.IsVisible, 60);
+            Check(!task.IsCompleted && dialog.IsVisible && !make.IsEnabled && attempts.Count == 1 &&
+                Find<TextBlock>(dialog, "YotdGroundOverview").Text!.Contains("Find a Fit for Sunny Villa") &&
+                Find<TextBlock>(dialog, "YotdGroundFitMessage").Text is { } err && err.Contains("Seed 11") && err.Contains("chicken chase"),
+                "A refused mission shows the reason beside the actions and keeps the preview open.");
+            change.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => change.IsVisible && attempts.Count == 5, 90);
+            Check(seedBox.Text == "15" && !make.IsEnabled && !task.IsCompleted && nameBox.Text == "GOLD COVE" &&
+                Find<TextBlock>(dialog, "YotdGroundFitMessage").Text!.Contains("No fit in 4 tries. Seed 15 failed."),
+                "After four tries the search stops, explains the last rejection and offers another search.");
+            change.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => !change.IsVisible && make.IsEnabled, 60);
+            Check(seedBox.Text == "17" && objects.SelectedIndex == 1 && nameBox.Text == "GOLD COVE" &&
+                !task.IsCompleted && attempts.Count == 7 &&
+                Find<TextBlock>(dialog, "YotdGroundFitMessage").Text!.Contains("Seed 17 fits Sunny Villa"),
+                "Find a Fit skips a failed seed, keeps the custom name and object mix and waits for review.");
+            make.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => task.IsCompleted, 60);
+            Check(attempts.SequenceEqual(Enumerable.Range(11, 7).Select(i => ((long)i, "GOLD COVE"))),
+                "Each attempt runs once, including the accepted preview.");
             task = (Task)Invoke(window, "RandomLevelWindowAsync", false, null!, new YotdRandomHost(YearOfTheDragonLevels.All[2], [Spyro2Ground.Solid, Spyro2Ground.Hot]))!;
             Wait(() => window.OwnedWindows.Any(w => w.Name == "YotdGroundDialog"), 60);
             dialog = window.OwnedWindows.First(w => w.Name == "YotdGroundDialog"); Pump();
@@ -165,8 +200,54 @@ internal static class YotdRandomUiCases
             Pump();
             Find<Button>(window, "YotdNavigatorArea_1_0").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Spyro2TabLabCases.Wait(() => window.YotdAreaForTesting?.Key == "01.0", 120);
-            window.YotdGroundChoiceForTesting = () => new MainWindow.RandomLevelChoice(new RandomLevelOptions { Seed = 11, Style = LevelStyle.Valley, Size = LevelSize.Small }, MainWindow.RandomLevelPlace.YotdGround);
+            // YOTD_PREVIEW_LAB=1 goes through the actual window, including a refused layout.
+            var scenario = Environment.GetEnvironmentVariable("YOTD_PREVIEW_LAB");
+            bool previewLab = scenario is "1" or "find";
+            if (!previewLab)
+                window.YotdGroundChoiceForTesting = () => new MainWindow.RandomLevelChoice(new RandomLevelOptions { Seed = 11, Style = LevelStyle.Valley, Size = LevelSize.Small }, MainWindow.RandomLevelPlace.YotdGround);
             var making = window.NewYotdGroundAsync();
+            if (previewLab)
+            {
+                Wait(() => window.OwnedWindows.Any(w => w.Name == "YotdGroundDialog"), 60);
+                var dialog = window.OwnedWindows.Single(w => w.Name == "YotdGroundDialog");
+                var make = Find<Button>(dialog, "YotdGroundMake");
+                var retry = Find<Button>(dialog, "YotdGroundTrySeed");
+                var name = Find<TextBox>(dialog, "YotdGroundName");
+                void Attempt(LevelStyle style, LevelSize size, long seed)
+                {
+                    Find<ComboBox>(dialog, "YotdGroundKind").SelectedIndex = Array.FindIndex(MainWindow.RandomLevelKinds, x => x.Style == style);
+                    Find<ComboBox>(dialog, "YotdGroundSize").SelectedIndex = (int)size;
+                    Find<CheckBox>(dialog, "YotdGroundSwim").IsChecked = true;
+                    Find<TextBox>(dialog, "YotdGroundSeed").Text = seed.ToString();
+                    Wait(() => make.IsEnabled && !retry.IsVisible, 120);
+                    Console.WriteLine($"Checking {style} {size} seed {seed}, {name.Text}");
+                    make.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Wait(() => !dialog.IsVisible || retry.IsVisible, 120);
+                    if (retry.IsVisible) Console.WriteLine(Find<TextBlock>(dialog, "YotdGroundFitMessage").Text);
+                }
+                name.Text = "GOLD COVE";
+                Attempt(LevelStyle.Islands, LevelSize.Medium, 11);
+                if (!dialog.IsVisible || window.YotdEditsForTesting.Find(1, 0)?.NewGround != null)
+                    throw new InvalidOperationException("A refused layout must leave the editor and project intact.");
+                using (var frame = dialog.CaptureRenderedFrame()) frame?.Save(Path.Combine(outDir, "Retry.png"));
+                if (scenario == "find")
+                {
+                    retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Wait(() => make.IsEnabled || retry.IsVisible || !dialog.IsVisible, 180);
+                    Console.WriteLine(Find<TextBlock>(dialog, "YotdGroundFitMessage").Text);
+                    if (!dialog.IsVisible || retry.IsVisible || window.YotdEditsForTesting.Find(1, 0)?.NewGround != null ||
+                        !long.TryParse(Find<TextBox>(dialog, "YotdGroundSeed").Text, out long next) || next is < 12 or > 15 ||
+                        Find<ComboBox>(dialog, "YotdGroundSize").SelectedIndex != (int)LevelSize.Medium ||
+                        MainWindow.RandomLevelKinds[Find<ComboBox>(dialog, "YotdGroundKind").SelectedIndex].Style != LevelStyle.Islands ||
+                        Find<CheckBox>(dialog, "YotdGroundSwim").IsChecked != true)
+                        throw new InvalidOperationException("Find a Fit should return a checked island for review with the original choices.");
+                    using (var frame = dialog.CaptureRenderedFrame()) frame?.Save(Path.Combine(outDir, "Ready.png"));
+                    make.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Wait(() => !dialog.IsVisible, 60);
+                }
+                else Attempt(LevelStyle.Coast, LevelSize.Small, 12);
+                if (dialog.IsVisible || name.Text != "GOLD COVE") throw new InvalidOperationException("The corrected preview should be accepted under the typed name.");
+            }
             Spyro2TabLabCases.Wait(() => making.IsCompleted, 600);
             Spyro2TabLabCases.Wait(() => window.YotdShownForTesting?.Summary.Contains("new ground") == true, 120);
             var status = Find<TextBlock>(window, "YotdStatus").Text ?? "";
@@ -181,8 +262,11 @@ internal static class YotdRandomUiCases
             var back = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(level, 0), YearOfTheDragonExport.ReadBuiltEntry(bin, level.WadEntry));
             int faces = back.Sectors.Sum(s => s.NearFaces.Count);
             Console.WriteLine($"built: {faces} faces, {back.Collision.Count} triangles, start {back.Start}, {back.Objects.Count} objects");
-            bool ok = main?.NewGround is { } g && faces == g.Faces && status.Contains("has a new ground") && Math.Abs(back.Start.X - main.Start!.Position.X) < 1 && notices.Count == 0
-                && back.Objects.Where(o => YearOfTheDragonClasses.Find(o.Class).Kind == "gem").All(o => main.Find(o.Index)?.Position is { } p && Math.Abs(p.X - o.Position.X) < 1);
+            static bool Matches(Vector3f a, Vector3f b) => Math.Abs(a.X - b.X) < 1 && Math.Abs(a.Y - b.Y) < 1 && Math.Abs(a.Z - b.Z) < 1;
+            var gems = back.Objects.Where(o => YearOfTheDragonClasses.Find(o.Class).Kind == "gem").ToList();
+            bool ok = main?.NewGround is { } g && faces == g.Faces && status.Contains("has a new ground") && Matches(back.Start, main.Start!.Position) && notices.Count == 0
+                && gems.Count > 0 && gems.All(o => main.Find(o.Index)?.Position is { } p && Matches(p, o.Position));
+            Console.WriteLine($"Start and {gems.Count} gem positions checked in all three coordinates.");
             File.Delete(bin);
             Console.WriteLine(ok ? "YOTD_RANDOM_LAB_OK" : "YOTD_RANDOM_LAB_FAILED");
         }

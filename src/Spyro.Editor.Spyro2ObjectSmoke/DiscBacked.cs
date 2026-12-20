@@ -21,6 +21,7 @@ internal static class DiscBacked
         {
             var disc = new Spyro2Disc(bin);
             Programs(disc);
+            GlacierLinks(disc);
             Brings(disc);
             Refusals(disc);
             Console.WriteLine($"SPYRO2_OBJECTS_DISC_OK checks={_checks}");
@@ -32,6 +33,33 @@ internal static class DiscBacked
             Console.WriteLine(e.StackTrace);
             return 1;
         }
+    }
+
+    private static void GlacierLinks(Spyro2Disc disc)
+    {
+        var level = Spyro2Levels.All[11];
+        var source = Spyro2SourceLevel.From(level, Spyro2Levels.ReadEntry(disc, level), Spyro2Levels.ReadOverlay(disc, level));
+        var bugs = Spyro2LevelData.Read(disc, level).Objects.Where(o => o.Class == 80).ToList();
+        Check(bugs.Count == 18, "Crystal Glacier has 18 linked bugs");
+        foreach (var bug in bugs)
+        {
+            byte[] settings = Spyro2ObjectImport.OwnData(source, source.Records[bug.Index], "green bug", level.Name,
+                out var pointers, out int start)!;
+            byte[] links = settings.AsSpan(start + 0x30, 12).ToArray();
+            Spyro2ObjectImport.MoveCoordinates(settings, pointers, bug.WorldPosition, (116992, 119552, 12900));
+            Check(settings.AsSpan(start + 0x30, 12).SequenceEqual(links), $"bug {bug.Index} keeps its two neighbours and count");
+            Check(!Spyro2ObjectImport.DetachBugLinks(settings, start, 80, 11, 11, source.Records.Count) &&
+                settings.AsSpan(start + 0x30, 12).SequenceEqual(links), $"bug {bug.Index} has valid local neighbours");
+            Check(Spyro2ObjectImport.DetachBugLinks(settings, start, 80, 11, 1, 201) &&
+                settings.AsSpan(start + 0x30, 12).SequenceEqual(new byte[12]), $"bug {bug.Index} can travel alone");
+        }
+        var glimmer = Spyro2Levels.All[1];
+        var (data, write) = Spyro2Export.Preview(disc, glimmer, Glimmer((11, 67, 4387.5f, 1937.5f)));
+        var sub = Spyro2LevelData.Subfile(write.Entry, glimmer.Name)[3];
+        var copy = data.Objects.Last();
+        Check(copy.Class == 80 && write.Imported!.Warnings.Any(s => s.Contains("travels alone")) &&
+            write.Entry.AsSpan(sub.Offset + checked((int)copy.PropertiesOffset) + 0x30, 12).SequenceEqual(new byte[12]),
+            "Glimmer's exported guest has no dangling Crystal Glacier links and the editor explains why");
     }
 
     private static void Programs(Spyro2Disc disc)

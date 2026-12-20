@@ -12,7 +12,7 @@ namespace Spyro.Editor.Core.Generation;
 /// that suits the level's kind. A level's song
 /// comes from its look's game (<see cref="Dealt.SongGame"/>). The levels are dealt in order of their places: the same seed
 /// and choices deal the same game.</summary>
-public static class RandomGameDeal
+public static partial class RandomGameDeal
 {
     /// <summary>A level of the game as dealt: its options (its kind and look set where the deal chose them) and the game whose
     /// song it plays (null: its look's own, as before).</summary>
@@ -60,6 +60,8 @@ public static class RandomGameDeal
         var lookDeck = Deck(lookGames, ordered.Count(l => l.Options.Theme == null), rnd.Fork("looks"), game.SpreadSourceGames, game.Sources != null);
         var used = new Dictionary<SceneryGame, Bag<LevelTheme>>();
         var choose = rnd.Fork("look");
+        var matched = game.MatchCampaignLooks && lookDeck.Count != 0
+            ? MatchLooks(ordered, kinds, lookDeck, looks!, choose) : null;
         var layouts = LayoutGroups.Select(group => group.ToArray()).ToArray();
         var layoutRandom = rnd.Aside("layouts");
         foreach (var group in layouts) layoutRandom.Shuffle(group);
@@ -94,8 +96,13 @@ public static class RandomGameDeal
             // kind so this and later places keep their assigned look and song.
             var kind = KindOf(options, originalSeed);
             var g = lookDeck[at++];
-            if (!used.TryGetValue(g, out var bag)) used[g] = bag = new Bag<LevelTheme>(looks!.OfGame(g));
-            var first = bag.Take(choose, t => RandomLevelLooks.Weight(t, kind));
+            LevelTheme first;
+            if (matched != null) first = matched[place];
+            else
+            {
+                if (!used.TryGetValue(g, out var bag)) used[g] = bag = new Bag<LevelTheme>(looks!.OfGame(g));
+                first = bag.Take(choose, t => RandomLevelLooks.Weight(t, kind));
+            }
             var look = first;
             // A mix: the rock of another game's look of the same kind (green, snowy, dark…) whose rock matches the first's own.
             if (game.Looks is LookGames.Mixed or LookGames.MixedAll)

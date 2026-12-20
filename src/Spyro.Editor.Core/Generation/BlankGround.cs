@@ -222,7 +222,7 @@ public static class BlankGround
 
     /// <summary>The scene's ground as triangles for <see cref="Spyro2ScatterFloor"/>: water, lava and ooze hazards, swimming
     /// water water, a doorway's entry a doorway, the rest plain; faces drawn only (no collision) left out.</summary>
-    private static IEnumerable<(Vector3f A, Vector3f B, Vector3f C, Spyro2ScatterFloor.Ground Ground)> SurveyTriangles(SceneDocument scene)
+    internal static IEnumerable<(Vector3f A, Vector3f B, Vector3f C, Spyro2ScatterFloor.Ground Ground)> SurveyTriangles(SceneDocument scene)
     {
         static Spyro2ScatterFloor.Ground G(AuthoredSurfaceKind? k) => k switch
         {

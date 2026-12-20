@@ -59,6 +59,7 @@ internal sealed class PlannedLevel
     public readonly List<(double X, double Y, int Zone)> Gems = [];
     /// <summary>Glides the plan relies on: from a zone's floor to another's.</summary>
     public readonly List<(int From, int To)> Glides = [];
+    public int ReroutedTrails;
     public readonly List<string> Notes = [];
     public readonly Dictionary<string, int> Counts = [];
     /// <summary>A homeworld's doorways: where each stands, the way Spyro walks into it (unit), its room, and how far the
@@ -381,6 +382,7 @@ internal static partial class SpyroPlanner
             L.Shape = shape; L.Grain = _grain ?? "mixed";
             if (features.Secrets && !apart) Nooks(L, features, r);
             Zones(L, style, features, r);
+            SeparateWater(plan, Game, liquid);
             // A doorway stands in the bank behind it: the bank keeps its height there.
             foreach (var door in L.Doors) plan.Walled.Add((door.X, door.Y, 380));
             return L;
@@ -390,6 +392,24 @@ internal static partial class SpyroPlanner
     /// <summary>How much bigger a level's rooms are each step it is grown (a negative squeeze): the games' fields are wider
     /// than the random levels' rooms, and from inside them Spyro sees farther.</summary>
     public const double GrowRoom = 1.09;
+
+    // In Spyro 1 a river under a bridge can cost a life even beside a
+    // swimmable beach. Give automatic hazards a different material and
+    // behaviour together. Keep explicit liquid choices and host rules intact.
+    internal static void SeparateWater(TerrainPlan plan, SceneryGame host, SurfaceRole? choice)
+    {
+        if (host != SceneryGame.SpyroTheDragon || choice != null || plan.LiquidRole != SurfaceRole.Water ||
+            plan.SeaDepth <= 0 && !plan.Zones.Any(z => z.IsLake)) return;
+        var water = plan.LiquidKind;
+        if (water != AuthoredSurfaceKind.Water && water != AuthoredSurfaceKind.DeadlyWater) return;
+        plan.LiquidRole = SurfaceRole.Goo;
+        plan.LiquidKind = water == AuthoredSurfaceKind.DeadlyWater ? AuthoredSurfaceKind.DeadlyOoze : AuthoredSurfaceKind.Ooze;
+        foreach (var zone in plan.Zones.Where(z => z.Liquid == water && !z.IsLake))
+        {
+            zone.Liquid = plan.LiquidKind;
+            zone.Floor = plan.LiquidRole;
+        }
+    }
 
     private static PlannedArea Room(PlannedLevel L, double x, double y, double r, double z, string kind = "clearing")
     {

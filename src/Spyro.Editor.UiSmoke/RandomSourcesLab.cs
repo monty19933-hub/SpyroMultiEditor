@@ -18,6 +18,8 @@ internal static class RandomSourcesLab
 
     internal static RandomGameOptions Select(RandomGameOptions options)
     {
+        if (Environment.GetEnvironmentVariable("RANDOM_GAME_FIT") == "1")
+            options = options with { FitEncounters = true, Size = null };
         if (Environment.GetEnvironmentVariable("RANDOM_GAME_SOURCES") is not { Length: > 0 } json) return options;
         var sources = System.Text.Json.JsonSerializer.Deserialize<RandomSources>(json);
         if (sources?.Valid() != true) throw new InvalidDataException("Missing or invalid random sources.");

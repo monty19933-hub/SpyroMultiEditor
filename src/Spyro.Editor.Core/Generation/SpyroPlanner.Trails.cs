@@ -116,6 +116,17 @@ internal static partial class SpyroPlanner
                     if (plan.ZoneAt(p.X, p.Y) == a.Zone.Id && !plan.Steep(a.Zone.Id, p.X, p.Y)) laid.Add(p);
                     else if (laid.Count > 0) break;
                 }
+                // A mound, bank or pool can cut the trail short even when
+                // there is room to go round it. Use the same curve for the
+                // worn strip, the scenery clearance and the treasure hints.
+                if (LevelFeel.On && laid.Count > 0 && Dist(laid[^1].X, laid[^1].Y, hub.X, hub.Y) > 100 &&
+                    AroundObstacle(plan, a.Zone.Id, laid[0], hub) is { } detour)
+                {
+                    laid = detour;
+                    line.Spine.Clear();
+                    line.Spine.AddRange(laid);
+                    L.ReroutedTrails++;
+                }
                 if (laid.Count < 4) continue;
                 var trail = new TerrainZone { Kind = "trail", Area = a.Id, HalfWidth = Math.Max(TrailHalfLeast, width * TrailScale), Wobble = 16, WobbleScale = 180, Blend = 0,
                     Floor = _route == RouteStyle.Paved ? SurfaceRole.Paving : SurfaceRole.Path };
@@ -131,6 +142,47 @@ internal static partial class SpyroPlanner
         }
         if (made > 0) L.Count(_route switch { RouteStyle.Trodden => "trodden path", RouteStyle.Paved => "paved road", _ => "gem trail across open ground" }, made);
         if (plazas > 0) L.Count("stone plaza", plazas);
+    }
+
+    /// <summary>Try a gentle bend on each side before trying a wider sweep.
+    /// Keep at least one body radius clear on both sides. A ledge or a separate
+    /// floor never counts as an extension of this trail.</summary>
+    internal static List<(double X, double Y)>? AroundObstacle(TerrainPlan plan, int zone,
+        (double X, double Y) start, (double X, double Y) end)
+    {
+        double length = Dist(start.X, start.Y, end.X, end.Y);
+        if (length < 240) return null;
+        var d = Unit(end.X - start.X, end.Y - start.Y);
+        bool Floor(double x, double y) => plan.ZoneAt(x, y) == zone && !plan.Steep(zone, x, y);
+        if (!Floor(start.X, start.Y) || !Floor(end.X, end.Y)) return null;
+        foreach (double bow in new[] { 0, 0.24, -0.24, 0.44, -0.44, 0.64, -0.64 })
+        {
+            double offset = bow * length;
+            if (Math.Abs(offset) > 720) continue;
+            var control = ((start.X + end.X) / 2 - d.Y * offset, (start.Y + end.Y) / 2 + d.X * offset);
+            int steps = (int)Math.Ceiling(length * (1 + 0.5 * Math.Abs(bow)) / 56);
+            List<(double X, double Y)> points = [start];
+            for (int k = 1; k <= steps; k++)
+            {
+                var next = Bend(start, control, end, k / (double)steps);
+                var prev = points[^1];
+                var axis = Unit(next.X - prev.X, next.Y - prev.Y);
+                double dx = -axis.Y * 32, dy = axis.X * 32;
+                bool Clear()
+                {
+                    for (int j = 1; j <= 3; j++)
+                    {
+                        double x = prev.X + (next.X - prev.X) * j / 3, y = prev.Y + (next.Y - prev.Y) * j / 3;
+                        if (!Floor(x, y) || !Floor(x - dx, y - dy) || !Floor(x + dx, y + dy)) return false;
+                    }
+                    return true;
+                }
+                if (!Clear()) break;
+                points.Add(next);
+            }
+            if (points.Count == steps + 1) return points;
+        }
+        return null;
     }
 
     /// <summary>How much wider a trodden path is laid than the half width drawn for it (46-62, which made paths narrower

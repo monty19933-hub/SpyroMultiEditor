@@ -258,6 +258,8 @@ internal sealed class TerrainPlan
     public const int Enclosure = -1, Sea = -2, None = -3, Fill = -4;
     /// <summary>Not a layer of the sheet: the faces of a lake's bed (<see cref="BedAt"/>), under its water.</summary>
     public const int Bed = -5;
+    /// <summary>The submerged rock face along a sea's swimming limit.</summary>
+    public const int SeaRim = -6;
 
     public readonly List<TerrainZone> Zones = [];
     /// <summary>Strips painted over the floors they cross (trodden paths): a surface, not a floor of their own.</summary>
@@ -658,9 +660,9 @@ internal sealed class TerrainPlan
         return SeaLevel - BedDepth(from, ShelfWidth, DropWidth, SeaDepth, x, y);
     }
 
-    /// <summary>How far out from the coast a sea's bed is drawn (beyond it lies its deep floor, undrawn: nothing is seen
-    /// there from above the water, and the level draws fewer faces).</summary>
-    public double SeaBedDrawn => ShelfWidth + DropWidth + 60;
+    /// <summary>Near-shore zone used to plan the layout and diving rewards. The
+    /// remaining seabed and its outer rim are finished on the selected mesh.</summary>
+    public double SeaShelfReach => ShelfWidth + DropWidth + 60;
 
     public AuthoredSurfaceKind? KindOf(int layer) => layer == Sea ? (SeaDepth > 0 ? AuthoredSurfaceKind.SwimWater : LiquidKind) : layer >= 0 ? Zones[layer].Liquid : null;
 

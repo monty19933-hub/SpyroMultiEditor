@@ -80,9 +80,8 @@ public partial class MainWindow
         });
         var seed = new TextBox { Name = "YotdRandomObjectsSeed", Width = 150, Text = rnd.NextInt64(1, 999_999_999).ToString() };
         var roll = NewButton("New Seed"); roll.Name = "YotdRandomObjectsNewSeed";
-        roll.Click += (_, _) => seed.Text = rnd.NextInt64(1, 999_999_999).ToString();
         content.Children.Add(new TextBlock { Text = "Seed: the same seed always places them the same way", FontWeight = FontWeight.SemiBold });
-        content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { seed, roll } });
+        var seedError = AddRandomGameSeed(content, seed, roll);
         var from = new ComboBox
         {
             Name = "YotdRandomObjectsFrom", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0,
@@ -101,7 +100,14 @@ public partial class MainWindow
         var dialog = new Window { Name = "YotdRandomObjectsDialog", Title = "Year of the Dragon: Random Objects", SizeToContent = SizeToContent.WidthAndHeight, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
         (long, bool)? answer = null;
         cancel.Click += (_, _) => dialog.Close();
-        make.Click += (_, _) => { answer = (long.TryParse(seed.Text?.Trim(), out long s) && s > 0 ? s : 1, from.SelectedIndex == 1); _yotdObjectivesAsked = collectibles(); dialog.Close(); };
+        seed.TextChanging += (_, _) => make.IsEnabled = ValidRandomGameSeed(seed, seedError);
+        make.Click += (_, _) =>
+        {
+            if (!ValidRandomGameSeed(seed, seedError)) return;
+            answer = (long.Parse(seed.Text!.Trim()), from.SelectedIndex == 1);
+            _yotdObjectivesAsked = collectibles();
+            dialog.Close();
+        };
         await dialog.ShowDialog(this);
         return answer;
     }
@@ -185,7 +191,8 @@ public partial class MainWindow
         var seedBox = new TextBox { Name = "YotdRandomGameSeed", Width = 150, Text = (previous?.Seed ?? rnd.NextInt64(1, 999_999_999)).ToString() };
         var newSeed = NewButton("New Seed"); newSeed.Name = "YotdRandomGameNewSeed";
         ToolTip.SetTip(newSeed, "Roll a new seed for the whole game.");
-        left.Children.Add(Label("Seed: the same seed and choices always make the same game"));
+        left.Children.Add(Label("Campaign seed"));
+        ToolTip.SetTip(seedBox, "Use this number with the same settings to recreate the campaign.");
         var seedError = AddRandomGameSeed(left, seedBox, newSeed);
         var sourcePanel = new StackPanel { Spacing = 4 };
         left.Children.Add(sourcePanel);
@@ -216,7 +223,12 @@ public partial class MainWindow
         ToolTip.SetTip(grounds, "Everything new: all sixteen levels Spyro plays on foot, Sheila's, Sgt. Byrd's and Bentley's levels and (with \"homeworlds too\") the four homeworlds get a new ground; a task made for a level's own ground (a thief's run, Moneybags' bridge, a glide lesson) has its egg put on the new ground to pick up, hidden as Insomniac hides eggs (the end of a side way, a ledge to glide to), counted and saved like the game's own; the thief and the Moneybags who sold a piece of the old ground are left out. " +
             "The second choice keeps a level's own ground wherever one of its tasks needs it. A new ground that does not fit the level's memory is made again small, else the level keeps its own with its objects re-laid.");
         left.Children.Add(Label("The levels")); left.Children.Add(grounds);
-        var size = Combo("YotdRandomGameSize", ["Small (fits every level; a homeworld medium, for its doorways)", "Medium (made small where it does not fit)"], previous?.Size == LevelSize.Medium ? 1 : 0);
+        // A fresh campaign starts with the broader layout. The per-level fit pass still tries
+        // Small on constrained slots. Keep the original choice for saved games, including old
+        // records where a missing size meant Small.
+        var size = Combo("YotdRandomGameSize", ["Small", "Medium where it fits, otherwise Small", RandomGamePlanner.FitLabel],
+            previous?.FitEncounters == true ? 2 : previous == null || previous.Size == LevelSize.Medium ? 1 : 0);
+        ToolTip.SetTip(size, RandomGamePlanner.FitTip);
         left.Children.Add(Label("Size of the new grounds")); left.Children.Add(size);
         var swim = new CheckBox { Name = "YotdRandomGameSwim", Content = "Lakes to swim in (only where Year of the Dragon swims)", IsThreeState = true, IsChecked = previous?.Swimming };
         ToolTip.SetTip(swim, YotdNoSwimming("a level without swimming water"));
@@ -303,7 +315,8 @@ public partial class MainWindow
                     Seed = seed, Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3),
                     Sources = sources.Value, Kinds = sources.Value != null ? LookGames.AllGames : kinds, Terrain = sources.Value != null && terrainChoices != null ? terrainChoices with { Style = null } : terrainChoices, Looks = sources.Value != null ? LookGames.AllGames : looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
                     SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
-                    AllGamesObjects = all, BothGamesObjects = all, GemSource = sources.Value?.GemChoice() ?? (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex), Size = size.SelectedIndex == 1 ? LevelSize.Medium : LevelSize.Small, Swimming = swim.IsChecked,
+                    AllGamesObjects = all, BothGamesObjects = all, GemSource = sources.Value?.GemChoice() ?? (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex), FitEncounters = size.SelectedIndex == 2,
+                Size = size.SelectedIndex switch { 0 => LevelSize.Small, 1 => LevelSize.Medium, _ => null }, Swimming = swim.IsChecked,
                     Levels = [.. boxes.Where(b => b.Value.IsChecked == true && b.Value.IsEnabled).Select(b => b.Key).Order()],
                     Turns = previous != null && previous.Seed == seed ? previous.Turns : null,
                     Powers = spyro2 && powers.IsChecked == true,
@@ -333,7 +346,6 @@ public partial class MainWindow
             make.IsEnabled = plan.Count > 0 && validSeed;
         }
         sources.Changed += Show;
-        newSeed.Click += (_, _) => { seedBox.Text = rnd.NextInt64(1, 999_999_999).ToString(); Show(); };
         seedBox.TextChanged += (_, _) => Show();
         foreach (var c in new[] { objectsFrom, size }) c.SelectionChanged += (_, _) => Show();
         // Everything new takes the homeworlds along (they can still be left out).
@@ -433,7 +445,10 @@ public partial class MainWindow
         _yotdLastDrag = null;
         _yotdRandomGameStop = false; _yotdRandomGameBusy = true;
         RefreshYotdActions();
-        var (progressWindow, progressText) = YotdRandomGameProgressWindow(plan.Count);
+        using var progress = new CampaignProgress(this, "Yotd", "Year of the Dragon", plan.Count,
+            "Stopping restores your previous game, including the levels already processed in this run.",
+            YotdRandomGameChoiceForTesting == null, () => _yotdRandomGameStop = true);
+        var progressText = progress.Text;
         string? refused = null;
         string extraWords = "";
         bool committed = false;
@@ -453,7 +468,9 @@ public partial class MainWindow
             {
                 if (_yotdRandomGameStop || _workspace.RootPath != root || _yotdSource?.Disc != disc) break;
                 string line = $"Random Game: {++done} of {plan.Count}: {level.Level.Name} ({YotdWayWords(level.Way)})…";
-                _yotdStatus.Text = line; progressText.Text = line;
+                _yotdStatus.Text = line;
+                progress.Begin(done, level.Level.Name);
+                progressText.Text = YotdWayWords(level.Way);
                 RandomGameMade made;
                 // An earlier game's power-ups, shrines and metal chests in this level go with its old objects (a chest's gems
                 // would count twice); the power-ups are dealt again after the levels when asked for.
@@ -463,7 +480,7 @@ public partial class MainWindow
                         e.Foreign.RemoveAll(f => Spyro.Editor.Core.Powers.YotdPowers.IsPowerKind(f.Kind));
                         if (!options.FlyIn) e.FlyIn = null;
                     }
-                try { made = await MakeYotdRandomGameLevelAsync(level, options, s => progressText.Text = line + "\n" + s); }
+                try { made = await MakeYotdRandomGameLevelAsync(level, options, s => progressText.Text = s); }
                 catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or ArgumentException)
                 {
                     EditorDiagnostics.RecordException($"Year of the Dragon Random Game: {level.Level.Name}", e);
@@ -477,6 +494,7 @@ public partial class MainWindow
             // made again or kept on their own ground until it is, else the whole game is taken back (below).
             if (!_yotdRandomGameStop && _workspace.RootPath == root && _yotdSource?.Disc == disc)
             {
+                progress.CheckCampaign();
                 progressText.Text = "Random Game: checking that the game can be finished…";
                 var host = new YotdLogicHost(this, plan, options, s => progressText.Text = "Random Game: checking that the game can be finished…\n" + s);
                 var outcome = await RandomGameLogic.FixAsync(host, YearOfTheDragonRandomGameLogic.Rules);
@@ -552,7 +570,7 @@ public partial class MainWindow
         {
             _yotdExtraHomeworldAsked = null;
             _yotdRandomGameBusy = false;
-            progressWindow?.Close();
+            progress.Dispose();
             LastYotdRandomGameForTesting = record;
             // The steps the levels took are one step for the whole game.
             if (_yotdUndo.Count > undoDepth) _yotdUndo.RemoveRange(undoDepth, _yotdUndo.Count - undoDepth);
@@ -626,7 +644,23 @@ public partial class MainWindow
             else
             {
                 var grounds = YotdGrounds(level, entry);
+                if (options.Game.FitEncounters && YearOfTheDragonTerrainCompiler.DoorwayCount(level) == 0)
+                {
+                    var count = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(level, 0), entry)
+                        .Objects.Select(YearOfTheDragonNewGroundObjects.Role).ToList();
+                    int enemies = count.Count(r => r == "enemy"), animals = count.Count(r => r == "fodder");
+                    int rewards = count.Count(r => r is "gem" or "container");
+                    int objectives = count.Count(r => r == "egg") + YearOfTheDragonAreas.SubAreaCount(level);
+                    var ground = planned.Ground with
+                    {
+                        Size = RandomGamePlanner.EncounterSize(enemies, animals, rewards, objectives, canTryLarge: true),
+                        EncounterFloor = RandomGamePlanner.EncounterFloor(enemies, animals, rewards, objectives),
+                    };
+                    planned = planned with { Ground = ground };
+                }
                 List<RandomLevelOptions> tries = [planned.Ground];
+                if (planned.Ground.Size == LevelSize.Large)
+                    tries.Add(planned.Ground with { Size = LevelSize.Medium });
                 // A homeworld needs room for all its doorways: another seed, then a larger size; a level small to fit.
                 // (A homeworld's doorways need a place each, inside the game's space, with floor in front: several seeds are tried.)
                 // (Midnight Mountain's seven doorways and, everything new, its vehicle and the way to the Sorceress: more seeds.)
@@ -638,13 +672,24 @@ public partial class MainWindow
                 }
                 // A level with sub-areas needs a place for each doorway into them, reached from the start: other seeds too.
                 else if (YearOfTheDragonAreas.SubAreaCount(level) > 0)
-                    tries.AddRange([.. Enumerable.Range(1, 3).Select(k => planned.Ground with { Seed = planned.Ground.Seed % 999_999_000 + 7919 * k }), .. planned.Ground.Size != LevelSize.Small ? [planned.Ground with { Size = LevelSize.Small }] : Array.Empty<RandomLevelOptions>()]);
+                    tries.AddRange([.. Enumerable.Range(1, 3).Select(k => planned.Ground with { Size = planned.Ground.Size == LevelSize.Large ? LevelSize.Medium : planned.Ground.Size, Seed = planned.Ground.Seed % 999_999_000 + 7919 * k }), .. planned.Ground.Size != LevelSize.Small ? [planned.Ground with { Size = LevelSize.Small }] : Array.Empty<RandomLevelOptions>()]);
                 else if (planned.Ground.Size != LevelSize.Small) tries.Add(planned.Ground with { Size = LevelSize.Small });
+                // Preserve a chase in the campaign even if the first layout only has
+                // room for a pickup. Only test extra seeds before the normal fallback.
+                // An individual Random Level always uses the previewed layout.
+                var candidates = new List<(RandomLevelOptions Ground, bool Chase)>();
+                if (options.EverythingNew && level.Index is 9 or 13 or 27)
+                {
+                    candidates.Add((planned.Ground, true));
+                    for (int k = 1; k <= 4; k++)
+                        candidates.Add((planned.Ground with { Seed = planned.Ground.Seed % 999_999_000 + 7919 * k }, true));
+                }
+                candidates.AddRange(tries.Select(t => (t, false)));
                 List<string> groundFailures = [];
-                foreach (var asked in tries)
+                foreach (var (asked, seekChase) in candidates)
                 {
                     int sizeChange = asked.Size.CompareTo(planned.Ground.Size);
-                    progress(sizeChange switch
+                    progress(seekChase ? "Fitting the egg thief’s chase…" : sizeChange switch
                     {
                         < 0 => "Trying a smaller layout…",
                         > 0 => "Trying a larger layout for the doorways…",
@@ -652,8 +697,12 @@ public partial class MainWindow
                     });
                     // (The game's skies are as its Skies choice says, after the grounds: YotdRandomGameLooksAsync.)
                     var choice = new RandomLevelChoice(asked, RandomLevelPlace.YotdGround) { Sources = options.Game.Sources, YotdAllGames = allGames, GemSource = options.Game.GemSource, Spyro2OwnSky = true };
-                    if (await MakeYotdGroundAsync(level, entry, grounds, choice, null, quiet: true, everythingNew: options.EverythingNew, campaign: options) is { } ground)
+                    if (await MakeYotdGroundAsync(level, entry, grounds, choice, null, quiet: true, everythingNew: options.EverythingNew, campaign: options, requireChase: seekChase) is { } ground)
                     {
+                        if (_yotdEdits.Find(level.Index, 0)?.NewGround?.ThiefChases is { Count: > 0 })
+                            notes.Add(asked.Seed == planned.Ground.Seed
+                                ? "Catch the egg thief on a route fitted to this ground."
+                                : "Used another layout to keep the egg thief and his chase.");
                         if (sizeChange < 0) notes.Add("Used a smaller layout to fit its memory.");
                         if (sizeChange > 0) notes.Add("Used a larger layout to fit its doorways.");
                         if (_yotdEdits.Find(level.Index, 0)?.NewGround is { TaskWords: { Count: > 0 } said }) notes.AddRange(said);
@@ -784,6 +833,9 @@ public partial class MainWindow
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
                 List<(YearOfTheDragonLevel Level, OtherGameSky Sky)> chosen = [];
                 foreach (var level in levels)
+                {
+                    OtherGameSky? pick = null;
+                    bool open = edits.Find(level.Index, 0)?.NewGround != null;
                     foreach (var (game, index) in YotdRandomGame.SkyChoices(level, options.Skies, options.Game.Seed, spyro2 != null, 6, discs.Spyro1Image != null))
                     {
                         try
@@ -792,11 +844,21 @@ public partial class MainWindow
                                 : game == OtherGameSky.Spyro1 ? Spyro1Skies.Sky(discs.Spyro1Image!, Spyro1Skies.All[index])
                                 : YearOfTheDragonSkies.Sky(disc, YearOfTheDragonLevels.All[index]);
                             if (YearOfTheDragonExport.CampaignRefusal(disc, level, edits, foreign, proposedSky: sky) != null) continue;
-                            chosen.Add((level, sky));
+                            // Retain the first fitting sky as a fallback. Only automatic
+                            // selections on generated terrain need the extra horizon check.
+                            pick ??= sky;
+                            if (open)
+                            {
+                                var decoded = Spyro2Sky.Decode(Convert.FromBase64String(sky.Block));
+                                if (!YotdRandomGame.HasOpenHorizon(Spyro2Sky.Render(decoded, 128), decoded.Background)) continue;
+                            }
+                            pick = sky;
                             break;
                         }
                         catch (Exception e) when (e is IOException or InvalidDataException) { }
                     }
+                    if (pick != null) chosen.Add((level, pick));
+                }
                 return chosen;
             });
             foreach (var (level, sky) in skies)
@@ -831,58 +893,11 @@ public partial class MainWindow
             (record.Logic is { Length: > 0 } logic ? " " + logic : "");
     }
 
-    private (Window? Window, TextBlock Text) YotdRandomGameProgressWindow(int levels)
-    {
-        var text = new TextBlock { Name = "YotdRandomGameProgressText", TextWrapping = TextWrapping.Wrap, Text = "Random Game…" };
-        if (YotdRandomGameChoiceForTesting != null) return (null, text);
-        var stop = NewButton("Stop After This Level"); stop.Name = "YotdRandomGameStop";
-        stop.Click += (_, _) => { _yotdRandomGameStop = true; stop.IsEnabled = false; text.Text += "\nStopping after this level…"; };
-        var content = new StackPanel { Margin = new Thickness(22), Spacing = 12 };
-        content.Children.Add(new TextBlock { Text = $"Making {Count(levels, "level", "levels")}", FontSize = 18, FontWeight = FontWeight.SemiBold });
-        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75, Text = "A new ground can take about a minute. If you stop, your previous game is restored." });
-        content.Children.Add(text);
-        content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { stop } });
-        var window = new Window { Name = "YotdRandomGameProgress", Title = "Year of the Dragon: Random Game", Width = 520, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
-        window.Show(this);
-        return (window, text);
-    }
-
     private async Task ShowYotdRandomGameMadeAsync(YotdRandomGameRecord record)
     {
-        var content = new StackPanel { Margin = new Thickness(22), Spacing = 10 };
-        content.Children.Add(new TextBlock { Text = "Your random Year of the Dragon game is made", FontSize = 20, FontWeight = FontWeight.SemiBold });
-        content.Children.Add(new TextBlock { Name = "YotdRandomGameMadeSummary", TextWrapping = TextWrapping.Wrap, Text = YotdRandomGameSummary(record) });
-        var rows = new StackPanel { Spacing = 2 };
-        foreach (var m in record.Made.OrderBy(m => m.LevelId))
-        {
-            var row = new TextBlock
-            {
-                TextWrapping = TextWrapping.Wrap, FontSize = 12,
-                Text = $"{m.Place}: " + (!m.Made ? "not made: it stays as it was" : m.Kind == "a new ground" ? $"a new ground, {m.Name} ({m.Look}, seed {m.Seed})" : m.Kind == "its own ground" ? "its own ground, as the game has it" : $"its objects re-laid (seed {m.Seed})") +
-                    (m.Made ? $" — gems {m.Treasure:N0}/{m.TreasureWanted:N0}{RandomGameObjectiveCounts(m)}" : "") + (m.Notes.Count > 0 ? " · " + string.Join(" ", m.Notes) : ""),
-            };
-            if (!m.Made || m.Treasure != m.TreasureWanted) row.Foreground = new SolidColorBrush(Color.FromRgb(170, 80, 30));
-            rows.Children.Add(row);
-        }
-        foreach (var s in record.SongsAndSkies) rows.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.8, Text = s });
-        if (record.TaskEggs is { Count: > 0 } tasks)
-        {
-            rows.Children.Add(new TextBlock { Text = "Tasks that became eggs to pick up", FontWeight = FontWeight.SemiBold, FontSize = 13, Margin = new Thickness(0, 8, 0, 0) });
-            var list = new StackPanel { Name = "YotdRandomGameTaskEggs", Spacing = 2 };
-            foreach (var t in tasks) list.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Text = t });
-            rows.Children.Add(list);
-        }
-        content.Children.Add(new ScrollViewer { Content = rows, MaxHeight = 440 });
-        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75, Text = YotdRandomGame.NotRandomized });
-        var create = NewButton("Create BIN"); create.Name = "YotdRandomGameCreateBin";
-        var ok = NewButton("OK"); ok.Name = "YotdRandomGameMadeOk"; StyleModernPrimaryButton(ok, ModernBlue, 100);
-        bool build = false;
-        var dialog = new Window { Name = "YotdRandomGameMadeDialog", Title = "Year of the Dragon: Random Game", Width = 760, SizeToContent = SizeToContent.Height, CanResize = true, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
-        if (ScreenFit.MaxHeightOver(this) is { } tallest) dialog.MaxHeight = tallest;
-        create.Click += (_, _) => { build = true; dialog.Close(); };
-        ok.Click += (_, _) => dialog.Close();
-        content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Children = { create, ok } });
-        await dialog.ShowDialog(this);
-        if (build) await CreateYotdBinAsync();
+        if (await ReviewRandomGameAsync(SceneryGame.YearOfTheDragon, "Your random Year of the Dragon game is made",
+            YotdRandomGameSummary(record), record.Made, YotdRandomGame.NotRandomized,
+            music: record.SongsAndSkies, tasks: record.TaskEggs, campaignSeed: record.Seed,
+            settings: new(record.Difficulty, record.Size, record.FitEncounters, record.Swimming, record.Sources))) await CreateYotdBinAsync();
     }
 }

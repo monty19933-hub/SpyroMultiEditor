@@ -26,6 +26,7 @@ public static class YearOfTheDragonClasses
         [0x0FD] = ("Rhynoc", "enemy"), [0x0EE] = ("Rhynoc", "enemy"), [0x12D] = ("Rhynoc", "enemy"), [0x1B6] = ("Rhynoc", "enemy"),
         [0x02B] = ("Big rhynoc", "enemy"), [0x08A] = ("Rhynoc miner", "enemy"), [0x0AF] = ("Rhynoc with a gun", "enemy"),
         [0x0A1] = ("Rhynoc with a gun", "enemy"), [0x19A] = ("Rhynoc with a spear", "enemy"), [0x26C] = ("Rhynoc with a crossbow", "enemy"),
+        [0x233] = ("Ranged rhynoc", "enemy"),
         [0x25D] = ("Cowboy rhynoc", "enemy"), [0x240] = ("Cowboy dinosaur", "enemy"), [0x24D] = ("Dinosaur", "enemy"),
         [0x16E] = ("Cat witch", "enemy"), [0x1F0] = ("Scorpion", "enemy"), [0x09B] = ("Crab", "enemy"),
         [0x1A2] = ("Ninja", "enemy"), [0x1B1] = ("Ninja", "enemy"), [0x25A] = ("Spider", "enemy"), [0x258] = ("Spider", "enemy"),

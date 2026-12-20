@@ -112,6 +112,9 @@ public sealed partial class MainWindow
         }
         levels = [.. levels.Where(l => !plan.Kept.Any(k => k.Level == l.Index))];
         record.Save(root);
+        using var progress = new CampaignProgress(this, "Spyro2", "Spyro 2", levels.Count,
+            "You can hide this window while the editor works. Watch the Spyro 2 status line for updates.",
+            Spyro2RandomGameChoiceForTesting == null && levels.Count > 0, status: () => _spyro2Status.Text);
         // Each level's kind and look dealt across the games asked for, none twice (RandomGameDeal), over every level the game
         // gives a new ground (one level again: as the game was dealt); its song from its look's game.
         var dealtPlaces = (request.Only is int again && previous != null ? previous.Made.Where(m => m.Made || m.LevelId == again).Select(m => m.LevelId) : levels.Select(l => l.Index)).Distinct().Order();
@@ -127,11 +130,13 @@ public sealed partial class MainWindow
         {
             if (_workspace.RootPath != root || _spyro2Source?.Disc != disc) break;
             _spyro2Status.Text = $"Random Game: {++done} of {levels.Count}: {level.Name}'s new ground…";
+            progress.Begin(done, level.Name);
             var made = await MakeSpyro2RandomGameLevelAsync(level, disc, options, request.FillIn && !request.ClearObjects, request.OwnSky, request.ClearObjects, dealt.GetValueOrDefault(level.Index), songsGiven, request.UseLookObjects);
             record = record.With(made);
             record.Save(root);
             EditorDiagnostics.RecordAction($"Spyro 2 Random Game: {level.Name}: {(made.Made ? made.Name : "kept its own ground")}, gems {made.Treasure}/{made.TreasureWanted}{(made.Notes.Count > 0 ? ": " + string.Join(" ", made.Notes) : "")}");
         }
+        progress.CheckCampaign();
         // What each new ground really holds, checked again: people moved onto Spyro's walk, more levels kept if need be.
         if (_workspace.RootPath == root && _spyro2Source?.Disc == disc)
         {
@@ -240,10 +245,21 @@ public sealed partial class MainWindow
             " " + Spyro2GameLogic.Line(plan) + (objectives.Length > 0 ? " " + objectives : "") +
             (!plan.Finishable ? " Create BIN won't make it until it can be finished." : stops.Count > 0 ? $" Create BIN would still stop: {stops[0].Message}" + (stops.Count > 1 ? $" (and {stops.Count - 1} more)" : "") : " Create BIN puts the whole game on a disc.");
         if (keepRewards && LastSpyro2RewardsForTesting is { } rewards) words += "\n\n" + Spyro2RewardsWords(rewards);
+        progress.Dispose();
         _spyro2Status.Text = $"Random Game made ({clock.Elapsed.TotalMinutes:0.#} min): " + words;
-        if (Spyro2RandomGameChoiceForTesting == null) await ShowSpyro2NoticeAsync(!plan.Finishable ? "Your random Spyro 2 game can't be finished" : stops.Count > 0 ? "Your random Spyro 2 game is made, but Create BIN would stop" : "Your random Spyro 2 game is made", words + "\n\n" +
-            string.Join("\n", record.Made.OrderBy(m => m.LevelId).Select(m => $"{m.Place}: {(m.Made ? $"{m.Name} ({m.Look}, seed {m.Seed}), gems {m.Treasure}/{m.TreasureWanted}{RandomGameObjectiveCounts(m)}" : "its own ground")}{(m.Notes.Count > 0 ? " · " + string.Join(" ", m.Notes) : "")}")) +
-            $"\n\nThe route the check found is in {Spyro2GameLogic.RouteFile} in your project folder.");
+        if (Spyro2RandomGameChoiceForTesting != null) return;
+        string heading = !plan.Finishable ? "Your random Spyro 2 game can't be finished" :
+            stops.Count > 0 ? "Your Spyro 2 game needs attention before export" : "Your random Spyro 2 game is made";
+        string route = $"The route is in {Spyro2GameLogic.RouteFile} in your project folder.";
+        if (Spyro2NoticeAnswerForTesting != null)
+        {
+            await ShowSpyro2NoticeAsync(heading, words + "\n\n" + route);
+            return;
+        }
+        if (await ReviewRandomGameAsync(SceneryGame.Spyro2, heading, words, record.Made, route,
+            canBuild: plan.Finishable && stops.Count == 0, campaignSeed: record.Seed,
+            settings: new(record.Difficulty, record.Size, record.FitEncounters, record.Swimming, record.Sources),
+            replacements: keepRewards ? LastSpyro2RewardsForTesting : null)) await CreateSpyro2BinAsync();
     }
 
     /// <summary>One Spyro 2 level's new ground in a Random Game, checked against what Create BIN writes (memory, sky,
@@ -257,6 +273,20 @@ public sealed partial class MainWindow
         if (!await OpenSpyro2LevelByIndexAsync(level.Index) || CurrentSpyro2Level()?.Index != level.Index)
             return made with { Notes = [$"{level.Name} could not be opened."] };
         var options = dealt?.Options ?? RandomGamePlanner.Spyro2LevelOptions(game, level.Index);
+        if (game.FitEncounters && !Spyro2Homeworlds.Takes(level) && !level.IsExtraPlace)
+        {
+            // Inspect the release rows, never a previous roll of this level.
+            var count = Spyro2SourceLevel(level.Index).Objects.Where(o => !o.Removed)
+                .Select(o => Spyro2Scatter.Role(o.Class)).ToList();
+            int enemies = count.Count(r => r == Spyro2ScatterRole.Enemy);
+            int animals = count.Count(r => r == Spyro2ScatterRole.Fodder);
+            int rewards = count.Count(r => r is Spyro2ScatterRole.Gem or Spyro2ScatterRole.Holder);
+            options = options with
+            {
+                Size = RandomGamePlanner.EncounterSize(enemies, animals, rewards),
+                EncounterFloor = RandomGamePlanner.EncounterFloor(enemies, animals, rewards),
+            };
+        }
         // Its look's game's song, where the disc has room for it (none given twice in the game).
         var (song, spyro1Song) = dealt?.SongGame is { } songGame ? Spyro2RandomGameSong(songGame, options.Theme, level, songsGiven ?? new HashSet<int>(), game.Sources != null ? options.Seed : null) : (null, null);
         // (An extra homeworld's place plays Spyro 2's own songs: the other games' are placed for the game's 29 levels.)
@@ -284,8 +314,14 @@ public sealed partial class MainWindow
             if (options.Size != LevelSize.Small) tries.Add((options with { Size = LevelSize.Small }, fill));
             if (fill) tries.Add((options with { Size = LevelSize.Small }, false));
         }
-        foreach (var (asked, withObjects) in tries)
+        // A broad low plain can leave plenty of fighting room even when
+        // the compiled walk misses the higher paths. Compare one alternative
+        // before downsizing. Keep the original as a deterministic fallback.
+        (int Reached, int Total)? initial = null;
+        int alternative = -1;
+        for (int attempt = 0; attempt < tries.Count; attempt++)
         {
+            var (asked, withObjects) = tries[attempt];
             var choice = new Spyro2GroundChoice(asked, null, clear ? Spyro2ObjectsOnNewGround.ClearAll : Spyro2ObjectsOnNewGround.KeepStanding, FillIn: withObjects, OwnSky: ownSky, Song: song, Spyro1Song: spyro1Song)
             {
                 MixObjects = useLookObjects ? null : game.BothGamesObjects,
@@ -303,18 +339,48 @@ public sealed partial class MainWindow
             string? refusal = await Task.Run(() => Spyro2RefusalCarrying(disc, level, edits));
             if (refusal == null)
             {
-                var (_, write) = await Task.Run(() => Spyro2Export.Preview(disc, level, edits, Spyro2Spyro1Library()));
+                var (built, write) = await Task.Run(() => Spyro2Export.Preview(disc, level, edits, Spyro2Spyro1Library()));
                 if (write.Gems != write.ReleaseGems)
                 {
                     notes.Add($"The layout only held {write.Gems:N0} of {write.ReleaseGems:N0} gems.");
                     PutBackSpyro2Ground();
                     continue;
                 }
+                int unverified = 0;
+                if (game.FitEncounters && withObjects && !Spyro2Homeworlds.Takes(level) && !level.IsExtraPlace &&
+                    edits.NewGround?.RewardSites is { Count: > 0 } sites)
+                {
+                    var tips = await Task.Run(() => Spyro2ScatterFloor.From(built).Survey(built.Start, requireReturn: true).BranchCoverage(sites));
+                    if (initial == null && tips.Reached < tips.Total)
+                    {
+                        initial = tips;
+                        alternative = attempt + 1;
+                        var retry = asked with { Seed = RandomGamePlanner.BranchRetrySeed(asked.Seed) };
+                        tries.Insert(alternative, (retry, true));
+                        tries.Insert(alternative + 1, (asked, true));
+                        PutBackSpyro2Ground();
+                        continue;
+                    }
+                    if (attempt == alternative && initial is { } prior)
+                    {
+                        if (tips.Reached == 0 || tips.Reached < prior.Reached ||
+                            tips.Total - tips.Reached >= prior.Total - prior.Reached)
+                        {
+                            PutBackSpyro2Ground();
+                            continue;
+                        }
+                        notes.Add($"Fit encounters found return routes to {tips.Reached} of {tips.Total} branch ends on the second layout. The first had {prior.Reached} of {prior.Total}.");
+                    }
+                    unverified = tips.Total - tips.Reached;
+                    if (unverified > 0)
+                        notes.Add($"Return routes were verified to {tips.Reached} of {tips.Total} branch ends. Check the remaining paths in game.");
+                }
                 if (asked.Size != options.Size || withObjects != fill) notes.Add(asked.Size != options.Size ? "Made small to fit its memory." : "Its objects were kept where they stood (placed afresh they did not fit).");
                 return made with
                 {
                     Made = true, Name = Spyro2GroundName(edits.NewGround?.Name) ?? level.Name, Seed = asked.Seed, Size = asked.Size, Treasure = write.Gems, TreasureWanted = write.ReleaseGems,
-                    Look = _spyro2LastGroundLook ?? "Spyro the Dragon's",
+                    Look = _spyro2LastGroundLook ?? "Spyro the Dragon's", UnverifiedBranchEnds = unverified,
+                    BranchRetryOf = attempt == alternative ? options.Seed : 0,
                     Notes = notes,
                 };
             }
@@ -348,8 +414,8 @@ public sealed partial class MainWindow
         var left = new StackPanel { Spacing = 6, Width = 360 };
         var seedBox = new TextBox { Name = "Spyro2RandomGameSeed", Width = 150, Text = (previous?.Seed ?? rnd.NextInt64(1, 999_999_999)).ToString() };
         var newSeed = NewButton("New Seed"); newSeed.Name = "Spyro2RandomGameNewSeed";
-        newSeed.Click += (_, _) => seedBox.Text = rnd.NextInt64(1, 999_999_999).ToString();
-        left.Children.Add(Label("Seed: the same seed and choices always make the same game"));
+        left.Children.Add(Label("Campaign seed"));
+        ToolTip.SetTip(seedBox, "Use this number with the same settings to recreate the campaign.");
         var seedError = AddRandomGameSeed(left, seedBox, newSeed);
         var sourcePanel = new StackPanel { Spacing = 4 };
         left.Children.Add(sourcePanel);
@@ -364,7 +430,12 @@ public sealed partial class MainWindow
         var scenery = Combo("Spyro2RandomGameScenery", sceneryChoices.Select(c => (object)c.Label), Math.Max(0, Array.FindIndex(sceneryChoices, c => c.From == previous?.SceneryFrom)));
         ToolTip.SetTip(scenery, SceneryChoiceNote);
         left.Children.Add(Label("Buildings and trees from")); left.Children.Add(scenery);
-        var size = Combo("Spyro2RandomGameSize", ["Small (fits most levels)", "Medium (made small where it does not fit)"], previous?.Size == LevelSize.Medium ? 1 : 0);
+        // A fresh campaign starts with the broader layout. The per-level fit pass still tries
+        // Small on constrained slots. Keep the original choice for saved games, including old
+        // records where a missing size meant Small.
+        var size = Combo("Spyro2RandomGameSize", ["Small", "Medium where it fits, otherwise Small", RandomGamePlanner.FitLabel],
+            previous?.FitEncounters == true ? 2 : previous == null || previous.Size == LevelSize.Medium ? 1 : 0);
+        ToolTip.SetTip(size, RandomGamePlanner.FitTip);
         left.Children.Add(Label("Size")); left.Children.Add(size);
         var swim = new CheckBox { Name = "Spyro2RandomGameSwim", Content = "Lakes to swim in (only where Spyro 2 swims)", IsThreeState = true, IsChecked = previous?.Swimming };
         ToolTip.SetTip(swim, Spyro2NoSwimming("a level without swimming water"));
@@ -496,7 +567,8 @@ public sealed partial class MainWindow
             {
                 Seed = long.TryParse(seedBox.Text?.Trim(), out long s) && s > 0 ? s : 1, Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3),
                 Sources = sources.Value, Kinds = sources.Value != null ? LookGames.AllGames : kinds, Terrain = sources.Value != null && terrainChoices != null ? terrainChoices with { Style = null } : terrainChoices, Looks = sources.Value != null ? LookGames.AllGames : looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
-                SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From, Size = size.SelectedIndex == 1 ? LevelSize.Medium : LevelSize.Small,
+                SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From, FitEncounters = size.SelectedIndex == 2,
+                Size = size.SelectedIndex switch { 0 => LevelSize.Small, 1 => LevelSize.Medium, _ => null },
                 Swimming = swim.IsChecked, Levels = [.. boxes.Where(b => b.Value.IsChecked == true && b.Value.IsEnabled).Select(b => b.Key).Order()],
                 BothGamesObjects = sources.Value != null || spyro1 && objectsFrom.SelectedIndex >= 2,
                 AllGamesObjects = sources.Value?.Uses(SceneryGame.YearOfTheDragon) ?? yotd && objectsFrom.SelectedIndex == 3,

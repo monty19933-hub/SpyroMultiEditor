@@ -49,7 +49,7 @@ public sealed partial class MainWindow
         bool yotd = RandomLevelYearOfTheDragonDisc().Length > 0;
         List<LookChoice> list =
         [
-            new(host == null ? "Surprise me (Spyro the Dragon's looks)" : "Surprise me (Spyro the Dragon's looks, as before)", null, null),
+            new("Surprise me (Spyro the Dragon's looks)", null, null),
             new("Surprise me from both games", null, LookGames.BothGames, Unavailable: !disc),
             new("Mix both games (one game's ground with the other's rock)", null, LookGames.Mixed, Unavailable: !disc),
             // All three games: without the Year of the Dragon disc they take the other two games' looks (as the scenery

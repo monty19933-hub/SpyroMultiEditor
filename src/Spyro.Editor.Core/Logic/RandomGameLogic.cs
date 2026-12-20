@@ -13,6 +13,7 @@ public sealed record RandomGameLogicGame(LogicMap Baseline, LogicMap Map, IReadO
     /// <summary>"spyro1", "spyro2" or "yotd" (the route file's name follows it).</summary>
     public string Host { get; init; } = "";
     public long Seed { get; init; }
+    public IReadOnlyList<RandomGameLogicProblem> RouteProblems { get; init; } = [];
 }
 
 /// <summary>What a Random Game must keep of its game: the goals that must be met and whether every level the game
@@ -139,6 +140,11 @@ public static class RandomGameLogic
         var mayMiss = rules.MayMiss ?? new HashSet<string>();
         var requiredLevels = !rules.EveryLevel ? new List<string>() : [.. map.Levels.Union(game.Baseline.Levels, StringComparer.Ordinal).Where(l => !mayMiss.Contains(l) && Reached(baseline, game.Baseline, l))];
 
+        // An unreachable reward can make the whole game look short. Deal with
+        // its exact slot before blaming another level that shared its treasure.
+        // This also catches a stranded key or exit with no effect on the totals.
+        if (game.RouteProblems.Count > 0)
+            return new RandomGameLogicVerdict(game, result, game.RouteProblems, required, requiredLevels);
         List<RandomGameLogicProblem> problems = [];
         var lost = requiredLevels.Where(l => !Reached(result, map, l)).ToList();
         var unmetGoals = required.Where(g => result.Goal(g.Id)?.Met != true).ToList();

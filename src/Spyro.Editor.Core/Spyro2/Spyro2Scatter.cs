@@ -190,6 +190,19 @@ public static partial class Spyro2Scatter
     /// <summary>On a new ground enemies stand at least this far from Spyro's start (the game's own nearest enemy is a
     /// walk of 520 to 650 from the start in most of its levels).</summary>
     public const float NewGroundEnemyRoom = 520;
+
+    /// <summary>Check the final actor positions, including those whose patrol did not
+    /// fit a new site. They keep the ground compiler's position and bypass Clear.</summary>
+    public static Spyro2Object? ArrivalConflict(Vector3f start, IEnumerable<Spyro2Object> actors)
+    {
+        foreach (var o in actors)
+        {
+            if (o.Removed || Role(o.Class) != Spyro2ScatterRole.Enemy) continue;
+            float dx = o.Position.X - start.X, dy = o.Position.Y - start.Y;
+            if (dx * dx + dy * dy < NewGroundEnemyRoom * NewGroundEnemyRoom) return o;
+        }
+        return null;
+    }
     /// <summary>On a new ground (since 2026-11-28) gems lie at least this far from Spyro's start: the game's own first gem
     /// is a walk of about 320 from the start and four lie within 900 of it, where a new ground had twelve.</summary>
     public const float NewGroundGemRoom = 400;
@@ -268,13 +281,14 @@ public static partial class Spyro2Scatter
         var stays = new Dictionary<string, List<string>>();
         void Stay(string why, Spyro2Object o) { if (!stays.TryGetValue(why, out var l)) stays[why] = l = []; l.Add(Spyro2Classes.Find(o.Class).Name); }
         var fixedObjects = new List<Spyro2Object>();
+        var lampHunt = Spyro2LampChase.Active(level, edits);
         for (int i = 0; i < count; i++)
         {
             if (removed.Contains(i)) continue;
             var o = now.Objects[i] with { Class = release.Objects[i].Class };
             var role = Role(o.Class);
             if (role != Spyro2ScatterRole.Fixed && moving.Contains(o.Class)) role = Spyro2ScatterRole.Fixed;
-            if (role == Spyro2ScatterRole.Fixed) { fixedObjects.Add(o); continue; }
+            if (role == Spyro2ScatterRole.Fixed || lampHunt?.Includes(i) == true) { fixedObjects.Add(o); continue; }
             var under = floor.Under(o.Position, up: 16, down: 96 + lift.GetValueOrDefault(o.Class));
             // (On a new ground every gem, holder and creature is placed afresh: where the ground's compiler left one
             // that no longer stood on it says nothing of the level's design, and many may wait in a heap at the edge
@@ -403,6 +417,23 @@ public static partial class Spyro2Scatter
         // The arrangement: the game's groups, one at a time, at places of their kind.
         var gemPool = treasure.Where(o => Role(o.Class) == Spyro2ScatterRole.Gem).OrderBy(o => o.Index).ToList();
         var holderPool = treasure.Where(o => Role(o.Class) == Spyro2ScatterRole.Holder).OrderBy(o => o.Index).ToList();
+        // Separate encounters, retaining the relative positions within a fitted formation.
+        // Read the unedited source so rerolling never learns from the last roll.
+        var enemySites = new List<Vector3f>();
+        var holderSites = new List<Vector3f>();
+        float spacing = newGround ? EncounterLayout.Measure(enemies.Where(o => o.Index >= 0)
+            .Select(o => release.Objects[o.Index].Position).ToList()).Spacing : 0;
+        bool BetweenFights(Vector3f at, float gap)
+        {
+            foreach (var p in enemySites)
+                if (Math.Abs(p.Z - at.Z) <= 90 && Dist2(at, p) < gap * gap) return false;
+            // An encounter can defend its own cache. Avoid turning unrelated treasure
+            // stops into extra fights just because they share the same open floor.
+            if (gap >= spacing)
+                foreach (var h in holderSites)
+                    if (Math.Abs(h.Z - at.Z) <= 90 && Dist2(at, h) < 350 * 350) return false;
+            return true;
+        }
         var enemyPool = enemies.OrderBy(o => o.Index).ToList();
         var fodderPool = fodder.OrderBy(o => o.Index).ToList();
         int gem0 = gemPool.Count, holder0 = holderPool.Count, enemy0 = enemyPool.Count, fodder0 = fodderPool.Count;
@@ -415,13 +446,14 @@ public static partial class Spyro2Scatter
         bool nearCap = newGround && LevelFeel.On;
         int nearGems = 0;
         bool NearStart(Vector3f at) => nearCap && floor.Under(at with { Z = at.Z + 16 }, 16, 64) is { } nu && survey.Walk.TryGetValue(nu, out int nw) && nw <= NearStartCells;
+        var lanes = Spyro2LampChase.Lanes(level, edits);
         bool Clear(Vector3f at, char kind) => kind switch
         {
             'g' => !floor.WallNear(at, 20, 6, 60) && Free(at, 50) && (!newGround || !TrueSpyro.On || Dist2(at, now.Start) >= NewGroundGemRoom * NewGroundGemRoom)
                 && (!nearCap || nearGems < NearStartGems || !NearStart(at)),
-            'E' => !floor.WallNear(at, 48, 10, 80) && Free(at, 110) && (!newGround || Dist2(at, now.Start) >= NewGroundEnemyRoom * NewGroundEnemyRoom),
-            'A' => !floor.WallNear(at, 40, 10, 80) && Free(at, 90),
-            _ => !floor.WallNear(at, 30, 10, 70) && Free(at, ThingRoom),
+            'E' => lanes.Clear(at, 190) && !floor.WallNear(at, 48, 10, 80) && Free(at, 110) && (!newGround || EncounterLayout.ClearStart(at, now.Start, NewGroundEnemyRoom)),
+            'A' => lanes.Clear(at, 132) && !floor.WallNear(at, 40, 10, 80) && Free(at, 90),
+            _ => lanes.Clear(at, 132) && !floor.WallNear(at, 30, 10, 70) && Free(at, ThingRoom),
         };
         // Where a member would stand: plain level floor within 24 units of the anchor's height, open all round.
         Vector3f? Ground(float x, float y, float z)
@@ -445,6 +477,8 @@ public static partial class Spyro2Scatter
         void Put(Spyro2Object o, Vector3f p, int heading, Spyro2ScatterWhere at, int g, double hard)
         {
             placed.Add((o, p, heading, at, g, hard));
+            if (newGround && Role(o.Class) == Spyro2ScatterRole.Enemy) enemySites.Add(p);
+            if (newGround && Role(o.Class) == Spyro2ScatterRole.Holder) holderSites.Add(p);
             if (nearCap && Role(o.Class) == Spyro2ScatterRole.Gem && NearStart(p)) nearGems++;
             gemPool.Remove(o); holderPool.Remove(o); enemyPool.Remove(o); fodderPool.Remove(o);
             taken.Add((p, Role(o.Class) switch { Spyro2ScatterRole.Gem => 40, Spyro2ScatterRole.Enemy => 120, Spyro2ScatterRole.Fodder => 80, _ => 60 }));
@@ -483,11 +517,19 @@ public static partial class Spyro2Scatter
             int want = Math.Min(14, gemPool.Count / 6), made = 0;
             // Start with the real branches in the design. Distance maxima alone can
             // mistake a corner of the main plaza for the end of a side path.
-            foreach (var c in survey.Detours(edits?.NewGround?.RewardSites, p => Clear(p, 'g') && Free(p, ThingRoom)).Take(want))
+            int clues = LevelFeel.On ? gemPool.Count / 20 : 0;
+            foreach (var c in survey.Detours(edits?.NewGround?.RewardSites, p => Clear(p, 'g') && Free(p, ThingRoom), LevelFeel.On).Take(want))
             {
                 var at = floor.Point(c);
                 ends.Add(at);
-                Put(gemPool[0], Stand(gemPool[0], at.X, at.Y, at.Z), Facing(at, survey.Arrival(at)), Spyro2ScatterWhere.Corner, group++, 2.2);
+                int id = group++;
+                Put(gemPool[0], Stand(gemPool[0], at.X, at.Y, at.Z), Facing(at, survey.Arrival(at)), Spyro2ScatterWhere.Corner, id, 2.2);
+                if (clues > 0 && survey.ApproachGem(c, 136) is { } lead && Clear(lead, 'g') &&
+                    Free(lead, ThingRoom) && lanes.Clear(lead, 128))
+                {
+                    Put(gemPool[0], Stand(gemPool[0], lead.X, lead.Y, lead.Z), Facing(lead, at), Spyro2ScatterWhere.Way, id, 0.7);
+                    clues--;
+                }
                 made++;
             }
             foreach (var c in survey.Order.Where(c => survey.Depth(c) >= 0.15).OrderByDescending(c => survey.Walk[c]).ThenBy(c => c.X).ThenBy(c => c.Y).ThenBy(c => c.Layer))
@@ -509,6 +551,70 @@ public static partial class Spyro2Scatter
             }
             if (made > 0) words.Add($"{made} gem{(made == 1 ? "" : "s")} at the ends of its side ways, where the walk ends.");
         }
+        if (newGround && LevelFeel.On)
+        {
+            foreach (var run in StairTrails.Find(survey, StairTrails.Budget(gemPool.Count),
+                p => Clear(p, 'g') && Free(p, ThingRoom) && lanes.Clear(p, 128)))
+            {
+                if (nearGems + run.Count(NearStart) > NearStartGems) continue;
+                int id = group++;
+                foreach (var p in run)
+                    Put(gemPool[0], Stand(gemPool[0], p.X, p.Y, p.Z), Facing(p, survey.Arrival(p)), Spyro2ScatterWhere.Way, id, 0.5);
+            }
+        }
+        // Reserve a share of the source level's unguarded approaches before
+        // filling open floor with treasure. Let the remaining groups keep
+        // their measured combinations of enemies, animals and prizes.
+        var patrol = new List<Vector3f>();
+        if (nearCap && enemyPool.Count > 1)
+        {
+            var source = enemies.Where(o => o.Index >= 0).Select(o => release.Objects[o.Index].Position).ToArray();
+            var originalGems = treasure.Where(o => o.Index >= 0).Select(o => release.Objects[o.Index].Position).ToArray();
+            var (want, pairs) = EncounterLayout.ApproachCounts(source, originalGems, enemyPool.Count);
+            var prizes = placed.Where(p => Role(p.O.Class) is Spyro2ScatterRole.Gem or Spyro2ScatterRole.Holder).Select(p => p.P).ToList();
+            var pick = new LevelRandom(options.Seed ^ 0x415050524F41L ^ level.Index);
+            var clearings = order.Where(c => survey.Depth(c) is >= 0.17 and <= 0.93 && survey.Openness(c) >= 3).ToList();
+            pick.Shuffle(clearings);
+            bool Open(Vector3f p) => !EncounterLayout.Nearby(p, prizes, 384) &&
+                BetweenFights(p, spacing) && !floor.NearDoorway(p, 210) && Clear(p, 'E');
+            Spyro2Object? FindFighter(Vector3f p, Spyro2Object? other = null) =>
+                enemyPool.FirstOrDefault(o => o != other && PathFits(o, Stand(o, p.X, p.Y, p.Z)));
+            void Patrol(Spyro2Object o, Vector3f p, int id)
+            {
+                var at = Stand(o, p.X, p.Y, p.Z);
+                patrol.Add(at);
+                Put(o, at, Facing(at, survey.Arrival(p)), Spyro2ScatterWhere.Open, id, 1);
+            }
+            foreach (var c in clearings)
+            {
+                if (patrol.Count >= want || enemyPool.Count == 0) break;
+                var at = floor.Point(c);
+                if (!Open(at) || FindFighter(at) is not { } fighter) continue;
+                if (pairs > 0 && want - patrol.Count >= 2)
+                {
+                    var from = survey.Arrival(at);
+                    float x = at.X - from.X, y = at.Y - from.Y;
+                    float length = MathF.Sqrt(x * x + y * y);
+                    if (length > 1)
+                    {
+                        float side = (pick.Chance(0.5) ? 1 : -1) * pick.Next(190, 280) / length;
+                        foreach (float offset in new[] { side, -side })
+                        {
+                            if (Ground(at.X - y * offset, at.Y + x * offset, at.Z) is not { } beside ||
+                                !Open(beside) || !survey.ClearWalk(at, beside) ||
+                                FindFighter(beside, fighter) is not { } partner) continue;
+                            Patrol(partner, beside, group);
+                            pairs--;
+                            break;
+                        }
+                    }
+                }
+                Patrol(fighter, at, group++);
+            }
+        }
+        // This buffer only guides the first pass. Stragglers can use it if
+        // needed, subject to all the normal interaction and path clearances.
+        bool OnPatrol(Vector3f p) => EncounterLayout.Nearby(p, patrol, 390);
         // The kinds of place groups stand at, as often as the game's groups stand there.
         var share = Enum.GetValues<Spyro2ScatterWhere>().Select(w => (w, (double)Spyro2Arrangements.By[w].Count())).Where(x => x.Item2 > 0).ToList();
         for (int tries = 0; tries < 1500 && gemPool.Count + holderPool.Count + enemyPool.Count + fodderPool.Count > 0; tries++)
@@ -526,7 +632,7 @@ public static partial class Spyro2Scatter
                 if (foes == 0) return progress < 0.16 && a.Members.All(m => m.Kind == 'g') ? 2.5 : 1;
                 if (progress < 0.14 || foes > 1 && survey.Openness(spot.C) < 3) return 0.08;
                 if (foes > 1 && progress < 0.35) return 0.45;
-                return a.Members.Any(m => m.Kind is 'B' or 'V' or 'C') ? 1.8 : 1;
+                return !newGround && a.Members.Any(m => m.Kind is 'B' or 'V' or 'C') ? 1.8 : 1;
             }
             var pool = Spyro2Arrangements.By[where].Select(a => (a, Rhythm(a) * (0.01 + Math.Pow(a.Members.Average(m => Need(m.Kind)), 2)))).ToList();
             var arrangement = rnd.Pick<Spyro2Arrangements.Arrangement>(pool);
@@ -578,7 +684,10 @@ public static partial class Spyro2Scatter
                 wanted++;
                 float u = mirror ? -m.U : m.U, v = (float)(m.V - middle);
                 float x = baseX + u * tx + v * ox, y = baseY + u * ty + v * oy;
-                if (Ground(x, y, spot.P.Z) is not { } at || !Clear(at, m.Kind) || fitted.Any(f => Dist2(f.Item2, at) < (f.Item1.Kind == 'E' || m.Kind == 'E' ? 100 * 100 : 40 * 40))) continue;
+                if (Ground(x, y, spot.P.Z) is not { } at ||
+                    m.Kind == 'E' && newGround && !BetweenFights(at, spacing) ||
+                    (m.Kind is not ('E' or 'A') && OnPatrol(at)) ||
+                    m.Kind == 'g' && nearCap && !Free(at, 88) || !Clear(at, m.Kind) || fitted.Any(f => Dist2(f.Item2, at) < (f.Item1.Kind == 'E' || m.Kind == 'E' ? 100 * 100 : 40 * 40))) continue;
                 if (m.Kind == 'g' && nearCap && NearStart(at)) { if (nearGems + nearHere >= NearStartGems) continue; nearHere++; }
                 fitted.Add((m, at));
                 claimed[k] = claimed.GetValueOrDefault(k) + 1;
@@ -605,10 +714,19 @@ public static partial class Spyro2Scatter
             // half of the grid too before asking the generator to choose another layout.
             var sites = candidates.Select(candidate => candidate.C);
             if (newGround && kind is 'B' or 'g') sites = sites.Concat(order.Where(c => (c.X + c.Y) % 2 != 0));
+            // Exhaust the preferred gaps before fitting stragglers more closely.
+            // The original spawn, patrol and room checks still apply at every site.
+            // Prefer enough room to read loose gems individually, then use
+            // the original clearance if the level is too crowded.
+            float[] gaps = newGround && kind == 'E' ? [spacing, 320f, 0f] :
+                nearCap && kind == 'g' ? [112f, 0f] : patrol.Count > 0 && kind == 'B' ? [ThingRoom, 0f] : [0f];
+            foreach (var gap in gaps)
             foreach (var c in sites)
             {
                 if (pool.Count == 0) break;
                 var at = floor.Point(c);
+                if (gap > 0 && (kind == 'E' ? !BetweenFights(at, gap) :
+                    OnPatrol(at) || !Free(at, gap))) continue;
                 if (!Clear(at, kind) || Take(kind, at) is not { } o) continue;
                 var p = Stand(o, at.X, at.Y, at.Z);
                 var s = survey.Spot(c);
@@ -618,6 +736,67 @@ public static partial class Spyro2Scatter
         if (newGround && gemPool.Concat(holderPool).Any(o => o.Index >= 0 && o.Gems > 0))
             throw new InvalidDataException($"{name} needs more reachable floor for all its treasure. Try a larger layout or a different seed.");
         foreach (var o in gemPool.Concat(holderPool).Concat(enemyPool).Concat(fodderPool).Where(o => o.Index >= 0)) { kept.Add(o.Index); Stay("no room left for them", o); }
+
+        if (newGround && LevelFeel.On)
+        {
+            var fighters = placed.Select((p, i) => (p, i)).Where(q => Role(q.p.O.Class) == Spyro2ScatterRole.Enemy).ToList();
+            // Keep enemy formations and guarded containers intact. A loose gem
+            // on the same trail need not pin a lone guard to that spot.
+            var grouped = placed.Where(p => Role(p.O.Class) is Spyro2ScatterRole.Enemy or Spyro2ScatterRole.Holder)
+                .GroupBy(p => p.Group).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            var prizes = placed.Where(p => Role(p.O.Class) is Spyro2ScatterRole.Gem or Spyro2ScatterRole.Holder).Select(p => p.P).ToList();
+            EncounterLayout.SpaceFights(options.Seed, order, prizes,
+                enemies.Where(o => o.Index >= 0).Select(o => release.Objects[o.Index].Position).ToList(),
+                treasure.Where(o => o.Index >= 0).Select(o => release.Objects[o.Index].Position).ToList(), enemySites,
+                i => !grouped.Contains(fighters[i].p.Group), floor.Point,
+                p => floor.Under(p, 24, 144) is { } c ? survey.Depth(c) : 0,
+                (i, c) =>
+                {
+                    var at = floor.Point(c);
+                    var o = fighters[i].p.O;
+                    return survey.Openness(c) >= 3 && survey.Depth(c) >= 0.14 &&
+                        !floor.NearDoorway(at, 210) && Clear(at, 'E') && PathFits(o, Stand(o, at.X, at.Y, at.Z));
+                },
+                (i, c) =>
+                {
+                    var (p, row) = fighters[i];
+                    var at = floor.Point(c);
+                    p.P = Stand(p.O, at.X, at.Y, at.Z);
+                    p.Heading = Facing(p.P, survey.Arrival(at));
+                    p.At = survey.Spot(c).At;
+                    placed[row] = p;
+                    enemySites[i] = p.P;
+                    taken.Add((p.P, 120));
+                }, survey.ClearWalk, survey.Arrival);
+            var food = placed.Select((p, i) => (p, i)).Where(q => Role(q.p.O.Class) == Spyro2ScatterRole.Fodder).ToList();
+            var buddies = EncounterLayout.Measure(food.Select(q => q.p.O.Index < 0 ? default : release.Objects[q.p.O.Index].Position).ToList()).Partners;
+            // The terrain compiler can retain patrols when a whole path will
+            // not fit elsewhere. They still threaten a healing stop, even
+            // though they were never added to the new encounter groups.
+            var threats = new List<Vector3f>(enemySites);
+            threats.AddRange(fixedObjects.Where(o => Role(o.Class) == Spyro2ScatterRole.Enemy).Select(o => o.Position));
+            threats.AddRange(enemyPool.Where(o => o.Index >= 0).Select(o => o.Position));
+            var stops = EncounterLayout.RestStops(options.Seed, now.Start, order, food.Select(q => q.p.P).ToArray(),
+                threats, buddies, floor.Point, survey.Depth,
+                (i, c) =>
+                {
+                    var at = floor.Point(c);
+                    var o = food[i].p.O;
+                    return survey.Openness(c) >= 3 && Clear(at, 'A') && !floor.NearDoorway(at, 180) &&
+                        PathFits(o, Stand(o, at.X, at.Y, at.Z));
+                }, survey.ClearWalk);
+            for (int i = 0; i < food.Count; i++)
+            {
+                var (p, row) = food[i];
+                var at = stops[i];
+                if (at == p.P) continue;
+                p.P = Stand(p.O, at.X, at.Y, at.Z);
+                p.At = Spyro2ScatterWhere.Open;
+                p.Group = group++;
+                placed[row] = p;
+                taken.Add((p.P, 80));
+            }
+        }
 
         // Gem values: the level's own, dealt out again (so the total stays exactly), the better ones to the harder groups.
         var values = new Dictionary<int, int>();
@@ -634,8 +813,15 @@ public static partial class Spyro2Scatter
         if (options.Spyro1 is { Count: > 0 } kindsOffered && options.Spyro1Share > 0)
         {
             Spyro2Spyro1Choice? Offer(int cls) => kindsOffered.FirstOrDefault(c => c.Kind.Class == cls && c.CanAdd);
+            // The writer inserts task orbs before foreign objects. A removed native gem still uses
+            // its original index. Do not budget that index a second time for its replacement.
+            int pending = newGround && edits?.NewGround?.CheckCompletion == true
+                ? Spyro2Rewards.PendingOrbRows(level, edits, now.Objects) : 0;
+            int limit = pending == 0 ? int.MaxValue : Math.Min(Spyro2LevelWriter.MaxGemObjectIndex + 1,
+                256 - placed.Count(p => p.O.Index < 0)) - now.Objects.Count - pending;
+            int keptGroups = 0;
             // Preserve the native treasure budget. Only a Crash crate replaces a holder.
-            if (options.Spyro1Holders && Offer(CrossoverBonus.Crate) is { } crate)
+            if (limit > 0 && options.Spyro1Holders && Offer(CrossoverBonus.Crate) is { } crate)
             {
                 foreach (var p in placed.Where(p => p.O.Index >= 0 && p.O.Class == 200).OrderByDescending(p => p.Hard))
                 {
@@ -653,7 +839,7 @@ public static partial class Spyro2Scatter
             {
                 if (cls == 0 || Offer(cls) is not { } item) continue;
                 hunt ??= new(newGround || options.RequireReturn ? survey : floor.Survey(now.Start, requireReturn: true), options.Seed, edits?.NewGround?.RewardSites);
-                bool Available(Vector3f p, float space) => Free(p, space) && brought.All(b => Dist2(p, b.Position) >= space * space);
+                bool Available(Vector3f p, float space) => lanes.Clear(p, 150) && Free(p, space) && brought.All(b => Dist2(p, b.Position) >= space * space);
                 int wanted = cls == egg ? options.Sources?.HuntSize ?? 1 : 1;
                 var sites = hunt.Plan(cls == egg, wanted, Available);
                 if (sites.Count < wanted) words.Add(cls == egg
@@ -674,16 +860,23 @@ public static partial class Spyro2Scatter
                     _ => false,
                 };
                 if (!importGems && !holders) continue;
+                List<Spyro2ScatterBrought> substitutes = [];
                 foreach (var p in g)
                 {
                     int value = values.TryGetValue(p.O.Index, out int dealt) ? dealt : p.O.Gems;
                     bool gem = Role(p.O.Class) == Spyro2ScatterRole.Gem;
                     if (replaced.Contains(p.O.Index) || value is not (1 or 2 or 5 or 10 or 25) || (gem ? !options.Spyro1Gems || !importGems : !options.Spyro1Holders || !holders)) continue;
                     if ((gem ? Spyro1GemClass(value) : Spyro1HolderClass(p.O.Class)) is not int cls || Offer(cls) is not { } choice) continue;
-                    replaced.Add(p.O.Index);
-                    brought.Add(new(cls, choice.SourceLevel, p.P, p.Heading, value, p.Group, p.O.Index));
+                    substitutes.Add(new(cls, choice.SourceLevel, p.P, p.Heading, value, p.Group, p.O.Index));
                 }
+                if (substitutes.Count == 0) continue;
+                // A trail or a cluster keeps its original pieces together when the substitutes
+                // would no longer save. Later, smaller groups may still fit.
+                if (brought.Count + substitutes.Count > limit) { keptGroups++; continue; }
+                foreach (var item in substitutes) replaced.Add(item.Replaces!.Value);
+                brought.AddRange(substitutes);
             }
+            if (keptGroups > 0) words.Add($"Kept Spyro 2’s treasure in {keptGroups} group(s) to leave room for orbs.");
         }
         foreach (var p in placed.Where(p => p.O.Index < 0))
         {

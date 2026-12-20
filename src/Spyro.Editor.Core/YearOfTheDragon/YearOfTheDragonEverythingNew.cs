@@ -209,7 +209,7 @@ public static class YearOfTheDragonEverythingNew
     }
 
     internal static YotdTakenOut ThiefWithoutRoute(YotdAreaObject thief) =>
-        new(thief.Index, thief.Class, "the egg thief", "the new layout has no safe chase route for him. His egg lies on the new ground to pick up");
+        new(thief.Index, thief.Class, "the egg thief", "there is no clear course for both routes. Pick up his egg on the ground");
 
     // -----------------------------------------------------------------------------------------------------------------
     // Homeworlds: what must stay together on a new ground.

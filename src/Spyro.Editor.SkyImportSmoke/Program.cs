@@ -3,6 +3,7 @@ using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Sky;
+using Spyro.Editor.Core.Spyro2;
 
 // Sky import: panoramas and sky models become native Spyro 1 sky blocks.
 //   (no arguments)        source-free checks
@@ -202,6 +203,43 @@ var movedPanorama = SkyPanorama.FromModel(new SkyModel(moved, [], SkyModelUpAxis
 Check(movedPanorama.Notes.Any(n => n.Contains("middle")) && Near(Seen(NativeSkyBuilder.Build(movedPanorama, new()).Block, new(1, 0, 0)), 220, 30, 30), "a model away from the origin is seen from its middle");
 
 // 4. Retail skies (with --source): each drawn as a panorama and rebuilt within the limits, looking the same.
+// A sky with only a small patch must keep its clear colour above the horizon.
+var plain = NativeWorldEntrance.PlainSky(new(170, 170, 109));
+var original = plain.ToArray();
+var under = NativeSkyBelow.ForTerrain(plain, new(68, 98, 36));
+var imageBelow = NativeSkyPreview.Render(under, 144);
+Check(plain.SequenceEqual(original) && Spyro1SkyBlockAnalyzer.IsValidStandaloneSkyBlock(under),
+    "the lower sky is a valid separate block and the donor is unchanged");
+Check(imageBelow.Pixels.Take(144 * 36).All(p => p == new Rgba32(170, 170, 109, 255)),
+    "the original skyline and all open upper directions keep the sky colour");
+Check(Enumerable.Range(0, 144).All(x => imageBelow.Pixels[54 * 144 + x] == new Rgba32(68, 98, 36, 255)),
+    "a floor gap reveals the terrain tint in every direction below the horizon");
+var sequelSky = Spyro1SkyConvert.ToSpyro2(plain).Block;
+var savedSky = sequelSky.ToArray();
+var backing = NativeSkyBelow.ForSequel(sequelSky, new(68, 98, 36), 2048);
+var encoded = Spyro2Sky.Decode(backing);
+var rendered = Spyro2Sky.Render(encoded, 144);
+Check(sequelSky.SequenceEqual(savedSky) && backing.Length > sequelSky.Length && encoded.Parts <= Spyro1SkyConvert.MaxParts,
+    "a compact sequel band fits the part table and the original is unchanged");
+Check(backing.AsSpan(4,4).SequenceEqual(sequelSky.AsSpan(4,4)) &&
+    rendered.Pixels.Take(144 * 36).SequenceEqual(Spyro2Sky.Render(Spyro2Sky.Decode(sequelSky), 144).Pixels.Take(144 * 36)),
+    "the fog colour and upper sky of both sequels are preserved");
+Check(Enumerable.Range(0, 144).All(x => rendered.Pixels[44 * 144 + x] == new Rgba32(68, 98, 36, 255)),
+    "the seam band covers a full turn below the camera");
+Check(NativeSkyBelow.ForSequel(sequelSky, new(10, 25, 84), backing.Length - sequelSky.Length - 1) == sequelSky,
+    "backing skips a level one byte short on padding or memory");
+var tint = new Spyro.Editor.Core.Primitives.ColorRgba(40, 96, 240);
+Check(NativeSkyBelow.BackSequel(sequelSky, tint, 2048, 0, () => throw new Exception(), _ => throw new Exception()).Growth == 0 &&
+    NativeSkyBelow.BackSequel(sequelSky, tint, 0, 2048, () => throw new Exception(), _ => throw new Exception()).Growth == 0,
+    "a full file or full RAM skips the optional band before reading the sky");
+Check(NativeSkyBelow.BackSequel(sequelSky, tint, 2048, 2048, () => throw new InvalidDataException(), b => b).Entry == sequelSky &&
+    NativeSkyBelow.BackSequel(sequelSky, tint, 2048, 2048, () => sequelSky, b => b).Entry == sequelSky,
+    "a missing sky and a replacement that moves subfiles both preserve the finished level");
+Check(NativeSkyBelow.ForTerrain(under, new(68, 98, 36)).Length == under.Length,
+    "a second export does not stack another lower sky");
+Check(NativeSkyBelow.ForTerrain(sky.Block, new(91, 121, 43)).Length == sky.Block.Length,
+    "a complete sky needs no extra geometry");
+
 if (source != null)
 {
     var catalog = LevelCatalog.Load(FindRepo());
@@ -211,6 +249,14 @@ if (source != null)
         var scene = SceneDocument.New("sky") with { SkySourceWadEntry = level.SourceWadEntry };
         byte[]? retail = NativeAuthoredMesh.CaptureSky(source, scene);
         if (retail == null) continue;
+        var adapted = NativeSkyBelow.ForTerrain(retail, new(68, 98, 36));
+        Check(Spyro1SkyBlockAnalyzer.IsValidStandaloneSkyBlock(adapted) &&
+            BinaryPrimitives.ReadUInt32LittleEndian(adapted.AsSpan(8)) <= 254, $"{level.DisplayName}: generated sky fits the view group");
+        var before = NativeSkyPreview.Render(retail, 144);
+        var after = NativeSkyPreview.Render(adapted, 144);
+        var different = before.Pixels.Take(144 * 36).Zip(after.Pixels).Count(t => t.First != t.Second);
+        Console.WriteLine($"HORIZON {level.Key} change={different} extra={adapted.Length - retail.Length}");
+        Check(different == 0, $"{level.DisplayName}: all sampled upper sky colours are preserved");
         var retailImage = NativeSkyPreview.Render(retail, 1024);
         var rebuilt = NativeSkyBuilder.Build(SkyPanorama.FromImage(retailImage), new());
         Limits(rebuilt.Block, level.DisplayName);

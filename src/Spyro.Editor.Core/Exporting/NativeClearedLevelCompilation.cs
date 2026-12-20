@@ -1,3 +1,4 @@
+using Spyro.Editor.Core.Analysis;
 using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Universal;
@@ -63,49 +64,57 @@ public sealed class NativeClearedLevelCompilation : INativeAuthoredCompilation
         byte[] exe=NativeClearedRetailBinding.Prepare(original.Exe,original.Exe,target);
         NativeKillHeights.LowerFor(original.Exe,exe,target.LevelId,document);
         if(NativeSubdivisionQueueGuard.Needed(document))NativeSubdivisionQueueGuard.PatchExe(exe);
-        string kernelPath=scratchBaselinePath+".kernel-"+Guid.NewGuid().ToString("N");
-        string stage=scratchBaselinePath+".pending-"+Guid.NewGuid().ToString("N");
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(scratchBaselinePath))!);
-        try
+        // Reuse only the authenticated neutral engine/resources and compiled authored body.
+        // The ID65 bootstrap and its WAD slots are never installed into this retail image.
+        // The kernel's music only reaches that ID65 bootstrap; a song from another game (played from an unused
+        // XA slot, mapped by the project exporter) stands in as one of Spyro's own tracks here.
+        int kernelMusic=Spyro.Editor.Core.Music.MusicTrackCatalog.IsCustom(document.MusicTrack)
+            ?Spyro.Editor.Core.Music.MusicTrackCatalog.SelectableTracks[0].TrackId:document.MusicTrack;
+        var portals=NativeHubPortals.Build(originalUSA,catalog,document,destinationSky);
+        var kernel=await NativeFreshMainCompilation.ReplacementKernelAsync(originalUSA,
+            document with{TargetBinding=null,Objects=[],Ledger=UniversalPlacementLedger.Empty,MusicTrack=kernelMusic,Portals=null},token,portals);
+        byte[] body=kernel.Body,overlay=kernel.Overlay;
+        // The level bounds its terrain's share of the frame's draw buffer at the near distance its terrain was planned for.
+        NativeDrawBufferGuard.PatchExe(exe,new Dictionary<int,int>{[target.LevelId]=kernel.NearDistance});
+        // The rebuilt level must fit the game's level memory on its own (composition re-checks it with objects).
+        // (GameRam: the whole load below the draw buffers with 2 MB; with 8 MB RAM the scene has its own room.)
+        var bodyData=new UniversalLevelData(body);uint bodyCopy=new UniversalOverlay(overlay,UniversalExeBindings.Read(exe,target.LevelId)).CopyBuffer;
+        if(!GameRam.Fits(bodyData,bodyCopy))
+            throw new InvalidDataException(kernel.Supercharge!=null&&GameRam.Shortfall(bodyData,bodyCopy)<=NativeSuperchargeAnimations.ByteLength
+                ?NativeSuperchargeAnimations.NoRoomMessage(document.Name,GameRam.Shortfall(bodyData,bodyCopy))
+                :$"{document.Name} needs {GameRam.Shortfall(bodyData,bodyCopy):N0} more bytes of level memory than the game has. Remove some geometry.");
+        var replacements=new Dictionary<int,byte[]>{{target.SourceWadEntry,body},{target.SourceWadEntry-1,overlay}};
+        token.ThrowIfCancellationRequested();
+        IEnumerable<(long Offset, int Length)> ranges;
+        if (!keepBaseline)
         {
-            // Reuse only the authenticated neutral engine/resources and compiled authored body.
-            // The ID65 bootstrap and its WAD slots are never installed into this retail image.
-            // The kernel's music only reaches that ID65 bootstrap; a song from another game (played from an unused
-            // XA slot, mapped by the project exporter) stands in as one of Spyro's own tracks here.
-            int kernelMusic=Spyro.Editor.Core.Music.MusicTrackCatalog.IsCustom(document.MusicTrack)
-                ?Spyro.Editor.Core.Music.MusicTrackCatalog.SelectableTracks[0].TrackId:document.MusicTrack;
-            var portals=NativeHubPortals.Build(originalUSA,catalog,document,destinationSky);
-            var kernel=await NativeFreshMainCompilation.CaptureAsync(originalUSA,
-                document with{TargetBinding=null,Objects=[],Ledger=UniversalPlacementLedger.Empty,MusicTrack=kernelMusic,Portals=null},kernelPath,token,portals:portals);
-            byte[] body=kernel.CopyLevelData(),overlay=kernel.CopyOverlay();
-            // The level bounds its terrain's share of the frame's draw buffer at the near distance its terrain was planned for.
-            NativeDrawBufferGuard.PatchExe(exe,new Dictionary<int,int>{[target.LevelId]=kernel.NearDistance});
-            // The rebuilt level must fit the game's level memory on its own (composition re-checks it with objects).
-            // (GameRam: the whole load below the draw buffers with 2 MB; with 8 MB RAM the scene has its own room.)
-            var bodyData=new UniversalLevelData(body);uint bodyCopy=new UniversalOverlay(overlay,UniversalExeBindings.Read(exe,target.LevelId)).CopyBuffer;
-            if(!GameRam.Fits(bodyData,bodyCopy))
-                throw new InvalidDataException(kernel.Supercharge!=null&&GameRam.Shortfall(bodyData,bodyCopy)<=NativeSuperchargeAnimations.ByteLength
-                    ?NativeSuperchargeAnimations.NoRoomMessage(document.Name,GameRam.Shortfall(bodyData,bodyCopy))
-                    :$"{document.Name} needs {GameRam.Shortfall(bodyData,bodyCopy):N0} more bytes of level memory than the game has. Remove some geometry.");
-            var replacements=new Dictionary<int,byte[]>{{target.SourceWadEntry,body},{target.SourceWadEntry-1,overlay}};
-            original.WriteImage(stage,original.RebuildWad(replacements),exe);
-            token.ThrowIfCancellationRequested();
-            var read=UniversalDiscImage.Read(stage);
-            if(!read.Exe.AsSpan().SequenceEqual(exe)||!read.EntryBytes(target.SourceWadEntry).AsSpan().SequenceEqual(body)||
-                !read.EntryBytes(target.SourceWadEntry-1).AsSpan().SequenceEqual(overlay))
-                throw new InvalidDataException("The rebuilt retail level failed independent disc readback.");
-            // Every palette trial uses these same texture ranges. Capture them while the verified staged disc exists.
-            var protectedVram = UniversalMobyExport.DefaultProtectedVram(stage, target)
-                .Concat(kernel.Supercharge?.ProtectedVram ?? []).ToArray();
-            token.ThrowIfCancellationRequested();
-            if (keepBaseline)
+            // The game image still owns the unchanged shared packages. The new
+            // level owns its local textures, actors and scene, just as in a BIN.
+            original.RequireReplacementRoom(replacements, exe);
+            ranges = NativeTexturePageOwnershipScanner.ScanExcludingResidentClasses(
+                originalUSA, target, new HashSet<int>(), body).ProtectedRanges.Select(r => (r.Offset, r.Length));
+        }
+        else
+        {
+            string stage = scratchBaselinePath + ".pending-" + Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(scratchBaselinePath))!);
+            try
             {
+                original.WriteImage(stage, original.RebuildWad(replacements), exe);
+                token.ThrowIfCancellationRequested();
+                var read = UniversalDiscImage.Read(stage);
+                if (!read.Exe.AsSpan().SequenceEqual(exe) || !read.EntryBytes(target.SourceWadEntry).AsSpan().SequenceEqual(body) ||
+                    !read.EntryBytes(target.SourceWadEntry - 1).AsSpan().SequenceEqual(overlay))
+                    throw new InvalidDataException("The rebuilt retail level failed independent disc readback.");
+                ranges = UniversalMobyExport.DefaultProtectedVram(stage, target).ToArray();
+                token.ThrowIfCancellationRequested();
                 ExportArtifactTransaction.RequireSourceSeparation(originalUSA, null, scratchBaselinePath);
                 File.Move(stage, scratchBaselinePath, true);
             }
-            return new(document, target, body, overlay, exe, protectedVram, kernel.RewardFallbacks, portals, kernel.DrawPlan, kernel.Supercharge);
+            finally { if (File.Exists(stage)) File.Delete(stage); }
         }
-        finally {if(File.Exists(stage))File.Delete(stage);if(File.Exists(kernelPath))File.Delete(kernelPath);}
+        var protectedVram = ranges.Concat(kernel.Supercharge?.ProtectedVram ?? []).ToArray();
+        return new(document, target, body, overlay, exe, protectedVram, kernel.RewardFallbacks, portals, kernel.DrawPlan, kernel.Supercharge);
     }
 
     public UniversalComposeResult Compose(UniversalSourceLibrary donors,IReadOnlyList<UniversalMobyPlacement> placements,

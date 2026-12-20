@@ -247,6 +247,14 @@ static class RandomGameFree
 
     static void Skies()
     {
+        var clear = new ColorRgba(150, 150, 181);
+        var panorama = new SkyImage(32, 16, Enumerable.Repeat(new Spyro.Editor.Core.Editing.Rgba32(150, 153, 179, 255), 512).ToArray());
+        for (int x = 0; x < 32; x++)
+            for (int y = 0; y < 5; y++) panorama.Pixels[y * 32 + x] = new(216, 177, 122, 255);
+        Check(!YotdRandomGame.HasOpenHorizon(panorama, clear), "a detailed zenith with a blank horizon is a fallback");
+        for (int x = 0; x < 32; x++)
+            for (int y = 5; y < 7; y++) panorama.Pixels[y * 32 + x] = new(190, 145, 168, 255);
+        Check(YotdRandomGame.HasOpenHorizon(panorama, clear), "a shaded horizon suits an open level");
         Check(YotdRandomGame.SkyChoices(Villa, YotdSkyShuffle.Own, 3, true).Count == 0, "each level its own sky: none tried");
         var yotd = YotdRandomGame.SkyChoices(Villa, YotdSkyShuffle.Shuffle, 3, true);
         Check(yotd.Count == 4 && yotd.All(c => c.Game == OtherGameSky.YearOfTheDragon && c.Level != Villa.Index && c.Level != 36), "Year of the Dragon's skies: four other levels' to try");

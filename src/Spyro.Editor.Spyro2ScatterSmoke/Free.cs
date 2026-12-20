@@ -31,6 +31,7 @@ internal static class Free
         Places();
         GlimmerHuntPlaces();
         GlimmerHuntFitsNewGround();
+        LampHuntEdits();
         Arrangements();
         Level();
         BothGames();
@@ -113,6 +114,10 @@ internal static class Free
         Check(byWall.At is Spyro2ScatterWhere.Wall or Spyro2ScatterWhere.Corner && byWall.Wall && byWall.OutX < -0.9f, $"beside the wall: {byWall}");
         Check(survey.Order.All(p => floor.IsPlain(p) && floor.IsLevel(p) && survey.Reached(p)), "the places in order are plain, level and reached");
         var trips = floor.Survey(Start, requireReturn: true);
+        Check(trips.BranchCoverage(null) == (0, 0) && trips.BranchCoverage([
+            new("end", new(600, 1600, 300), default, 1), new("end", new(600, 1600, 580), default, 2),
+            new("end", new(3200, 1100, 300), default, 3), new("top", new(600, 1600, 300), default, 4)]) == (1, 3),
+            "compiled branch check requires a return at the intended height, skips isolated ground and ignores other landmarks");
         static bool OnOtherSide(float rise, float length, bool hint)
         {
             var strips = new List<(Vector3f, Vector3f, Vector3f, Spyro2ScatterFloor.Ground)>();
@@ -187,6 +192,38 @@ internal static class Free
         List<int> w = [0, 67115008, 0, 0, -1, 0, -1, 8, 0, 65536];
         for (int k = 0; k < 8; k++) w.AddRange([(int)((at.X + 40 * k - 140) * 16), (int)((at.Y + 30) * 16), (int)(at.Z * 16), 0]);
         return [.. w];
+    }
+
+    private static void LampHuntEdits()
+    {
+        var level = Spyro2Levels.Find("Shady Oasis");
+        var edits = new Spyro2Edits().For(level);
+        var start = new Vector3f(300, 300, 0);
+        var guide = new Vector3f(900, 700, 0);
+        Spyro2LampRun Run(int id, int n) => new(id, new(id * 100, 1100, 0), new Vector3f[n], new Vector3f[3]);
+        var hunt = new Spyro2LampHunt(start, guide, [Run(35, 45), Run(34, 20), Run(13, 38)]);
+        edits.Start = new() { Position = start };
+        edits.NewGround = new() { LampHunt = hunt };
+        edits.Move(12, guide);
+        edits.Change(12).PlacesFollow = true;
+        foreach (var t in hunt.Thieves)
+        {
+            edits.Move(t.Index, t.At);
+            edits.Change(t.Index).PlacesFollow = true;
+        }
+        bool Carries() => Spyro2Rewards.NativeTasks(level, edits).SetEquals(["shadyoasis.orb1"]);
+        Check(Carries(), "the three lamps earn Bruno's orb only");
+        edits.Move(12, start);
+        Check(!Carries(), "moving Bruno reopens the lamp reward");
+        edits.Move(12, guide);
+        edits.Change(34).PlacesFollow = false;
+        Check(!Carries(), "a detached thief cannot complete the lamp route");
+        edits.Change(34).PlacesFollow = true;
+        edits.NewGround.LampHunt = hunt with { Thieves = [Run(35, 44), hunt.Thieves[1], hunt.Thieves[2]] };
+        Check(!Carries(), "a truncated path cannot claim a lamp reward");
+        edits.NewGround.LampHunt = hunt;
+        edits.Start.Position = guide;
+        Check(!Carries(), "a changed entrance invalidates the fitted route");
     }
 
     private static void GlimmerHuntPlaces()
@@ -408,6 +445,15 @@ internal static class Free
         fresh.NewGround = new Spyro2NewGround { Level = level.Index, Name = "made-up", Sectors = [1] };
         var anew = Arrange(new() { Seed = 5 }, fresh);
         var anewPlaced = anew.Placed.ToDictionary(p => p.Index);
+        // A flying saucer whose patrol could not be relocated in a small Metropolis.
+        var saucer = new Spyro2Object(35, 594, new(6224, 5136, 580), 0, new byte[Spyro2Object.RecordBytes]);
+        var arrival = new Vector3f(5740, 5307, 597);
+        Check(Spyro2Scatter.ArrivalConflict(arrival, [saucer]) == saucer &&
+            Spyro2Scatter.ArrivalConflict(arrival, [saucer with { Class = 1 }]) == null &&
+            Spyro2Scatter.ArrivalConflict(arrival, [saucer with { Position = new(6260, 5307, 597) }]) == null,
+            "the final arrival check includes retained patrols, allows gems and accepts the exact safe distance");
+        saucer.Record[0x48] = Spyro2LevelWriter.RemovedState;
+        Check(Spyro2Scatter.ArrivalConflict(arrival, [saucer]) == null, "actors removed from the level do not block the start");
         Check(anewPlaced.ContainsKey(WetGem) && Enumerable.Range(1, 29).All(anewPlaced.ContainsKey) && anew.Gems == 127, $"on a new ground every gem, holder and creature is placed, the one over water too ({anew.Placed.Count} placed)");
         Check(anew.Placed.Where(p => p.Role == Spyro2ScatterRole.Enemy).All(p => Dist(p.Position, Start) >= Spyro2Scatter.NewGroundEnemyRoom - 1) && anew.Placed.Any(p => p.Role == Spyro2ScatterRole.Enemy),
             $"on a new ground enemies keep {Spyro2Scatter.NewGroundEnemyRoom} from the start ({string.Join(", ", anew.Placed.Where(p => p.Role == Spyro2ScatterRole.Enemy).Select(p => $"{Dist(p.Position, Start):0}"))})");
@@ -472,6 +518,26 @@ internal static class Free
         var alone = Arrange(new() { Seed = 5 });
         var none = Arrange(new() { Seed = 5, Spyro1 = [] });
         Check(none.Placed.SequenceEqual(alone.Placed) && none.Brought.Count == 0, "with no kinds of Spyro the Dragon's the arrangement is this game's own");
+        // A removed record still uses its index. Glimmer's three orb rows must precede
+        // imported gems, even when every spare row could have held another replacement.
+        var newEdits = new Spyro2Edits().For(level);
+        newEdits.NewGround = new Spyro2NewGround { Level = level.Index, Name = "full", Sectors = [1], CheckCompletion = true };
+        var many = new Spyro2ScatterOptions { Seed = 5, Spyro1 = offer, Spyro1Share = 1, Spyro1Enemies = false, Spyro1Fodder = false };
+        Spyro2ScatterResult Crowded(int used)
+        {
+            var full = Spyro2LevelData.Parse(level, Entry(Ground().ToList(), [.. objects,
+                .. Enumerable.Repeat(new Obj(540, new(1000, 1800, 300)), used - objects.Count)], Start));
+            return Spyro2Scatter.Arrange(level, data, full, newEdits, many, null, places);
+        }
+        var atLimit = Crowded(252);
+        Check(atLimit.Gems == 127 && atLimit.Brought.Count == 0 && atLimit.Words.Any(s => s.Contains("room for orbs")),
+            "252 records and three reserved orbs leave no safe imported gems and keep all treasure");
+        var close = Crowded(244);
+        Check(close.Gems == 127 && close.Brought.Count is > 0 and <= 8 && groupsWhole(close),
+            "near the save limit complete groups can still use imports");
+        Check(close.Brought.SequenceEqual(Crowded(244).Brought), "the same crowded level has the same imported groups");
+        newEdits.NewGround.CheckCompletion = false;
+        Check(Crowded(252).Brought.Count > 0, "a free arrangement without task conversions reserves no orb rows");
         var both = Arrange(new() { Seed = 5, Spyro1 = offer, Spyro1Share = 0.5 });
         var creatures = both.Brought.Where(b => b.Replaces is null).ToList();
         var treasure = both.Brought.Where(b => b.Replaces is not null).ToList();

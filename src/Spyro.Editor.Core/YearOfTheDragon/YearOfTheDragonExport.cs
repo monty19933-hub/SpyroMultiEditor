@@ -330,6 +330,17 @@ public static class YearOfTheDragonExport
                 catch (InvalidDataException) when (roomForScene >= 0) { }
             }
         }
+        // Apply this cosmetic layer last, after the budget for all gameplay objects,
+        // dialogue and scripted events has been accounted for.
+        if (requestedEdits.FirstOrDefault(e => e.Area == 0)?.NewGround is { IsEmpty: false, FloorTint: { } tint })
+        {
+            var file = YearOfTheDragonAreaData.Subfiles(result.Entry, level.Name)[1];
+            int padding = file.Size - YearOfTheDragonMemory.Kept(result.Entry.AsSpan(file.Offset, file.Size));
+            int spare = result.MemoryRoom - result.MemoryGrowth - YearOfTheDragonLevelWriter.MemoryMargin;
+            var (backed, extra) = Sky.NativeSkyBelow.BackSequel(result.Entry, tint, padding, spare,
+                () => YearOfTheDragonSkies.Read(level, result.Entry), block => YearOfTheDragonSkies.Replace(level, result.Entry, block));
+            if (extra > 0) result = result with { Entry = backed, MemoryGrowth = result.MemoryGrowth + extra };
+        }
         return result with { RescueDetail = rescueDetail };
     }
 

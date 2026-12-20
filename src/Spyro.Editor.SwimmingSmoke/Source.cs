@@ -71,6 +71,12 @@ static class Source
             Check(NativeSwimming.InstalledController(exe, levelId, installedSwim.Overlay) ==
                 (data + NativeSwimming.ModeOffset, data + NativeSwimming.FloorOffset),
                 "controllers exported before dive-floor tracking keep their original state addresses");
+            var prior = NativeSwimming.ControllerParts(installedSwim.Controller, old.Update, 0,
+                schedule: true, cacheGlobals: true, swimView: false);
+            prior.Code.CopyTo(installedSwim.Overlay, checked((int)(installedSwim.Controller - UniversalOverlay.Base)));
+            Check(NativeSwimming.InstalledController(exe, levelId, installedSwim.Overlay) ==
+                (prior.Data + NativeSwimming.ModeOffset, prior.Data + NativeSwimming.FloorOffset),
+                "controllers with dive-floor tracking and the earlier camera retain their state addresses");
         }
         Check(installed >= 20, $"most ground levels take it ({installed} did, {refused} have no room)");
         Console.WriteLine($"installed in {installed} ground levels, {refused} without room");

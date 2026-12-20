@@ -408,6 +408,8 @@ public static class Spyro2ObjectImport
                     if (settings is null || word < 0 || start + 4 * word + 4 > settings.Length) throw new InvalidDataException($"{what} has no setting {word} to change.");
                     W32(settings, start + 4 * word, value);
                 }
+            if (DetachBugLinks(settings, start, cls, a.Level.TemplateIndex, level.TemplateIndex, objectsBefore))
+                warnings.Add($"{what} travels alone. It cannot alert its Crystal Glacier neighbours from {dest}.");
             if (cls == OrbGiver && settings is not null && settings.Length >= start + 20)
             {
                 int orb = BinaryPrimitives.ReadInt16LittleEndian(settings.AsSpan(start + 18));
@@ -539,29 +541,49 @@ public static class Spyro2ObjectImport
         return links;
     }
 
-    /// <summary>World positions a creature keeps in its settings (its home, the points of its path: three words close to
-    /// where it stood in its own level, as the sheep's home, the yak's and the caveman's, a boar's next point) move with
-    /// it: every aligned (x, y, z) triple within <see cref="CoordinateReach"/> world units of the source position on each
-    /// axis, outside the settings' pointer words, is shifted by the distance the object moved.</summary>
+    // Crystal Glacier's green bug checks adjacent bugs for an alert. The loop
+    // at 0x80078C78 (US) reads up to two indices at +0x30, skipping the lookup
+    // entirely for a zero count at +0x38. Object numbers are local to the map.
+    // Run after edited words, before appending a guest to either import path.
+    internal static bool DetachBugLinks(byte[]? settings, int start, int cls, int source, int destination, int objects)
+    {
+        if (cls != 80 || source != 11) return false;
+        if (settings == null || start < 0 || start > settings.Length - 0x3C)
+            throw new InvalidDataException("The Crystal Glacier green bug is missing its neighbour settings.");
+        int count = I32(settings, start + 0x38);
+        if (source != destination)
+        {
+            settings.AsSpan(start + 0x30, 12).Clear();
+            return count != 0;
+        }
+        if (count is < 0 or > 2)
+            throw new InvalidDataException($"The Crystal Glacier green bug has an invalid neighbour count ({count}).");
+        for (int i = 0; i < count; i++)
+        {
+            int index = I32(settings, start + 0x30 + 4 * i);
+            if (index < 0 || index >= objects)
+                throw new InvalidDataException($"The Crystal Glacier green bug refers to missing neighbour {index}.");
+        }
+        return false;
+    }
+
+    /// <summary>Move home and path positions using the same bounds as scatter. A copied creature
+    /// can also carry object indices and counters, including Crystal Glacier's green bug links
+    /// at +0x30, +0x34 and +0x38. Those words must stay valid when the creature moves.</summary>
     internal static int MoveCoordinates(byte[] settings, List<(int Word, int Target)> inner, (int X, int Y, int Z) from, (int X, int Y, int Z) to)
     {
         var pointers = inner.Select(p => p.Word).ToHashSet();
-        int moved = 0;
-        for (int k = 0; k + 12 <= settings.Length; k += 4)
+        var places = Spyro2ScatterPlaces.Find(settings, 0, settings.Length, pointers.Contains, from);
+        foreach (int k in places)
         {
-            if (pointers.Contains(k) || pointers.Contains(k + 4) || pointers.Contains(k + 8)) continue;
             int x = I32(settings, k), y = I32(settings, k + 4), z = I32(settings, k + 8);
-            if (Math.Abs(x - from.X) >= CoordinateReach || Math.Abs(y - from.Y) >= CoordinateReach || Math.Abs(z - from.Z) >= CoordinateReach) continue;
-            if (x <= 0 || y <= 0 || z <= 0) continue;    // a place in the level is positive on every axis (0: unset)
             W32(settings, k, x + to.X - from.X); W32(settings, k + 4, y + to.Y - from.Y); W32(settings, k + 8, z + to.Z - from.Z);
-            moved++;
-            k += 8;
         }
-        return moved;
+        return places.Count;
     }
 
-    /// <summary>How far (world units, each axis) a settings triple may lie from the object to count as one of its places.</summary>
-    public const int CoordinateReach = 32768;
+    /// <summary>Horizontal reach in world units. Height uses <see cref="Spyro2ScatterPlaces.ReachUp"/>.</summary>
+    public const int CoordinateReach = Spyro2ScatterPlaces.Reach;
 
     /// <summary>The bytes of settings an object of <paramref name="a"/> takes along (refused like <see cref="OwnData"/>).</summary>
     internal static int Settings(Spyro2SourceLevel a, byte[] record, string what) => OwnData(a, record, what, "another level", out _, out _)?.Length ?? 0;

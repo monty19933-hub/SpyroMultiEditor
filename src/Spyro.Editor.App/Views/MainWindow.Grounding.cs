@@ -96,16 +96,16 @@ public sealed partial class MainWindow
 
     /// <summary>The floor Spyro reaches in the open level you built, from its start (null: one of the game's own levels,
     /// whose reach the editor does not judge).</summary>
-    private GroundReach? Spyro1Reach()
+    private GroundReach? Spyro1Reach(bool requireReturn = false)
     {
         if (_freshSceneDocument == null || _currentGeometry == null) return null;
-        try { return GroundReach.From(CaptureFreshScene()); }
+        try { return requireReturn ? GroundReach.ForRewards(CaptureFreshScene()) : GroundReach.From(CaptureFreshScene()); }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException) { return null; }
     }
 
     /// <summary>Stands <paramref name="anchors"/> (each with what is linked to it) on the open level's floor; returns
     /// the report (null: no floor).</summary>
-    private GroundingReport? GroundSpyro1Mobys(IReadOnlyList<Moby> anchors, bool heightOnly = false)
+    private GroundingReport? GroundSpyro1Mobys(IReadOnlyList<Moby> anchors, bool heightOnly = false, bool requireReturn = false)
     {
         if (!ObjectGrounding.Enabled) return null;
         var live = anchors.Where(m => !m.IsRemoved && _currentMobys.Contains(m)).Distinct().ToList();
@@ -116,7 +116,7 @@ public sealed partial class MainWindow
             ? GetLinkedMoveMobys(m).FirstOrDefault(o => !ReferenceEquals(o, m) && !o.IsRemoved && !Spyro1Grounding.For(0, o).Free
                 && MathF.Abs(o.Position.X - m.Position.X) + MathF.Abs(o.Position.Y - m.Position.Y) < 8) ?? m
             : m;
-        var reach = Spyro1Reach();
+        var reach = Spyro1Reach(requireReturn);
         var standers = live.Select(Stander).ToList();
         var objects = standers.Select((m, i) => Spyro1Grounding.For(i, m)).ToList();
         var initial = ObjectGrounding.Check(floor, objects, reach);

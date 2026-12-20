@@ -31,10 +31,23 @@ internal static class SourceCases
             new UniversalMobyPlacement("artisans",gnorcRow,600*16,560*16,544*16){EditorId=Guid.NewGuid().ToString("N"),PersistentSlot=2}};
         document=document with {Ledger=new(1,placements.Select(p=>new UniversalPlacementIdentity(p.EditorId!,p.PersistentSlot!.Value)).ToArray())};
         var result=cleared.Compose(donors,placements);
+        // The preview needs the same bytes and texture ownership as a saved host
+        // without ever creating the scratch directory or an intermediate BIN.
+        string unused = Path.Combine(artifacts, "unused-" + Guid.NewGuid().ToString("N"));
+        var preview = await NativeClearedLevelCompilation.CaptureAsync(original, cleared.Document, catalog,
+            Path.Combine(unused, "preview.bin"), keepBaseline: false);
+        check(!Directory.Exists(unused), "placement checks need no scratch image directory");
+        check(preview.CopyLevelData().SequenceEqual(data) && preview.CopyOverlay().SequenceEqual(overlay) &&
+            preview.CopyExecutable().SequenceEqual(exe) && preview.NearDistance == cleared.NearDistance,
+            "a transient host matches the saved level, overlay, drawing distance and executable");
+        var transient = preview.Compose(donors, placements);
+        check(transient.LevelData.SequenceEqual(result.LevelData) && transient.PlacementSaveRows.SequenceEqual(result.PlacementSaveRows) &&
+            transient.Ram.FinalHeadroom == result.Ram.FinalHeadroom, "a preview composes the same objects, textures, save rows and memory use");
         check(result.NewRowIndices.SequenceEqual(new[]{0,-1,1}),"retired row consumes no physical actor");
         check(result.PlacementSaveRows.SequenceEqual(new[]{prefix,-1,prefix+2}),"original save prefix and retired lifetime slot retained");
         check(result.PhysicalToLogicalSaveRows.SequenceEqual(new[]{prefix,prefix+2}),"actual physical to old-prefix logical mapping");
-        check(result.ArenaSlotsRemaining==16,"native dynamic reserve remains16");
+        check(result.ArenaSlotsRemaining == UniversalMobyComposer.RetailDynamicSlots &&
+            transient.ArenaSlotsRemaining == result.ArenaSlotsRemaining, "both hosts retain the full retail reserve for drops and rescues");
         check(result.Ram.FinalHeadroom>=1024,"final actual RAM floor");
         var finalData=new UniversalLevelData(result.LevelData);
         check(finalData.Scene().RowCount==2,"real two-actor scene");
@@ -96,12 +109,23 @@ internal static class SourceCases
         RewardFallbackCases.RequirePreserved(donors,newTerrainResult.LevelData,check,"new authored terrain and native enemy");
         check(!newTerrainResult.LevelData.AsSpan().SequenceEqual(result.LevelData),"replacement authors new quad geometry and colour");
         check(newTerrainResult.PhysicalToLogicalSaveRows.SequenceEqual(result.PhysicalToLogicalSaveRows),"new terrain preserves imported lifetime identities");
-        foreach(var (name,doc,rows,expectedBody,expectedOverlay) in new[]{
-            ("blank",document with {Ledger=UniversalPlacementLedger.Empty},Array.Empty<UniversalMobyPlacement>(),data,overlay),
-            ("replacement",document,placements,result.LevelData,result.Overlay),
-            ("replacement-new-terrain",newTerrain,newTerrainPlacements,newTerrainResult.LevelData,newTerrainResult.Overlay)}
-            .Where(v=>!replacementOnly || v.Item1=="replacement-new-terrain"))
+        // A homeworld cannot be exported without its arrival balloon. Use
+        // the same linked balloonist group as Add Object and keep the empty
+        // host checks above separate from the playable fixtures.
+        int pilot = Enumerable.Range(0, prefix).First(i => BinaryPrimitives.ReadUInt16LittleEndian(old.Data.Row(i).AsSpan(0x36)) == UniversalBalloonistRows.BalloonistClass);
+        foreach (var (name, input, placed, host) in new[] {
+            ("blank", document, Array.Empty<UniversalMobyPlacement>(), cleared),
+            ("replacement", document, placements, cleared),
+            ("replacement-new-terrain", newTerrain, newTerrainPlacements, newTerrainHost) }
+            .Where(v => !replacementOnly || v.Item1 == "replacement-new-terrain"))
         {
+            var pair = UniversalPlacementGroups.Expand(donors.Get, new("artisans", pilot, 440*16, 690*16, 544*16,
+                EditorId: Guid.NewGuid().ToString("N"), PersistentSlot: placed.Length));
+            check(pair.Count == 2 && pair[0].LinkGroupId != null && pair[0].LinkGroupId == pair[1].LinkGroupId, name + " has its own linked balloon");
+            var rows = placed.Concat(pair).ToArray();
+            var doc = input with { Ledger = new(1, rows.Select(p => new UniversalPlacementIdentity(p.EditorId!, p.PersistentSlot!.Value)).ToArray()) };
+            var expected = host.Compose(donors, rows);
+            byte[] expectedBody = expected.LevelData, expectedOverlay = expected.Overlay;
             string folder=Path.Combine(artifacts,name);Directory.CreateDirectory(folder);
             string bin=Path.Combine(folder,"candidate.bin");
             string hash=await NativeAuthoredProjectExporter.ExportAsync(donors,catalog,[new(doc,rows)],null,bin,folder,10);
@@ -110,11 +134,22 @@ internal static class SourceCases
             RewardFallbackCases.RequireProtected(bin,cleared.Target,check,name+" written readback");
             check(written.EntryBytes(10).AsSpan().SequenceEqual(expectedBody),name+" actual exporter body readback");
             check(written.EntryBytes(9).AsSpan().SequenceEqual(expectedOverlay),name+" actual exporter overlay readback");
+            // Replacing Artisans removes four rescues. The only other changed
+            // entry should be Gnasty's World, where the Loot gate now asks for 76.
+            int gateEntry = NativeDragonTotals.OverlayEntry(30);
+            byte[] gate = donors.Disc.EntryBytes(gateEntry);
+            int offset = NativeDragonTotals.LootGateWord(gate);
+            check(offset >= 0 && BinaryPrimitives.ReadUInt16LittleEndian(gate.AsSpan(offset)) == 80, "original Loot gate");
+            BinaryPrimitives.WriteUInt16LittleEndian(gate.AsSpan(offset), 76);
+            var totals = NativeDragonTotals.Read(written.Exe, written.EntryBytes(gateEntry));
+            check(totals.Gate == 76 && totals.PerLevel[0] == 0 && totals.PerLevel.Sum(b => (int)b) == 76,
+                name + " Loot requires exactly the available dragons");
             for(int entry=0;entry<256;entry++)if(entry is not 9 and not 10)
-                check(written.EntryBytes(entry).AsSpan().SequenceEqual(donors.Disc.EntryBytes(entry)),name+" unrelated WAD owner "+entry);
+                check(written.EntryBytes(entry).AsSpan().SequenceEqual(entry == gateEntry ? gate : donors.Disc.EntryBytes(entry)),
+                    name + (entry == gateEntry ? " only Loot's dragon count changes" : " unrelated WAD owner " + entry));
             check(BinaryPrimitives.ReadUInt32LittleEndian(written.Exe.AsSpan(0x2F80))==0x2402000A&&BinaryPrimitives.ReadUInt32LittleEndian(written.Exe.AsSpan(0x1DCF0))==0x2402000A,name+" original Artisans NewGame");
             check(File.ReadAllLines(Path.ChangeExtension(bin,".cue")).Length==3,name+" valid three-line CUE");
-            File.WriteAllText(Path.Combine(folder,"receipt.json"),JsonSerializer.Serialize(new{ImageSha256=hash,CoreSha256=Hash(File.ReadAllBytes(typeof(UniversalMobyComposer).Assembly.Location)),Evidence="source-bound composition and written readback; native runtime not tested",prefix,Placements=rows,PhysicalMap=name=="blank"?[]:result.PhysicalToLogicalSaveRows,Target=cleared.Target,Ram=name=="blank"?null:result.Ram},new JsonSerializerOptions{WriteIndented=true}));
+            File.WriteAllText(Path.Combine(folder,"receipt.json"),JsonSerializer.Serialize(new{ImageSha256=hash,CoreSha256=Hash(File.ReadAllBytes(typeof(UniversalMobyComposer).Assembly.Location)),Evidence="source-bound composition and written readback; native runtime not tested",prefix,Placements=rows,PhysicalMap=expected.PhysicalToLogicalSaveRows,Target=cleared.Target,Ram=expected.Ram},new JsonSerializerOptions{WriteIndented=true}));
             Console.WriteLine("NATIVE_CLEARED_WRITTEN_FIXTURE_READY "+name+" "+hash+" "+bin);
         }
         if(!replacementOnly) await BatchCases.Run(donors,catalog,artifacts,newTerrain,newTerrainPlacements,newTerrainResult,check);

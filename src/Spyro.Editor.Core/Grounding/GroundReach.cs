@@ -14,6 +14,7 @@ public sealed class GroundReach
     private const float Cell = 64;
     private readonly Dictionary<(int, int), List<Vector3f>> _cells = [];
     private readonly List<Vector3f> _points = [];
+    private Func<Vector3f, bool>? OnReturnRoute { get; init; }
 
     /// <summary>The level's death height (editor units; null: none known).</summary>
     public float? DeathZ { get; init; }
@@ -36,6 +37,7 @@ public sealed class GroundReach
     /// the point (the floor an object stands on).</summary>
     public bool Near(Vector3f p, float radius, float dz)
     {
+        if (OnReturnRoute != null && !OnReturnRoute(p)) return false;
         int x0 = (int)MathF.Floor((p.X - radius) / Cell), x1 = (int)MathF.Floor((p.X + radius) / Cell);
         int y0 = (int)MathF.Floor((p.Y - radius) / Cell), y1 = (int)MathF.Floor((p.Y + radius) / Cell);
         for (int x = x0; x <= x1; x++)
@@ -54,8 +56,24 @@ public sealed class GroundReach
     /// <summary>A level you built: the walk from Spyro's start (swimming where the level lets him).</summary>
     public static GroundReach From(SceneDocument scene)
     {
+        // Use the same jumps and return routes during placement, reopening and
+        // Create BIN. The general walk can drop to a lower storey instead of
+        // jumping a short bank, or count an adjacent cell across a wall.
+        if (scene.Design is { Count: > 0 }) return ForRewards(scene);
         var grid = new LevelFill.FloorGrid(scene);
         return new(grid.Walk(scene.Spawn, swim: scene.Swimming).Keys.Select(grid.Point));
+    }
+
+    /// <summary>Generated land rewards must have a stable way back, including after the
+    /// footprint check shifts them. Diving rewards keep their separate underwater placement.</summary>
+    public static GroundReach ForRewards(SceneDocument scene)
+    {
+        var grid = new LevelFill.FloorGrid(scene);
+        var route = grid.RewardWalk(scene.Spawn, scene.Swimming);
+        return new(route.Keys.Where(p => !grid.IsWater(p)).Select(grid.Point))
+        {
+            OnReturnRoute = p => grid.OnRewardFloor(p, route),
+        };
     }
 
     /// <summary>A Spyro 2 or Year of the Dragon level: the walk from <paramref name="start"/> over its collision.</summary>
