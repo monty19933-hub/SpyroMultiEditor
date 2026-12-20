@@ -338,6 +338,9 @@ public static class RandomLevelGenerator
         bool grown = false;
         int? branchBase = null;
         (int Faces, int Count)? withBranches = null;
+        // Historical layouts shrink on a failed landing instead of trying a
+        // different plan. Keep that behavior when replaying the older rules.
+        bool retryLanding = LevelFeel.On;
         // Keep the normal budget for every usable map. If none of the first
         // eight plans has a safe landing and a way back, give the same recipe
         // four more tries before presenting a warning. Never drop the requested
@@ -347,7 +350,7 @@ public static class RandomLevelGenerator
             token.ThrowIfCancellationRequested();
             if (plans >= 8 || attempt >= 16 + branchAttempts)
             {
-                if (!LevelFeel.On || best == null) break;
+                if (!retryLanding || best == null) break;
                 if (best.Value.Arrival && bestScore is { Land: 0, Swim: 0 }) break;
             }
             attempts++;
@@ -469,7 +472,7 @@ public static class RandomLevelGenerator
             // particular, a tied later plan with a safe start must win.
             bool improves = bestScore == null || score.CompareTo(bestScore.Value) < 0 ||
                 valid && options.EncounterFloor > 0 && area > bestArea;
-            if (best is { } previous && previous.Arrival != landed) improves = landed;
+            if (retryLanding && best is { } previous && previous.Arrival != landed) improves = landed;
             if (improves)
             {
                 bestScore = score;
@@ -477,7 +480,7 @@ public static class RandomLevelGenerator
                 best = (tried, final, reach, landed, triedPalette);
             }
             if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "first") break;
-            if (valid)
+            if (valid || (!retryLanding && score == (0, 0, 0)))
             {
                 if (options.EncounterFloor <= 0 || area >= options.EncounterFloor || ++viable >= 3) break;
             }
