@@ -26,6 +26,21 @@ internal static class SceneryLab
         return 0;
     }
 
+    /// <summary><c>--scenery-counts &lt;scenery library&gt;</c></summary>
+    public static int Counts(string folder)
+    {
+        // How many buildings of each game a random level of each look may choose from, with and without LevelPaint's rules.
+        var library = SceneryLibrary.Load(folder) ?? throw new InvalidDataException("No scenery library of this version there.");
+        List<SceneryPiece> Kept() => [.. library.Pieces.Where(p => p.Reviewed && p.Building && p.Faces.Count <= SceneryPalette.MaxBuildingFaces && !(LevelPaint.On && SceneryPalette.SeenThrough.Contains(p.Id)))
+            .Select(TowerGeometry.Freestanding).Select(SceneryStanding.Mended).Where(p => p.Kind == SceneryKind.Arch || SceneryStanding.Free(p))];
+        var now = Kept(); LevelPaint.Off = true; var was = Kept(); LevelPaint.Off = false;
+        string Row(Func<SceneryPiece, bool> which) => string.Join("   ", Enum.GetValues<SceneryGame>().Select(g => $"{was.Count(p => p.Game == g && which(p)),3} -> {now.Count(p => p.Game == g && which(p)),3}"));
+        Console.WriteLine($"{"",-10}   Spyro 1      Spyro 2      Year of the Dragon   (without -> with)");
+        foreach (var look in Enum.GetValues<SceneryLook>().Where(l => l != SceneryLook.None)) Console.WriteLine($"{look,-10} {Row(p => p.Look.HasFlag(look))}");
+        Console.WriteLine($"{"all",-10} {Row(_ => true)}");
+        return 0;
+    }
+
     public static async Task<int> Sheet(string folder, string cache, string outFolder, string? onlyKind)
     {
         var library = SceneryLibrary.Load(folder) ?? throw new InvalidDataException("no library in " + folder);

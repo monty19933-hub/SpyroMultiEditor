@@ -212,7 +212,7 @@ public sealed class NativeId65EngineProfileContract
         if (image.Length != OriginalImageByteLength)
             throw new InvalidDataException("Native engine profile rejects non-original source image length.");
         image.Position = 0;
-        string actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(image, cancellationToken));
+        string actual = await Exporting.WholeDiscHash.OfAsync(image, cancellationToken);
         if (actual != OriginalImageSha256 || image.Length != OriginalImageByteLength ||
             image.Position != OriginalImageByteLength)
             throw new InvalidDataException("Native engine profile rejects changed source identity, including laboratory/candidate inputs.");

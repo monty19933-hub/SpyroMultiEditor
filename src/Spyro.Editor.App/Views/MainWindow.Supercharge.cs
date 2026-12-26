@@ -118,7 +118,7 @@ public sealed partial class MainWindow
             string before = _yotdEdits.ToJson();
             int gems = main.Find(basket.Index)?.GemValue ?? basket.Byte50;
             var change = main.Change(basket.Index); change.Removed = true; change.Position = run.Chest;
-            main.AddForeign(YearOfTheDragonSupercharge.MetalChestKind, run.Chest, run.ChestHeading, gems > 0 ? gems : null);
+            main.AddForeign(YearOfTheDragonSupercharge.MetalChestKind, run.Chest, run.ChestHeading, gems > 0 ? gems : null).Replaces = basket.Index;
             why = await Task.Run(() => YotdLevelRefusal(level));
             if (why is null) given++;
             else _yotdEdits = YotdEdits.FromJson(before);

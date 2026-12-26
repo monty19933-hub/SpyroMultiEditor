@@ -72,6 +72,18 @@ public static class Spyro2Names
         return null;
     }
 
+    /// <summary>Whether <see cref="Write"/> can hold these names (in the order it packs them).</summary>
+    public static bool HasRoom(IReadOnlyList<string> names)
+    {
+        int pool = 0, used = 0;
+        foreach (string n in names)
+        {
+            while (used + n.Length + 1 > Pools[pool].Bytes) { used = 0; if (++pool == Pools.Count) return false; }
+            used += n.Length + 1;
+        }
+        return true;
+    }
+
     /// <summary>The executable with the given names (null entries keep the executable's name). All 29 names are packed
     /// into the two pools and the table points at them; with no change the executable is returned unchanged.
     /// Refused (<see cref="InvalidDataException"/>) when a name cannot be used or all names together do not fit.</summary>

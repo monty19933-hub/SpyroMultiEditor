@@ -44,6 +44,8 @@ public sealed record YotdNearFace(int Sector, Vector3f[] Corners, ColorRgba[] Ne
     public bool FrontReversed => (Flags & 0x04) != 0;
     public bool TwoSided => (Flags & 0x08) != 0;
     public int Rotation => (Flags >> 4) & 3;
+    /// <summary>How much farther than it is the game takes the face for when it paints (<see cref="Editing.AuthoredSurface.Order"/>).</summary>
+    public int Order { get; init; }
 
     /// <summary>The corners the face draws, in its perimeter order, without repeats: a triangle drops its first
     /// corner, a corner equal to the one before it is dropped (also across the wrap). Empty when the remaining corners
@@ -259,7 +261,7 @@ public sealed class YearOfTheDragonLevelData
                 // The game repeats colour slot 1 where a triangle's first corner or an unused slot stands (s3level.near_faces).
                 int[] fix = [.. ci.Select((k, j) => k < nc && !(triangle && j == 0) ? k : ci[1])];
                 if (fix.Any(k => k >= nc)) throw new InvalidDataException($"{name}'s sector {number} has a face colour outside its table.");
-                faces.Add(new(number, [.. vi.Select(k => v[k])], [.. fix.Select(k => colours[k])], [.. fix.Select(k => colours[nc + k])], texture, faceFlags, triangle));
+                faces.Add(new(number, [.. vi.Select(k => v[k])], [.. fix.Select(k => colours[k])], [.. fix.Select(k => colours[nc + k])], texture, faceFlags, triangle) { Order = (faceFlags & 3) << 1 | b[d + 12] >> 7 });
             }
         }
         return new(number, faces, far);

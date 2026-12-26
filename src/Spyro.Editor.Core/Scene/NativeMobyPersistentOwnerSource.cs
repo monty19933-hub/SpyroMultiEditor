@@ -104,7 +104,7 @@ public sealed class NativeMobyPersistentOwnerSource
     {
         if (image.Length != NativeMobySourceInventory.OriginalImageByteLength) throw new InvalidDataException("Persistent source image length changed.");
         image.Position = 0;
-        string hash = Convert.ToHexStringLower(SHA256.HashData(image));
+        string hash = Exporting.WholeDiscHash.Of(image);
         if (image.Length != NativeMobySourceInventory.OriginalImageByteLength || image.Position != image.Length ||
             hash != NativeMobySourceInventory.OriginalImageSha256)
             throw new InvalidDataException("Persistent identity requires the complete unchanged original native source image.");

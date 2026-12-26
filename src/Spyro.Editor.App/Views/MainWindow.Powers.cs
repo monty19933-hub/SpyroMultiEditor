@@ -172,44 +172,74 @@ public partial class MainWindow
         int gates = 0;
         // (The power-ups go in the game's own levels; the extra homeworld's places keep theirs out.)
         var made = record.Made.Where(m => m.Made && !Spyro2NewWorld.IsPlace(m.LevelId)).Select(m => m.LevelId).Order().ToList();
-        foreach (int index in made.Where(_ => rng.Next(3) == 0))
+        // One level in three, taken in a chance order: a level with no room for one (its list of kinds, its objects or its
+        // memory full with what the other games brought) hands its turn on to the next. The levels whose metal box can hold
+        // gems (Spyro2Containers.Fill) first; one with an empty box only when no other took any.
+        int wanted = PowerPlaces.Wanted(made.Count);
+        List<string> full = [];
+        var filled = await Task.Run(() => made.Where(i =>
         {
+            var level = Spyro2Levels.All[i];
+            byte[] entry = Spyro2Levels.ReadEntry(disc, level);
+            return Spyro2Containers.Spare(Spyro2LevelData.Parse(level, entry), entry).Count > 0;
+        }).ToHashSet());
+        foreach (int index in made.Select(i => (Index: i, Order: rng.Next())).OrderBy(x => filled.Contains(x.Index) ? 0 : 1).ThenBy(x => x.Order).Select(x => x.Index).ToList())
+        {
+            if (gates >= wanted || gates > 0 && !filled.Contains(index)) break;
             if (index == Spyro2Powers.DonorLevel || !await OpenSpyro2LevelByIndexAsync(index) || CurrentSpyro2Level() is not { } level || level.Index != index) continue;
-            var kinds = PowerSupport.Kinds.Where(k => PowerSupport.PlaceRefusal(PowerGame.Spyro2, k, index) is null).ToList();
+            var kinds = PowerSupport.Kinds.Where(k => PowerPlaces.HasUse(PowerGame.Spyro2, k) && PowerSupport.PlaceRefusal(PowerGame.Spyro2, k, index) is null).ToList();
+            if (kinds.Count == 0) continue;
             var kind = kinds[rng.Next(kinds.Count)];
             var edits = EditCurrentSpyro2Level();
             edits.Imported ??= new Spyro2ImportEdits();
             edits.Imported.Objects.RemoveAll(o => Spyro2Powers.GateOf(o) is not null || Spyro2Powers.IsMetalBox(o));
-            var place = Spyro2RandomPowerPlace(rng);
-            int enemies = rng.Next(0, 6);
-            Spyro2Powers.Add(edits.Imported, kind, place, 0, Spyro2Powers.DefaultSeconds(kind), enemies);
-            // The level measured as Create BIN measures it with the gate in (its objects' numbers, memory, textures; the code
-            // the game puts in every level), not only whether the gate's kind can be brought.
-            if (await Task.Run(() => Spyro2ObjectImport.Refusal(disc, level, Spyro2Levels.All[Spyro2Powers.DonorLevel], Spyro2Powers.DonorIndex)
-                ?? Spyro2RefusalCarrying(disc, level, Spyro2Edits.FromJson(_spyro2Edits.ToJson()).Find(level.Index)!, new(ShrineSets: 1))) is { } why)
+            // No more enemies than the level has, or the gate would stay dark (a creature brought where the game has no enemies is
+            // an animal there and does not count); lit from the start where there is none.
+            bool guestsFight = await Task.Run(() => Spyro2Spyro1Import.BroughtEnemiesFight(disc, level));
+            List<Vector3f> Foes() => [.. _spyro2Rows.Where(r => r.Kind == "enemy" && !r.Removed && (guestsFight || r.Spyro1Id is null)).Select(r => r.Position)];
+            var foes = Foes();
+            int enemies = Math.Min(foes.Count, rng.Next(1, 6));
+            if (await Spyro2PowerPlaceAsync(disc, level, foes, enemies, rng) is not var (place, boxAt))
             {
-                edits.Imported.Objects.RemoveAll(o => Spyro2Powers.GateOf(o) is not null);
-                notes.Add($"{level.Name}: no power-up ({why})");
+                full.Add(level.Name); EditorDiagnostics.RecordAction($"{level.Name}: no power-up", "no place on its way for one and what needs it");
                 RebuildSpyro2Rows(); Spyro2Changed(); RefreshSpyro2Panels(); SaveSpyro2Edits();
                 continue;
             }
-            placements.Add(new($"powerup.{Spyro2Logic(level)}", Spyro2Logic(level), kind, false, Enemies: enemies));
-            gates++;
-            // Beside a superflame power-up, a metal box only superflame breaks (when the level takes it).
-            if (kind == PowerKind.Superflame)
+            Spyro2Powers.Add(edits.Imported, kind, place, PowerPlaces.Facing(place, boxAt), Spyro2Powers.DefaultSeconds(kind), enemies);
+            // Straight ahead of it, the metal box only superflame or a supercharge breaks; a level that can't take the box
+            // has no use for the power-up either.
+            Spyro2Powers.AddMetalBox(edits.Imported, boxAt, 0);
+            // The level measured as Create BIN measures it with both in (its objects' numbers, memory, textures; the code the
+            // game puts in every level), not only whether their kinds can be brought. A level full of what the other games
+            // brought gives up a little of that, no more than it takes (Spyro2GuestRoom).
+            var (refused, given) = await Task.Run(() => Spyro2PowerRoom(disc, level, Spyro2Edits.FromJson(_spyro2Edits.ToJson())));
+            if (refused is { } why)
             {
-                double a = rng.NextDouble() * Math.PI * 2;
-                var boxAt = new Vector3f(place.X + (float)(Math.Cos(a) * 200), place.Y + (float)(Math.Sin(a) * 200), place.Z);
-                if (_spyro2Viewport.Geometry is { } g2 && TerrainSnapper.TryFindZAt(g2.Polygons, boxAt.X, boxAt.Y, place.Z + 200, out float bz)) boxAt = boxAt with { Z = bz };
-                else boxAt = place;
-                var box = Spyro2Powers.AddMetalBox(edits.Imported, boxAt, 0);
-                if (await Task.Run(() => Spyro2ObjectImport.Refusal(disc, level, Spyro2Levels.All[Spyro2Powers.MetalBoxLevel], Spyro2Powers.MetalBoxIndex)
-                    ?? Spyro2RefusalCarrying(disc, level, Spyro2Edits.FromJson(_spyro2Edits.ToJson()).Find(level.Index)!, new(ShrineSets: 1))) is null)
-                    placements.Add(new($"box.{Spyro2Logic(level)}", Spyro2Logic(level), PowerKind.Superflame, false) { Lock = true });
-                else edits.Imported.Remove(box.Id);
+                edits.Imported.Objects.RemoveAll(o => Spyro2Powers.GateOf(o) is not null || Spyro2Powers.IsMetalBox(o));
+                full.Add(level.Name); EditorDiagnostics.RecordAction($"{level.Name}: no power-up", why);
+                RebuildSpyro2Rows(); Spyro2Changed(); RefreshSpyro2Panels(); SaveSpyro2Edits();
+                continue;
             }
+            int went = given.Sum(step => Spyro2GuestRoom.Give(edits, step));
+            if (given.Count > 0) EditorDiagnostics.RecordAction($"{level.Name}: room made for its power-up", $"{given.Count(s => s.ChestFrom is not null)} kinds of chest became plain ones, {went} brought creatures went");
+            if (went > 0)
+            {
+                // Never more creatures to defeat than are left.
+                RebuildSpyro2Rows();
+                int left = Foes().Count;
+                if (left < enemies)
+                {
+                    enemies = left;
+                    edits.Imported.Objects.RemoveAll(o => Spyro2Powers.GateOf(o) is not null);
+                    Spyro2Powers.Add(edits.Imported, kind, place, PowerPlaces.Facing(place, boxAt), Spyro2Powers.DefaultSeconds(kind), enemies);
+                }
+            }
+            placements.Add(new($"powerup.{Spyro2Logic(level)}", Spyro2Logic(level), kind, false, Enemies: enemies));
+            placements.Add(new($"box.{Spyro2Logic(level)}", Spyro2Logic(level), kind, false) { Lock = true });
+            gates++;
             RebuildSpyro2Rows(); Spyro2Changed(); RefreshSpyro2Panels(); SaveSpyro2Edits();
         }
+        if (gates < wanted && full.Count > 0) notes.Add($"No room for one in {string.Join(", ", full)}");
         // Shrines in the last homeworld (Winter Tundra), asking for shares of the whole game.
         var home = PowerShrineHomes.For(PowerGame.Spyro2);
         int shrines = 0;
@@ -242,23 +272,51 @@ public partial class MainWindow
         }
         // The progression checker needs the generated routes and the actual guest collectibles placed for this game.
         var problems = PowerLogic.Problems(Spyro2GameLogic.WithGuestCollectibles(map, _spyro2Edits), placements);
-        string words = $"Power-ups: {gates} (in {string.Join(", ", placements.Where(p => !p.Permanent).Select(p => $"{p.LevelKey}: {PowerSupport.Name(p.Kind)}"))})." +
+        string words = $"Power-ups: {gates}{(gates > 0 ? $" (in {string.Join(", ", placements.Where(p => !p.Permanent && !p.Lock).Select(p => $"{Spyro2Levels.All.First(l => Spyro2Logic(l) == p.LevelKey).Name}: {PowerSupport.Name(p.Kind)}"))})" : "")}." +
             (shrines > 0 ? $" Power shrines in {home.Name}: " + string.Join("; ", placements.Where(p => p.Permanent).Select(p => $"{PowerSupport.Name(p.Kind)} for {p.Needs!.Words()}")) + "." : "") +
             (notes.Count > 0 ? " " + string.Join(" ", notes) + "." : "") + (problems.Count > 0 ? " Checker: " + string.Join(" ", problems) : "");
         EditorDiagnostics.RecordAction("Spyro 2 Random Game powers: " + words);
         return words;
     }
 
+    /// <summary>What a level gives up so that its power-up and metal box, already in <paramref name="game"/>, fit
+    /// (<see cref="Spyro2GuestRoom"/>; nothing where they fit as they are), or why they don't even then.</summary>
+    private (string? Refused, IReadOnlyList<Spyro2GuestRoom.Step> Given) Spyro2PowerRoom(Spyro2Disc disc, Spyro2Level level, Spyro2Edits game)
+    {
+        // (Not Spyro2ObjectImport.Refusal: it measures the level as the game has it, whose old ground and pictures take up more
+        // or less than the new ones.)
+        string json = game.ToJson();
+        string? With(IEnumerable<Spyro2GuestRoom.Step> given)
+        {
+            var edits = Spyro2Edits.FromJson(json).Find(level.Index)!;
+            foreach (var step in given) Spyro2GuestRoom.Give(edits, step);
+            return Spyro2RefusalCarrying(disc, level, edits, new(ShrineSets: 1));
+        }
+        if (With([]) is not { } full) return (null, []);
+        var steps = Spyro2GuestRoom.Steps(game.Find(level.Index)!);
+        // (All of it first: a level that is too full even then, or out of numbers for its objects, keeps everything.)
+        if (steps.Count == 0 || With(steps) is not null) return (full, []);
+        for (int n = 1; n < steps.Count; n++) if (With(steps.Take(n)) is null) return (null, [.. steps.Take(n)]);
+        return (null, steps);
+    }
+
     private static string Spyro2Logic(Spyro2Level level) => new([.. level.Name.ToLowerInvariant().Where(char.IsAsciiLetterOrDigit)]);
 
-    /// <summary>A place for a Random Game's power-up: a few steps from Spyro's start in a random direction, on the ground.</summary>
-    private Vector3f Spyro2RandomPowerPlace(Random rng)
+    /// <summary>Where a Random Game's power-up and the metal box it is for stand in the open level (<see cref="PowerPlaces"/>;
+    /// null: it has no such places, or its floor can't be read).</summary>
+    private async Task<(Vector3f Gate, Vector3f Chest)?> Spyro2PowerPlaceAsync(Spyro2Disc disc, Spyro2Level level, IReadOnlyList<Vector3f> foes, int enemies, Random rng)
     {
-        var start = _spyro2Rows.FirstOrDefault(r => r.Kind == "start")?.Position ?? default;
-        double a = rng.NextDouble() * Math.PI * 2;
-        var at = new Vector3f(start.X + (float)(Math.Cos(a) * 260), start.Y + (float)(Math.Sin(a) * 260), start.Z);
-        if (_spyro2Viewport.Geometry is { } geometry && TerrainSnapper.TryFindZAt(geometry.Polygons, at.X, at.Y, start.Z + 200, out float z)) at = at with { Z = z };
-        else at = start;
-        return at;
+        var snapshot = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).For(level);
+        var library = Spyro2Spyro1Library();
+        var taken = _spyro2Rows.Where(r => !r.Removed).Select(r => r.Position).ToList();
+        return await Task.Run<(Vector3f, Vector3f)?>(() =>
+        {
+            try
+            {
+                var data = Spyro2Export.Preview(disc, level, snapshot, library).Level;
+                return PowerPlaces.Find(PowerPlaces.Cells(Spyro2ScatterFloor.From(data), data.Start), foes, [data.Start, .. taken], enemies, rng);
+            }
+            catch (Exception e) when (e is InvalidDataException or IOException or ArgumentOutOfRangeException) { return null; }
+        });
     }
 }

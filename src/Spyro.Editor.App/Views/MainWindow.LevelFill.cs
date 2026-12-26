@@ -68,6 +68,8 @@ public sealed partial class MainWindow
                 thieves.Add((row,template,UniversalPropertyCoordinates.DefaultPath(template,0,0,0)?.Count??0));
             }
         var occupied=_currentMobys.Where(m=>!m.IsRemoved).Select(m=>m.Position).ToList();
+        // A Return Home that stands already: the way out of a floor Spyro can only glide down to.
+        Vector3f? wayOut=_currentMobys.Where(m=>!m.IsRemoved&&m.ClassId==LevelCompletionCheck.ReturnHomeClass&&m.SourceByte37==0).Select(m=>(Vector3f?)m.Position).FirstOrDefault();
         // The level's own kinds of enemies and animals (one of each kind; its template tells its route and what it drops).
         List<(UniversalMobyCatalogEntry Entry,UniversalMobyVariant Variant,UniversalRowTemplate Template)> Kinds(Func<UniversalMobyCatalogEntry,bool> which)=>key==null?[]:
             [.. entries.Where(e=>e.Placeable&&which(e)).SelectMany(e=>e.Variants.Where(v=>string.Equals(v.SourceLevelKey,key,StringComparison.OrdinalIgnoreCase)&&v.RestrictionReason==null).Select(v=>(e,v)))
@@ -82,7 +84,7 @@ public sealed partial class MainWindow
         int left=Math.Max(0,free-needed-LevelFillSpareRows);
         int foeCount=foeKinds.Count>0?Math.Min(12,left/4):0,animalCount=animalKinds.Count>0?Math.Min(6,left/8):0;
         var plan=LevelFill.Make(scene,choice.Dragons?dragonRows.Count:0,[.. thieves.Select(t=>t.Nodes)],choice.Exit&&exitMissing,choice.GemTotal,scene.GemSpots,occupied,
-            Math.Max(0,left-foeCount-animalCount),foeCount,animalCount);
+            Math.Max(0,left-foeCount-animalCount),foeCount,animalCount,wayOut);
         // Each creature spot gets the next kind whose route (if it has one) fits this level's floor there, shrunk if need be.
         ((UniversalMobyCatalogEntry,UniversalMobyVariant,UniversalRowTemplate) Kind,List<int[]>? Route)? Fit(IReadOnlyList<(UniversalMobyCatalogEntry,UniversalMobyVariant,UniversalRowTemplate)> kinds,int i,LevelFill.Spot spot)
         {

@@ -15,6 +15,10 @@ public sealed record RandomSources(SourceGames Gems, SourceGames Objects, Source
     // Old recipes and jobs still request a single egg. Story eggs have their own totals.
     public const int MaxHuntSize = 8;
     public int EggsPerLevel { get; init; } = 1;
+    /// <summary>Every level made plays a brand-new song of its own, made with sounds from the games of the Music row. Recipes saved
+    /// before it (and their seeds) keep picking the games' songs.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NewSongs { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public int HuntSize => Extras.HasFlag(BonusAssets.DragonflyEggs) ? Math.Clamp(EggsPerLevel, 1, MaxHuntSize) : 0;
 
@@ -32,7 +36,7 @@ public sealed record RandomSources(SourceGames Gems, SourceGames Objects, Source
         [.. Enum.GetValues<SceneryGame>().Where(g => (games & Bit(g)) != 0)];
     public static RandomSources Everything(SourceGames available, BonusAssets extras, SceneryGame host) =>
         new(available, available, available, available, SourceGames.All, available, available,
-            extras, true);
+            extras, true) { NewSongs = true };
 
     /// <summary>A space-constrained Spyro 1 fill uses one allowed source per object
     /// category, preferring the host. Keep objectives, bonus hunts and all other choices.</summary>
@@ -54,10 +58,10 @@ public sealed record RandomSources(SourceGames Gems, SourceGames Objects, Source
     {
         var own = Bit(host);
         available |= own;
-        if (Chaos) return Everything(available, extras, host) with { EggsPerLevel = EggsPerLevel };
+        if (Chaos) return Everything(available, extras, host) with { EggsPerLevel = EggsPerLevel, NewSongs = NewSongs };
         SourceGames Row(SourceGames wanted) => (wanted & available) == 0 ? own : wanted & available;
         return new(Row(Gems), Row(Objects), Row(Enemies), Row(Music), Terrain, Row(Looks),
-            (Collectibles & available) | own, Extras & extras) { EggsPerLevel = EggsPerLevel };
+            (Collectibles & available) | own, Extras & extras) { EggsPerLevel = EggsPerLevel, NewSongs = NewSongs };
     }
 
     public bool Includes(SourceGames games, SceneryGame game) => (games & Bit(game)) != 0;

@@ -208,10 +208,10 @@ public static class Spyro2ObjectiveExe
     /// and its talisman is had; at <see cref="CompleteStart"/> it sets the timer to 1 and clears two of the banner's words,
     /// then goes on at <see cref="CompleteAfter"/>. The editor's code asks the level's dragons and eggs too.</summary>
     public const uint CompleteStart = 0x80051F38, CompleteAfter = 0x80051F64, CompleteTimer = 0x800676BC, CompleteWordA = 0x800676CC, CompleteWordB = 0x800676D0;
-    /// <summary>The program's data starts with this word (its "Dragons" text: "Drag").</summary>
+    /// <summary>The program's data starts with this word ("Drag").</summary>
     internal const uint DataMark = 0x67617244;
     public const uint DrawElement = 0x8004E238, DrawText = 0x8004A59C, PlaySound = 0x80050720;
-    internal const uint StopSound = 0x80050A40;
+    internal const uint StopSound = 0x80050A40, AddPrimitive = 0x8001B390;
     public const uint Objects = 0x80066F14, Level = 0x80066F54, Spyro = 0x80069FF0, Bits = 0x8006AC84, ParticleGlobal = 0x800670FC, ModelTable = 0x80068C94;
     public const uint LevelGems = 0x8006AC04, GemHundreds = 0x800647F4, OrbCounts = 0x80064834, OrbBits = 0x80069FD0, LevelKinds = 0x80064994, Talismans = 0x8006B264;
     public const uint GuideLevel = 0x80069904, GameState = 0x800681C8;
@@ -233,13 +233,30 @@ public static class Spyro2ObjectiveExe
     /// <summary>A placed talisman twinkles: <see cref="TwinkleCount"/> of the reward's sparkles each time its turn's bits
     /// under <see cref="TwinkleMask"/> come round to 0 (every 16 frames at <see cref="TalismanTurn"/> 2).</summary>
     public const int TwinkleMask = 0x1E, TwinkleCount = 2;
-    /// <summary>Where the rows go: the level page's right half in the orbs' next row (two lines, the lower at y = 87 + 34 x
-    /// orbs), or for a speedway or a level with four orbs one line at the foot of its left half (above "Return"; the middle
-    /// says "No Talisman" or shows it), and the world page (above "Select": its "Return" y - 37).</summary>
-    public const int RightX = 282, RightY0 = 87, RightStep = 34, LeftX = 36, LeftY = 187, WorldX = 34, WorldAbove = 37, TextColour = 8;
-    /// <summary>Two lines are this far apart; the world page's row stays on one line up to this many characters (about 214
-    /// pixels of the page's 216); the level page's always splits the kinds into two lines.</summary>
-    public const int LineStep = 12, WorldOneLine = 21;
+    /// <summary>Where the rows go (a picture and a count for each kind): the level page's right half in the orbs' next row, or
+    /// for a speedway, a boss or a level with four orbs the left half's strip between the level's name and the talisman's box (12 lines
+    /// free, so the small pictures), and the world page (between the picture's name and "Select").</summary>
+    public const int RightMiddle = 386, RightY0 = 83, RightStep = 34, LeftMiddle = 156, LeftY = 91, WorldMiddle = 152, WorldAbove = 43, TextColour = 8;
+    /// <summary>How far apart the two kinds are in a row, and the count's top below the picture's.</summary>
+    public const int RowStep = 100, NumberY = 4, SmallNumberY = 1;
+    /// <summary>The Guidebook's page sheets (WAD entry 4: 32 blocks of 256 x 96 words, each loaded to (512, 128); the first is
+    /// the world pages', the others the levels'), and where every one of them has room for the kinds' pictures.</summary>
+    internal const int PageEntry = 4, PageWords = 256, PageRows = 96, Pages = 32, PageX = 512, PageY = 128;
+    internal static readonly GuidebookIcons.Place LevelPictures = new(576, 192), WorldPictures = new(752, 172);
+
+    /// <summary>The page sheets with the kinds' pictures on them.</summary>
+    internal static byte[] WithPictures(byte[] pages, byte[] block)
+    {
+        const int stride = 2 * PageWords, bytes = stride * PageRows;
+        if (pages.Length < Pages * bytes) throw new InvalidDataException("This is not the Spyro 2: Ripto's Rage! (USA) Guidebook.");
+        byte[] result = (byte[])pages.Clone();
+        for (int page = 0; page < Pages; page++)
+        {
+            var place = page == 0 ? WorldPictures : LevelPictures;
+            GuidebookIcons.Stamp(result, page * bytes + (place.Y - PageY) * stride + 2 * (place.X - PageX), stride, block);
+        }
+        return result;
+    }
 
     /// <summary>The release's words where the editor hooks in: the four calls and ends, and the percentage function's first
     /// and last words (its block becomes the trampolines).</summary>
@@ -292,7 +309,7 @@ public static class Spyro2ObjectiveExe
             t.Label("T" + name).LuiHi("t0", Pointer).LoLoad(0x23, "t0", "t0", Pointer).Nop().Beqz("t0", "T" + name + "None");
             // The banner's check runs every frame, the first frames of a level too, before its update has kept its own
             // program's address: only a program whose data begins where it should ("Drag") is the level's.
-            if (fallback == 3) t.Nop().Lw("t1", (int)offsets["Dragons"], "t0").Lui("t2", (int)(DataMark >> 16)).Ori("t2", "t2", (int)(DataMark & 0xFFFF)).Bne("t1", "t2", "T" + name + "None").Nop();
+            if (fallback == 3) t.Nop().Lw("t1", (int)offsets["Mark"], "t0").Lui("t2", (int)(DataMark >> 16)).Ori("t2", "t2", (int)(DataMark & 0xFFFF)).Bne("t1", "t2", "T" + name + "None").Nop();
             t.Addiu("t0", "t0", (int)offsets[name]).Jr("t0").Nop();
             t.Label("T" + name + "None");
             if (fallback == 0) t.Jr("ra").Move("v0", "zero");
@@ -424,18 +441,19 @@ public static class Spyro2ObjectiveExe
             bool talisman = placed.Any(p => p.Level == level.Index && p.Kind == Spyro2ObjectiveKind.Talisman);
             int at = RoutineStart(overlay, release);
             Func<uint, byte[]>? installDemoHatch = null;
-            // Every scene variant turns Spyro to its dragon or egg (SceneFacing); only the barest leaves it out to fit.
+            // Every scene variant moves Spyro back from its dragon or egg and turns him to it (SceneFacing); a level too full for
+            // both turns him only, and the barest leaves that out too.
             bool sceneTurn = rescueCamera || hatchCamera;
             byte[] Install(bool rescue = false, string? name = null, bool voice = false, bool hatch = false, int? eggNameX = null,
                 bool gameplayVoice = false, bool rescuePortrait = false, bool departureEffects = true, byte[]? art = null,
                 bool shortView = false, bool actorSight = false, bool? turn = null)
             {
-                bool turned = turn ?? sceneTurn;
+                bool turned = turn ?? sceneTurn, apart = turned;
                 byte[] Write(uint hatchAddress, bool maskSparx = true)
                 {
                     byte[] image = AddToOverlayAt(overlay, update, placed, objectCount, at, talisman, rescue, name, captionX, voice,
                         hatch, eggNameX, gameplayVoice, rescuePortrait, departureEffects, art, localDeparture, hatchAudio,
-                        shortView, hatchAddress, actorSight, maskSparx, turned);
+                        shortView, hatchAddress, actorSight, maskSparx, turned, apart);
                     if (maskSparx && (voice && rescue || rescuePortrait))
                         Spyro2SparxEffects.FollowDrawRange(stockProgram, image);
                     return image;
@@ -450,6 +468,7 @@ public static class Spyro2ObjectiveExe
                 }
                 byte[] chosen = Variant();
                 // The scene's camera, words and sounds come before the turn: a level too full for both keeps the scene.
+                if (apart && !Fits(chosen)) { apart = false; chosen = Variant(); }
                 if (turned && !Fits(chosen)) { turned = false; chosen = Variant(); }
                 return chosen;
             }
@@ -521,6 +540,14 @@ public static class Spyro2ObjectiveExe
             }
             result[level.OverlayEntry] = added;
         }
+        // The Guidebook's pages with the kinds' pictures (not when one level alone is looked at).
+        if (only is null)
+        {
+            byte[] pages = replaced.TryGetValue(PageEntry, out var p) ? p : disc.WadEntry(PageEntry);
+            result[PageEntry] = WithPictures(pages, GuidebookIcons.Block(
+                placed.Any(o => o.Kind == Spyro2ObjectiveKind.Dragon) ? GuidebookIcons.Dragon(rescueSource) : null,
+                placed.Any(o => o.Kind == Spyro2ObjectiveKind.YotdEgg) && rescueSource != null ? GuidebookIcons.Egg(YotdIntoSpyro1.DiscOf(rescueSource)) : null));
+        }
         return result;
     }
 
@@ -537,7 +564,7 @@ public static class Spyro2ObjectiveExe
         int levelObjects, int at, bool talisman, bool rescueCamera, string? rescueCaption, int captionX, bool voiced, bool hatchCamera, int? hatchNameX,
         bool gameplayVoice = false, bool rescuePortrait = false, bool departureEffects = true, byte[]? counterArt = null,
         byte? localDeparture = null, bool hatchAudio = false, bool shortRescueCamera = false, uint demoHatchAddress = 0,
-        bool actorSight = false, bool maskSparx = true, bool sceneTurn = false)
+        bool actorSight = false, bool maskSparx = true, bool sceneTurn = false, bool standOff = false)
     {
         if (levelObjects is < 1 or > 0x7FFF) throw new InvalidDataException($"A level with {levelObjects} placed objects is not laid out as the game's.");
         uint Word(uint a) => BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan((int)(a - Spyro2Overlay.Base)));
@@ -547,7 +574,7 @@ public static class Spyro2ObjectiveExe
         uint routine = Spyro2Overlay.Base + (uint)at, blob = routine + 4 * RoutineWords;
         var (words, labels) = Program([.. placed], blob, rescueCamera, rescueCaption, captionX, voiced, hatchCamera, hatchNameX,
             talisman, gameplayVoice, rescuePortrait, departureEffects, counterArt, localDeparture, hatchAudio, shortRescueCamera,
-            demoHatchAddress, actorSight, maskSparx, sceneTurn);
+            demoHatchAddress, actorSight, maskSparx, sceneTurn, standOff);
         var asm = new NativeCaveAssembler();
         var c = asm.Code("Routine");
         c.Addiu("sp", "sp", -24).Sw("ra", 16, "sp");
@@ -566,8 +593,6 @@ public static class Spyro2ObjectiveExe
         overlay.CopyTo(result, 0);
         for (int i = 0; i < code.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(at + 4 * i), code[i]);
         for (int i = 0; i < words.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(at + 4 * (code.Length + i)), words[i]);
-        GuidebookIcons.Install(result, Spyro2Overlay.Base, labels["GuideDraw"],
-            at + 4 * (code.Length + words.Length), result.Length, third: false);
         BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan((int)(updateReturn - Spyro2Overlay.Base)), J(routine));
         return result;
     }
@@ -603,7 +628,7 @@ public static class Spyro2ObjectiveExe
         bool hatchCamera = false, int? hatchNameX = null, bool? talisman = null, bool gameplayVoice = false,
         bool rescuePortrait = false, bool departureEffects = true, byte[]? counterArt = null, byte? localDeparture = null, bool hatchAudio = false,
         bool shortRescueCamera = false, uint demoHatchAddress = 0, bool actorSight = false, bool maskSparx = true,
-        bool sceneTurn = false)
+        bool sceneTurn = false, bool standOff = false)
     {
         bool placeTalisman = talisman ?? placed.Any(p => p.Kind == Spyro2ObjectiveKind.Talisman);
         var asm = new NativeCaveAssembler();
@@ -753,12 +778,12 @@ public static class Spyro2ObjectiveExe
         c.Jr("ra").Nop();
 
         // ---- LeftSide(a0 level) -> v0 1 when the level page's right half has no free row for the lines: a speedway (its
-        // right half is laid out lower, kind % 10 = 5) or a level with four orbs.
+        // right half is laid out lower, kind % 10 = 5), a boss (no orbs: its picture is there) or a level with four orbs.
         c.Label("LeftSide");
         c.La("t0", LevelKinds).Addu("t0", "t0", "a0").Lbu("t1", 0, "t0").Li("t2", 10).Nop();
         c.Word(R(9, 10, 0, 0, 0x1B)).Mfhi("t1");                                                                         // divu t1, t2
         c.La("t0", OrbCounts).Addu("t0", "t0", "a0").Lbu("t3", 0, "t0").Li("v0", 1);
-        c.Addiu("t1", "t1", -5).Beqz("t1", "LeftSideOut").Sltiu("t3", "t3", 4).Word(R(11, 0, 2, 0, 0x27));               // nor v0, t3, zero
+        c.Addiu("t1", "t1", -5).Addiu("t3", "t3", -1).Beqz("t1", "LeftSideOut").Sltiu("t3", "t3", 3).Word(R(11, 0, 2, 0, 0x27));               // nor v0, t3, zero
         c.Andi("v0", "v0", 1);
         c.Label("LeftSideOut");
         c.Jr("ra").Nop();
@@ -801,12 +826,6 @@ public static class Spyro2ObjectiveExe
         c.Label("PercentOut");
         c.Lw("ra", 32, "sp").Lw("s0", 28, "sp").Lw("s1", 24, "sp").Lw("s2", 20, "sp").Jr("ra").Addiu("sp", "sp", 40);
 
-        // ---- Append a string: a0 cursor, a1 text -> v0 cursor. Leaf.
-        c.Label("AppendText");
-        c.Lbu("t0", 0, "a1").Nop().Beqz("t0", "AppendTextDone").Nop();
-        c.Sb("t0", 0, "a0").Addiu("a0", "a0", 1).B("AppendText").Addiu("a1", "a1", 1);
-        c.Label("AppendTextDone");
-        c.Jr("ra").Move("v0", "a0");
         // ---- Append a number below 1000: a0 cursor, a1 n -> v0 cursor. Leaf.
         c.Label("AppendNumber");
         c.Move("v0", "a0").Li("t0", 100).Li("t1", 10);
@@ -818,81 +837,43 @@ public static class Spyro2ObjectiveExe
         c.Label("NumberUnits");
         c.Addiu("t6", "t6", 48).Sb("t6", 0, "v0").Jr("ra").Addiu("v0", "v0", 1);
 
-        // ---- Row(a0 level or -1, a1 kinds: 1 dragons, 2 eggs, 3 both) -> v0 length of "Dragons f/p  Eggs f/p" in Text
-        // (of the kinds asked for, those present only).
-        c.Label("Row");
-        c.Addiu("sp", "sp", -40).Sw("ra", 32, "sp").Sw("s0", 28, "sp").Sw("s1", 24, "sp").Sw("s2", 20, "sp").Sw("s3", 16, "sp").Sw("s4", 36, "sp");
-        c.Move("s0", "a0").Move("s4", "a1").La("s1", "Text");
-        foreach (var (kind, name) in new[] { (0, "Dragons"), (1, "Eggs") })
+        // ---- Rows (GuidebookIcons): each kind's picture and its count in the Guidebook's small font (0x8004A59C: text, x, y,
+        // colour, wide spaces 0).
+        GuidebookIcons.Emit(c, Spyro2FlyIn.PrimitivePointer, AddPrimitive, RowStep, (LevelPictures, WorldPictures), n =>
         {
-            string skip = $"RowSkip{kind}";
-            c.Andi("t0", "s4", 1 << kind).Beqz("t0", skip).Nop();
-            c.Move("a0", "s0").Jal("Count").Li("a1", kind).Move("s2", "v0").Beqz("v1", skip).Move("s3", "v1");
-            if (kind > 0)
-            {
-                c.La("t0", "Text").Beq("s1", "t0", $"RowFirst{kind}").Nop();
-                c.La("a1", "Gap").Move("a0", "s1").Jal("AppendText").Nop().Move("s1", "v0");
-                c.Label($"RowFirst{kind}");
-            }
-            c.La("a1", name).Move("a0", "s1").Jal("AppendText").Nop().Move("s1", "v0");
-            c.Move("a0", "s1").Jal("AppendNumber").Move("a1", "s2").Li("t0", '/').Sb("t0", 0, "v0").Addiu("s1", "v0", 1);
-            c.Move("a0", "s1").Jal("AppendNumber").Move("a1", "s3").Move("s1", "v0");
-            c.Label(skip);
-        }
-        c.Sb("zero", 0, "s1").La("t0", "Text").Subu("v0", "s1", "t0");
-        c.Lw("ra", 32, "sp").Lw("s0", 28, "sp").Lw("s1", 24, "sp").Lw("s2", 20, "sp").Lw("s3", 16, "sp").Lw("s4", 36, "sp").Jr("ra").Addiu("sp", "sp", 40);
+            n.La("a0", "Text").Lw("a1", GuidebookIcons.Found, "sp").Jal("AppendNumber").Nop().Li("t0", '/').Sb("t0", 0, "v0").Addiu("a0", "v0", 1);
+            n.Lw("a1", GuidebookIcons.Placed, "sp").Jal("AppendNumber").Nop().Sb("zero", 0, "v0");
+            n.Lw("t0", GuidebookIcons.Size, "sp").Addiu("a1", "s1", GuidebookIcons.NumberX).Beqz("t0", "RowsCount").Addiu("a2", "s2", NumberY);
+            n.Addiu("a1", "s1", GuidebookIcons.SmallNumberX).Addiu("a2", "s2", SmallNumberY);
+            n.Label("RowsCount").La("a0", "Text").Li("a3", TextColour).Jal(DrawText).Sw("zero", 16, "sp");
+        }, small: true);
 
-        // ---- Draw(a0 x, a1 y): Text with the Guidebook's small font (0x8004A59C: text, x, y, colour, wide spaces 0).
-        c.Label("Draw");
-        c.Addiu("sp", "sp", -32).Sw("ra", 24, "sp").Sw("zero", 16, "sp");
-        c.Move("a2", "a1").Move("a1", "a0").La("a0", "Text").Label("GuideDraw").Jal(DrawText).Li("a3", TextColour);
-        c.Lw("ra", 24, "sp").Nop().Jr("ra").Addiu("sp", "sp", 32);
-
-        // ---- Lines(a0 level or -1, a1 x, a2 y, a3 the most characters on one line): the row at (x, y) when it fits on one
-        // line, else the dragons' line LineStep above y and the eggs' at y.
-        c.Label("Lines");
-        c.Addiu("sp", "sp", -40).Sw("ra", 32, "sp").Sw("s0", 28, "sp").Sw("s1", 24, "sp").Sw("s2", 20, "sp").Sw("s3", 16, "sp");
-        c.Move("s0", "a0").Move("s1", "a1").Move("s2", "a2").Move("s3", "a3");
-        c.Move("a0", "s0").Jal("Row").Li("a1", 3).Beqz("v0", "LinesOut").Nop();
-        c.Word(R(19, 2, 8, 0, 0x2A)).Bnez("t0", "LinesTwo").Nop();                                                         // slt t0, s3, v0
-        c.Move("a0", "s1").Jal("Draw").Move("a1", "s2").B("LinesOut").Nop();
-        c.Label("LinesTwo");
-        c.Move("a0", "s0").Jal("Row").Li("a1", 1).Beqz("v0", "LinesEggs").Nop();
-        c.Move("a0", "s1").Jal("Draw").Addiu("a1", "s2", -LineStep);
-        c.Label("LinesEggs");
-        c.Move("a0", "s0").Jal("Row").Li("a1", 2).Beqz("v0", "LinesOut").Nop();
-        c.Move("a0", "s1").Jal("Draw").Move("a1", "s2");
-        c.Label("LinesOut");
-        c.Lw("ra", 32, "sp").Lw("s0", 28, "sp").Lw("s1", 24, "sp").Lw("s2", 20, "sp").Lw("s3", 16, "sp").Jr("ra").Addiu("sp", "sp", 40);
-
-        // ---- RightRow: the level page's right half ended (its jr ra); its two lines (the kinds apart: the page is narrow)
-        // in the row after the orbs, when there is one.
+        // ---- RightRow: the level page's right half ended (its jr ra); its row after the orbs, when there is one.
         c.Label("RightRow");
         c.Addiu("sp", "sp", -32).Sw("ra", 24, "sp").Sw("s0", 20, "sp");
         c.LuiHi("t0", GuideLevel).LoLoad(0x23, "s0", "t0", GuideLevel).Nop();
         c.Jal("LeftSide").Move("a0", "s0").Bnez("v0", "RightOut").Nop();
         c.La("t1", OrbCounts).Addu("t1", "t1", "s0").Lbu("t2", 0, "t1").Li("t3", RightStep).Nop();
         c.Word(R(10, 11, 0, 0, 0x18)).Mflo("a2").Addiu("a2", "a2", RightY0);                                             // mult t2, 34
-        c.Move("a0", "s0").Li("a1", RightX).Jal("Lines").Move("a3", "zero");
+        c.Move("a0", "s0").Li("a1", RightMiddle).Jal("Rows").Move("a3", "zero");
         c.Label("RightOut");
         c.Lw("ra", 24, "sp").Lw("s0", 20, "sp").Jr("ra").Addiu("sp", "sp", 32);
 
-        // ---- LeftRow: the level page's left half ended; when its right half has no free row, the line goes at the foot of
-        // the left half, above "Return".
+        // ---- LeftRow: the level page's left half ended; when its right half has no free row, a smaller one goes in
+        // the left half, under the level's name.
         c.Label("LeftRow");
         c.Addiu("sp", "sp", -32).Sw("ra", 24, "sp").Sw("s0", 20, "sp");
         c.LuiHi("t0", GuideLevel).LoLoad(0x23, "s0", "t0", GuideLevel).Nop();
         c.Jal("LeftSide").Move("a0", "s0").Beqz("v0", "LeftOut").Nop();
-        c.Move("a0", "s0").Li("a1", LeftX).Li("a2", LeftY).Jal("Lines").Li("a3", 99);
+        c.Move("a0", "s0").Li("a1", LeftMiddle).Li("a2", LeftY).Jal("Rows").Li("a3", GuidebookIcons.Small);
         c.Label("LeftOut");
         c.Lw("ra", 24, "sp").Lw("s0", 20, "sp").Jr("ra").Addiu("sp", "sp", 32);
 
-        // ---- WorldRow: replaces the world page's "Return" element call (a0-a3 as given); the whole game's row above "Select"
-        // (two lines when it is long).
+        // ---- WorldRow: replaces the world page's "Return" element call (a0-a3 as given); the whole game's row above "Select".
         c.Label("WorldRow");
         c.Addiu("sp", "sp", -32).Sw("ra", 24, "sp").Sw("s0", 20, "sp").Move("s0", "a1");
         c.Jal(DrawElement).Nop();
-        c.Li("a0", -1).Li("a1", WorldX).Addiu("a2", "s0", -WorldAbove).Jal("Lines").Li("a3", WorldOneLine);
+        c.Li("a0", -1).Li("a1", WorldMiddle).Addiu("a2", "s0", -WorldAbove).Jal("Rows").Move("a3", "zero");
         c.Lw("ra", 24, "sp").Lw("s0", 20, "sp").Jr("ra").Addiu("sp", "sp", 32);
 
         // ---- Complete: jumped to where the game starts the level's "Complete!" banner (a0 the level, a1 the banner's timer,
@@ -908,10 +889,8 @@ public static class Spyro2ObjectiveExe
 
         // ---- Data: words, so the table's address depends only on the code.
         var d = asm.Data("Data");
-        d.Label("Dragons").Bytes(Encoding.ASCII.GetBytes("Dragons \0\0\0\0"));
-        d.Label("Eggs").Bytes(Encoding.ASCII.GetBytes("Eggs \0\0\0"));
-        d.Label("Gap").Bytes(Encoding.ASCII.GetBytes("  \0\0"));
-        d.Label("Text").Bytes(new byte[32]);
+        d.Label("Mark").Word(DataMark);
+        d.Label("Text").Bytes(new byte[8]);
         byte[] table = new byte[2 * (MaxObjectives + 1)];
         Array.Fill(table, (byte)0xFF);
         for (int i = 0; i < placed.Count; i++)
@@ -979,7 +958,7 @@ public static class Spyro2ObjectiveExe
         // The level holds a dragon or an egg: Spyro turns to it once he stands still, and a dragon to him.
         if (sceneTurn)
             SceneFacing.EmitTurn(asm.Code("SceneTurnCode"), SceneFacing.Spyro2, SceneTurn, "HatchCollectorYaw",
-                Spyro2Objectives.DragonClass, DragonRescueAppearance.State + DragonRescueAppearance.AppearAt);
+                Spyro2Objectives.DragonClass, DragonRescueAppearance.State + DragonRescueAppearance.AppearAt, standOff);
         // Keep the Guidebook entry points at their common offsets across overlays.
         var hatchFacing = asm.Code("HatchCollectorYaw");
         foreach (uint word in EggHatchAppearance.CollectorYaw(Spyro, Spyro2RescueCamera.WorldAngle)) hatchFacing.Word(word);

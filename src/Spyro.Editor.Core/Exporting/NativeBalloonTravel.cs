@@ -97,6 +97,8 @@ public static class NativeBalloonTravel
     /// <summary>The two routines with their inner jumps taken relative (they are the same in every homeworld).</summary>
     public const string TickSha256 = "21e1ec4ab362ac75a3349599dc1cfc59a72bb0fe545ea7215427104bde452ee2",
         RenderSha256 = "342c36c9d7ebd71779b630d647910781e5c2367238901701de20c470f079e208";
+    /// <summary>The first with the flying balloon's model kept where <see cref="NativeBalloonModelRoom"/> puts it.</summary>
+    public const string TickRoomSha256 = "8604dfdf1f48919f79d068263a51ab6effb1687bb9c686491ffb81ebe6a07a4c";
 
     private const uint Flags = 0x800758D0, Page = 0x800777F4, Greeting = 0x800777F8, NextLevel = 0x800758B4, Destination = 0x800777FC;
     private const uint Rand = 0x8006272C;
@@ -164,11 +166,12 @@ public static class NativeBalloonTravel
         return Convert.ToHexStringLower(SHA256.HashData(normal));
     }
 
-    /// <summary>True when the overlay has the game's two balloonist routines, unchanged, at these addresses.</summary>
+    /// <summary>True when the overlay has the game's two balloonist routines, unchanged (but for where a flying balloon's
+    /// model waits, <see cref="NativeBalloonModelRoom"/>), at these addresses.</summary>
     public static bool HasRoutines(byte[] overlay, uint tick, uint render) =>
         tick >= UniversalOverlay.Base && render >= UniversalOverlay.Base &&
         tick - UniversalOverlay.Base + 4L * TickWords <= overlay.Length && render - UniversalOverlay.Base + 4L * RenderWords <= overlay.Length &&
-        RoutineHash(overlay, tick, TickWords) == TickSha256 && RoutineHash(overlay, render, RenderWords) == RenderSha256;
+        RoutineHash(overlay, tick, TickWords) is TickSha256 or TickRoomSha256 && RoutineHash(overlay, render, RenderWords) == RenderSha256;
 
     private static NativeCaveAssembler.Block At(uint address) => new("balloon", false) { Address = address };
     private static void Write(byte[] overlay, NativeCaveAssembler.Block block, int words, IReadOnlyDictionary<string, uint>? outside = null)

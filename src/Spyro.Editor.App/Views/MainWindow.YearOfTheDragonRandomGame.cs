@@ -10,6 +10,8 @@ using Spyro.Editor.Core.Spyro2;
 using Spyro.Editor.Core.Universal;
 using Spyro.Editor.Core.YearOfTheDragon;
 
+using Spyro.Editor.Core.Music.NewSongs;
+
 namespace Spyro.Editor.App.Views;
 
 /// <summary>The Year of the Dragon tab's Create › Random Objects… and Create › Random Game…:
@@ -132,8 +134,12 @@ public partial class MainWindow
             {
                 byte[] entry = YearOfTheDragonLevels.ReadEntry(disc, level);
                 float fall = YearOfTheDragonTerrainCompiler.FallHeight(disc.Executable(), level);
+                // A metal chest an older version left on a ground with no track to it: its gems would count twice.
+                if (!YearOfTheDragonSupercharge.HasGround(main.NewGround)) YearOfTheDragonSupercharge.TakeOutChests(main);
                 var data = YearOfTheDragonRandomObjects.MainArea(level, entry, main);
                 var placed = YearOfTheDragonRandomObjects.Fill(main, data, seed, fall);
+                // (Afterwards: before it the level may hold more than it has memory for, and its gems can't be added up.)
+                PayYotdPowerChests(disc, level, trial, main);
                 if (YotdLevelRefusal(level, trial, campaign) is { } refused) throw new InvalidDataException(refused);
                 if (!allGames && gemSource is not (RandomGemSource.SpyroTheDragon or RandomGemSource.Mixed)) return placed;
                 var (mixed, _) = YearOfTheDragonRandomObjects.MixWithin(main, data.Objects, source.ForeignChoices(row), seed, () => YotdLevelRefusal(level, trial, campaign), allGames, gemSource, campaign?.Game.Sources, data, fall);
@@ -169,7 +175,7 @@ public partial class MainWindow
         string root = _workspace.RootPath;
         var previous = YotdRandomGameRecord.Read(root);
         var request = YotdRandomGameChoiceForTesting != null ? YotdRandomGameChoiceForTesting() : await YotdRandomGameWindowAsync(previous);
-        if (request == null || _workspace.RootPath != root) return;
+        if (request == null || _workspace.RootPath != root || _yotdRandomGameBusy || _yotdBuilding) return;
         await MakeYotdRandomGameAsync(request, previous);
 
     }
@@ -208,6 +214,9 @@ public partial class MainWindow
         var scenery = Combo("YotdRandomGameScenery", sceneryChoices.Select(c => (object)c.Label), Math.Max(0, Array.FindIndex(sceneryChoices, c => c.From == previous?.SceneryFrom)));
         ToolTip.SetTip(scenery, SceneryChoiceNote);
         left.Children.Add(Label("Buildings and trees from")); left.Children.Add(scenery);
+        var fromGames = Combo("YotdRandomGamePlaces", PlaceChoices.Select(c => (object)c.Label), PlaceChoiceIndex(PlacesOffered(SceneryGame.YearOfTheDragon) ? previous?.Places ?? UsualPlaces : PlacesMix.None));
+        ToolTip.SetTip(fromGames, PlaceChoiceNote + " No place is used twice in a game, and homeworlds have none.");
+        if (PlacesOffered(SceneryGame.YearOfTheDragon)) { left.Children.Add(Label("Places from the games")); left.Children.Add(fromGames); }
         var objectsFrom = Combo("YotdRandomGameObjectsFrom",
             [new ComboBoxItem { Content = "This game: Year of the Dragon's own objects" },
              new ComboBoxItem { Content = spyro1 || spyro2 ? "All three games: Spyro the Dragon's and Spyro 2's kinds mixed in" : "All three games (open Spyro the Dragon's or Spyro 2's disc on its tab first)", IsEnabled = spyro1 || spyro2 }],
@@ -242,7 +251,7 @@ public partial class MainWindow
         left.Children.Add(homeworlds);
         var extraHomeworld = YotdExtraHomeworldBox(); left.Children.Add(extraHomeworld);
         var powers = new CheckBox { Name = "YotdRandomGamePowers", Content = "Power-ups in some levels, and power shrines in Midnight Mountain", IsChecked = spyro2 && previous?.Powers == true, IsEnabled = spyro2 };
-        ToolTip.SetTip(powers, spyro2 ? "A power-up (superflame or invincibility; superfly in Sunrise Spring), lit after a few of the level's enemies and animals are defeated, in about one level in three; and in Midnight Mountain shrines that give invincibility and superflame for good once half and all of the game's gems, eggs (and any dragons and orbs) are found (in Evening Lake when Midnight Mountain has no memory left for them)."
+        ToolTip.SetTip(powers, spyro2 ? "A power-up (superflame or invincibility), lit after a few of the level's enemies and animals are defeated, in about one level in three, on the way with a metal chest just ahead that only a power breaks; and in Midnight Mountain shrines that give invincibility and superflame for good once half and all of the game's gems, eggs (and any dragons and orbs) are found (in Evening Lake when Midnight Mountain has no memory left for them)."
             : Spyro.Editor.Core.Powers.YotdPowers.NoSpyro2);
         ToolTip.SetShowOnDisabled(powers, true);
         left.Children.Add(powers);
@@ -267,7 +276,12 @@ public partial class MainWindow
             orbTotal.IsEnabled = sources.Value?.Collectibles.HasFlag(SourceGames.Spyro2) ?? true;
         }
         sources.Changed += SyncRewards;
+        // (Brand-new songs take the place of the shuffle.)
+        void SyncSongs() => songs.IsEnabled = sources.Value == null && !sources.NewSongs;
+        sources.Changed += SyncSongs;
+        sources.NewSongsBox.IsChecked = previous?.NewSongs == true;
         SyncRewards();
+        SyncSongs();
         var right = new StackPanel { Spacing = 4, Width = 390 };
         right.Children.Add(Label("Levels made anew"));
         var list = new StackPanel { Name = "YotdRandomGameLevels", Spacing = 1 };
@@ -314,12 +328,12 @@ public partial class MainWindow
                 {
                     Seed = seed, Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3),
                     Sources = sources.Value, Kinds = sources.Value != null ? LookGames.AllGames : kinds, Terrain = sources.Value != null && terrainChoices != null ? terrainChoices with { Style = null } : terrainChoices, Looks = sources.Value != null ? LookGames.AllGames : looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
-                    SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
+                    SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From, Places = ChosenPlaces(fromGames),
                     AllGamesObjects = all, BothGamesObjects = all, GemSource = sources.Value?.GemChoice() ?? (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex), FitEncounters = size.SelectedIndex == 2,
                 Size = size.SelectedIndex switch { 0 => LevelSize.Small, 1 => LevelSize.Medium, _ => null }, Swimming = swim.IsChecked,
                     Levels = [.. boxes.Where(b => b.Value.IsChecked == true && b.Value.IsEnabled).Select(b => b.Key).Order()],
                     Turns = previous != null && previous.Seed == seed ? previous.Turns : null,
-                    Powers = spyro2 && powers.IsChecked == true,
+                    Powers = spyro2 && powers.IsChecked == true, NewSongs = sources.NewSongs,
                 },
                 NewGrounds = grounds.SelectedIndex != 2,
                 EverythingNew = grounds.SelectedIndex == 0,
@@ -433,22 +447,41 @@ public partial class MainWindow
         }
         // Each new ground's kind and look dealt across the games asked for, none twice (RandomGameDeal).
         var fullPlan = YotdRandomGame.Plan(options);
-        var dealtGrounds = await DealRandomGameAsync(options.Game, [.. fullPlan.Where(p => p.Way == YotdRandomGameWay.NewGround).Select(p => (p.Level.Index, p.Ground))]);
-        var plan = fullPlan.Select(p => dealtGrounds.TryGetValue(p.Level.Index, out var d) ? p with { Ground = d.Options } : p).Where(p => request.Only == null || p.Level.Index == request.Only).ToList();
-        if (plan.Count == 0) { _yotdStatus.Text = "Random Game: no level to make (tick at least one)."; return; }
-        if (!SaveYotdEdits()) return;
-        // Keep both the editor changes and the files used to resume the game.
-        var files = new[] { YotdRandomGameRecord.PathFor(root), RandomGameRoute.PathFor(root, "yotd") }
-            .ToDictionary(path => path, path => File.Exists(path) ? File.ReadAllText(path) : null);
-        PushYotdUndo(new(_yotdEdits.ToJson(), files));
-        int undoDepth = _yotdUndo.Count;
-        _yotdLastDrag = null;
+        int asked = fullPlan.Count(p => request.Only == null || p.Level.Index == request.Only);
+        if (asked == 0) { _yotdStatus.Text = "Random Game: no level to make (tick at least one)."; return; }
+        // Busy and shown from the press on Make: the first time, the other games' looks are measured before the first level,
+        // and a second game asked for meanwhile would run beside this one.
         _yotdRandomGameStop = false; _yotdRandomGameBusy = true;
         RefreshYotdActions();
-        using var progress = new CampaignProgress(this, "Yotd", "Year of the Dragon", plan.Count,
+        using var progress = new CampaignProgress(this, "Yotd", "Year of the Dragon", asked,
             "Stopping restores your previous game, including the levels already processed in this run.",
             YotdRandomGameChoiceForTesting == null, () => _yotdRandomGameStop = true);
         var progressText = progress.Text;
+        _yotdStatus.Text = RandomGameChoosingWords;
+        List<YotdRandomGameLevel> plan;
+        bool begun = false;
+        try
+        {
+            var dealtGrounds = await DealRandomGameAsync(options.Game, [.. fullPlan.Where(p => p.Way == YotdRandomGameWay.NewGround).Select(p => (p.Level.Index, p.Ground))],
+                _ => _yotdStatus.Text = progressText.Text = MeasuringLooksWords);
+            plan = [.. fullPlan.Select(p => dealtGrounds.TryGetValue(p.Level.Index, out var d) ? p with { Ground = d.Options } : p).Where(p => request.Only == null || p.Level.Index == request.Only)];
+            if (_workspace.RootPath != root) return;
+            if (_yotdRandomGameStop || _yotdSource?.Disc != disc) { _yotdStatus.Text = "Random Game stopped. Nothing was changed."; return; }
+            if (!SaveYotdEdits()) return;
+            // Keep both the editor changes and the files used to resume the game.
+            var files = new[] { YotdRandomGameRecord.PathFor(root), RandomGameRoute.PathFor(root, "yotd") }
+                .ToDictionary(path => path, path => File.Exists(path) ? File.ReadAllText(path) : null);
+            PushYotdUndo(new(_yotdEdits.ToJson(), files));
+            if (_yotdUndo.Count > YotdUndoDepth) _yotdUndo.RemoveAt(0); // (not while busy: the levels' own steps are taken together below)
+            begun = true;
+        }
+        finally
+        {
+            // Stopped, or something failed: the tab is free again.
+            if (!begun) { _yotdRandomGameBusy = false; _yotdExtraHomeworldAsked = null; RefreshYotdActions(); }
+        }
+        int undoDepth = _yotdUndo.Count;
+        _yotdLastDrag = null;
         string? refused = null;
         string extraWords = "";
         bool committed = false;
@@ -555,7 +588,7 @@ public partial class MainWindow
                     _yotdGameObjectivesDealt = ((_yotdGameObjectivesDealt ?? "") + " " + powerWords).Trim();
                 }
                 progressText.Text = "Random Game: the songs and skies…";
-                record = record with { SongsAndSkies = [.. await YotdRandomGameLooksAsync(plan.Select(p => p.Level).ToList(), options)] };
+                record = record with { SongsAndSkies = [.. await YotdRandomGameLooksAsync(plan.Select(p => p.Level).ToList(), options, record.Made)] };
                 record.Save(root);
                 // The fly-ins asked for, each level measured with its own (one without room keeps none).
                 if (options.FlyIn)
@@ -626,6 +659,9 @@ public partial class MainWindow
         var made = new RandomGameMade { LevelId = level.Index, Place = level.Name };
         if (_yotdSource is not { Disc: { } disc } source) return made with { Notes = ["Year of the Dragon's disc is not open."] };
         List<string> notes = [];
+        planned = planned with { Ground = RandomGameOptions.Without(planned.Ground, YotdRandomGameRecord.Read(_workspace.RootPath)?.Made, level.Index,
+            YotdRandomGame.Plan(options).Where(p => p.Way == YotdRandomGameWay.NewGround && p.Ground.Doorways == 0).Select(p => p.Level.Index)) };
+        made = made with { Told = RandomGameTold.Of(planned.Ground) };
         bool allGames = options.Game.AllGamesObjects;
         if (source.Areas.FirstOrDefault(a => a.Level == level.Index && a.Main) is { } row && _yotdArea?.Key != row.Key)
         {
@@ -672,7 +708,9 @@ public partial class MainWindow
                 }
                 // A level with sub-areas needs a place for each doorway into them, reached from the start: other seeds too.
                 else if (YearOfTheDragonAreas.SubAreaCount(level) > 0)
-                    tries.AddRange([.. Enumerable.Range(1, 3).Select(k => planned.Ground with { Size = planned.Ground.Size == LevelSize.Large ? LevelSize.Medium : planned.Ground.Size, Seed = planned.Ground.Seed % 999_999_000 + 7919 * k }), .. planned.Ground.Size != LevelSize.Small ? [planned.Ground with { Size = LevelSize.Small }] : Array.Empty<RandomLevelOptions>()]);
+                    tries.AddRange([.. Enumerable.Range(1, 3).Select(k => planned.Ground with { Size = planned.Ground.Size == LevelSize.Large ? LevelSize.Medium : planned.Ground.Size, Seed = planned.Ground.Seed % 999_999_000 + 7919 * k }), .. planned.Ground.Size != LevelSize.Small ? [planned.Ground with { Size = LevelSize.Small }] : Array.Empty<RandomLevelOptions>(),
+                        // (Three doorways, Dino Mines' among them, seldom find a place each: more seeds before the level keeps its own ground.)
+                        .. Enumerable.Range(4, YearOfTheDragonAreas.SubAreaCount(level) >= 3 ? 6 : 0).Select(k => planned.Ground with { Size = LevelSize.Medium, Seed = planned.Ground.Seed % 999_999_000 + 7919 * k })]);
                 else if (planned.Ground.Size != LevelSize.Small) tries.Add(planned.Ground with { Size = LevelSize.Small });
                 // Preserve a chase in the campaign even if the first layout only has
                 // room for a pickup. Only test extra seeds before the normal fallback.
@@ -712,7 +750,7 @@ public partial class MainWindow
                         var now = source.LevelGems(level.Index, _yotdEdits.OfLevel(level.Index));
                         return made with
                         {
-                            Made = true, Kind = "a new ground", Name = ground.Name, Seed = asked.Seed, Size = asked.Size, Look = RandomLevelLookTitle(ground.Look), Faces = ground.Faces,
+                            Made = true, Kind = "a new ground", Name = ground.Name, Seed = asked.Seed, Size = asked.Size, Look = RandomLevelLookTitle(ground.Look), Faces = ground.Faces, Places = _lastGroundPlaces, SongMood = ground.SongMood,
                             Treasure = now?.Now ?? 0, TreasureWanted = now?.Release ?? releaseGems, Notes = notes,
                         };
                     }
@@ -728,17 +766,23 @@ public partial class MainWindow
         {
             if (_yotdEdits.Find(level.Index, 0) is { } kept)
             {
-                YearOfTheDragonRandomObjects.Unmix(kept);
+                var left = YotdGroundGoes(level, kept);
                 kept.NewGround = null; kept.Objects.Clear(); kept.Start = null; kept.Added.Clear();
+                YotdPowersFollow(level, kept, left.Start);
+                YotdPowerChestsFollow(level, kept, left);
                 YotdChanged();
             }
             return made with { Made = true, Kind = "its own ground", Name = level.Name, Look = "its own", Treasure = releaseGems, TreasureWanted = releaseGems, Notes = notes };
         }
-        // Its own ground (a ground of an earlier game taken back first) and its objects re-laid.
-        if (_yotdEdits.Find(level.Index, 0) is { NewGround: not null } old)
+        // Its own ground (a ground of an earlier game taken back first) and its objects re-laid. A level 1.0.3 or 1.0.4 could
+        // not make again has its own ground and still a chest of the one before, so more gems than its total: the same.
+        if (_yotdEdits.Find(level.Index, 0) is { } old
+            && (old.NewGround != null || source.LevelGems(level.Index, _yotdEdits.OfLevel(level.Index)) is { } held && held.Now > held.Release))
         {
-            YearOfTheDragonRandomObjects.Unmix(old);
+            var left = YotdGroundGoes(level, old);
             old.NewGround = null; old.Objects.Clear(); old.Start = null;
+            YotdPowersFollow(level, old, left.Start);
+            YotdPowerChestsFollow(level, old, left);
             YotdChanged();
         }
         progress("Placing its objects afresh…");
@@ -792,8 +836,10 @@ public partial class MainWindow
                 // A homeworld keeps the game's own (its people's errands are not re-laid on its ground).
                 if (window._yotdEdits.Find(level.Index, 0) is { } old)
                 {
-                    YearOfTheDragonRandomObjects.Unmix(old);
+                    var left = window.YotdGroundGoes(level, old);
                     old.NewGround = null; old.Objects.Clear(); old.Start = null;
+                    window.YotdPowersFollow(level, old, left.Start);
+                    window.YotdPowerChestsFollow(level, old, left);
                     window.YotdChanged();
                 }
                 var gems = window._yotdSource?.LevelGems(level.Index, window._yotdEdits.OfLevel(level.Index));
@@ -816,12 +862,25 @@ public partial class MainWindow
 
     /// <summary>The songs and skies of the game's levels as asked (Year of the Dragon's shuffled, or of all three games;
     /// skies only where the level has memory for them), in words.</summary>
-    private async Task<IReadOnlyList<string>> YotdRandomGameLooksAsync(IReadOnlyList<YearOfTheDragonLevel> levels, YotdRandomGameOptions options)
+    private async Task<IReadOnlyList<string>> YotdRandomGameLooksAsync(IReadOnlyList<YearOfTheDragonLevel> levels, YotdRandomGameOptions options, IReadOnlyList<RandomGameMade> made)
     {
         List<string> said = [];
         if (_yotdSource?.Disc is not { } disc) return said;
         var discs = YotdOtherDiscs();
-        said.AddRange(YotdRandomGame.SetSongs(_yotdEdits, levels, options.Songs, options.Game.Seed, discs.Spyro1Image != null, discs.Spyro2Image != null, options.Game.Sources));
+        // Brand-new songs, if asked for: each level's by its own seed and what it looks like (its own ground: what it is), and
+        // unlike the other levels' songs, those of its own homeworld (nine levels each) above all.
+        Func<YearOfTheDragonLevel, NewSong>? brandNew = null;
+        if (options.Game.NewSongSounds(NewSongGames()) is { } sounds)
+        {
+            var places = levels.Select(level =>
+            {
+                var one = made.FirstOrDefault(m => m.LevelId == level.Index);
+                return (level.Index, World: level.Index / 9, Seed: one?.Seed is > 0 and var own ? own : RandomGamePlanner.SlotSeed(options.Game.Seed, level.Index), Mood: one?.SongMood ?? NewSongChooser.MoodOf(null, level.Name));
+            }).ToList();
+            var dealt = await Task.Run(() => NewSongChooser.Deal(places, sounds));
+            brandNew = level => dealt[level.Index];
+        }
+        said.AddRange(YotdRandomGame.SetSongs(_yotdEdits, levels, options.Songs, options.Game.Seed, discs.Spyro1Image != null, discs.Spyro2Image != null, options.Game.Sources, brandNew));
         if (options.Skies != YotdSkyShuffle.Own)
         {
             var edits = YotdEdits.FromJson(_yotdEdits.ToJson());
@@ -898,6 +957,6 @@ public partial class MainWindow
         if (await ReviewRandomGameAsync(SceneryGame.YearOfTheDragon, "Your random Year of the Dragon game is made",
             YotdRandomGameSummary(record), record.Made, YotdRandomGame.NotRandomized,
             music: record.SongsAndSkies, tasks: record.TaskEggs, campaignSeed: record.Seed,
-            settings: new(record.Difficulty, record.Size, record.FitEncounters, record.Swimming, record.Sources))) await CreateYotdBinAsync();
+            settings: new(record.Difficulty, record.Size, record.FitEncounters, record.Swimming, record.Sources) { NewSongs = record.NewSongs })) await CreateYotdBinAsync();
     }
 }

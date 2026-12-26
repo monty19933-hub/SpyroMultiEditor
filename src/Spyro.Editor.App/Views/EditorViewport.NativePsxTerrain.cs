@@ -209,6 +209,7 @@ public sealed partial class EditorViewport
         Rect bounds,
         GeometryCandidate geometry,
         IReadOnlyList<ProjectedTerrainFace> terrainFaces,
+        IReadOnlyList<ProjectedTerrainFace> nearFaces,
         IReadOnlyList<ProjectedLowDetailTerrainFace> lowDetailFaces,
         IReadOnlySet<int>? activeRetailSectors,
         int activeRetailGroupIndex)
@@ -289,6 +290,7 @@ public sealed partial class EditorViewport
                     commandProjectionBounds,
                     geometry,
                     commandTerrainFaces,
+                    nearFaces,
                     commandLowDetailFaces,
                     activeRetailSectors,
                     out List<PsxTerrainBoundedRenderCommand> backgroundCommands,
@@ -455,6 +457,7 @@ public sealed partial class EditorViewport
         Rect bounds,
         GeometryCandidate geometry,
         IReadOnlyList<ProjectedTerrainFace> terrainFaces,
+        IReadOnlyList<ProjectedTerrainFace> nearFaces,
         IReadOnlyList<ProjectedLowDetailTerrainFace> lowDetailFaces,
         IReadOnlySet<int>? activeRetailSectors,
         out List<PsxTerrainBoundedRenderCommand> backgroundCommands,
@@ -545,7 +548,7 @@ public sealed partial class EditorViewport
         }
 
         bool hasLowPolyReplacement = geometry.LowDetailPolygons.Count > 0;
-        foreach (ProjectedTerrainFace face in terrainFaces
+        foreach (ProjectedTerrainFace face in (nearFaces.Count == 0 ? terrainFaces : terrainFaces.Concat(nearFaces))
             .Where(face => !face.IsAddCopySourcePreview)
             .OrderBy(face => face.Index))
         {
@@ -554,9 +557,13 @@ public sealed partial class EditorViewport
                 activeRetailSectors?.Contains(polygon.SectorIndex) == true
                     ? foregroundPhasedCommands
                     : backgroundPhasedCommands;
-            if (!polygon.HasNativeHighPolyMaterialPayload || !polygon.HasNativeCornerPayload || face.CameraDepths == null ||
-                !TryBuildRawFaceSlotPoints(polygon, face.Points, out Point[] rawPoints) ||
-                !TryBuildRawFaceSlotDepths(polygon, face.CameraDepths, out double[] rawDepths))
+            // A face that reaches past the camera (NearGroundFace) has no corners on the screen: its pieces have.
+            Point[] rawPoints = [];
+            double[] rawDepths = face.NearCorners == null ? [] : [.. face.NearCorners.Select(c => Math.Max(c.Depth, FlyNearDepth))];
+            if (!polygon.HasNativeHighPolyMaterialPayload || !polygon.HasNativeCornerPayload ||
+                (face.NearCorners == null && (face.CameraDepths == null ||
+                !TryBuildRawFaceSlotPoints(polygon, face.Points, out rawPoints) ||
+                !TryBuildRawFaceSlotDepths(polygon, face.CameraDepths, out rawDepths))))
             {
                 statistics = default;
                 blocker = $"HP face {polygon.RuntimeKey} does not carry the exact material/corner projection payload.";
@@ -585,12 +592,54 @@ public sealed partial class EditorViewport
             int[] winding = polygon.FaceFlip
                 ? uniqueVertexCount == 3 ? [1, 2, 3] : [0, 1, 2, 3]
                 : uniqueVertexCount == 3 ? [3, 2, 1] : [3, 2, 1, 0];
-            if (winding.Select(slot => rawPoints[slot]).Distinct().Count() < 3)
+            if (face.NearCorners == null && winding.Select(slot => rawPoints[slot]).Distinct().Count() < 3)
                 continue;
 
             PsxRgb8[] shades = Enumerable.Range(0, 4)
                 .Select(slot => NativeTerrainBoundedCornerShade(polygon, slot, rawDepths[slot]))
                 .ToArray();
+            List<NearCorner[]>? nearPieces = face.NearCorners == null ? null : NearGroundPiecesOf(bounds, polygon,
+                [.. face.NearCorners.Select((c, slot) => c with { R = shades[slot].Red, G = shades[slot].Green, B = shades[slot].Blue })]);
+            // The face's triangles on the screen, their places in a picture of the given side.
+            IEnumerable<(BoundedTerrainVertex A, BoundedTerrainVertex B, BoundedTerrainVertex C)> Triangles(int side)
+            {
+                if (nearPieces == null)
+                {
+                    BoundedTerrainVertex[] corners = BuildNativeTerrainBoundedFaceVertices(rawPoints, shades, bounds, side);
+                    for (int k = 1; k < winding.Length - 1; k++)
+                        yield return (corners[winding[0]], corners[winding[k]], corners[winding[k + 1]]);
+                    yield break;
+                }
+                foreach (NearCorner[] piece in nearPieces)
+                {
+                    BoundedTerrainVertex[] corners = [.. piece.Select(c =>
+                    {
+                        Point at = NearPoint(bounds, c);
+                        return new BoundedTerrainVertex(at.X - bounds.Left, at.Y - bounds.Top, c.U * side, c.V * side, c.R, c.G, c.B);
+                    })];
+                    for (int k = 1; k < corners.Length - 1; k++)
+                        yield return (corners[0], corners[k], corners[k + 1]);
+                }
+            }
+            if (nearPieces != null && polygon.IsNativeUntexturedSentinel)
+            {
+                foreach (var (a, b, c) in Triangles(1))
+                {
+                    static PsxLowPolyRasterVertex Plain(BoundedTerrainVertex v)
+                    {
+                        PsxTexturedRasterVertex rounded = v.ToTexturedRasterVertex();
+                        return new PsxLowPolyRasterVertex(rounded.Position, rounded.Modulation);
+                    }
+                    phasedCommands.Add(
+                        NativeTerrainStaticPassPhase.HighPolyBase,
+                        bucket,
+                        new PsxLowPolyRasterTriangle(Plain(a), Plain(b), Plain(c), semiTransparent: false,
+                            PsxSemiTransparencyMode.HalfBackgroundPlusHalfForeground));
+                    sentinelHighPolyTriangleCount++;
+                }
+                sentinelHighPolyFaceCount++;
+                continue;
+            }
             if (polygon.IsNativeUntexturedSentinel)
             {
                 for (int triangle = 1; triangle < winding.Length - 1; triangle++)
@@ -630,20 +679,15 @@ public sealed partial class EditorViewport
             maximumLqPaletteRow = Math.Max(maximumLqPaletteRow, selection.PaletteRow);
             if (selection.PaletteRow == NativeTerrainLqTextureCacheCodec.PaletteRowCount - 1)
                 lqPaletteRow15FaceCount++;
-            BoundedTerrainVertex[] baseVertices = BuildNativeTerrainBoundedFaceVertices(
-                rawPoints,
-                shades,
-                bounds,
-                NativeTerrainLqTextureCacheCodec.TextureSide);
-            for (int triangle = 1; triangle < winding.Length - 1; triangle++)
+            foreach (var (baseA, baseB, baseC) in Triangles(NativeTerrainLqTextureCacheCodec.TextureSide))
             {
                 phasedCommands.Add(
                     NativeTerrainStaticPassPhase.HighPolyBase,
                     bucket,
                     CreateNativeTerrainBoundedTexturedTriangle(
-                        baseVertices[winding[0]],
-                        baseVertices[winding[triangle]],
-                        baseVertices[winding[triangle + 1]],
+                        baseA,
+                        baseB,
+                        baseC,
                         lqDescriptor,
                         polygon.NativePrimitiveSemiTransparent));
                 lowQualityTriangleCount++;
@@ -658,11 +702,7 @@ public sealed partial class EditorViewport
                     ? NativeTerrainHqMaterialTier.Close
                     : NativeTerrainHqMaterialTier.Normal;
             NativeTerrainHqMaterialTierPayload tierPayload = hqRecord.GetTier(tier);
-            BoundedTerrainVertex[] hqVertices = BuildNativeTerrainBoundedFaceVertices(
-                rawPoints,
-                shades,
-                bounds,
-                tierPayload.CompositeSide);
+            (BoundedTerrainVertex A, BoundedTerrainVertex B, BoundedTerrainVertex C)[] hqTriangles = [.. Triangles(tierPayload.CompositeSide)];
             int faceHqTriangleCount = 0;
             int faceDescriptorCount = 0;
             NativeTerrainStaticPassPhase hqPhase = tier == NativeTerrainHqMaterialTier.Close
@@ -679,12 +719,12 @@ public sealed partial class EditorViewport
                 double maximumV = minimumV + tierPayload.TileSide;
                 int descriptorTriangles = 0;
                 PsxTerrainTextureDescriptor descriptor = GetNativeTerrainBoundedHqDescriptor(textureId, tier, descriptorPayload);
-                for (int triangle = 1; triangle < winding.Length - 1; triangle++)
+                foreach (var (hqA, hqB, hqC) in hqTriangles)
                 {
                     List<BoundedTerrainVertex> clipped = ClipNativeTerrainBoundedTriangle(
-                        hqVertices[winding[0]],
-                        hqVertices[winding[triangle]],
-                        hqVertices[winding[triangle + 1]],
+                        hqA,
+                        hqB,
+                        hqC,
                         minimumU,
                         minimumV,
                         maximumU,
@@ -946,7 +986,9 @@ public sealed partial class EditorViewport
         Spyro.Editor.Core.Primitives.ColorRgba gradedNear = PreviewEnvironmentColor(legacyNear);
         Spyro.Editor.Core.Primitives.ColorRgba gradedFar = PreviewEnvironmentColor(legacyFar);
         Spyro.Editor.Core.Primitives.ColorRgba graded = _useNativeTerrainDepthCue
-            ? NativeTerrainDepthCueColor(gradedNear, gradedFar, cameraDepth)
+            ? polygon.NearColorsLightCloseUp
+                ? NativeTerrainDepthCueColor(gradedFar, gradedNear, cameraDepth)
+                : NativeTerrainDepthCueColor(gradedNear, gradedFar, cameraDepth)
             : gradedNear;
         return new PsxRgb8(graded.R, graded.G, graded.B);
     }

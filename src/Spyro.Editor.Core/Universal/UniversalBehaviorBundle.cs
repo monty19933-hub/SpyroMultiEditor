@@ -28,6 +28,8 @@ public sealed record UniversalBehaviorSourceReport(string SourceLevelKey, IReadO
     public UniversalMagicDruidOriginalReadback? PrivateMagicDruidOriginal {get;init;}
     public uint PlayerDamageMask { get; init; }
     public IReadOnlyList<UniversalPlayerDamageWrite> PlayerDamageWrites { get; init; } = [];
+    /// <summary>States this behaviour puts Spyro in without hurting him (pushing a cannon, for one).</summary>
+    public IReadOnlyList<UniversalPlayerStateRequest> PlayerStateRequests { get; init; } = [];
     public IReadOnlyList<UniversalNativePlayerDamageCall> NativePlayerDamageCalls { get; init; } = [];
     public IReadOnlyList<uint> AllocatedClassReadSites { get; init; } = [];
     public IReadOnlyList<uint> LinkedClassReadSites { get; init; } = [];
@@ -63,6 +65,7 @@ public static class UniversalBehaviorBundleBuilder
 {
     // Engine routines called at the top of every update function: build the active list and advance
     // animations. A chained source update must not run them a second time in the same frame.
+    private const string ObjectiveTag = "objective_upd";
     private static readonly HashSet<uint> PerFrameOnceRoutines = [0x80051FEC, 0x800522C0];
 
     public static UniversalBehaviorBundle Build(UniversalOverlay destination,
@@ -86,7 +89,10 @@ public static class UniversalBehaviorBundleBuilder
         bool hasHighValueGems = highValueGemClasses is { Count: > 0 };
         bool hasHunt = dragonflyEggClasses is { Count: > 0 };
         bool drawsHints = hasHunt || signClasses is { Count: > 0 };
-        List<UniversalAsmPart> parts = [UniversalSpecialBehaviors.SignHookPreamble(drawsHints)];
+        // An orb's pickup is drawn in the frame too (Spyro 2's comets), after the level's signs where it has them.
+        bool orbComets = objectiveClasses?.Contains(ObjectiveCollectibles.OrbClass) == true;
+        List<UniversalAsmPart> parts = [UniversalSpecialBehaviors.SignHookPreamble(drawsHints || orbComets,
+            !orbComets ? "sign_draw" : drawsHints ? "frame_draw" : UniversalSpecialBehaviors.OrbCometsDraw(ObjectiveTag))];
         var destinationGems = (classMaps?.Values.SelectMany(m => UniversalGemCollectionAdapter.GemMappings(m)) ?? [])
             .GroupBy(p => p.Value).Select(g => g.Select(p => p.Key).Distinct().Count() == 1 ? g.First() :
                 throw new InvalidDataException("Destination gem collection has an ambiguous canonical class owner."))
@@ -160,7 +166,7 @@ public static class UniversalBehaviorBundleBuilder
         }
         if (objectiveClasses is { Count: > 0 })
         {
-            w.Emit(UniversalMips.EncodeJ(3, 0), new(UniversalFixKind.JalLabel, Label: "objective_upd"));
+            w.Emit(UniversalMips.EncodeJ(3, 0), new(UniversalFixKind.JalLabel, Label: ObjectiveTag));
             w.Emit(UniversalMips.Nop);
         }
         if (powerClasses is { Count: > 0 })
@@ -271,6 +277,7 @@ public static class UniversalBehaviorBundleBuilder
             parts.Add(upd);
             List<UniversalPlayerDamageWrite> playerDamageWrites = [.. UniversalPlayerDamageWrites.AnalyzeOverlay(s.Source,
                 new SortedSet<uint>(upd.Items.Where(i => i.Word != null && (i.SourcePc ?? i.Orig) != null).Select(i => (i.SourcePc ?? i.Orig)!.Value))).Writes];
+            List<UniversalPlayerStateRequest> playerStates = [.. StateRequests(s.SourceKey, s.Source, upd)];
             int initTotal = 0, tablesTotal = jt1; List<uint> parentClassSites = [], allocatedClassSites = [];
             Dictionary<int, UniversalAsmPart> constructors = [];
             foreach (int c in Remaps(s.SourceKey) ? s.Classes : s.Classes.Take(1))
@@ -297,6 +304,7 @@ public static class UniversalBehaviorBundleBuilder
                 UniversalClassRemapping.PatchConstantSpawns(init, s.Source, map);
                 playerDamageWrites.AddRange(UniversalPlayerDamageWrites.AnalyzeOverlay(s.Source,
                     new SortedSet<uint>(init.Items.Where(i => i.Word != null && (i.SourcePc ?? i.Orig) != null).Select(i => (i.SourcePc ?? i.Orig)!.Value))).Writes);
+                playerStates.AddRange(StateRequests(s.SourceKey, s.Source, init));
                 gemCalls.AddRange(UniversalGemCollectionAdapter.PatchCalls(init, s.Source, map, gemLabel, nativeExecutable));
                 parts.Add(init); initTotal += init.Items.Count(i => i.Word != null) * 4; tablesTotal += jt2;
                 constructors[c] = init;
@@ -324,7 +332,7 @@ public static class UniversalBehaviorBundleBuilder
                 if (UniversalGemCollectionAdapter.GemMappings(map).OrderBy(p => p.Value).SequenceEqual(destinationGems))
                     destinationGemLabel = gemLabel;
             }
-            reports.Add(new(s.SourceKey, s.Classes.ToArray(), upd.Items.Count(i => i.Word != null) * 4, initTotal, tablesTotal) { GlobalSoundReadSites = soundReadSites, LinkedClassReadSites = linkedClassSites, TransitionClassStoreSites = darkDogTransitionSites, GemCollectionCallSites = gemCalls.Distinct().Order().ToArray(), GemCollectionAdapterBytes = gemBytes, ParentClassReadSites = parentClassSites.Distinct().Order().ToArray(), AllocatedClassReadSites = allocatedClassSites.Distinct().Order().ToArray(), PlayerDamageMask = playerDamageWrites.Aggregate(nativeDamage.DamageMask, (mask, w) => mask | w.DamageMask), NativePlayerDamageCalls = nativeDamage.Calls, PlayerDamageWrites = playerDamageWrites.Distinct().OrderBy(w => w.StorePc).ToArray() });
+            reports.Add(new(s.SourceKey, s.Classes.ToArray(), upd.Items.Count(i => i.Word != null) * 4, initTotal, tablesTotal) { GlobalSoundReadSites = soundReadSites, LinkedClassReadSites = linkedClassSites, TransitionClassStoreSites = darkDogTransitionSites, GemCollectionCallSites = gemCalls.Distinct().Order().ToArray(), GemCollectionAdapterBytes = gemBytes, ParentClassReadSites = parentClassSites.Distinct().Order().ToArray(), AllocatedClassReadSites = allocatedClassSites.Distinct().Order().ToArray(), PlayerDamageMask = playerDamageWrites.Aggregate(nativeDamage.DamageMask, (mask, w) => mask | w.DamageMask), NativePlayerDamageCalls = nativeDamage.Calls, PlayerDamageWrites = playerDamageWrites.Distinct().OrderBy(w => w.StorePc).ToArray(), PlayerStateRequests = playerStates.Distinct().OrderBy(r => r.Pc).ToArray() });
         }
         int destinationGemBytes = 0;
         if (destinationGemCalls.Count != 0 && destinationGemLabel == null)
@@ -345,6 +353,8 @@ public static class UniversalBehaviorBundleBuilder
             parts.Add(UniversalSpecialBehaviors.HighValueGemUpdate(highValueGemClasses!, "high_gem_upd", remapSaveRows));
         if (drawsHints)
             parts.Add(UniversalSpecialBehaviors.SignDraw(signClasses ?? [], "sign_draw", hasHunt, huntRows));
+        if (drawsHints && orbComets)
+            parts.Add(UniversalSpecialBehaviors.SignsAndComets("frame_draw", "sign_draw", ObjectiveTag));
         if (crashBoxClasses is { Count: > 0 })
             parts.Add(UniversalSpecialBehaviors.CrashBoxUpdate(crashBoxClasses, "crash_box_upd"));
         if (crashEnemyClasses is { Count: > 0 })
@@ -356,9 +366,8 @@ public static class UniversalBehaviorBundleBuilder
             bool orbs = objectiveClasses.Contains(ObjectiveCollectibles.OrbClass);
             bool orbGlints = orbs && UniversalSpecialBehaviors.SupportsOrbGlints(nativeExecutable);
             bool nativeParticles = UniversalHighValueGems.HasDestinationParticleOwner(destination);
-            bool orbStreaks = orbs && nativeParticles && nativeExecutable is not null && UniversalTerraceLineParticle77.HasNativeLineOwners(nativeExecutable);
-            parts.Add(UniversalSpecialBehaviors.ObjectiveUpdate(objectiveClasses, "objective_upd", remapSaveRows, hatchView,
-                orbGlints, orbGlints && nativeParticles, orbStreaks, goldEggStars: nativeParticles));
+            parts.Add(UniversalSpecialBehaviors.ObjectiveUpdate(objectiveClasses, ObjectiveTag, remapSaveRows, hatchView,
+                orbGlints, orbGlints && nativeParticles, orbComets, goldEggStars: nativeParticles));
         }
         if (hatchView)
             parts.Add(UniversalSpecialBehaviors.HatchView());
@@ -424,6 +433,15 @@ public static class UniversalBehaviorBundleBuilder
             // A replayed load may now be adjacent to its consumer; preserve R3000 load-delay semantics.
             if (UniversalMips.IsLoad(r.Word)) a.Emit(UniversalMips.Nop);
         }
+    }
+
+    private static IReadOnlyList<UniversalPlayerStateRequest> StateRequests(string sourceKey, UniversalOverlay source, UniversalAsmPart part)
+    {
+        // (The copy's own dispatch jumps in at places the original's class switch reached.)
+        var (requests, unknown) = UniversalPlayerStateRequests.Analyze(source, part.Items.Where(i => i.Word != null && (i.SourcePc ?? i.Orig) != null).Select(i => (i.SourcePc ?? i.Orig)!.Value),
+            part.Items.Where(i => i.Fix.Kind == UniversalFixKind.Jump && (i.SourcePc ?? i.Orig) == null).Select(i => i.Fix.Orig));
+        return unknown.Count == 0 ? requests : throw new InvalidDataException(
+            $"An object from {sourceKey} puts Spyro in a state the editor cannot read (0x{unknown[0]:X8}), so it cannot tell which of his animations it needs.");
     }
 
     internal static (UniversalAsmPart Part, int Bytes, int Tables) BuildPrunedUpdate(UniversalOverlay o, IReadOnlyList<int> classes, string tag, IReadOnlyDictionary<int, int>? classMap = null, UniversalDryCanyonBirdCertificate? birdBranches = null, UniversalMagicPairCertificate? magicPair = null, UniversalMagicDruidChainCertificate? magicChain = null,UniversalMagicDruidOriginalCertificate? magicOriginal = null)

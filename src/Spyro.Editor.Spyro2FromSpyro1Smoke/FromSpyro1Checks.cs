@@ -28,6 +28,8 @@ internal static class FromSpyro1Checks
             Catalog();
             Whole();
             Sizes();
+            StillGems();
+            BroughtSoundsChecks.Run(Check);
             Console.WriteLine($"SPYRO2_FROM_SPYRO1_FREE_OK checks={_checks}");
             return 0;
         }
@@ -373,12 +375,13 @@ internal static class FromSpyro1Checks
     }
 
     /// <summary>A record field of object <paramref name="index"/> in a level entry, set.</summary>
-    private static void SetRecord(byte[] entry, int index, int at, byte value)
+    private static void SetRecord(byte[] entry, int index, int at, byte value) => entry[RecordAt(entry, index) + at] = value;
+    private static int RecordAt(byte[] entry, int index)
     {
         var subs = Spyro2LevelData.Subfile(entry, "test");
         var file = Spyro2LogicFile.Parse(entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), "test");
         var (objectsAt, _) = file.Block(Spyro2LogicFile.ObjectBlock);
-        entry[subs[3].Offset + objectsAt + 8 + index * 0x58 + at] = value;
+        return subs[3].Offset + objectsAt + 8 + index * 0x58;
     }
 
     private static void Whole()
@@ -411,6 +414,28 @@ internal static class FromSpyro1Checks
         edits.Add(0x53, "", new Vector3f(360, 400, 50), 0);              // a red gem (1): the same kind as the blue one
         var release = (byte[])bOverlay.Clone();
         var (entry, overlay, report) = Spyro2Spyro1Import.Apply(glimmer, bEntry, bOverlay, release, null, edits, Spyro1, Source, steps, 1 << 20);
+
+        // Whose behaviour a brought enemy takes: the level's own enemy; where the game has none, the level's own animal (one hit
+        // and it is gone), else Summer Forest's sheep. Never one that can't be defeated there.
+        {
+            byte[] moving = SourceFree.AnimatedModel(0, 0, 0, -1);
+            Spyro2SourceLevel With(Spyro2Level l, params int[] classes) => Spyro2SourceLevel.From(l,
+                SourceFree.Entry(new byte[0x80000], SourceFree.Bank(1), 1, [.. classes.Select(c => (c, moving))], [.. classes.Select(c => (c, new byte[4], new int[0]))]),
+                Overlay([.. classes.Select(c => (c, (byte)0x31, c is 454 or 300 ? 16 : 0))], 999));
+            int? Host(Spyro2Spyro1Role role, params int[] classes) => Spyro2Spyro1Import.HostFor(Spyro2Levels.All[9], role, l => l.Index == 9 ? With(l, classes) : With(l, l.Index == 0 ? [300] : [279]))?.Class;
+            Check(Host(Spyro2Spyro1Role.Enemy, 454, 555) == 555 && Host(Spyro2Spyro1Role.Fodder, 454, 555) == 454, "hosts: a brought enemy does what the level's own enemy does, an animal what its animal does");
+            Check(Host(Spyro2Spyro1Role.Enemy, 454, 200) == 454 && Host(Spyro2Spyro1Role.Enemy, 200) == 300, "hosts: where the game has no enemies a brought one is an animal there, not Colossus's swordsman nobody can defeat");
+            Check(Host(Spyro2Spyro1Role.Enemy, 80, 97) == 97 && Host(Spyro2Spyro1Role.Enemy, 80, 454) == 454, "hosts: never Crystal Glacier's green bug, who goes about under the ground (a brought enemy was not to be seen there)");
+            Check(Spyro2Spyro1Import.Fights(555) && !Spyro2Spyro1Import.Fights(454) && !Spyro2Spyro1Import.Fights(300) && !Spyro2Spyro1Import.Fights(748), "hosts: only one that fights is waited for by a power-up");
+        }
+
+        BroughtSoundsChecks.InLevel(Check, (bank, own) =>
+        {
+            var level = SourceFree.Entry(bvram, bank, 2, [(1, SourceFree.StaticModel()), (100, SourceFree.StaticModel())], [(1, new byte[24], []), (100, new byte[24], [])]);
+            SetRecord(level, 0, 0x3B, 125); SetRecord(level, 0, 0x50, 2);
+            var made = Spyro2Spyro1Import.Apply(glimmer, level, bOverlay, release, null, edits, Spyro1, Source, steps, 1 << 20, ownSounds: own);
+            return (made.Entry, made.Report.Warnings);
+        }, ModelBytes, SourceFree.Bank(2));
 
         Check(report.Kinds.Count == 3 && report.Kinds[0].Class == Spyro2Spyro1Import.FirstClass && report.Kinds.Select(k => k.Class).Distinct().Count() == 3, "whole: three kinds (both gems one kind), each a class of its own from 223");
         Check(report.Kinds[0].HostClass == 1 && report.Kinds[0].HostLevel == "Glimmer" && report.Kinds[1].HostClass == 201 && report.Kinds[1].HostLevel == "Colossus" && report.Kinds[2].HostClass == 0, "whole: the gem does Glimmer's own gem code, the charge chest Colossus's vase code, the tree none");
@@ -497,6 +522,57 @@ internal static class FromSpyro1Checks
         var (pe, po, pr) = Spyro2Spyro1Import.Apply(glimmer, bEntry, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20);
         Check(po.SequenceEqual(bOverlay) && pr.OverlayGrowth == 0 && pr.Kinds[0].HostClass == 0, "whole: props alone leave the program as it was");
 
+        // A chest in a gem's place takes over its number, as the game remembers only a level's first 255; an older project's is numbered after
+        // the level's own, as it was (saved games name what was taken by number).
+        var swapEdits = new Spyro2Spyro1Edits();
+        swapEdits.Add(0x0C3, "stonehill", new Vector3f(320, 400, 50), 0, 2);
+        swapEdits.Objects[0].Replaces = 0;
+        var taken = (byte[])bEntry.Clone();
+        SetRecord(taken, 0, 0x48, Spyro2LevelWriter.RemovedState);
+        int ownCount = Spyro2LevelData.Parse(glimmer, bEntry).Objects.Count;
+        (int Count, int At, bool Good) Swapped(byte[] from)
+        {
+            var (e, _, rep) = Spyro2Spyro1Import.Apply(glimmer, from, bOverlay, release, null, swapEdits, Spyro1, Source, steps, 1 << 20);
+            var l = Spyro2LevelData.Parse(glimmer, e).Objects; int at = l.ToList().FindIndex(o => o.Class == rep.Kinds[0].Class);
+            return (l.Count, at, e[RecordAt(e, at) + 0x48] == 0 && e[RecordAt(e, at) + 0x3B] == 125 && e[RecordAt(e, at) + 0x50] == 2 && l.Count(o => o.Class == rep.Kinds[0].Class) == 1);
+        }
+        Check(Swapped(taken) == (ownCount + 1, ownCount, true), "whole: a chest from an older project is numbered after the level's own");
+        swapEdits.Objects[0].InPlace = true;
+        Check(Swapped(taken) == (ownCount, 0, true), "whole: a chest in a gem's place takes over its number, is remembered and holds its gems");
+        Check(Swapped(bEntry) == (ownCount + 1, ownCount, true), "whole: a gem put back keeps its number; the chest goes after the level's own");
+        Check(Spyro2Edits.FromJson(new Spyro2Edits { Levels = { new() { Level = 1, LevelName = "Glimmer", FromSpyro1 = swapEdits } } }.ToJson()).Levels[0].FromSpyro1!.Objects[0] is { InPlace: true, Replaces: 0 },
+            "whole: the project keeps which number a chest took over");
+
+        // A spring chest brings its gem along: one more object in the pose of what the chest holds. Its model must have that pose
+        // (2026-12-23: it had one alone, and Spyro 2 stopped as the level began).
+        var springs = new Spyro2Spyro1Edits();
+        springs.Add(ChestGuard.SpringChest, "stonehill", new Vector3f(320, 400, 50), 0, 10);
+        var kOverlay = Overlay([(200, 0x21, 0)], 999);
+        var kEntry = SourceFree.Entry(new byte[0x80000], SourceFree.Bank(1), 1, [(200, SourceFree.StaticModel())], [(200, new byte[4], [])]);
+        SetRecord(kEntry, 0, 0x3B, 125); SetRecord(kEntry, 0, 0x50, 5);
+        Spyro2SourceLevel BasketSource(Spyro2Level l) => l.Index == 1 ? Spyro2SourceLevel.From(l, bEntry, bOverlay) : Spyro2SourceLevel.From(l, kEntry, kOverlay);
+        var (sEntry, _, sReport) = Spyro2Spyro1Import.Apply(glimmer, bEntry, bOverlay, release, null, springs, Spyro1, BasketSource, steps, 1 << 20);
+        int gemClass = sReport.Kinds.Single(k => k.Spyro1Class == Spyro2Spyro1Catalog.SpringGem.Class).Class;
+        var springLevel = Spyro2LevelData.Parse(glimmer, sEntry);
+        var springGems = springLevel.Objects.Where(o => o.Class == gemClass).ToList();
+        Check(springGems.Count == 1 && I32(ModelBytes(sEntry, gemClass), 0) == 5 && sEntry[RecordAt(sEntry, springLevel.Objects.ToList().IndexOf(springGems[0])) + 0x3C] == 3,
+            "whole: a spring chest's gem has a gem's five poses, and lies in the one of its colour");
+        // The gem on its lid has the colour of the gem in it (the owner, 2026-12-24: "its just a grey gem"): a shut and an open pose
+        // for each colour the level's spring chests hold; the wood keeps its own colours.
+        springs.Add(ChestGuard.SpringChest, "stonehill", new Vector3f(380, 400, 50), 0, 2);
+        var (cEntry, _, cReport) = Spyro2Spyro1Import.Apply(glimmer, bEntry, bOverlay, release, null, springs, Spyro1, BasketSource, steps, 1 << 20);
+        int chestClass = cReport.Kinds.Single(k => k.Spyro1Class == ChestGuard.SpringChest).Class;
+        var chests = Spyro2LevelData.Parse(glimmer, cEntry).Objects.Select((o, i) => (o.Class, i)).Where(x => x.Class == chestClass).Select(x => (int)cEntry[RecordAt(cEntry, x.i) + 0x3C]).ToList();
+        var chestPoses = YearOfTheDragonModels.FromBlock(ModelBytes(cEntry, chestClass), new byte[Spyro2LevelData.VramBytes], steps).Animated(0);
+        var lidColours = chestPoses.Select(p => p.Faces.Where(f => f.Texture is null).SelectMany(f => f.Colours).ToList()).ToList();
+        Check(chests.SequenceEqual([2, 0]) && chestPoses.Count >= 4 && lidColours.All(l => l.Count > 0)
+            && lidColours.Take(2).All(l => l.All(c => c.G >= c.R && c.G >= c.B)) && lidColours.Skip(2).Take(2).All(l => l.All(c => c.R >= c.G && c.G >= c.B) && l.Any(c => c.R > c.B)),
+            $"whole: the gem on a spring chest's lid is as green or gold as the gem it holds, shut and open (poses {string.Join(",", chests)} of {chestPoses.Count})");
+        springs.Objects.RemoveAt(1);
+        var (_, _, bare) = Spyro2Spyro1Import.Apply(glimmer, bEntry, bOverlay, release, null, springs, Spyro1, BasketSource, steps, 1 << 20, springGems: false);
+        Check(bare.Kinds.Count == sReport.Kinds.Count - 1 && bare.Kinds.All(k => k.Spyro1Class != Spyro2Spyro1Catalog.SpringGem.Class) && bare.Gems == sReport.Gems && bare.MemoryGrowth < sReport.MemoryGrowth,
+            "whole: a level without room for that gem has the spring chest alone, holding as much");
+
         // A host whose code makes more of its own kind (Scorch's and Colossus' hooded swordsman, class 279, does: the creature
         // whose job Spyro the Dragon's creatures take in the 11 levels with none of their own): followed once, not for ever.
         // (Followed for ever, the stack overflowed and the editor closed while Add Object listed Spyro the Dragon's kinds for
@@ -530,8 +606,17 @@ internal static class FromSpyro1Checks
         byte[] full = new byte[0x80000];
         Array.Fill(full, (byte)1);
         var fullEntry = SourceFree.Entry(full, SourceFree.Bank(2), 2, [(1, SourceFree.StaticModel()), (100, SourceFree.StaticModel())], [(1, new byte[24], [])]);
-        // A level whose texture memory is full: the kind comes in its pictures' colours (no picture, no palette), with a word said.
-        var (_, _, plainReport) = Spyro2Spyro1Import.Apply(glimmer, fullEntry, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20);
+        // A level whose texture memory is full but for what a speedway left in its file (its words; no code of Glimmer's draws them):
+        // the kind's pictures go there, and nowhere else.
+        var (leftEntry, _, leftReport) = Spyro2Spyro1Import.Apply(glimmer, fullEntry, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20);
+        int leftAt = Spyro2LevelData.Subfile(leftEntry, "Glimmer")[0].Offset;
+        bool onlyThere = true;
+        for (int y = 0; y < 512; y++)
+            for (int x = 0; x < 512; x++)
+                if (BinaryPrimitives.ReadUInt16LittleEndian(leftEntry.AsSpan(leftAt + (y * 512 + x) * 2)) != 0x0101 && x is not (>= 32 and < 64) | y is not (>= 384 and < 432)) onlyThere = false;
+        Check(leftReport.TextureHalfwords > 0 && onlyThere, "full texture memory: pictures take the place of what another level left behind, nothing else");
+        // Nothing left behind either (a speedway draws those words): the kind comes in its pictures' colours (no picture, no palette), with a word said.
+        var (_, _, plainReport) = Spyro2Spyro1Import.Apply(Spyro2Levels.All[7], fullEntry, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20);
         Check(plainReport.TextureHalfwords == 0 && plainReport.Palettes == 0 && plainReport.Warnings.Any(w => w.Contains("plain colours")), "no texture room: drawn in plain colours instead of refused");
         var lastSlot = SourceFree.Entry(bvram, SourceFree.Bank(2), 2, [.. Enumerable.Range(400, 60).Select(c => (c, SourceFree.StaticModel()))], [(100, new byte[24], [])]);
         var (filledSlots, _, _) = Spyro2Spyro1Import.Apply(glimmer, lastSlot, bOverlay, release, null, props, Spyro1, Source, steps, 1 << 20);
@@ -595,7 +680,7 @@ internal static class FromSpyro1Checks
                     var sizes = Spyro2Spyro1Convert.Spyro2GemSizes;
                     Check(decoded.Count == 5 && decoded.Select((a, c) => Math.Abs(Mean(Ext(a.Frames[0])) / Mean(sizes[c]) - 1) <= 0.05).All(x => x),
                         $"sizes: Spyro the Dragon's gems in {host} at the host's own gem size, value by value ({string.Join(", ", decoded.Select(a => $"{Ext(a.Frames[0]).H}x{Ext(a.Frames[0]).W}"))})");
-                    Check(spec.Capsule is { } cap && cap.Radius >= 48 && cap.High >= cap.Low, $"sizes: the resized gem's capsule follows its new size ({spec.Capsule})");
+                    Check(spec.Capsule is null, $"sizes: a gem has nothing solid, whatever way its model is made ({spec.Capsule})");
                     continue;
                 }
                 Check(Near(got.H, own[0].H) && Near(got.W, own[0].W),
@@ -605,6 +690,94 @@ internal static class FromSpyro1Checks
         // as in its own game.
         var part = new Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2StaticPart([(0, 0, 0), (60, 0, 0), (0, 40, -90)], [new Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2StaticFace([0, 1, 2], [(128, 128, 128), (128, 128, 128), (128, 128, 128)], null, 0)]);
         Check(YearOfTheDragonForeignWriter.StillFrame(part).SequenceEqual([(0, 0, 0), (120, 0, 0), (0, 80, -180)]), "sizes: Spyro 2's still models come into Year of the Dragon at twice their stored size, as both games draw them");
+    }
+
+    /// <summary>A gem model laid out as Spyro 2's and Year of the Dragon's: still, five parts (one a value, each its own
+    /// size), its own sounds, no collision.</summary>
+    internal static byte[] HostGem()
+    {
+        (int, int, int)[] shape = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, -1), (0, 0, 1)];
+        int[] sizes = [60, 70, 80, 50, 90];
+        int part = 16 + 4 * shape.Length, area = 0x14 + 4 * sizes.Length + part * sizes.Length;
+        byte[] m = new byte[area + 4 + 8 + 8];
+        W32(m, 0, -sizes.Length);
+        m[4] = 1; m[5] = 0; m[6] = 0xFF; m[7] = 0xFF;
+        W32(m, 0x10, area);
+        for (int k = 0; k < sizes.Length; k++)
+        {
+            int p = 0x14 + 4 * sizes.Length + k * part;
+            W32(m, 0x14 + 4 * k, p);
+            new byte[] { 1, (byte)shape.Length, 3, (byte)(0x20 + k), 1, 4, 2, 3 }.CopyTo(m, p);
+            m[p + 12] = 12; m[p + 10] = m[p + 14] = 16;
+            for (int i = 0; i < shape.Length; i++)
+            {
+                var (x, y, z) = shape[i];
+                int sz = z * sizes[k], sy = y * sizes[k] & ~1 | (sz < 0 ? 1 : 0), sx = x * sizes[k] & ~1 | (sy < 0 ? 1 : 0);
+                U32(m, p + 16 + 4 * i, (uint)sx << 21 | ((uint)sy & 0x7FF) << 11 & 0x3FF800 | (uint)sz & 0xFFF);
+            }
+        }
+        W32(m, area, 8);
+        U32(m, area + 4, 0u | 0u << 7 | 2u << 14 | 4u << 21);
+        U32(m, area + 8, 3);
+        return m;
+    }
+
+    /// <summary>Spyro the Dragon's gems in the other two games are drawn and collected by those games' own gem code: a still
+    /// model of five parts, every face lit from its slope (a baked colour looks matte), and nothing solid (a gem with a
+    /// collision shape is in the way of Spyro while it flies to him).</summary>
+    private static void StillGems()
+    {
+        var s1 = Spyro1Models.Read(GemPackage());
+        byte[] host = HostGem();
+        var hostSizes = Spyro2Spyro1Convert.HostGemSizes(host);
+        byte[]? gem = Spyro2Spyro1Convert.StillGem(s1, host);
+        Check(gem is not null && I32(gem, 0) == -5 && gem.Length % 4 == 0, "gems: a still model of five parts, one a value, as the host's");
+        if (gem is null) return;
+        Check(I32(gem, 8) == 0, "gems: nothing solid about it");
+        Check(gem.AsSpan(4, 4).SequenceEqual(host.AsSpan(4, 4)), "gems: the host gem's own sounds");
+        var parts = Spyro.Editor.Core.Spyro2ToSpyro1.Spyro2StaticModels.Read(gem);
+        var rest = s1.Animations[0].Frames[0];
+        Check(parts.All(p => p.Vertices.Count == rest.Length && p.Faces.Count == s1.Animations[0].Faces.Count), "gems: Spyro the Dragon's own shape in every part");
+        Check(parts.All(p => p.Faces.All(f => f.Mode == 3 && f.Texture is null)), "gems: every face lit by the game, none in a baked colour");
+        Check(Enumerable.Range(0, 5).All(k =>
+        {
+            var want = Spyro2Spyro1Convert.GemFrame(rest, hostSizes[k]);
+            return parts[k].Vertices.Zip(want).All(p => Math.Abs(2 * p.First.X - p.Second.X) <= 3 && Math.Abs(2 * p.First.Y - p.Second.Y) <= 3 && Math.Abs(2 * p.First.Z - p.Second.Z) <= 2);
+        }), "gems: each value the size of the host's gem of that value");
+        // Every slope is at most one long (128), half of it at least, and points out of the gem, as does the turn of the face's corners.
+        int area = I32(gem, 0x10);
+        bool outward = true, length = true;
+        for (int i = 0; i < parts[0].Faces.Count; i++)
+        {
+            uint w = BinaryPrimitives.ReadUInt32LittleEndian(gem.AsSpan(area + 4 + 8 * i + 4));
+            (double X, double Y, double Z) n = ((sbyte)(w >> 23), (sbyte)(w >> 15), (sbyte)(w >> 7));
+            length &= Math.Sqrt(n.X * n.X + n.Y * n.Y + n.Z * n.Z) is > 61 and < 131;
+            var v = parts[0].Faces[i].Vertices.Select(x => parts[0].Vertices[x]).ToArray();
+            var (a, b, c) = (v[0], v[1], v[2]);
+            double ux = b.X - a.X, uy = b.Y - a.Y, uz = b.Z - a.Z, wx = c.X - a.X, wy = c.Y - a.Y, wz = c.Z - a.Z;
+            double cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx;
+            outward &= n.X * v.Average(p => p.X) + n.Y * v.Average(p => p.Y) + n.Z * v.Average(p => p.Z) > 0 && cx * n.X + cy * n.Y + cz * n.Z > 0;
+        }
+        Check(length && outward, "gems: every face's slope and corners turned outward");
+        // The host shows a facet white within 15 degrees of the light, nearly white within 25. Spyro the Dragon's gem has six wide facets on
+        // top, all about 20 degrees from level: at most two may be white at a time, from wherever the light comes.
+        (double X, double Y, double Z)[] top = [.. Enumerable.Range(0, 6).Select(k => Slope(18 + 3 * (k % 2), 60 * k))];
+        int White(IReadOnlyList<(double X, double Y, double Z)> facets) => Enumerable.Range(0, 18).SelectMany(t => Enumerable.Range(0, 36).Select(a => Slope(5 * t, 10 * a)))
+            .Max(l => facets.Count(f => f.X * l.X + f.Y * l.Y + f.Z * l.Z >= 128 * Math.Cos(25 * Math.PI / 180)));
+        Check(White([.. top.Select(f => (f.X * 128, f.Y * 128, f.Z * 128))]) >= 4 && White([.. top.Select(f => Spyro2Spyro1Convert.GemShine(f.X, f.Y, f.Z))]) <= 2,
+            "gems: the top's facets glint one or two at a time, not all together");
+        Check(Enumerable.Range(0, 19).All(k =>
+        {
+            var f = Slope(10 * k, 40);
+            var l = Spyro2Spyro1Convert.GemShine(f.X, f.Y, f.Z);
+            return Math.Abs(l.X * f.Y - l.Y * f.X) < 1e-6 && l.X * f.X + l.Y * f.Y > -1e-6 && l.Z <= 64 * Math.Sin(30 * Math.PI / 180) + 1e-6;
+        }), "gems: a facet's light keeps its side, and none is turned away from a light above it");
+        static (double X, double Y, double Z) Slope(double tilt, double turn)
+        {
+            double t = tilt * Math.PI / 180, a = turn * Math.PI / 180;
+            return (Math.Sin(t) * Math.Cos(a), Math.Sin(t) * Math.Sin(a), -Math.Cos(t));
+        }
+        Check(Spyro2Spyro1Convert.StillGem(s1, null) is null && Spyro2Spyro1Convert.StillGem(s1, Spyro1Package()) is null, "gems: a host whose gem is laid out otherwise is left to the other way");
     }
 
     /// <summary>The bytes of a registered model of a level entry.</summary>

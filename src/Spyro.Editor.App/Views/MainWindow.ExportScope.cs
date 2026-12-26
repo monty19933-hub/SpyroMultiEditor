@@ -166,7 +166,8 @@ public sealed partial class MainWindow
         {
             Text = _releaseMode
                 ? "Choose New Game in the exported game to play from here. A saved game from before keeps what it had already collected.\n" +
-                  "The BIN and CUE are written to this project's output folder. Your original disc is not changed."
+                  $"The BIN and CUE go in {CreatedGamesTarget().Folder ?? Path.Combine(_workspace.RootPath, "output")}, which opens when they are done " +
+                  "(☰ › Save Created Games To… changes it). Your original disc is not changed."
                 : "Start a New Game to play the rebuilt layout from its safe player start. Loading an existing game keeps its previous collected state.",
             TextWrapping = TextWrapping.Wrap
         });

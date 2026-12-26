@@ -165,8 +165,9 @@ internal static partial class SpyroStructures
         // Trees are made of the look's second ground: they grow where that is green (or snow), not where it is sand,
         // stone or metal.
         bool trees = !castle && (look == null || !Barren.Contains(look)), snowy = look is "icecavern" or "wizardpeak";
-        if (trees && look != null && LevelThemes.All.FirstOrDefault(t => t.Key == look) is { } theme
-            && (theme.Textures.TryGetValue(SurfaceRole.GroundAlt, out var leaf) || theme.Textures.TryGetValue(SurfaceRole.Ground, out leaf))
+        // (A bog's second ground is bare earth: its first is the green one.)
+        if (trees && look != null && LevelThemes.All.FirstOrDefault(t => t.Key == look) is { } own && (LevelPaint.On ? own : LevelThemes.Before(own)) is var theme
+            && (LevelPaint.On && look == "mistybog" && theme.Textures.TryGetValue(SurfaceRole.Ground, out var leaf) || theme.Textures.TryGetValue(SurfaceRole.GroundAlt, out leaf) || theme.Textures.TryGetValue(SurfaceRole.Ground, out leaf))
             && LevelDna.Average(leaf.Level, leaf.Id) is { } hue)
         {
             bool green = hue.G > hue.R * 1.1 && hue.G > hue.B * 1.1, snow = Math.Min(hue.R, Math.Min(hue.G, hue.B)) >= 140 && hue.B >= hue.R;
@@ -257,6 +258,9 @@ internal static partial class SpyroStructures
         }
         // A small level has less of it than a big one (as it has less of everything).
         int most = (int)Math.Clamp((edge.Count + open.Count) * 0.31, 140, SceneryFaces);
+        // (Islands have little land and no walls to look at: what stands on them is most of the view.)
+        bool islands = LevelPaint.On && style is LevelStyle.Islands or LevelStyle.SkyIslands;
+        if (islands) most = (int)Math.Clamp((edge.Count + open.Count) * 0.62, 280, SceneryFaces);
         var groups = new List<(double X, double Y)>();
         bool Apart(double x, double y, double d) => groups.All(g => (g.X - x) * (g.X - x) + (g.Y - y) * (g.Y - y) >= d * d);
         // Which trees: pines where the ground is snow or the look is high and cold; round crowns in bogs and at dusk;
@@ -289,21 +293,26 @@ internal static partial class SpyroStructures
         bool Real(SceneryPiece piece, double x, double y, bool onHill, int budget)
         {
             if (faces + piece.Faces.Count > budget) return Miss("faces");
-            double crown = piece.Radius * 0.85;
+            // (On islands crowns may touch, as in the games' groves: beside a path and a rock nothing broad found room.)
+            double crown = islands ? Math.Max(piece.Trunk, piece.Radius * 0.5) : piece.Radius * 0.85;
             if (!Room(x, y, crown)) return Miss("room");
             double? ground;
             if (onHill)
             {
                 double land = plan.Land(x, y);
                 if (plan.ZoneAt(x, y) >= 0 || land < (footOfBank ? 30 : hillFrom) || land > hillTo) return Miss("hill");
+                // (A wall's top is narrow: nothing stands there whose foot would hang over its edge.)
+                if (LevelPaint.On && plan.Kind == EnclosureKind.Cliff && (land < 0.8 * piece.Trunk || land > plan.CapWidth - 0.5 * piece.Trunk)) return Miss("edge");
                 ground = Foot(piece, x, y, TerrainPlan.Enclosure);
             }
             else
             {
                 // Paths and ways are kept clear of the trunk and the crown's lower half (the games' crowns overhang a little).
-                if (OnFloor(x, y, Math.Max(piece.Trunk, crown * 0.55)) is not { } a) return Miss("floor");
-                clearOf = Math.Max(piece.Trunk, crown * 0.55);
-                if (plan.Land(x, y) > -(piece.Trunk + 60)) return Miss("edge");
+                // (On an island they hang out over the water: none of a bog's own trees found room else.)
+                double clear = Math.Max(piece.Trunk, crown * (islands ? 0.3 : 0.55));
+                if (OnFloor(x, y, clear) is not { } a) return Miss("floor");
+                clearOf = clear;
+                if (plan.Land(x, y) > -(piece.Trunk + (islands ? 34 : 60))) return Miss("edge");
                 ground = Foot(piece, x, y, a.Zone.Id);
             }
             if (ground is not double g) return Miss("slope");
@@ -322,7 +331,8 @@ internal static partial class SpyroStructures
             {
                 var piece = grovePiece != null && rnd.Chance(0.8) ? grovePiece : rnd.Pick(real!.Trees);
                 if (Real(piece, x, y, onHill, budget)) return true;
-                // A smaller one of the level's trees, where that one is too broad.
+                // A smaller one of the level's trees, where that one is too broad (the next smaller one first).
+                if (LevelPaint.On) return real!.Trees.Where(t => t.Radius < piece.Radius * 0.9).OrderByDescending(t => t.Radius).ThenBy(t => t.Id, StringComparer.Ordinal).Any(t => Real(t, x, y, onHill, budget));
                 if (real!.Trees.Where(t => t.Radius < piece.Radius * 0.85).OrderBy(t => t.Radius).ThenBy(t => t.Id, StringComparer.Ordinal).FirstOrDefault() is { } smaller && Real(smaller, x, y, onHill, budget)) return true;
                 // No made trees among the games' own (a few broad trees of the game look better than many made ones
                 // among them): made ones only when none of the look's own fit the level (below).
@@ -385,7 +395,7 @@ internal static partial class SpyroStructures
                         double far = grovePiece != null ? grovePiece.Radius * Range(rnd, 1.1, 1.4) : Range(rnd, 100, 150);
                         double qx = bx + SpyroPlanner.Cos(at) * far, qy = by + SpyroPlanner.Sin(at) * far;
                         bool stoodHere = Tree(qx, qy, onHill, budget);
-                        if (!stoodHere && !onHill && plan.Land(qx, qy) > 30) { footOfBank = true; stoodHere = Tree(qx, qy, true, budget); footOfBank = false; }
+                        if (!stoodHere && !onHill && !(LevelPaint.On && plan.Kind is EnclosureKind.Sea or EnclosureKind.Sky) && plan.Land(qx, qy) > 30) { footOfBank = true; stoodHere = Tree(qx, qy, true, budget); footOfBank = false; }
                         if (!stoodHere) continue;
                         members.Add((qx, qy)); n++;
                     }
@@ -429,12 +439,21 @@ internal static partial class SpyroStructures
         // tall, and some out in the open.
         int rocks = (int)Math.Round(foot.Count * step * step / ((castle ? 1500.0 : trees ? 900 : 420) * 76) * Range(rnd, 0.7, 1.3)), rocksMade = 0;
         var stones = new List<(double X, double Y)>();
+        // (With LevelPaint: a walled town or a castle has few, as the games' have next to none; and none where the level found
+        // no picture for a real one.)
+        // (Never three boulders to a view: they are what is met here and there, not what a level is full of.)
+        bool few = LevelPaint.On && realRocks;
+        if (LevelPaint.On && real != null) rocks = !realRocks ? 0 : castle ? (rocks + 1) / 2 : (rocks * 2 + 2) / 3;
+        double apart = few ? 1100 : 300;
         foreach (var (x, y) in trees || castle ? foot : [.. foot, .. open.Take(open.Count / 6)])
         {
             if (rocksMade >= rocks || faces >= most) break;
-            if (stones.Any(g => (g.X - x) * (g.X - x) + (g.Y - y) * (g.Y - y) < 300 * 300)) continue;
+            if (stones.Any(g => (g.X - x) * (g.X - x) + (g.Y - y) * (g.Y - y) < apart * apart)) continue;
+            // (Islands with more boulders than trees are a quarry, not a bog.)
+            if (islands && realRocks && stood.Count(s => !s.Item7) >= 5 + 0.6 * stood.Count(s => s.Item7)) break;
             // (Since 2026-11-30 heaps of four and five too, as the games' boulders lie.)
             int size = feel ? rnd.Pick<int>([(1, 2.2), (2, 3.2), (3, 2.6), (4, 1.6), (5, 0.8)]) : on ? rnd.Pick<int>([(1, 3.0), (2, 4.0), (3, 2.5)]) : rnd.Chance(0.4) ? 2 : 1; bool any = false;
+            if (few) size = size > 3 ? 2 : 1;
             if (on) clump = placed.Count;
             // (Since 2026-11-30 a heap's stone that does not fit is tried again elsewhere round it.)
             bool ok = false;
@@ -448,15 +467,20 @@ internal static partial class SpyroStructures
                     // not); none where none does (the games' own are not mixed with made boulders).
                     var piece = rnd.Pick(real!.Rocks);
                     double rx = x + (first ? 0 : Range(rnd, -1, 1) * 140), ry = y + (first ? 0 : Range(rnd, -1, 1) * 140), rr = piece.Radius * 0.85;
-                    bool Fits(SceneryPiece p) => faces + p.Faces.Count <= most && Room(rx, ry, p.Radius * 0.85) && OnFloor(rx, ry, p.Radius * 0.6) is { } on && plan.Land(rx, ry) <= -(p.Trunk * 0.5 + 14) && Foot(p, rx, ry, on.Zone.Id) is double;
+                    bool Near(SceneryPiece p, PlannedArea a) => few && p.Radius > 62 && (!first || SpyroPlanner.OnWay(L, a, rx, ry, 270)); // (beside a way, and beside another, small ones)
+                    bool Laid(SceneryPiece p) => few && castle && p.Id.Contains(SceneryPalette.BoulderMark, StringComparison.Ordinal); // (no boulders on a town's paved yards)
+                    bool Fits(SceneryPiece p) => !Laid(p) && faces + p.Faces.Count <= most && Room(rx, ry, p.Radius * 0.85) && OnFloor(rx, ry, p.Radius * 0.6) is { } on && !Near(p, on) && plan.Land(rx, ry) <= -(p.Trunk * 0.5 + 14) && Foot(p, rx, ry, on.Zone.Id) is double;
                     if (!Fits(piece) && real.Rocks.OrderBy(r => r.Radius).ThenBy(r => r.Id, StringComparer.Ordinal).First() is var smallest && smallest != piece && Fits(smallest))
                     { piece = smallest; rr = piece.Radius * 0.85; }
-                    if (faces + piece.Faces.Count <= most && Room(rx, ry, rr) && OnFloor(rx, ry, rr * 0.7) is { } at && plan.Land(rx, ry) <= -(piece.Trunk * 0.5 + 14) && Foot(piece, rx, ry, at.Zone.Id) is double g)
+                    // (With LevelPaint: the shape the level has fewest of that fits. The smallest rock fits everywhere, and 45 of
+                    // a castle's 48 rocks were one cone.)
+                    if (LevelPaint.On && real.RocksByNeed(rnd.Aside("rock shape")).FirstOrDefault(Fits) is { } wanted) { piece = wanted; rr = piece.Radius * 0.85; }
+                    if (!Laid(piece) && faces + piece.Faces.Count <= most && Room(rx, ry, rr) && OnFloor(rx, ry, rr * 0.7) is { } at && plan.Land(rx, ry) <= -(piece.Trunk * 0.5 + 14) && Foot(piece, rx, ry, at.Zone.Id) is double g)
                     {
                         double turn = Range(rnd, 0, 6.2832);
                         string group = Name(piece.Name);
                         stood.Add((group, rx, ry, rr * 0.7, piece.Name, piece.Id, false, false));
-                        var lifted = PlaceReal(piece, rx, ry, g, turn, 8, group, rnd.Aside("outcrop")).ToList();
+                        var lifted = PlaceReal(piece, rx, ry, g, turn, 8, group, rnd.Aside("outcrop"), (px, py) => plan.Height(OnFloor(px, py, 0)?.Zone.Id ?? at.Zone.Id, px, py)).ToList();
                         pieces.AddRange(lifted); faces += lifted.Count; any = true; ok = true;
                         real.Used[piece.Id] = real.Used.GetValueOrDefault(piece.Id) + 1;
                         placed.Add((rx, ry, rr));

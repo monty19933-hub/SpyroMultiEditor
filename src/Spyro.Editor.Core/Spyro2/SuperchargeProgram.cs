@@ -33,18 +33,20 @@ public static class SuperchargeProgram
     /// <summary>The program assembled to run at <paramref name="at"/>, and each wrapper's address (in the hooks' order).
     /// <paramref name="donor"/> reads the donor level's code (null outside it); <paramref name="stateWord"/> is Spyro's state
     /// word; <paramref name="donorStart"/>/<paramref name="donorEnd"/> the donor's code; <paramref name="shared"/> data every
-    /// level's code holds alike.</summary>
+    /// level's code holds alike. <paramref name="states"/>, <paramref name="magic"/> and <paramref name="endMark"/>: another
+    /// power's states and marks (<see cref="Spyro2Superfly"/>; left out: the supercharge's).</summary>
     public static (uint[] Words, uint[] Wrappers) Assemble(Func<uint, uint?> donor, IReadOnlyList<Hook> hooks, uint stateWord, uint at,
-        uint donorStart, uint donorEnd, Func<uint, bool>? shared = null)
+        uint donorStart, uint donorEnd, Func<uint, bool>? shared = null, IReadOnlyList<int>? states = null, uint magic = Magic, uint endMark = EndMark)
     {
-        const int WrapperWords = 12;
-        var words = new List<uint> { Magic };
-        uint wrappersAt = at + 4, copiesAt = wrappersAt + 4u * WrapperWords * (uint)hooks.Count;
+        states ??= States;
+        int wrapperWords = 8 + 2 * states.Count;
+        var words = new List<uint> { magic };
+        uint wrappersAt = at + 4, copiesAt = wrappersAt + 4u * (uint)wrapperWords * (uint)hooks.Count;
         var copies = new List<uint>();
         var starts = new List<IReadOnlyDictionary<int, uint>>();
         foreach (var h in hooks)
         {
-            var copy = StateCopy.Port(donor, h.Donor, States, copiesAt + 4 * (uint)copies.Count, donorStart, donorEnd, shared);
+            var copy = StateCopy.Port(donor, h.Donor, states, copiesAt + 4 * (uint)copies.Count, donorStart, donorEnd, shared);
             starts.Add(copy.Starts);
             copies.AddRange(copy.Words);
         }
@@ -52,7 +54,7 @@ public static class SuperchargeProgram
         for (int k = 0; k < hooks.Count; k++)
         {
             var h = hooks[k];
-            uint w = wrappersAt + 4u * WrapperWords * (uint)k;
+            uint w = wrappersAt + 4u * (uint)wrapperWords * (uint)k;
             wrappers[k] = w;
             var c = new List<uint>();
             int reg = A0;
@@ -64,28 +66,29 @@ public static class SuperchargeProgram
             }
             else { c.Add(0); c.Add(0); }
             uint Branch(uint from, uint to) => (uint)((int)(to - (from + 4)) / 4) & 0xFFFF;
-            c.Add(I(9, 0, T1, RunState));                                              // li t1,61
-            c.Add(I(4, reg, T1, 0) | Branch(w + 4 * 3, starts[k][RunState]));          // beq reg,t1,61's copy
-            c.Add(I(9, 0, T1, JumpState));                                             // li t1,25 (delay slot)
-            c.Add(I(4, reg, T1, 0) | Branch(w + 4 * 5, starts[k][JumpState]));         // beq reg,t1,25's copy
+            foreach (int state in states)
+            {
+                c.Add(I(9, 0, T1, state));                                             // li t1,the state (the delay slot of the branch before)
+                c.Add(I(4, reg, T1, 0) | Branch(w + 4 * (uint)c.Count, starts[k][state]));   // beq reg,t1,its copy
+            }
             c.Add(0);
             if (h.Moved is { Length: 2 } moved) { c.Add(moved[0]); c.Add(moved[1]); c.Add(J(h.Fallback + 8)); c.Add(0); }
             else if (h.Fallback == 0) { c.Add((uint)(Ra << 21) | 8); c.Add(0); c.Add(0); c.Add(0); }
             else { c.Add(J(h.Fallback)); c.Add(0); c.Add(0); c.Add(0); }
-            if (c.Count != WrapperWords - 1) throw new InvalidOperationException($"A supercharge wrapper is {c.Count} words.");
+            if (c.Count != wrapperWords - 1) throw new InvalidOperationException($"A supercharge wrapper is {c.Count} words.");
             c.Add(0);
             words.AddRange(c);
         }
         words.AddRange(copies);
-        words.Add(EndMark);
+        words.Add(endMark);
         return ([.. words], wrappers);
     }
 
     /// <summary>Where the program starts in a level's code (the offset of its magic word; -1: none).</summary>
-    public static int Find(ReadOnlySpan<byte> overlay)
+    public static int Find(ReadOnlySpan<byte> overlay, uint magic = Magic)
     {
         for (int at = 0; at + 4 <= overlay.Length; at += 4)
-            if (BinaryPrimitives.ReadUInt32LittleEndian(overlay[at..]) == Magic) return at;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(overlay[at..]) == magic) return at;
         return -1;
     }
 

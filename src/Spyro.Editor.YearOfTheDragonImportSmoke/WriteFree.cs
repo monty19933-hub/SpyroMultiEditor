@@ -185,8 +185,11 @@ static class WriteFree
         Check(gem[0x48] == YearOfTheDragonLevelWriter.RemovedState && I32(gem, 0x14) == 360 * 16 - YearOfTheDragonLevelWriter.RemovedDrop && r.Areas[0].Gems == 10 + 2,
             "a removed gem keeps its number, takes the collected state and drops below the level (no longer counted)");
         int home = I32(frog, 0);
-        Check(frog[0x48] == YearOfTheDragonLevelWriter.RemovedState && I32(frog, 0x0C) == 256 * 16 && I32(frog, 0x10) == 256 * 16 && I32(logic, home) == 256 * 16 && I32(logic, home + 4) == 256 * 16,
-            "a removed creature is sent away whole (its record and the home its own data keeps, to a far corner of the object grid) and put away, so its code never runs");
+        int px = I32(frog, 0x0C), py = I32(frog, 0x10); float reach = Spyro.Editor.Core.Spyro2.Spyro2TerrainCompiler.ParkBeside;
+        var others = new[] { 1, 2, 4, 5 }.Select(k => (X: I32(logic, at + 8 + k * 0x58 + 0x0C) / 16f, Y: I32(logic, at + 8 + k * 0x58 + 0x10) / 16f)).ToList();
+        Check(frog[0x48] == YearOfTheDragonLevelWriter.RemovedState && I32(logic, home) == px && I32(logic, home + 4) == py
+            && others.All(o => MathF.Max(MathF.Abs(o.X - px / 16f), MathF.Abs(o.Y - py / 16f)) >= reach - 1) && others.Min(o => MathF.Max(MathF.Abs(o.X - px / 16f), MathF.Abs(o.Y - py / 16f))) <= reach + 1,
+            "a removed creature is sent away whole (its record and the home its own data keeps, to a place beside the ground) and put away, so its code never runs");
 
         var start = Edits(); start.SetStart(new(1111, 2222, 444), 200);
         r = YearOfTheDragonLevelWriter.Apply(Villa, entry, [start], null);

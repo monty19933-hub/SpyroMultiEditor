@@ -31,6 +31,8 @@ internal sealed class PlannedArea
     /// it reaches from the middle at most.</summary>
     public (double X, double Y)[]? Outline;
     public double Out;
+    /// <summary>One of the games' own places stands here: the area is it (<see cref="PlacedPlace"/>).</summary>
+    public PlacedPlace? Place;
     /// <summary>How far the room's floor reaches from its middle at most.</summary>
     public double Reach => Out > 0 ? Out : R;
 }
@@ -38,7 +40,12 @@ internal sealed class PlannedArea
 /// <summary>How two rooms are joined: a sloping path between them ("path", "charge"), or (rooms that touch) the same
 /// floor running on ("open"), a step Spyro jumps ("step"), a flight of two or three such steps ("flight") or an
 /// overlook he can only drop or glide from ("overlook": A is the higher).</summary>
-internal sealed record PlannedJoin(int A, int B, string Kind);
+internal sealed record PlannedJoin(int A, int B, string Kind)
+{
+    /// <summary>The way itself, laid by the layout (<see cref="SpyroPlanner.PlacesLayout"/>: places' openings are where they
+    /// are); null: laid between the rooms by <see cref="SpyroPlanner"/>.</summary>
+    public PlannedWay? Way { get; init; }
+}
 
 /// <summary>A level laid out the way the game's own levels are: areas strung along a route that winds round on itself,
 /// each a little higher or lower than the last, joined by sloping paths, with ledges to jump up, high places to glide
@@ -65,6 +72,8 @@ internal sealed class PlannedLevel
     /// <summary>A homeworld's doorways: where each stands, the way Spyro walks into it (unit), its room, and how far the
     /// floor is kept open in front of it and behind it.</summary>
     public readonly List<(double X, double Y, double Dx, double Dy, int Area, double Front, double Behind)> Doors = [];
+    /// <summary>The platforms doorways stand on (<see cref="DoorCourt"/>), by the doorway's index.</summary>
+    public readonly Dictionary<int, TerrainZone> Courts = [];
     /// <summary>High places that want something tall standing on them (a tower on the hill): where, on which zone's
     /// floor, and how much room there is round the middle.</summary>
     public readonly List<(double X, double Y, int Zone, double Room)> Landmarks = [];
@@ -80,6 +89,8 @@ internal sealed class PlannedLevel
     public (double X, double Y) Start, Facing;
     /// <summary>Where Spyro starts when that is not the middle of the first room (a room with a hill in its middle).</summary>
     public (double X, double Y)? StartAt;
+    /// <summary>The way Spyro faces when he starts in a real place (<see cref="PlaceStart"/>); as set there it is kept.</summary>
+    public (double X, double Y)? FacingAt;
     public int StartZone;
     public double Spacing = 128;
     public void Count(string what, int n = 1) => Counts[what] = (Counts.TryGetValue(what, out int c) ? c : 0) + n;
@@ -90,6 +101,8 @@ internal static partial class SpyroPlanner
     /// <summary>The Spyro 2 kind of level being built (<see cref="LevelKinds"/>; a Spyro the Dragon kind: the style itself).</summary>
     [ThreadStatic] private static LevelStyle _kind;
     [ThreadStatic] private static RouteStyle _route;
+    /// <summary>How many doorways the homeworld being laid out needs (<see cref="DoorCourt.More"/>).</summary>
+    [ThreadStatic] private static int _doorsWanted;
     /// <summary>Whether the level lays trodden paths or paved roads across its rooms (else open ground, its way on shown by
     /// other things: <see cref="RouteStyle.None"/>, and the ways over water).</summary>
     private static bool LaysPaths => _route is RouteStyle.Trodden or RouteStyle.Paved;
@@ -172,17 +185,17 @@ internal static partial class SpyroPlanner
         return sum;
     }
     internal static double Cos(double a) => Sin(a + 3.14159265358979323846 / 2);
-    private static (double X, double Y) Dir(double angle) => (Cos(angle), Sin(angle));
+    internal static (double X, double Y) Dir(double angle) => (Cos(angle), Sin(angle));
     /// <summary>A direction turned anticlockwise by an angle.</summary>
-    private static (double X, double Y) Turn((double X, double Y) d, double angle)
+    internal static (double X, double Y) Turn((double X, double Y) d, double angle)
     {
         double s = Sin(angle), c = Cos(angle);
         return (d.X * c - d.Y * s, d.X * s + d.Y * c);
     }
     private static double Range(LevelRandom rnd, double a, double b) => a + (b - a) * rnd.NextDouble();
-    private static double Dist(double ax, double ay, double bx, double by) => Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
+    internal static double Dist(double ax, double ay, double bx, double by) => Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
 
-    private static double SegmentDistance(double px, double py, double ax, double ay, double bx, double by)
+    internal static double SegmentDistance(double px, double py, double ax, double ay, double bx, double by)
     {
         double sx = bx - ax, sy = by - ay, l2 = sx * sx + sy * sy;
         double t = l2 <= 0 ? 0 : Math.Clamp(((px - ax) * sx + (py - ay) * sy) / l2, 0, 1);
@@ -231,6 +244,7 @@ internal static partial class SpyroPlanner
         _tuning = For(difficulty);
         // How the level shows its way on (trodden paths as before, paved roads, or none: RandomLevelOptions.Paths).
         _route = route;
+        _patches = LevelPaint.On ? GroundDress.Patches(theme) : [];
         // (Fewer side branches when the level asks for fewer faces: <paramref name="branches"/>, or -1 for its size's.)
         _branchWant = branches >= 0 ? Math.Min(branches, BranchesWanted(size, shrink)) : BranchesWanted(size, shrink);
         _superchargeWant = features.SuperchargeTracks;
@@ -243,6 +257,7 @@ internal static partial class SpyroPlanner
         if (_otherCuts != null) cutRandom.Shuffle(_otherCuts);
         _cutRoom = _cut == null ? 0 : _cut.Radius + LevelCuts.Margin + LevelCuts.Walk;
         _minRoom = doorways > 0 ? 600 : 0;
+        _doorsWanted = doorways;
         // The level's own layout and grain: the same for every try at placing it.
         var own = rnd.Fork("layout");
         string wanted = layout != null && Array.IndexOf(AllLayouts, layout) >= 0 ? layout
@@ -341,7 +356,8 @@ internal static partial class SpyroPlanner
             for (int k = 0; k < -squeeze; k++) _scale *= GrowRoom;
             _ridge = apart ? 240 : Ridge;
             // The layout asked for while it can be placed; then the plain layouts that always could; a trail at the last.
-            string shape = attempt < 24 ? wanted : doorways > 0 ? (style == LevelStyle.Castle ? "courts" : "field") : style switch
+            bool places = Deal is { Places.Count: > 0 } && attempt < 30 && !apart && doorways == 0;
+            string shape = places ? "places" : attempt < 24 ? wanted : doorways > 0 ? (style == LevelStyle.Castle ? "courts" : "field") : style switch
             {
                 LevelStyle.Canyon or LevelStyle.Caverns => "journey", LevelStyle.Castle => "hub", _ => attempt % 2 == 0 ? "loop" : "hub",
             };
@@ -355,17 +371,19 @@ internal static partial class SpyroPlanner
             for (int k = 0; k < -squeeze; k++) _land *= GrowRoom * GrowRoom;
             bool ok = shape switch
             {
+                "places" => PlacesLayout(L, weight, r, Deal!, attempt),
                 "loop" => Loop(L, weight, r), "hub" => Hub(L, weight, r, false), "arena" => Hub(L, weight, r, true), "climb" => Climb(L, weight, r),
                 "gorge" => Gorge(L, weight, r), "web" => Web(L, weight, r),
                 "field" or "plateaus" or "terraces" or "courts" => Cluster(L, weight, r, shape),
                 _ => Journey(L, weight, r),
             };
-            ok = ok && Clear(L);
+            ok = ok && (places || Clear(L));
             if (ok && doorways > 0)
             {
                 Doors(L, doorways, r);
                 // Every doorway has its room, or the layout is tried again (the plain plaza at the last takes what fits).
-                if (L.Doors.Count < Math.Min(doorways, 5) && attempt < 40) ok = false;
+                // (A homeworld of ten levels and its boss from a layout with seven at least: DoorCourt.More finds the rest.)
+                if (L.Doors.Count < Math.Min(doorways, DoorCourt.On && attempt < 28 ? Math.Max(5, doorways - 4) : 5) && attempt < 40) ok = false;
             }
             if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "plan") Console.Error.WriteLine($"attempt {attempt} {shape}: {(ok ? "ok" : "no")}, {L.Areas.Count} parts, {L.Doors.Count} doorways");
             if (!ok)
@@ -504,6 +522,7 @@ internal static partial class SpyroPlanner
     /// joined to) and of the paths, and whether the way to it from that room passes the other rooms clear.</summary>
     private static bool Fits(PlannedLevel L, PlannedArea? from, double x, double y, double r, int group = -1, bool path = true)
     {
+        if (!OffPlaces(L, from, x, y, r)) return false;
         foreach (var o in L.Areas)
         {
             if (o == from) continue;
@@ -534,6 +553,7 @@ internal static partial class SpyroPlanner
         var at = L.StartAt ?? (start.X, start.Y);
         if (!(floor && a == start) && Dist(at.X, at.Y, x, y) < r + 400) return false;
         ridge = Math.Min(ridge, _ridge);
+        if (!OffPlaces(L, a, x, y, r)) return false;
         foreach (var o in L.Areas)
         {
             if (o == a) continue;
@@ -725,6 +745,7 @@ internal static partial class SpyroPlanner
         if (host != null) host.Outline = null;
         foreach (var a in L.Areas)
         {
+            if (a.Place != null) { a.Zone = PlaceZone(plan, a); L.Count("real place", a.Place.Place.Parts.Count); continue; }
             a.Zone = plan.Add(new TerrainZone
             {
                 Kind = "room", Z = a.Z, Z1 = a.Z, Area = a.Id, Priority = a.Priority, Blend = 0.3 * a.R, Wobble = castle ? 16 : apart ? 30 : rocky ? 60 : 45, Crisp = a.Priority > 1,
@@ -768,7 +789,7 @@ internal static partial class SpyroPlanner
         foreach (var a in L.Areas)
         {
             int lobes = rnd.Next(1, 4);
-            if (a == host) continue;
+            if (a == host || a.Place != null) continue;
             if (a.Look == "slab") continue;
             if (a.Look == "rock") continue;
             // Well away from where rooms touch: a lobe would bury the steps between them.
@@ -796,6 +817,10 @@ internal static partial class SpyroPlanner
             L.Count(_cut!.Name);
         }
         foreach (var j in L.Joins) JoinZone(L, j, features, rnd, apart, castle, rocky, caves);
+        PlaceSpots(L);
+        // The doorways a homeworld still lacks, and every doorway's platform, before the rooms are furnished: hills and pools keep clear.
+        DoorCourt.More(L, _doorsWanted);
+        DoorCourt.Lay(L);
         Furnish(L, style, features, rnd);
         // Side branches off the way, where the floor round the rooms is still free once all else is planned (from a random
         // of their own: the rest of the level is laid as it was).
@@ -808,7 +833,10 @@ internal static partial class SpyroPlanner
         var next = L.Joins.Where(j => j.A == 0 && j.Kind is "path" or "open" or "step" or "flight").Select(j => L.Areas[j.B]).FirstOrDefault() ?? L.Areas[Math.Min(1, L.Areas.Count - 1)];
         // Facing the way on; from a start at a room's edge, the room's middle.
         L.Facing = L.StartAt != null ? (first.X, first.Y) : (next.X, next.Y);
+        // (To a real place: its way in, not its middle, which may lie off to a side.)
+        if (L.StartAt == null && next.Place != null && L.Joins.FirstOrDefault(j => j.A == 0 && j.B == next.Id)?.Way is { } on) L.Facing = on.In;
         if (TrueSpyro.On && L.StartAt == null) StartAtEdge(L, first, next);
+        if (L.FacingAt is { } inPlace) L.Facing = inPlace;
         L.StartZone = plan.ZoneAt(L.Start.X, L.Start.Y) is int under and >= 0 ? under : first.Zone.Id;
         // Trodden paths across the rooms, with gems along them.
         Trails(L, rnd.Fork("trails"));
@@ -858,6 +886,7 @@ internal static partial class SpyroPlanner
     /// have their links only.</summary>
     private static void JoinZone(PlannedLevel L, PlannedJoin j, FeatureSet features, LevelRandom rnd, bool apart, bool castle, bool rocky, bool caves)
     {
+        if (j.Way != null) { LayWay(L, j, castle, rnd); return; }
         var plan = L.Plan;
         var p = L.Areas[j.A]; var a = L.Areas[j.B];
         // A side branch's way draws on the branches' own random numbers.

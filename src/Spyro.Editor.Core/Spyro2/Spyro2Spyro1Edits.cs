@@ -28,11 +28,17 @@ public sealed class Spyro2Spyro1Object
     /// objects took that one out, so the level's gems still add up. Null: none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Replaces { get; set; }
+    /// <summary>It takes over the number of the object it replaces (2026-12-23), as the game remembers what was taken only among a level's
+    /// first 255; null: numbered after the level's own (projects made before keep their numbers, so their saved games stay right).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? InPlace { get; set; }
     /// <summary>An objective counted in the Guidebook (<see cref="Spyro2Objectives"/>): a dragon to free (<see cref="Class"/>
     /// the dragon statue's) or a Year of the Dragon egg (<see cref="Class"/> <see cref="Spyro2Objectives.EggId"/>). Null:
     /// an ordinary object.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Objective { get; set; }
+    /// <summary>A spring chest's gem as the level is built (never saved): the gems that chest holds.</summary>
+    [JsonIgnore]
+    internal int? SpringValue { get; set; }
 }
 
 /// <summary>A Spyro 2 level's objects from Spyro the Dragon (hung off <see cref="Spyro2LevelEdits.FromSpyro1"/>; saved in

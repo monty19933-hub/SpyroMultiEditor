@@ -212,6 +212,22 @@ internal static class FixEditUiCases
             Check(MainWindow.UniversalFitFailureText("Not enough RAM for the level (needs 12 KB).", "Artisans", canFindSpace: true) ==
                   "This won't fit in Artisans: there is not enough game memory.\nUse Find space for this object to compare versions and removal plans.",
                 "game memory words are as before");
+
+            // 8. A new object is put on the floor under it, however high the ground lies at the level's corner 0, 0 (a coast's
+            // sea reaches it): Random Game's dragons and Return Home stood 472 units under the floor there.
+            var corner = SceneDocument.New("Corner");
+            AuthoredSurface Raised(float z) => corner.Surfaces[0] with
+            {
+                Id = Guid.NewGuid().ToString("N"), Vertices = z == 472 ? [new(0, 0, z), new(320, 0, z), new(0, 320, z)] : corner.Surfaces[0].Vertices,
+            };
+            Invoke(window, "ApplyFreshScene", corner with { Surfaces = [Raised(472), Raised(544), corner.Surfaces[1]] }); Pump();
+            var lift = typeof(MainWindow).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+                .Single(m => m.Name == "ApplyTerrainPlacementLift" && m.GetParameters().Length == 10);
+            foreach (string kind in new[] { "Dragon", "Return Home platform", "Sheep" })
+            {
+                var put = (Vector3f)lift.Invoke(window, [new Vector3f(480, 480, 544), 0x20, 0x4B, 0, 0, 0, 0, kind, "", ""])!;
+                Check(put == new Vector3f(480, 480, 544), $"a new {kind} stands on the floor where it is placed ({put})");
+            }
             Console.WriteLine($"FIXEDIT_UI_OK checks={checks} evidence={root}");
         }
         finally

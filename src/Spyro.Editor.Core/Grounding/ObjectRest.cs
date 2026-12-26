@@ -16,8 +16,12 @@ public sealed record RestClass(float Rest, bool Free, ModelExtent? Model, int Co
     public int Places { get; init; } = 1;
 
     /// <summary>Its game keeps it hovering over the floor in at least <see cref="ObjectRest.HoverPlaces"/> levels: a
-    /// hover seen in fewer may be its standing on something there (a raft, a platform) and is not copied.</summary>
-    public bool Hovers => Model is { } m && Clearance > ObjectGrounding.Tolerance(m.Height) && Places >= ObjectRest.HoverPlaces;
+    /// hover seen in fewer may be its standing on something there (a raft, a platform) and is not copied, but for those known
+    /// to fly (<see cref="Flies"/>).</summary>
+    public bool Hovers => Model is { } m && Clearance > ObjectGrounding.Tolerance(m.Height) && (Flies || Places >= ObjectRest.HoverPlaces);
+
+    /// <summary>It has wings and is in the air wherever its game has it, though that is in one or two levels only.</summary>
+    public bool Flies { get; init; }
 
     /// <summary>How high its game keeps the model's lowest point over the floor (0 for what stands on it; more for what
     /// hovers: gems a little, keys and fairies more).</summary>
@@ -35,6 +39,11 @@ public static class ObjectRest
     /// <summary>The fewest levels a class must hover in for its hover to be copied (<see cref="RestClass.Hovers"/>).</summary>
     public const int HoverPlaces = 3;
 
+    /// <summary>Who flies though seen in one or two levels only (looked at in the game, 2026-12-23): Year of the Dragon's
+    /// mosquitoes (Spooky Swamp), Gabrielle the ice fairy (Frozen Altars) and the fairies of Charmed Ridge. Stood on their feet
+    /// they knelt on the floor of a new ground.</summary>
+    private static readonly HashSet<(RestGame, int)> Fliers = [(RestGame.Yotd, 0x015), (RestGame.Yotd, 0x181), (RestGame.Yotd, 0x184)];
+
     private static readonly Lazy<Dictionary<(RestGame, int), RestClass>> Table = new(Load);
 
     private static Dictionary<(RestGame, int), RestClass> Load()
@@ -51,7 +60,7 @@ public static class ObjectRest
             if (c.TryGetProperty("levels", out var l)) foreach (var p in l.EnumerateObject()) levels[p.Name] = p.Value.GetSingle();
             bool free = c.TryGetProperty("free", out var f) && f.GetBoolean() || model == null;
             table[(game, c.GetProperty("class").GetInt32())] = new(c.GetProperty("rest").GetSingle(), free, model, c.GetProperty("n").GetInt32(), levels)
-            { Places = c.TryGetProperty("lv", out var lv) ? lv.GetInt32() : 1 };
+            { Places = c.TryGetProperty("lv", out var lv) ? lv.GetInt32() : 1, Flies = Fliers.Contains((game, c.GetProperty("class").GetInt32())) };
         }
         return table;
     }
@@ -79,6 +88,12 @@ public static class ObjectRest
         var e = model ?? Unknown;
         return new(key, position, -e.Bottom, e.Radius, e.Height) { Name = name, Free = model == null };
     }
+
+    /// <summary>How high over a floor point one of a game's own classes stands when it is put there afresh: as its game has it
+    /// (<see cref="Own"/>); one that stands at no one height there (a swimmer, a flier) with its model's lowest point on the
+    /// floor, or as deep in it as the game mostly has it; 0 for what has no model.</summary>
+    public static float OverFloor(RestGame game, int cls, string? level = null) =>
+        Find(game, cls) is not { Model: { } m } r ? 0 : r.Free ? Math.Clamp(-m.Bottom, 0, Math.Max(0, r.Rest)) : Own(0, game, cls, default, level).Rest;
 
     /// <summary>The object to ground for a class of another game brought into this one: its model kept at its game's
     /// clearance over the floor (<see cref="RestClass.Clearance"/>). <paramref name="hostModel"/>: the model as the host

@@ -175,6 +175,9 @@ using (var report = GameRam.Use(GameMemoryMode.Emulator8MB))
         "a level past 2 MB: the game needs 8 MB, named: " + note);
     report.Record([]);
     Check(NativeExtendedRam.ExportNote(report).Contains("also works on a normal PlayStation"), "every level fits 2 MB: the game works on both");
+    report.RecordAlso(["CORAL COVE", "CORAL COVE"]);
+    Check(report.LevelsNeedingExtendedRam.SequenceEqual(["CORAL COVE"]) && NativeExtendedRam.ExportNote(report).Contains("needs 8 MB RAM. CORAL COVE does not fit 2 MB"),
+        "a level of the project's new world past 2 MB, counted after the game's own, is named too");
 }
 
 // ---- 6. The project setting.
@@ -225,6 +228,12 @@ finally { Directory.Delete(folder, recursive: true); }
         Check(own && ReferenceEquals(GameRam.Current, outer) && GameRam.Current!.MustFitPlayStation.ContainsKey(50), "the export's scope carries the levels held to 2 MB (a scope inside it its own)");
     }
     Check(GameRam.Current == null || GameRam.Current.MustFitPlayStation.Count == 0, "closed with the export");
+    using (var export = GameRam.Use(GameMemoryMode.Emulator8MB))
+    {
+        export.RequirePlayStation(50, "WHITE SUMMIT");
+        Check(GameRam.HeldToPlayStation(50) && !GameRam.HeldToPlayStation(20), "in the 8 MB mode only the levels Random Game made are composed for 2 MB");
+        using (GameRam.Use(GameMemoryMode.PlayStation2MB)) Check(!GameRam.HeldToPlayStation(50), "with 2 MB every level is: nothing to hold");
+    }
     // Wired up (read from the editor's sources; the beta before this fix fails each).
     string root = AppContext.BaseDirectory;
     while (!File.Exists(Path.Combine(root, "spyro-level-catalog.json"))) root = Path.GetDirectoryName(root) ?? throw new DirectoryNotFoundException("spyro-level-catalog.json");
@@ -237,8 +246,14 @@ finally { Directory.Delete(folder, recursive: true); }
     int make = game.IndexOf("private async Task<RandomGameMade> MakeRandomGameLevelAsync(", StringComparison.Ordinal);
     int held = make < 0 ? -1 : game.IndexOf("GameRam.Use(GameMemoryMode.PlayStation2MB)", make, StringComparison.Ordinal), open = make < 0 ? -1 : game.IndexOf("OpenLevelForRandomGameAsync(def)", make, StringComparison.Ordinal);
     Check(make > 0 && held > make && held < open, "Random Game makes each place held to a PlayStation's 2 MB (its objects' checks too)");
-    Check(game.Contains("left < RandomGamePlayStationMargin") && game.Contains("LeaveOut(built, why)") && game.Contains("attempt > 0 && tooBig"),
+    Check(game.Contains("left < RandomGamePlayStationMargin") && game.Contains("LeaveOut(built, why)") && game.Contains("attempt > 0 && refused != null"),
         "a place whose level would not fit 2 MB is made again (small, its own kinds only), else keeps the game's own level");
+    string composer = Read("Spyro.Editor.Core", "Universal", "UniversalMobyComposer.cs"), powers = Read("Spyro.Editor.App", "Views", "MainWindow.Spyro1Powers.cs");
+    Check(composer.Contains("bool held = GameRam.HeldToPlayStation(destination.LevelId);") && composer.Contains("if (TooBig(dest) && !nativeRemovalBudget &&"),
+        "a level held to 2 MB takes the sizes that fit there (an egg's hatch), not the 8 MB layout's");
+    Check(composer.Split("protectedVram, asked, ").Length == 4 && !composer.Contains("protectedVram, placements, "), "a composition started over is given the objects asked for, removed ones and all (its rows are for those)");
+    int powerLoop = powers.IndexOf("Spyro1RandomGamePowersAsync(Spyro", StringComparison.Ordinal), powerHeld = powerLoop < 0 ? -1 : powers.IndexOf("GameRam.Use(GameMemoryMode.PlayStation2MB)", powerLoop, StringComparison.Ordinal);
+    Check(powerHeld > powerLoop && powerHeld < powers.IndexOf("RandomGameModelSlotsAsync()", powerLoop, StringComparison.Ordinal), "a Random Game's power-ups are measured against 2 MB too");
     Check(game.Contains("OrderBy(l => l.Homeworld ? 1 : 0)"), "homeworlds are made after the levels their doorways lead to (their doorways carry those levels' skies)");
     string scene = Read("Spyro.Editor.App", "Views", "MainWindow.SceneDocument.cs"), repair = Read("Spyro.Editor.App", "Views", "MainWindow.ExportRepair.cs");
     Check(scene.Contains("RequireRandomGameLevelsFitPlayStation(memory,saved)") && scene.Contains("NativeHubPortals.DoorwaySkyOf("),

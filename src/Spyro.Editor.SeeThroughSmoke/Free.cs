@@ -27,7 +27,7 @@ static class Free
     {
         ["editor-level"] = "07354ce39284383b1f76dc8b544d92a9482fe54da22136eda805a454f394ebd0",
         ["imported-level"] = "9c9d47f110069631d078c6becfcecf5af185334f71ebd0c8e7c2822cfbb6ea9d",
-        ["texture-write"] = "3851ca0721361cb3a98ed7516548da1fde71d395d447644d3274148a6193d1c4",
+        ["texture-write"] = "66d3bc6ea6ed5c27dfbe59d1e086f9b86336b8b9ae627721142b82da180a21ba",   // (row by row since 2026-12-22: pieces changed places up close before)
     };
 
     public static int Run()
@@ -46,9 +46,39 @@ static class Free
 
     static void PinsHold()
     {
-        foreach (var (name, hash) in Pins.Hashes())
-            Check(Pinned[name] == hash, $"{name} builds byte for byte as before see-through faces ({hash[..12]})");
+        // Since 2026-12-21 a near face also names the faces beside it (NativeFaceNeighbours: no dotted lines between them). Without
+        // those names the levels are the old ones to the byte; with them only the names' own bits differ, all empty before.
+        NativeFaceNeighbours.Off = true;
+        Dictionary<string, byte[]> unnamed;
+        try
+        {
+            foreach (var (name, hash) in Pins.Hashes())
+                Check(Pinned[name] == hash, $"{name} builds byte for byte as before see-through faces ({hash[..12]})");
+            unnamed = Pins.Levels().ToDictionary(l => l.Name, l => l.Bundle);
+        }
+        finally { NativeFaceNeighbours.Off = false; }
+        foreach (var (name, bundle) in Pins.Levels())
+        {
+            var (shared, named) = Beside(bundle);
+            Check(Nameless(unnamed[name]).AsSpan().SequenceEqual(unnamed[name]) && Nameless(bundle).AsSpan().SequenceEqual(unnamed[name]) && shared > 0 && named == shared,
+                $"{name}: the names of the faces beside it are all that is new ({named} of {shared} shared edges name the right one)");
+        }
     }
+
+    /// <summary>The level without its near faces' names of the faces beside them (word 2's and word 3's upper bits; a triangle's
+    /// word 2 bits 8-19 are its picture's).</summary>
+    static byte[] Nameless(byte[] bundle)
+    {
+        var r = (byte[])bundle.Clone();
+        void Keep(int at, uint mask) => BinaryPrimitives.WriteUInt32LittleEndian(r.AsSpan(at), U(r, at) & mask);
+        for (int i = 0; i < (int)U(bundle, 4); i++)
+        {
+            int a = 4 + (int)U(bundle, 8 + 4 * i), faces = a + 28 + 4 * (bundle[a + 16] + bundle[a + 17]) + 8 * bundle[a + 18] + 4 * bundle[a + 20] + 8 * bundle[a + 21];
+            for (int at = faces; at < faces + 16 * bundle[a + 22]; at += 16) { Keep(at + 8, bundle[at] == bundle[at + 1] ? 0xFFFFFu : 0xFFu); Keep(at + 12, 0xFF); }
+        }
+        return r;
+    }
+    static (int Shared, int Named) Beside(byte[] bundle) => NativeFaceNeighbours.Count([.. Sectors(bundle).Select(s => bundle[s.Start..s.End])]);
 
     static readonly AuthoredMaterial Ground = new(10, 3) { Image = "/see/ground.png" };
     static readonly AuthoredMaterial Water = new(12, 4) { Image = "/see/water.png", SeeThrough = 1 };
@@ -145,15 +175,19 @@ static class Free
         bool IsWater((Vector3f[] Points, uint Word2, uint Word3) f) => f.Points.All(p => p.Z == 580);
         Check(water.Hp.Where(IsWater).All(f => (f.Word2 & 0xFF) == 0x81) && water.Hp.Count(IsWater) == 4,
             "the water faces' material byte is texture 1 with bit 7 (see-through), as Twilight Harbor's water");
-        Check(water.Hp.Where(f => !IsWater(f)).All(f => (f.Word2 & 0xFF) == 0x00) && floor.Hp.All(f => f.Word2 == 0),
+        Check(water.Hp.Where(f => !IsWater(f)).All(f => (f.Word2 & 0xFF) == 0x00) && floor.Hp.All(f => (f.Word2 & 0xFF) == 0x00),
             "the other faces keep their plain material byte");
         int lastSolid = water.Hp.FindLastIndex(f => !IsWater(f)), firstWater = water.Hp.FindIndex(IsWater);
         Check(lastSolid < firstWater, $"in their sector the see-through faces are drawn after the solid ones (faces {firstWater}.. after {lastSolid})");
         Check(water.LpWord1.All(w => (w & 7) == 0), "the far copies stay solid (no semi-transparency bits), as Spyro 2's own distant meshes");
         Check(bundle.Length == solid.Length && see.Count == before.Count, "the same sectors and sizes as the same level drawn solid");
         var solidWaterSector = before.Single(s => s.Hp.Any(f => f.Points.Contains(new Vector3f(1064, 1064, 580))));
-        Check(water.Hp.Select(f => (string.Join(";", f.Points), f.Word2 & 0x7F, f.Word3)).Order().SequenceEqual(solidWaterSector.Hp.Select(f => (string.Join(";", f.Points), f.Word2 & 0x7F, f.Word3)).Order()),
+        Check(water.Hp.Select(f => (string.Join(";", f.Points), f.Word2 & 0x7F, f.Word3 & 0xFF)).Order().SequenceEqual(solidWaterSector.Hp.Select(f => (string.Join(";", f.Points), f.Word2 & 0x7F, f.Word3 & 0xFF)).Order()),
             "the same faces with the same texture and flags, only the bit and the order differ");
+        var (sharedEdges, namedRight) = Beside(bundle);
+        Check(sharedEdges > 0 && namedRight == sharedEdges, $"though drawn last, they are still named rightly by the faces beside them ({namedRight} of {sharedEdges} shared edges)");
+        // (A face's name is its place in the order, so the names are left out of this comparison.)
+        bundle = Nameless(bundle); solid = Nameless(solid);
         bool sameOutside = true;
         for (int i = 0; i < see.Count; i++)
             if (see[i].Start != water.Start && !bundle.AsSpan(see[i].Start, see[i].End - see[i].Start).SequenceEqual(solid.AsSpan(before[i].Start, before[i].End - before[i].Start))) sameOutside = false;
@@ -194,7 +228,7 @@ static class Free
             for (int y = 0; y < 32; y++)
                 for (int x = 0; x < 32; x++)
                 {
-                    var c = normal[((q & 1) * 32 + y) * 64 + (q >> 1) * 32 + x];
+                    var c = normal[((q >> 1) * 32 + y) * 64 + (q & 1) * 32 + x];
                     ushort e = Entry(d[3 + q], written[d[3 + q].PixelByteOffset + y * 1024 + x]);
                     bool ok = c.A == 0 ? e == 0 : c.A < 255 ? (e & 0x8000) != 0 : e != 0 && (e & 0x8000) == 0;
                     total++; if (!ok) wrong++;

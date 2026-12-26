@@ -56,12 +56,6 @@ public static class UniversalTerraceLineParticle77
   if(!MatchesNativeLineOwners(exe))
    throw new InvalidDataException("Native line particle allocator, vectors, RNG, trig or LINE_G2 renderer changed.");
  }
- internal static bool HasNativeLineOwners(byte[] executable)
- {
-  if(executable.Length < 0x8005A890 - UniversalExeBindings.ExeBase)return false;
-  try {return MatchesNativeLineOwners(Spyro.Editor.Core.Exporting.NativeDragonStatueColors.OriginalRendererView(executable));}
-  catch(InvalidDataException) {return false;}
- }
  private static bool MatchesNativeLineOwners(byte[] executable)=>Native.All(n=>
   n.Pc>=UniversalExeBindings.ExeBase && (ulong)n.Pc-UniversalExeBindings.ExeBase+(uint)n.Length<=(uint)executable.Length &&
   Hash(executable.AsSpan((int)(n.Pc-UniversalExeBindings.ExeBase),n.Length))==n.Sha);

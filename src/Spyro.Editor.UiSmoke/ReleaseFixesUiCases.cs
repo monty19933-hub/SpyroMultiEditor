@@ -26,6 +26,14 @@ internal static class ReleaseFixesUiCases
         Check(multi.Subtitle.Contains("Year of the Dragon", StringComparison.Ordinal) && multi.Steps.Count == 3, "Multi-Editor welcome names all three games");
         Check(MainWindow.WelcomeWords(ProductIdentity.SpyroEditor).Title == "Welcome to Spyro Editor", "Spyro Editor keeps its own title");
 
+        // A random level put in a level's place brings all the generator gave it (2026-12-23: the colour the sky takes beyond the sea
+        // stayed behind, so the sea ended in the ground's colour).
+        var brown = new Spyro.Editor.Core.Primitives.ColorRgba(90, 70, 40); var blue = new Spyro.Editor.Core.Primitives.ColorRgba(10, 20, 90);
+        var random = SceneDocument.New("BLUE BAY") with { SkyBelow = brown, SeaBelow = blue, SkyColor = blue, CustomSky = [1, 2], GemSpots = [new(1, 2, 3)], Ways = [[new(1, 2, 3), new(4, 5, 6)]], Swimming = true };
+        var put = MainWindow.Placed(SceneDocument.New("ARTISANS") with { WorldLevelId = 71 }, random);
+        Check(put.SeaBelow == blue && put.SkyBelow == brown && put.SkyColor == blue && put.CustomSky == random.CustomSky && put.GemSpots == random.GemSpots && put.Ways == random.Ways && put.Swimming && put.WorldLevelId == 71,
+            "a random level in a level's place keeps the colours of its ground and its sea under the horizon");
+
         // 1. Create BIN: an added egg with no texture room is named in plain words, with the repair that leaves it out.
         var artisans = new LevelDefinition { Key = "artisans", DisplayName = "Artisans" };
         static UniversalSpecialAsset Asset(string id, string name, int cls) =>

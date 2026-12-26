@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using Spyro.Editor.Core.Music;
 using Spyro.Editor.Core.Primitives;
+using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Spyro2;
 
 /// <summary>Checks that need no disc: names, songs and skies on synthetic executables and level entries laid out as
@@ -30,6 +31,7 @@ internal static class LookFree
             Music();
             SongsFromSpyro1();
             Skies();
+            DoorwaySkyCases.Free(Check, SyntheticSky, (sky, table) => SyntheticEntry(sky, doorways: table));
             Edits();
             Colours();
             Console.WriteLine($"SPYRO2_LOOK_FREE_OK checks={_checks}");
@@ -110,6 +112,30 @@ internal static class LookFree
         Check(Spyro2Names.Problem(tooLong[0]) is null && Refusal(() => Spyro2Names.Write(exe, tooLong)).Contains("too long all together", StringComparison.Ordinal), "names: 29 long names that each fit are refused all together");
         string?[] bad = new string?[29]; bad[3] = "Rock & Roll";
         Check(Refusal(() => Spyro2Names.Write(exe, bad)).StartsWith("Colossus: Spyro 2's font has no '&'", StringComparison.Ordinal), "names: the writer refuses a name the rules refuse, naming the level");
+        RandomLevelNames(exe);
+    }
+
+    /// <summary>A random level is called in the game what the editor calls it, while the game's list of names has room.</summary>
+    private static void RandomLevelNames(byte[] exe)
+    {
+        Check(GeneratedNames.Of("a random level (SOGGY FEN, seed 24898839)") == "Soggy Fen" && GeneratedNames.Of("a random level (OLD KING'S-ROW, seed -5)") == "Old King's-Row"
+            && GeneratedNames.Of("Stone Hill") == null && GeneratedNames.Of("a blank ground") == null && GeneratedNames.Of(null) == null, "names: a random level's own name read from its ground");
+        var edits = new Spyro2Edits();
+        void Made(int level, string name) => edits.For(Spyro2Levels.All[level]).NewGround = new Spyro2NewGround { Name = $"a random level ({name}, seed 5)", Sectors = [1], Collision = [1] };
+        Made(1, "SOGGY FEN"); Made(3, "RUSTY HARBOR");
+        edits.For(Spyro2Levels.All[4]).NewGround = new Spyro2NewGround { Name = "Stone Hill", Sectors = [1], Collision = [1] };
+        var names = Spyro2Names.Read(Spyro2Names.Write(exe, [.. Spyro2LookEditing.GameNames(edits)]));
+        Check(names[1] == "Soggy Fen" && names[3] == "Rusty Harbor" && names[4] == "Hurricos" && names[2] == "Idol Springs", "names: random levels are called by their own names in the game, the others as before");
+        Check(Spyro2LookEditing.NameOf(edits, Spyro2Levels.All[1]) == "Glimmer" && Spyro2LookEditing.GameNameOf(edits, Spyro2Levels.All[1]) == "Soggy Fen", "names: the place keeps its name in the editor");
+        Spyro2LookEditing.SetName(edits, Spyro2Levels.All[3], "Colossus");
+        Spyro2LookEditing.SetName(edits, Spyro2Levels.All[1], "My Swamp");
+        names = Spyro2LookEditing.GameNames(edits);
+        Check(names[1] == "My Swamp" && names[3] == "Colossus", "names: a name the user chose, the game's own included, comes first");
+        // More long names than the list holds: the first ones, and the rest keep theirs; two alike never.
+        foreach (var l in Spyro2Levels.All) Made(l.Index, l.Index % 2 == 0 ? "SHADOWY THICKET" : $"SHADOWY COURT {(char)('A' + l.Index)}");
+        names = Spyro2Names.Read(Spyro2Names.Write(exe, [.. Spyro2LookEditing.GameNames(edits)]));
+        int renamed = names.Where((n, i) => n != Spyro2Levels.All[i].Name).Count();
+        Check(renamed is > 3 and < 29 && names.Distinct().Count() == 29 && Spyro2Names.HasRoom(names), $"names: what does not fit keeps the game's name ({renamed} renamed)");
     }
 
     private static void Music()
@@ -251,7 +277,7 @@ internal static class LookFree
 
     /// <summary>A level data entry laid out as the game's (as the reader's own synthetic level, with a real sky and two
     /// blocks after it, as the release has).</summary>
-    internal static byte[] SyntheticEntry(byte[] sky, int terrainRoom = 0x800, byte[]? skyParts = null)
+    internal static byte[] SyntheticEntry(byte[] sky, int terrainRoom = 0x800, byte[]? skyParts = null, byte[]? doorways = null)
     {
         var textures = new Writer().W(1);
         for (int k = 0; k < 6; k++) textures.B(0, 0, 0, 0, 31, 31, 0x08, 0);
@@ -265,7 +291,7 @@ internal static class LookFree
         coll.Pad(0x24 - 0x1C + 4).Pad(4);
         coll.W(200 * 1 | 0, 100, 50).B(0x00).Pad(3);
         var terrain = new Writer().B(Block(textures.Bytes)).B(Block(sectors.Bytes)).W(4).B(skyParts is { } parts ? Block(parts) : new Writer().W(4).Bytes).B(Block(kinds.Bytes)).W(4)
-            .W(0x100, 0x100, 0x500).B(Block(coll.Bytes)).B(sky).B(Block(new Writer().W(7, 8, 9).Bytes)).B(Block(new Writer().W(0x55AA).Bytes));
+            .W(0x100, 0x100, 0x500).B(Block(coll.Bytes)).B(sky).B(doorways ?? Block(new Writer().W(7, 8, 9).Bytes)).B(Block(new Writer().W(0x55AA).Bytes));
         byte[] terrainBytes = terrain.Bytes;
         Array.Resize(ref terrainBytes, (terrainBytes.Length + terrainRoom + 0x7FF) & ~0x7FF);
         var logic = new Writer().W(1600, 3200, 480).B(0, 0, 64, 0).Pad(0x2C - 16);

@@ -76,6 +76,8 @@ if (args.Length == 3 && args[0] == "--doorways")
     return 0;
 }
 if (args.Length == 2 && args[0] == "--write-disc") return WriteChecks.Disc(args[1]);
+// --superfly GAME.bin: a game Create BIN made: wherever superfly can start, Spyro can fly.
+if (args.Length == 2 && args[0] == "--superfly") return SuperflyChecks.Built(args[1]);
 // --icons SPYRO2.bin out-folder: the editor's object pictures drawn from every level's own models, sheets and coverage.
 if (args.Length == 3 && args[0] == "--icons") return await IconSurvey.RunAsync(args[1], args[2]);
 if (args.Length == 4 && args[0] == "--icons-spyro1") return await IconSurveySpyro1.RunAsync(args[1], args[2], args[3]);
@@ -83,4 +85,4 @@ if (args.Length == 4 && args[0] == "--icons-spyro1") return await IconSurveySpyr
 if (args.Length is 3 or 4 && args[0] == "--icon-faces") return IconFaces.Run(args[1], int.Parse(args[2]), args.Length == 4 ? Convert.ToInt32(args[3], 16) : null);
 if (args.Length == 1 && args[0] == "--write-free") return WriteChecks.Free();
 if (args.Length == 1 && args[0] == "--new-world-free") return NewWorldChecks.Free();
-return Fail("usage: --source-free | --write-free | --new-world-free | --disc SPYRO2.bin | --write-disc SPYRO2.bin | --survey SPYRO2.bin | --build SPYRO2.bin edits.json out.bin");
+return Fail("usage: --source-free | --write-free | --new-world-free | --disc SPYRO2.bin | --write-disc SPYRO2.bin | --superfly GAME.bin | --survey SPYRO2.bin | --build SPYRO2.bin edits.json out.bin");

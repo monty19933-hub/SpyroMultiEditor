@@ -41,6 +41,17 @@ public static class YearOfTheDragonNewGroundObjects
         };
     }
 
+    /// <summary>Objects put on a floor point, stood over it as the game has their kind (<see cref="Grounding.ObjectRest"/>): the
+    /// record of many a thing is its middle (a giant snowball, an octopus, a chest's key: half in the ground when it was put on
+    /// the floor itself), and the fairies and the mosquitoes fly. The places an object keeps in its own data move along
+    /// (<see cref="YotdObjectChange.PlacesFollow"/>). Whoever came with a height of their own (not on the floor under them) and
+    /// what <paramref name="keep"/> names stay as they are.</summary>
+    internal static List<YotdPlacement> OverFloor(IEnumerable<YotdPlacement> placed, Spyro2ScatterFloor floor, string area, Func<int, bool> keep) =>
+        [.. placed.Select(p => p.Role is "start" or "helper" || keep(p.Index)
+            || Grounding.ObjectRest.OverFloor(Grounding.RestGame.Yotd, p.Class, area) is not (> 1 and var over)
+            || floor.Under(p.Position with { Z = p.Position.Z + 8 }, 8, 24) is not { } on || MathF.Abs(floor.Point(on).Z - p.Position.Z) > 2
+                ? p : p with { Position = p.Position with { Z = p.Position.Z + over } })];
+
     /// <summary>The floors and walls of a compiled collision (its kind bytes index <paramref name="kinds"/>).</summary>
     public static Spyro2ScatterFloor FloorOf(Spyro2Collision collision, IReadOnlyList<Spyro2GroundKindRecord> kinds) =>
         new(Enumerable.Range(0, collision.Count).Select(i =>
@@ -179,27 +190,49 @@ public static class YearOfTheDragonNewGroundObjects
 
     public static List<YotdPlacement> Place(IReadOnlyList<YotdAreaObject> objects, Spyro2ScatterFloor floor, Vector3f start, int heading, long seed, string name, List<string> notes,
         int? friend = null, IReadOnlyDictionary<int, (Vector3f At, int Heading)>? pinned = null, int level = -1, IReadOnlyList<DesignSpot>? landmarks = null, IEnumerable<Vector3f>? reserved = null,
-        Spyro2ScatterSurvey? survey = null, IReadOnlyList<int[]>? subDoors = null, IReadOnlyList<YotdThiefChase>? chases = null, bool generated = true, Vector3f? sourceStart = null)
+        Spyro2ScatterSurvey? survey = null, IReadOnlyList<int[]>? subDoors = null, IReadOnlyList<YotdThiefChase>? chases = null, bool generated = true, Vector3f? sourceStart = null,
+        Func<YotdAreaObject, Vector3f, bool>? canTalk = null, IReadOnlyList<Vector3f>? rewards = null, IReadOnlyList<Vector3f>? ends = null, Action? rewardsLater = null)
     {
         survey ??= floor.Survey(start, requireReturn: true);
         var keepClear = reserved?.ToArray();
         // Loose treasure has many more legal cells than a guard. Only when
         // every suitable guard position is taken, replay the same arrangement
         // up through the baskets, then route loose gems around the guards.
-        List<YotdPlacement>? Arrange(bool guardsFirst) =>
-            ArrangeObjects(objects, floor, start, heading, seed, name, notes, friend, level, pinned, landmarks, keepClear,
-                survey, subDoors, chases, generated, sourceStart, guardsFirst);
-        if (Arrange(false) is { } usual) return usual;
-        var fitted = Arrange(true) ?? throw new InvalidDataException($"There is no safe place left for another enemy on the ground in {name}. Try a larger layout or a different seed.");
-        notes.Add("The guards needed the last open spaces. Loose gems follow the paths around them.");
-        return fitted;
+        // A small ground with many creatures may have no room for the rewards' own areas (240 units clear round each egg), or for all of them 160 apart: then the
+        // plain way, as before 2026-12-23: the creatures take their places first and the eggs lie where they leave room, rather
+        // than the level losing its new ground.
+        bool planned = generated && LevelFeel.On;
+        List<YotdPlacement>? Arrange(bool guardsFirst, bool plain)
+        {
+            int said = notes.Count;
+            List<YotdPlacement>? made = null;
+            try
+            {
+                made = ArrangeObjects(objects, floor, start, heading, seed, name, notes, friend, level, pinned, landmarks, keepClear,
+                    survey, subDoors, chases, generated, sourceStart, guardsFirst, canTalk, plain && rewardsLater != null ? [] : rewards ?? [], ends ?? [], plain);
+            }
+            catch (InvalidDataException) when (planned && !(plain && guardsFirst)) { }
+            if (made is null) notes.RemoveRange(said, notes.Count - said);
+            return made;
+        }
+        const string LastSpaces = "The guards needed the last open spaces. Loose gems follow the paths around them.";
+        if (Arrange(false, false) is { } usual) return usual;
+        if (Arrange(true, false) is { } fitted) { notes.Add(LastSpaces); return fitted; }
+        if (planned && (Arrange(false, true) ?? Arrange(true, true)) is { } plainly)
+        {
+            if (rewards is { Count: > 0 }) rewardsLater?.Invoke();
+            notes.Add($"{name}'s new ground is small for its creatures: they took their places first, and the eggs lie where they left room.");
+            return plainly;
+        }
+        throw new InvalidDataException($"There is no safe place left for another enemy on the ground in {name}. Try a larger layout or a different seed.");
     }
 
     private static List<YotdPlacement>? ArrangeObjects(IReadOnlyList<YotdAreaObject> objects, Spyro2ScatterFloor floor,
         Vector3f start, int heading, long seed, string name, List<string> notes, int? friend, int level,
         IReadOnlyDictionary<int, (Vector3f At, int Heading)>? pinned, IReadOnlyList<DesignSpot>? landmarks,
         Vector3f[]? reserved, Spyro2ScatterSurvey survey, IReadOnlyList<int[]>? subDoors,
-        IReadOnlyList<YotdThiefChase>? chases, bool generated, Vector3f? sourceStart, bool guardsFirst)
+        IReadOnlyList<YotdThiefChase>? chases, bool generated, Vector3f? sourceStart, bool guardsFirst,
+        Func<YotdAreaObject, Vector3f, bool>? canTalk, IReadOnlyList<Vector3f> rewards, IReadOnlyList<Vector3f> ends, bool plain)
     {
         var cells = survey.Order.Where(c => Dist2(floor.Point(c), start) > StartClear * StartClear && !floor.NearDoorway(floor.Point(c), 160)).ToList();
         if (cells.Count == 0) throw new InvalidDataException($"The ground for {name} has no plain floor Spyro reaches from his start to put the level's objects on.");
@@ -207,6 +240,8 @@ public static class YearOfTheDragonNewGroundObjects
         var placer = new Placer(floor, survey, cells, rnd, subDoors, YearOfTheDragonThiefChase.Lanes(chases));
         if (reserved != null)
             foreach (var at in reserved) placer.Reserve(at, "fixed");
+        // (The places of the eggs its tasks can't give any more: chosen before, laid out after.)
+        foreach (var at in rewards) placer.Reserve(at, plain ? "fixed" : "egg");
         List<YotdPlacement> result = [];
         // Objects whose place is given (a homeworld's doorway markers, in their openings).
         foreach (var o in objects.Where(o => pinned?.ContainsKey(o.Index) == true))
@@ -242,24 +277,40 @@ public static class YearOfTheDragonNewGroundObjects
         // Eggs: deep along the walk, raised or in a corner, far apart.
         var eggs = Of("egg");
         bool orientEggs = generated && LevelFeel.On;
+        // Each its own part of the level, as far from the others along the walk as there is room for (RewardSpread).
+        List<Vector3f> wayHome = [.. result.Where(r => r.Class == 0xB6).Select(r => r.Position), .. ends];
+        var spread = new RewardSpread(survey, wayHome, rewards);
         for (int i = 0; i < eggs.Count; i++)
         {
             var o = eggs[i];
             double target = eggs.Count == 1 ? 0.82 : 0.34 + 0.58 * i / (eggs.Count - 1);
-            var p = placer.Take(c => survey.Depth(c) >= 0.24 && survey.Openness(c) >= 2,
-                c => -2.5 * Math.Abs(survey.Depth(c) - target) + (survey.Raised(c) ? 0.3 : 0) + (survey.Spot(c).At == Spyro2ScatterWhere.Corner ? 0.2 : 0)
-                    + RewardLandmarks.Proximity(landmarks, floor.Point(c)), 480, "egg", c => survey.Openness(c) >= 1 && !floor.WallNear(floor.Point(c), 32) &&
-                    (!orientEggs || EggHeading(survey, floor.Point(c)) != null));
+            bool Suits(Spyro2ScatterFloor.Place c) => survey.Openness(c) >= 1 && !floor.WallNear(floor.Point(c), 32) && (!orientEggs || EggHeading(survey, floor.Point(c)) != null);
+            double Score(Spyro2ScatterFloor.Place c) => -2.5 * Math.Abs(survey.Depth(c) - target) + (survey.Raised(c) ? 0.3 : 0) + (survey.Spot(c).At == Spyro2ScatterWhere.Corner ? 0.2 : 0)
+                + (orientEggs && survey.EndOfWay(c) ? 0.6 : 0) + RewardLandmarks.Proximity(landmarks, floor.Point(c));
+            Vector3f? spot = null;
+            foreach (double share in orientEggs && !plain ? RewardSpread.Shares : [])
+            {
+                bool Apart(Spyro2ScatterFloor.Place c) => survey.Depth(c) >= 0.24 && survey.Openness(c) >= 2 && spread.Suits(c, share) && Suits(c);
+                if (cells.Any(Apart) && (spot = placer.TryTake(Apart, Score, 480, "egg", Apart)) is not null) break;
+            }
+            var p = spot ?? placer.Take(c => survey.Depth(c) >= 0.24 && survey.Openness(c) >= 2, Score, 480, "egg", Suits);
+            spread.Add(p);
             int roll = rnd.Next(256); // Keep all subsequent seeded choices stable.
             result.Add(new(o.Index, o.Class, "egg", p, orientEggs ? EggHeading(survey, p)!.Value : roll, true));
         }
+        // Whoever talks to Spyro stands where there is floor for him in front of them (YearOfTheDragonTalkGround).
+        Vector3f? TryPerson(YotdAreaObject o, Func<Spyro2ScatterFloor.Place, bool> suits, Func<Spyro2ScatterFloor.Place, double> score, float apart, string role,
+            Func<Spyro2ScatterFloor.Place, bool> must) =>
+            (canTalk is null ? null : placer.TryTake(suits, score, apart, role, c => must(c) && canTalk(o, floor.Point(c)))) ?? placer.TryTake(suits, score, apart, role, must);
+        Vector3f Person(YotdAreaObject o, Func<Spyro2ScatterFloor.Place, bool> suits, Func<Spyro2ScatterFloor.Place, double> score, float apart, string role,
+            Func<Spyro2ScatterFloor.Place, bool> must) => TryPerson(o, suits, score, apart, role, must) ?? throw Placer.OutOfSpace(role);
         // People along the walk, each at its share of the way, on a flat spot (since 2026-11-30: Moneybags is broad, and
         // the grounding pass moves people only a step, so one put on a slope stood on it).
         var people = Of("character");
         for (int i = 0; i < people.Count; i++)
         {
             double target = 0.1 + 0.8 * (i + 0.5) / people.Count;
-            var p = placer.Take(c => survey.Spot(c).At is Spyro2ScatterWhere.Open or Spyro2ScatterWhere.Wall,
+            var p = Person(people[i], c => survey.Spot(c).At is Spyro2ScatterWhere.Open or Spyro2ScatterWhere.Wall,
                 c => -Math.Abs(survey.Depth(c) - target), 260, "character",
                 c => Dist2(floor.Point(c), start) >= PeopleFromStart * PeopleFromStart && (!LevelFeel.On || Flat(floor, c)));
             result.Add(new(people[i].Index, people[i].Class, "character", p, Spyro2Scatter.Facing(p, survey.Arrival(p)), true));
@@ -281,8 +332,7 @@ public static class YearOfTheDragonNewGroundObjects
         var (spacing, partners) = EncounterLayout.Measure(enemies.Select(o => o.Position).ToList());
         var sites = new Vector3f[enemies.Count];
         var originalRewards = eggs.Concat(Of("container")).Select(o => o.Position).ToList();
-        var caches = result.Where(p => p.Role is "egg" or "container")
-            .Select(p => (At: p.Position, From: survey.Approach(p.Position))).ToList();
+        List<(Vector3f At, Vector3f From)> caches = [];
         var sourceLoot = Of("gem").Concat(Of("container")).Select(o => o.Position).ToList();
         List<Vector3f> Loot() => result.Where(r => r.Role is "gem" or "container").Select(r => r.Position).ToList();
         int firstEnemy = -1;
@@ -298,6 +348,7 @@ public static class YearOfTheDragonNewGroundObjects
         bool PlaceGuards()
         {
             var loot = Loot();
+            caches = [.. result.Where(p => p.Role is "egg" or "container").Select(p => p.Position).Concat(rewards).Select(p => (p, survey.Approach(p)))];
             firstEnemy = result.Count;
             for (int i = 0; i < enemies.Count; i++)
             {
@@ -326,6 +377,9 @@ public static class YearOfTheDragonNewGroundObjects
                     MathF.Sqrt(Dist2(o.Position, enemies[partner].Position)), Safe) : null;
                 var at = alongside ?? placer.TryTake(c => survey.Spot(c).At is Spyro2ScatterWhere.Open or Spyro2ScatterWhere.Way && survey.Depth(c) >= 0.12,
                     Score, spacing, "enemy", Safe);
+                // The last resort of a crowded small ground (Sgt. Byrd's Base has 45 creatures): as close as other things stand,
+                // which is how the game's unnamed creatures were placed before they had their names.
+                if (at is null && plain && guardsFirst) at = placer.TryTake(c => survey.Depth(c) >= 0.12, Score, 132, "other", Safe);
                 if (at is not { } p) return false;
                 sites[i] = p;
                 caches.RemoveAll(q => Guards(p, q));
@@ -347,6 +401,7 @@ public static class YearOfTheDragonNewGroundObjects
         }
         // Pay the far ends of actual branches first. A gem on the way in hints
         // at the reward beyond. Leave most treasure for the main walk and stairs.
+        HashSet<int> kept = []; // (In result: what marks a side way's end or the stairs stays where it is put.)
         int tips = guide ? Math.Min(14, gems.Count / 4) : Math.Min(8, gems.Count / 8);
         int clues = guide ? gems.Count / 9 : 0;
         bool Paid(Vector3f at) => result.Any(p => p.Role is "egg" or "container" &&
@@ -355,11 +410,13 @@ public static class YearOfTheDragonNewGroundObjects
             (!guide || !InOpening(at) || allowance > 1) && placer.FreeTip(at) && !Paid(at), guide).Take(tips))
         {
             var at = floor.Point(cell);
+            kept.Add(result.Count);
             int pick = Math.Min(gems.Count - 1, (int)(gems.Count * (0.45 + 0.43 * survey.Depth(cell))));
             PlaceGem(at, pick);
             if (clues > 0 && survey.ApproachGem(cell, Math.Max(144, pace)) is { } lead &&
                 Dist2(lead, start) > StartClear * StartClear && !InOpening(lead) && placer.FreeTip(lead) && !Paid(lead))
             {
+                kept.Add(result.Count);
                 PlaceGem(lead, 0);
                 clues--;
             }
@@ -378,7 +435,7 @@ public static class YearOfTheDragonNewGroundObjects
                 p => Dist2(p, start) >= 400 * 400 && placer.FreeTip(p)))
             {
                 if (run.Count(InOpening) > allowance) continue;
-                foreach (var at in run) PlaceGem(at, 0);
+                foreach (var at in run) { kept.Add(result.Count); PlaceGem(at, 0); }
             }
         }
         // Sample rewards by the amount of usable ground at each distance,
@@ -443,11 +500,21 @@ public static class YearOfTheDragonNewGroundObjects
                 result.Add(new(gems[g + k].Index, gems[g + k].Class, "gem", line[k], 0, false));
             g += line.Count;
         }
+        if (guide && !SetPieces.On) Compose();
         if (!guardsFirst && !PlaceGuards()) return null;
-        var loot = Loot();
-        if (guide)
+        // Treasure and enemies in pieces that belong to their rooms (SetPieces), the kinds of enemies at home in their areas before; else
+        // the treasure in order round where it lies.
+        bool pieces = false;
+        if (guide && SetPieces.On)
         {
-            var objectives = result.Where(r => r.Role == "egg").Select(r => r.Position).ToList();
+            Territories();
+            pieces = Pieces();
+            if (!pieces) Compose();
+        }
+        var loot = Loot();
+        if (guide && !pieces)
+        {
+            var objectives = result.Where(r => r.Role == "egg").Select(r => r.Position).Concat(rewards).ToList();
             EncounterLayout.SpaceFights(seed, cells, loot, enemies.Select(e => e.Position).ToList(), sourceLoot, sites,
                 i => !EncounterLayout.Nearby(sites[i], objectives), floor.Point,
                 p => floor.Under(p, 24, 144) is { } c ? survey.Depth(c) : 0,
@@ -464,6 +531,18 @@ public static class YearOfTheDragonNewGroundObjects
                     result[firstEnemy + i] = result[firstEnemy + i] with
                         { Position = p, Heading = Spyro2Scatter.Facing(p, survey.Arrival(p)) };
                 }, survey.ClearWalk, survey.Arrival);
+            Territories();
+        }
+        // One kind of enemy to an area, two where areas meet, each about where on the way its own level has it.
+        void Territories()
+        {
+            float reach = enemies.Select(o => Dist2(o.Position, sourceStart ?? start)).DefaultIfEmpty(1).Max();
+            var homes = enemies.GroupBy(o => o.Class).ToDictionary(g => g.Key, g => { var far = g.Select(o => Math.Sqrt(Dist2(o.Position, sourceStart ?? start) / Math.Max(1, reach))).Order().ToList(); return far[far.Count / 2]; });
+            var who = EncounterLayout.Territories(sites, [.. enemies.Select(o => (int)o.Class)], [.. sites.Select(p => floor.Under(p, 24, 144) is { } c && survey.Reached(c) ? survey.Depth(c) : 0.5)],
+                [.. enemies.Select(o => homes[o.Class])], (i, site) => SafeForHatch(sites[site], enemies[i].Class, chases), EncounterLayout.OwnKindBeside3);
+            var stood = Enumerable.Range(0, enemies.Count).Select(i => result[firstEnemy + i]).ToList();
+            for (int site = 0; site < who.Length; site++)
+                if (who[site] != site) result[firstEnemy + site] = stood[site] with { Index = enemies[who[site]].Index, Class = enemies[who[site]].Class };
         }
         foreach (var o in Of("fodder"))
         {
@@ -475,8 +554,11 @@ public static class YearOfTheDragonNewGroundObjects
         // the arrival would never end (seen in the emulator: black screen, no pause menu; YearOfTheDragonArrivalTalk).
         foreach (var o in Of("other"))
         {
-            var p = placer.Take(c => survey.Openness(c) >= 1, c => rnd.NextDouble(), 110, "other",
-                c => Dist2(floor.Point(c), start) >= PeopleFromStart * PeopleFromStart);
+            var p = TryPerson(o, c => survey.Openness(c) >= 1, c => rnd.NextDouble(), 110, "other",
+                c => Dist2(floor.Point(c), start) >= PeopleFromStart * PeopleFromStart)
+                // (The last way before the level would lose its ground: closer to its neighbours; whoever speaks as Spyro arrives still away from the start.)
+                ?? (plain && guardsFirst ? placer.TryClose(c => Dist2(floor.Point(c), start) >= (YearOfTheDragonArrivalTalk.Classes.Contains(o.Class) ? PeopleFromStart * PeopleFromStart : EnemyFromStart * EnemyFromStart), "other") : null)
+                ?? throw Placer.OutOfSpace("object");
             result.Add(new(o.Index, o.Class, "other", p, YearOfTheDragonArrivalTalk.Classes.Contains(o.Class) ? YearOfTheDragonArrivalTalk.Facing(p, start) : o.Heading, true));
         }
         if (guide)
@@ -489,6 +571,57 @@ public static class YearOfTheDragonNewGroundObjects
             for (int i = 0; i < food.Count; i++)
                 result[food[i].i] = food[i].p with { Position = stops[i] with { Z = MathF.Round(stops[i].Z) } };
         }
+        // The loose gems, what holds gems and the enemies set out in pieces (SetPieces). False: they did not all find room, and stand as they stood.
+        bool Pieces()
+        {
+            var rows = result.Select((p, i) => (p, i)).Where(q => q.p.Role is "gem" or "container" or "enemy" && !kept.Contains(q.i)).ToList();
+            var value = objects.ToDictionary(o => o.Index, o => (int)o.Byte50);
+            var row = new Dictionary<SetPieces.Thing, int>();
+            foreach (var (p, i) in rows)
+                row[new SetPieces.Thing(p.Position, p.Role == "gem" ? -1 - value[p.Index] : p.Class, p.Role switch { "gem" => SetPieces.Role.Gem, "container" => SetPieces.Role.Holder, _ => SetPieces.Role.Enemy },
+                    p.Role == "gem" ? value[p.Index] : 0)] = i;
+            var before = result.ToList(); var taken = placer.Taken();
+            var doors = objects.Where(o => o.Class == YearOfTheDragonTerrainCompiler.DoorwayMarker && pinned?.ContainsKey(o.Index) == true).Select(o => (pinned![o.Index].At, pinned[o.Index].Heading / 128.0 * Math.PI)).ToList();
+            var ends = survey.Detours(landmarks, _ => true, true).Select(floor.Point).ToList();
+            bool all = new SetPieces(survey, seed) { Doors = doors, Ends = ends, Trails = true, Opening = (InOpening, 5, true) }.Compose([.. row.Keys],
+                thing => placer.Lift(result[row[thing]].Position, result[row[thing]].Role),
+                (thing, at) => Dist2(at, start) > StartClear * StartClear && thing.Role switch
+                {
+                    SetPieces.Role.Enemy => EncounterLayout.ClearStart(at, start, EnemyFromStart) && !floor.WallNear(at, 48) && !floor.NearDoorway(at, 210) && placer.FreePiece(at)
+                        && floor.Under(at, 24, 48) is { } c && survey.Depth(c) >= 0.12 && SafeForHatch(at, thing.Kind, chases),
+                    SetPieces.Role.Holder => !floor.NearDoorway(at, 160) && !floor.WallNear(at, 32) && placer.FreeTreasure(at, "container"),
+                    _ => !floor.NearDoorway(at, 160) && !floor.WallNear(at, 20) && placer.FreeTreasure(at, "gem"),
+                },
+                thing =>
+                {
+                    int i = row[thing];
+                    var at = thing.At with { Z = MathF.Round(thing.At.Z) };
+                    int turn = thing.Role switch { SetPieces.Role.Enemy => Spyro2Scatter.Facing(at, survey.Arrival(at)), SetPieces.Role.Holder when thing.Toward is { } front => Spyro2Scatter.Facing(at, front), _ => result[i].Heading };
+                    result[i] = result[i] with { Position = at, Heading = turn };
+                    placer.Reserve(at, result[i].Role);
+                    if (thing.Role == SetPieces.Role.Enemy) sites[i - firstEnemy] = at;
+                }, survey.ClearWalk);
+            if (all) return true;
+            result.Clear(); result.AddRange(before); placer.Restore(taken);
+            for (int i = 0; i < sites.Length; i++) sites[i] = result[firstEnemy + i].Position;
+            return false;
+        }
+
+        // The treasure put in order (TreasureLayout): baskets, vases and chests in little groups by walls and in corners, loose gems
+        // in trails that lead to the eggs, the groups and the ends of side ways.
+        void Compose()
+        {
+            var rows = result.Select((p, i) => (p, i)).Where(q => q.p.Role is "gem" or "container").ToList();
+            var things = rows.Select(q => new TreasureLayout.Thing(q.p.Position, q.p.Class, q.p.Role == "container")).ToList();
+            TreasureLayout.Compose(seed, survey, things, [.. result.Where(r => r.Role == "egg").Select(r => r.Position).Concat(rewards)], wayHome,
+                [.. result.Where(r => r.Role == "enemy").Select(r => r.Position)],
+                (thing, at) => Dist2(at, start) > StartClear * StartClear && !floor.NearDoorway(at, 160) && !floor.WallNear(at, thing.Holder ? 32 : 20) && !(InOpening(at) && !thing.Holder)
+                    && placer.FreeTreasure(at, thing.Holder ? "container" : "gem"),
+                (thing, was) => placer.Moved(was, thing.At, thing.Holder ? "container" : "gem"), TreasureLayout.Grouped3);
+            for (int k = 0; k < things.Count; k++)
+                if (things[k].Moved) result[rows[k].i] = rows[k].p with { Position = things[k].At with { Z = MathF.Round(things[k].At.Z) } };
+        }
+
         if (placer.Crowded > 0) notes.Add($"The new ground of {name} is small for its {result.Count} objects: {placer.Crowded} stand closer together than the game's own levels put them.");
         return [.. result.OrderBy(r => r.Index)];
     }
@@ -585,10 +718,24 @@ public static class YearOfTheDragonNewGroundObjects
         var eggsAt = placed.Where(p => p.Role == "egg").Select(p => p.Position).ToList();
         var rnd = new LevelRandom(seed ^ 0x5453_4B45);
         int ends = 0, raised = 0, guarded = 0, byYard = 0;
+        // Each egg its own part of the level: as far from the others along the walk as there is room for, at a way's end of its own
+        // while there is one, and not beside the way home.
+        var spread = new RewardSpread(survey, placed.Where(p => p.Class == 0xB6).Select(p => p.Position), eggsAt);
         foreach (int egg in eggs)
         {
             Spyro2ScatterFloor.Place? chosen = null;
-            for (int pass = 0; pass < 3 && chosen is null; pass++)
+            var all = cells;
+            if (LevelFeel.On)
+                foreach (double share in RewardSpread.Shares.Where(s => s > 0))
+                {
+                    cells = [.. all.Where(c => (share < RewardSpread.OwnArea || survey.EndOfWay(c)) && spread.Suits(c, share))];
+                    if (cells.Count > 0 && Pick(2)) break;
+                }
+            cells = all;
+            if (chosen is null) Pick(3);
+            bool Pick(int passes)
+            {
+            for (int pass = 0; pass < passes && chosen is null; pass++)
             {
                 float apart = pass switch { 0 => TaskEggApart, 1 => TaskEggApart / 2, _ => 160 };
                 int bestClearance = -1;
@@ -616,6 +763,8 @@ public static class YearOfTheDragonNewGroundObjects
                     }
                 }
             }
+            return chosen is not null;
+            }
             chosen ??= open.OrderByDescending(c => Math.Min(survey.Openness(c), HatchClearance))
                 .Cast<Spyro2ScatterFloor.Place?>().FirstOrDefault(c =>
             {
@@ -631,11 +780,11 @@ public static class YearOfTheDragonNewGroundObjects
             if (survey.Raised(place)) raised++;
             if (enemies.Any(q => Dist2(at, q) < 350 * 350)) guarded++;
             if (yards.Any(q => Dist2(at, q) < 300 * 300)) byYard++;
-            eggsAt.Add(rounded); others.Add(rounded);
+            eggsAt.Add(rounded); others.Add(rounded); spread.Add(rounded);
             int roll = rnd.Next(256);
             result.Add((egg, rounded, LevelFeel.On ? EggHeading(survey, at)!.Value : roll));
         }
-        notes.Add($"{name}'s {eggs.Count} {(eggs.Count == 1 ? "egg" : "eggs")} to pick up lie where Insomniac hides eggs: {ends} at the end of a side way, {raised} on a raised place, {guarded} by a creature, {byYard} by a sub-area doorway; all on floor with a route back to Spyro's start, away from the main way where the ground allows.");
+        notes.Add($"{name}'s {eggs.Count} {(eggs.Count == 1 ? "egg" : "eggs")} to pick up lie where Insomniac hides eggs: {ends} at the end of a side way, {raised} on a raised place, {(guarded > 0 ? $"{guarded} by a creature, " : "")}{byYard} by a sub-area doorway; all on floor with a route back to Spyro's start, away from the main way where the ground allows.");
         return result;
     }
 
@@ -670,7 +819,7 @@ public static class YearOfTheDragonNewGroundObjects
                                 r == "egg" && role != "gem" ? HatchClear :
                                 r == "doorway" ? 160 :
                                 r == "fixed" ? (role == "enemy" ? 160 : 95) :
-                                role == "enemy" || r == "enemy" ? 118 : role == "egg" || r == "egg" ? 90 : 60;
+                                role == "enemy" || r == "enemy" ? (_close ? 80 : 118) : role == "egg" || r == "egg" ? 90 : _close ? apart : 60;
                             if (Dist2(p, q) < need * need) return false;
                         }
             return true;
@@ -707,6 +856,24 @@ public static class YearOfTheDragonNewGroundObjects
         /// <summary>Keeps others off a place given beforehand.</summary>
         public void Reserve(Vector3f p, string role) => Mark(p, role);
         public bool FreePatrol(Vector3f p) => Clear(p, 168, "enemy");
+        /// <summary>Whether an enemy may stand here in a piece with others (<see cref="SetPieces"/>: two abreast stand 180 apart).</summary>
+        public bool FreePiece(Vector3f p) => Clear(p, 132, "enemy");
+
+        /// <summary>A thing put down before is taken up again.</summary>
+        public void Lift(Vector3f p, string role)
+        {
+            if (_taken.TryGetValue(((int)MathF.Floor(p.X / Grid), (int)MathF.Floor(p.Y / Grid)), out var list) &&
+                list.FindIndex(q => q.Role == role && Dist2(q.P, p) < 4) is >= 0 and var i) list.RemoveAt(i);
+        }
+
+        /// <summary>All that is put down, to be given to <see cref="Restore"/>.</summary>
+        public Dictionary<(int, int), List<(Vector3f P, string Role)>> Taken() => _taken.ToDictionary(t => t.Key, t => t.Value.ToList());
+        public void Restore(Dictionary<(int, int), List<(Vector3f P, string Role)>> taken)
+        {
+            _taken.Clear();
+            foreach (var (key, list) in taken) _taken[key] = list;
+        }
+
         public Vector3f AddPatrol(Vector3f p)
         {
             Mark(p, "enemy");
@@ -715,6 +882,15 @@ public static class YearOfTheDragonNewGroundObjects
 
         public bool FreeAnimal(Vector3f p) => Clear(p, 150, "fodder") && !floor.WallNear(p, 48, 6, 80);
         public bool FreeTip(Vector3f p) => Clear(p, 144, "gem");
+        public bool FreeTreasure(Vector3f p, string role) => Clear(p, role == "gem" ? 60 : 80, role);
+
+        /// <summary>A thing put down before stands elsewhere now.</summary>
+        public void Moved(Vector3f from, Vector3f to, string role)
+        {
+            if (_taken.TryGetValue(((int)MathF.Floor(from.X / Grid), (int)MathF.Floor(from.Y / Grid)), out var list) &&
+                list.FindIndex(q => q.Role == role && Dist2(q.P, from) < 4) is >= 0 and var i) list.RemoveAt(i);
+            Mark(to, role);
+        }
 
         private void Mark(Vector3f p, string role)
         {
@@ -754,7 +930,29 @@ public static class YearOfTheDragonNewGroundObjects
             return null;
         }
 
-        private static InvalidDataException OutOfSpace(string role) =>
+        /// <summary>The place with the most room left of those that suit, though it be close to its neighbours (at least 44 units; eggs, doorways,
+        /// the thief's and the sub-areas' ways stay clear as ever); null: none.</summary>
+        public Vector3f? TryClose(Func<Spyro2ScatterFloor.Place, bool> must, string role)
+        {
+            _close = true;
+            try
+            {
+                foreach (float apart in new[] { 64f, 54f, 44f })
+                    foreach (var c in cells)
+                    {
+                        if (!must(c) || !Clear(floor.Point(c), apart, role)) continue;
+                        var p = floor.Point(c);
+                        Mark(p, role);
+                        Crowded++;
+                        return new(MathF.Round(p.X), MathF.Round(p.Y), MathF.Round(p.Z));
+                    }
+                return null;
+            }
+            finally { _close = false; }
+        }
+        private bool _close;
+
+        public static InvalidDataException OutOfSpace(string role) =>
             new($"There is no safe place left for another {role} on this ground. Try a larger layout or a different seed.");
 
         public Spyro2ScatterFloor.Place TakeCell(Func<Spyro2ScatterFloor.Place, bool> suits, Func<Spyro2ScatterFloor.Place, double> score, float apart, string role,

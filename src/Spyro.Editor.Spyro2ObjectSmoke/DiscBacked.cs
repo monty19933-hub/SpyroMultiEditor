@@ -242,5 +242,22 @@ internal static class DiscBacked
         var many = Glimmer((3, 45, 4387.5f, 1937.5f), (0, 26, 4400, 2175), (15, 15, 4531.25f, 2062.5f), (16, 3, 4250, 2200), (3, 3, 4300, 2300));
         Check(Refused(Spyro2Levels.All[1], many, "no memory left"), "five creatures from four levels need more memory than Glimmer leaves");
         Check(Spyro2ObjectImport.Refusal(disc, Spyro2Levels.All[1], Spyro2Levels.All[3], 3) is null, "Refusal(): the yak can come to Glimmer on its own");
+        // Kinds that need a move or an object list of their own level (Spyro2ObjectNeeds).
+        var needs = Spyro2Levels.All.Select(l => Spyro2SourceLevel.From(l, Spyro2Levels.ReadEntry(disc, l), Spyro2Levels.ReadOverlay(disc, l))).ToList();
+        string? Into(int destination, int source, int cls) => Spyro2ObjectImport.Refusal(disc, Spyro2Levels.All[destination], Spyro2Levels.All[source],
+            Spyro2LevelData.Read(disc, Spyro2Levels.All[source]).Objects.First(o => o.Class == cls).Index);
+        foreach (var n in Spyro2ObjectNeeds.All)
+            Check(needs[n.Level].Overlay.Update.Handles(n.Class) && (n.Move < 0 || Spyro2ObjectNeeds.Moves(needs[n.Level]).Contains(n.Move)) && (n.List < 0 || Spyro2ObjectNeeds.PlaceOf(needs[n.Level], n.List) == Spyro2ObjectNeeds.Place.List),
+                $"class {n.Class}: {needs[n.Level].Level.Name} itself has the move and the list it needs");
+        foreach (var n in Spyro2ObjectNeeds.All.Where(n => n.Move == 53))
+            Check(Into(21, n.Level, n.Class) is { } why && why.Contains("Winter Tundra") && why.Contains(needs[n.Level].Level.Name) && why.Contains("take it out"),
+                $"class {n.Class} of {needs[n.Level].Level.Name} is refused in Winter Tundra, naming both levels and what to do");
+        Check(Into(16, 4, 52) is null, "the Lightning orb can go to Shady Oasis, which has the move and enough lists");
+        Check(Into(1, 4, 92)?.Contains("list of objects that Glimmer doesn't have") == true && Into(21, 4, 92) is null,
+            "Hurricos's class 92, which reads two of the level's object lists, is refused in Glimmer (none) and can go to Winter Tundra (two)");
+        Check(Into(1, 10, 98)?.Contains("list of objects that Glimmer doesn't have") == true, "Skelos Badlands' Skull-masked warrior is refused in Glimmer, which has no lists");
+        Check(Into(1, 12, 371)?.Contains("Spyro needs a move for it that Glimmer doesn't have") == true, "Breeze Harbor's class 371 is refused in Glimmer, which has not the move");
+        Check(Into(1, 13, 299) is null, "Zephyr's kind can go to Glimmer, which has the move");
+        Check(Into(21, 3, 279) is null, "Colossus's swordsman, who needs a partner for his move, can still go to Winter Tundra");
     }
 }

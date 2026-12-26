@@ -76,6 +76,14 @@ public sealed class GroundReach
         };
     }
 
+    /// <summary>The same with a way back: the floor Spyro reaches from <paramref name="start"/> and returns from, tested as
+    /// Create BIN tests a generated level's gems and eggs (<see cref="YearOfTheDragon.YearOfTheDragonRandomObjects.CheckRoute"/>).</summary>
+    public static GroundReach WithWayBack(Spyro2ScatterFloor floor, Vector3f start, float? deathZ = null)
+    {
+        var walk = floor.Walk(start, requireReturn: true);
+        return new(walk.Keys.Select(floor.Point)) { DeathZ = deathZ, OnReturnRoute = p => floor.Under(p, 24, 96) is { } cell && walk.ContainsKey(cell) };
+    }
+
     /// <summary>A Spyro 2 or Year of the Dragon level: the walk from <paramref name="start"/> over its collision.</summary>
     public static GroundReach From(Spyro2ScatterFloor floor, Vector3f start, float? deathZ = null) =>
         new(floor.Walk(start).Keys.Select(floor.Point)) { DeathZ = deathZ };

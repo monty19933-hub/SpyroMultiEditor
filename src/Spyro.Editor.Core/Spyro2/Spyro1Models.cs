@@ -12,6 +12,8 @@ public readonly record struct Spyro1Corner(int Vertex, byte R, byte G, byte B, b
 public sealed record Spyro1Face(Spyro1Corner[] Corners, bool TwoSided, bool Textured, int Page, int Clut)
 {
     public bool SemiTransparent { get; init; }
+    /// <summary>A textured face drawn in its picture's colour (no room for the picture).</summary>
+    public bool Flattened { get; init; }
 }
 
 /// <summary>One animation of a Spyro the Dragon model: its frames (every vertex in model units: world units, x forward,
@@ -57,6 +59,36 @@ public sealed record Spyro1Model(IReadOnlyList<Spyro1Animation> Animations, byte
 /// Refusals (<see cref="InvalidDataException"/>) name what the reader does not handle.</summary>
 public static class Spyro1Models
 {
+    /// <summary>The classes Spyro the Dragon's own code sets on top of a class, which its look needs: the three-flame
+    /// chest's fan (class 0x188, made by the chest's code at its own place; without it the lid has a hole).</summary>
+    public static IReadOnlyList<int> PartsOf(int cls) => cls == 0x186 ? [0x188] : [];
+
+    /// <summary>A still model with another one of the same level at the same place, as one.</summary>
+    public static Spyro1Model Join(Spyro1Model body, Spyro1Model part)
+    {
+        var (a, b) = (body.Animations[0], part.Animations[0]);
+        int from = a.VertexCount;
+        return body with
+        {
+            Animations = [a with
+            {
+                Frames = [[.. a.Frames[0], .. b.Frames[0]]], FrameSounds = [-1],
+                Faces = [.. a.Faces, .. b.Faces.Select(f => f with { Corners = [.. f.Corners.Select(c => c with { Vertex = c.Vertex + from })] })],
+            }],
+        };
+    }
+
+    /// <summary>A class's model with the parts its code sets on it (<see cref="PartsOf"/>; <paramref name="package"/>: a class's
+    /// package from the same level). A part the disc does not have is left out.</summary>
+    public static Spyro1Model Read(byte[] package, int cls, Func<int, byte[]> parts)
+    {
+        var model = Read(package);
+        foreach (int part in PartsOf(cls))
+            try { model = Join(model, Read(parts(part))); }
+            catch (InvalidDataException) { }
+        return model;
+    }
+
     private static uint U32(ReadOnlySpan<byte> b, int at) => at >= 0 && at + 4 <= b.Length ? BinaryPrimitives.ReadUInt32LittleEndian(b[at..]) : throw new InvalidDataException("The Spyro the Dragon model is shorter than its own pointers say.");
     private static int U16(ReadOnlySpan<byte> b, int at) => at >= 0 && at + 2 <= b.Length ? BinaryPrimitives.ReadUInt16LittleEndian(b[at..]) : throw new InvalidDataException("The Spyro the Dragon model is shorter than its own pointers say.");
 

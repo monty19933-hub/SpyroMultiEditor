@@ -104,7 +104,7 @@ internal sealed class NativeId65NormalResourceSource
         if (image.Length != 661547040)
             throw new InvalidDataException("Native resources require the complete original USA image.");
         image.Position = 0;
-        string digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(image, token));
+        string digest = await WholeDiscHash.OfAsync(image, token);
         if (digest != NativeId65EngineProfileContract.OriginalImageSha256 || image.Length != 661547040 || image.Position != 661547040)
             throw new InvalidDataException("Native resource source changed before/during frozen capture.");
     }

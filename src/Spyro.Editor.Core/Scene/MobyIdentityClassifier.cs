@@ -1543,7 +1543,7 @@ public static class MobyIdentityClassifier
                 identity = SourceObserved("Lamp post", "lamp post scenery prop", "Dark Passage source byte 0x40 no-reward records share source-disc special signature 1f719458baca40f7 with the exact T82 Lamp post record.", ColorRgba.FromRgb(93, 173, 226));
                 return true;
             case ("gnorccove", 0xC7) when moby.Flag4A == 0x10 && moby.Flag4B == 0x53:
-                identity = SourceObserved(RewardLabel("Spring chest", moby), "spring chest", "Gnorc Cove source byte 0xC7 red-reward records share source-disc special signature de47c9b27eb8d300 with exact spring chest records T181/T182.", ColorRgba.FromRgb(230, 126, 34));
+                identity = RosterInferred(RewardLabel("Gnorc engineer", moby), "gnorc engineer enemy", "Gnorc Cove source byte 0xC7 records are walking creatures by their model and their update code (they keep the row of their work place), not spring chests, though they share a source-disc special signature with T181/T182.", ColorRgba.FromRgb(230, 91, 67));
                 return true;
             case ("treetops", 0x64):
                 identity = RosterInferred("Banana boy", "banana boy enemy", "Tree Tops has an eleven-record reward actor family at source byte 0x64, matching the level's banana boy roster count.", ColorRgba.FromRgb(230, 91, 67));

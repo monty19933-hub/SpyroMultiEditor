@@ -36,14 +36,29 @@ public static class LevelFill
     /// the number of points its route has), a Return Home when <paramref name="exit"/>, and gems worth about
     /// <paramref name="gemTotal"/> (none when 0) at <paramref name="gemSpots"/> when given (the level's own game's gem
     /// places), else spread along the walkable floor, at most <paramref name="maxGems"/> of them (the level's free save rows).
-    /// <paramref name="occupied"/>: objects already in the level, kept clear.</summary>
+    /// <paramref name="occupied"/>: objects already in the level, kept clear. In a level built by hand Return Home is a way
+    /// out as good as the way back: the floor of a last, one-way glide is filled when Return Home goes there, or stands
+    /// there already (<paramref name="wayOut"/>). A generated level's rewards always have a way back to the start.</summary>
     public static Plan Make(SceneDocument scene, int dragons, IReadOnlyList<int> thiefRoutes, bool exit, int gemTotal,
         IReadOnlyList<Vector3f>? gemSpots = null, IReadOnlyList<Vector3f>? occupied = null, int maxGems = int.MaxValue,
-        int enemies = 0, int animals = 0)
+        int enemies = 0, int animals = 0, Vector3f? wayOut = null)
     {
         var grid = new FloorGrid(scene);
-        var walk = grid.RewardWalk(scene.Spawn, scene.Swimming);
-        if (scene.Swimming) walk = walk.Where(p => !grid.IsWater(p.Key)).ToDictionary();
+        // The far end: the longest walk from the start (among the farthest tenth, the most open).
+        static FloorGrid.Place FarEnd(FloorGrid grid, IReadOnlyDictionary<FloorGrid.Place, int> walk, IReadOnlyList<FloorGrid.Place> open)
+        {
+            int far = walk.Values.Max();
+            return open.Where(c => walk[c] >= far * 0.9).OrderByDescending(c => grid.Openness(c)).ThenByDescending(c => walk[c]).FirstOrDefault(open.MaxBy(c => walk[c]));
+        }
+        Dictionary<FloorGrid.Place, int> Land(Dictionary<FloorGrid.Place, int> walk) => scene.Swimming ? walk.Where(p => !grid.IsWater(p.Key)).ToDictionary() : walk;
+        FloorGrid.Place? leave = null;
+        if (scene.Design is not { Count: > 0 })
+        {
+            var outward = exit || wayOut != null ? Land(grid.OutwardWalk(scene.Spawn, scene.Swimming)) : [];
+            if (wayOut is { } stands) leave = grid.Nearest(stands);
+            else if (outward.Keys.Where(c => grid.IsOpen(c, 3)).ToList() is { Count: > 0 } ends) leave = FarEnd(grid, outward, ends);
+        }
+        var walk = Land(grid.RewardWalk(scene.Spawn, scene.Swimming, wayOut: leave));
         List<string> notes = [];
         if (walk.Count == 0) return new([], [], null, [], 0, ["No floor under the start, so nothing was placed."]);
         var spawn = scene.Spawn;
@@ -57,9 +72,7 @@ public static class LevelFill
         Spot? exitSpot = null;
         if (exit)
         {
-            // The far end: the longest walk from the start (among the farthest tenth, the most open).
-            var end = open.Where(c => walk[c] >= far * 0.9).OrderByDescending(c => grid.Openness(c)).ThenByDescending(c => walk[c]).FirstOrDefault(open.MaxBy(c => walk[c]));
-            var p = grid.Point(end);
+            var p = grid.Point(wayOut == null && leave is { } chosen && walk.ContainsKey(chosen) ? chosen : FarEnd(grid, walk, open));
             exitSpot = new(p, Facing(p, spawn));
             taken.Add(p);
         }
@@ -404,8 +417,12 @@ public static class LevelFill
         // A sliding bank can rise less than one jump per cell. For a reward, only
         // allow takeoffs and landings on stable ground. A single measured jump
         // over a short bank still works, but a chain of mid-slope jumps does not.
-        internal Dictionary<Place, int> RewardWalk(Vector3f start, bool swim, Dictionary<Place, Place>? from = null)
-            => Walk(start, from, swim, requireReturn: true, stable: true);
+        // wayOut: a place that is as good as the start to get back to (Return Home at the end of a one-way glide).
+        internal Dictionary<Place, int> RewardWalk(Vector3f start, bool swim, Dictionary<Place, Place>? from = null, Place? wayOut = null)
+            => Walk(start, from, swim, requireReturn: true, stable: true, wayOut: wayOut);
+
+        // The same moves with no way back asked for.
+        internal Dictionary<Place, int> OutwardWalk(Vector3f start, bool swim) => Walk(start, null, swim, requireReturn: false, stable: true);
 
         // Preview paths should follow the ground around short cuts across a
         // cliff. Only change the order of visiting the exact same legal edges.
@@ -421,7 +438,7 @@ public static class LevelFill
             return route.ContainsKey(cell) && !IsWater(cell) && Math.Abs(Point(cell).Z - point.Z) <= 48;
         }
 
-        private Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from, bool swim, bool requireReturn, bool stable, bool preferWalking = false)
+        private Dictionary<Place, int> Walk(Vector3f start, Dictionary<Place, Place>? from, bool swim, bool requireReturn, bool stable, bool preferWalking = false, Place? wayOut = null)
         {
             Dictionary<Place, int> seen = [];
             Dictionary<Place, List<Place>>? incoming = requireReturn ? [] : null;
@@ -503,6 +520,7 @@ public static class LevelFill
 
             HashSet<Place> canReturn = [s];
             queue.Enqueue(s);
+            if (wayOut is { } leave && seen.ContainsKey(leave) && canReturn.Add(leave)) queue.Enqueue(leave);
             while (queue.TryDequeue(out var current))
                 if (incoming.TryGetValue(current, out var previous))
                     foreach (var next in previous)

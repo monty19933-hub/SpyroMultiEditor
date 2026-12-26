@@ -14,9 +14,44 @@ using Spyro.Editor.Core.Universal;
 /// Writes random-game-proof.json (every place's start, objects and doorways) for the in-game run.</summary>
 internal static partial class NewLevelBuildCases
 {
+    /// <summary><c>random-game-room</c> (needs the disc; not in the gate): every level a Random Game made (or ROOM_LEVELS)
+    /// opened and measured as it measures them: its models and the bytes left below 2 MB, next to what the game's record says.</summary>
+    private static void RandomGameRoomStep(MainWindow window)
+    {
+        var record = RandomGameRecord.Read(Workspace(window).RootPath) ?? throw new InvalidOperationException("This project has no Random Game.");
+        HashSet<int>? only = Environment.GetEnvironmentVariable("ROOM_LEVELS") is { Length: > 0 } l ? [.. l.Split(',').Select(int.Parse)] : null;
+        foreach (var made in record.Made.Where(m => m.Made && (only == null || only.Contains(m.LevelId))).OrderBy(m => m.LevelId))
+        {
+            var level = Get<Spyro.Editor.Core.Levels.LevelCatalog>(window, "_retailCatalog").Levels.First(x => x.LevelId == made.LevelId);
+            var open = (Task<bool>)Invoke(window, "OpenLevelForRandomGameAsync", level)!;
+            Wait(() => open.IsCompleted, level.DisplayName, 300);
+            using var playStation = GameRam.Use(GameMemoryMode.PlayStation2MB);
+            var measured = window.RandomGameModelSlotsAsync();
+            Wait(() => measured.IsCompleted, "measuring " + level.DisplayName, 600);
+            var (used, error, room) = measured.GetAwaiter().GetResult();
+            Console.WriteLine($"room {level.LevelId} {level.DisplayName}: {made.Name}, {used} models, {room:N0} bytes left (when made: {made.PlayStationRoom:N0}) {error}");
+            if (Environment.GetEnvironmentVariable("ROOM_PARTS") == "1")
+            {
+                var field = typeof(MainWindow).GetField("_currentMobys", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                var all = ((IEnumerable<Spyro.Editor.Core.Scene.Moby>)field.GetValue(window)!).ToList();
+                foreach (var group in all.GroupBy(m => (m.SourceByte36 + 256 * m.SourceByte37, m.IsRemoved)).OrderBy(g => g.Key))
+                {
+                    field.SetValue(window, all.Where(m => !group.Contains(m)).ToList());
+                    var without = window.RandomGameModelSlotsAsync();
+                    Wait(() => without.IsCompleted, "measuring", 600);
+                    var (u, e, r) = without.GetAwaiter().GetResult();
+                    Console.WriteLine($"part {level.LevelId} without {group.Count()} of class {group.Key.Item1}{(group.Key.IsRemoved ? " (removed)" : "")} {group.First().DisplayLabel}: {u} models, {r - room:N0} more {e}");
+                }
+                field.SetValue(window, all);
+            }
+        }
+    }
+
     private static void RandomGameStep(MainWindow window, string outDir)
     {
         long seed = long.Parse(Environment.GetEnvironmentVariable("RANDOM_GAME_SEED") ?? "4242");
+        // SPYRO2_DISC: the Spyro 2 disc chosen on its tab (power-ups take their look from it).
+        if (Environment.GetEnvironmentVariable("SPYRO2_DISC") is { Length: > 0 } spyro2) Spyro.Editor.Core.Spyro2.Spyro2DiscLocator.Configure(Workspace(window), spyro2);
         IReadOnlyList<int>? levels = Environment.GetEnvironmentVariable("RANDOM_GAME_LEVELS") is { Length: > 0 } l ? [.. l.Split(',').Select(int.Parse)] : null;
         LookGames? Games(string name) => Environment.GetEnvironmentVariable(name) switch
         { "spyro2" => LookGames.Spyro2, "both" => LookGames.BothGames, "mixed" => LookGames.Mixed, _ => null };
@@ -31,6 +66,7 @@ internal static partial class NewLevelBuildCases
             Powers = Environment.GetEnvironmentVariable("RANDOM_GAME_POWERS") == "1",
         };
         options = RandomSourcesLab.Select(options);
+        if (Environment.GetEnvironmentVariable("RANDOM_GAME_PRESS") == "1") options = PressRandomGameWindow(window, outDir, seed, options);
         var plan = RandomGamePlanner.Make(options);
         Console.WriteLine($"plan: {plan.Levels.Count} levels; {plan.DescribeTotals()}; percent {plan.Percent()}");
         foreach (var level in plan.Levels)
@@ -133,6 +169,30 @@ internal static partial class NewLevelBuildCases
         Snapshot(window, Path.Combine(outDir, $"random-game-{seed}.png"));
         if (problems > 0) throw new InvalidOperationException($"{problems} problems in the random game.");
         Console.WriteLine("NEW_LEVEL_RANDOM_GAME_OK");
+    }
+
+    /// <summary>RANDOM_GAME_PRESS=1: the options as the window itself gives them when a user ticks everything: the seed typed,
+    /// Everything That Can Be, Brand-new songs, lakes and power-ups ticked, the orbs and eggs asked for typed, then Make Game.
+    /// Everything else stays as the window opens.</summary>
+    private static RandomGameOptions PressRandomGameWindow(MainWindow window, string outDir, long seed, RandomGameOptions asked)
+    {
+        var task = (Task<MainWindow.RandomGameRequest?>)Invoke(window, "RandomGameWindowAsync", [null])!;
+        Wait(() => window.OwnedWindows.Any(w => w.Name == "RandomGameDialog"), "Random Game window", 60);
+        var dialog = window.OwnedWindows.First(w => w.Name == "RandomGameDialog"); Pump(20);
+        Find<Avalonia.Controls.TextBox>(dialog, "RandomGameSeed").Text = seed.ToString();
+        Click(Find<Avalonia.Controls.Button>(dialog, "RandomGameEverything"));
+        Find<Avalonia.Controls.CheckBox>(dialog, "RandomGameNewSongs").IsChecked = true;
+        Find<Avalonia.Controls.CheckBox>(dialog, "RandomGameSwim").IsChecked = true;
+        Find<Avalonia.Controls.CheckBox>(dialog, "RandomGamePowers").IsChecked = asked.Powers;
+        Find<Avalonia.Controls.NumericUpDown>(dialog, "RandomGameOrbs").Value = asked.Orbs;
+        Find<Avalonia.Controls.NumericUpDown>(dialog, "RandomGameYotdEggs").Value = asked.YotdEggs;
+        Pump(20);
+        Snapshot(dialog, Path.Combine(outDir, "window-pressed.png"));
+        Console.WriteLine("totals: " + Find<Avalonia.Controls.TextBlock>(dialog, "RandomGameTotals").Text);
+        Console.WriteLine("logic: " + Find<Avalonia.Controls.TextBlock>(dialog, "RandomGameLogicPlan").Text);
+        Click(Find<Avalonia.Controls.Button>(dialog, "RandomGameMake"));
+        Wait(() => task.IsCompleted, "the window to close", 60);
+        return task.GetAwaiter().GetResult()?.Options ?? throw new InvalidOperationException("Make Game gave no answer.");
     }
 
     /// <summary><c>random-game-window</c> (needs the disc; pictures for the owner): the Random Game window as it opens, with

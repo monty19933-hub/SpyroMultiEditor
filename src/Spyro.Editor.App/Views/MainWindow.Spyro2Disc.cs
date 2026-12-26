@@ -46,8 +46,14 @@ internal sealed class Spyro2DiscSource : ISpyro2Source
 
     public IReadOnlyList<Spyro2ExportProblem> Problems(Spyro2Edits edits) => Spyro2Export.Problems(_disc, edits, Options());
 
-    public async Task<string> BuildAsync(Spyro2Edits edits, string outputBin, CancellationToken token) =>
-        (await Task.Run(() => Spyro2Export.Build(_disc.ImagePath, edits, outputBin, Options()), token)).CuePath;
+    public async Task<string> BuildAsync(Spyro2Edits edits, string outputBin, CancellationToken token)
+    {
+        var made = await Task.Run(() => Spyro2Export.Build(_disc.ImagePath, edits, outputBin, Options()), token);
+        BuildNotes = string.Concat(made.Notes.Select(n => " " + n));
+        return made.CuePath;
+    }
+
+    public string BuildNotes { get; private set; } = "";
 }
 
 public partial class MainWindow

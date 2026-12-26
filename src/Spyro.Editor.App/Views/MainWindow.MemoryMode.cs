@@ -142,14 +142,19 @@ public sealed partial class MainWindow
 
     /// <summary>The retail export's last step: with 8 MB RAM the scene placement goes into the finished working image (a
     /// new step image in the build folder), every level is checked against that layout, and the export's scope learns
-    /// which levels need 8 MB; Spyro 3's hover and Spyro's colours go in when Game Settings asks for them. Nothing happens
-    /// in the 2 MB mode without them. With no level edits the step starts from the original game, which it leaves alone.</summary>
+    /// which levels need 8 MB; Spyro 3's hover and Spyro's colours go in when Game Settings asks for them. With objects
+    /// added to a homeworld (<paramref name="balloons"/>), which may bring models, the balloons' own wait where no level
+    /// loads (<see cref="NativeBalloonModelRoom"/>). Nothing else happens in the 2 MB mode without those settings. With no level edits the
+    /// step starts from the original game, which it leaves alone.</summary>
     private static async Task<(string Image, string Cue)> ApplyMemoryModeStageAsync(string sourceImage, string currentImage,
-        string currentCue, string tempDir, int step, Spyro.Editor.Core.Levels.LevelCatalog catalog)
+        string currentCue, string tempDir, int step, Spyro.Editor.Core.Levels.LevelCatalog catalog, bool balloons)
     {
-        if (!GameRam.Extended && !NativeHover.Enabled && !NativeSpyroColours.Enabled && !NativeSpyroLook.Enabled || !File.Exists(currentImage))
-            return (currentImage, currentCue);
+        if (!File.Exists(currentImage)) return (currentImage, currentCue);
         bool disposable = IsDisposableCombinedBuildImage(currentImage, tempDir);
+        balloons = balloons && disposable && await Task.Run(() =>
+            NativeBalloonModelRoom.Needed(UniversalDiscImage.Read(currentImage).EntryBytes, UniversalDiscImage.Read(sourceImage).EntryBytes, catalog.Levels));
+        if (!GameRam.Extended && !NativeHover.Enabled && !NativeSpyroColours.Enabled && !NativeSpyroLook.Enabled && !balloons)
+            return (currentImage, currentCue);
         // From the original game itself only for Hover, Spyro's colours or Spyro's look: they alone make a game worth creating.
         if (!disposable && !(PathsEqual(currentImage, sourceImage) && (NativeHover.Enabled || NativeSpyroColours.Enabled || NativeSpyroLook.Enabled)))
             return (currentImage, currentCue);
@@ -164,6 +169,7 @@ public sealed partial class MainWindow
             await NativeHoverFlap.ApplyForExportAsync(sourceImage, replacements, disc.EntryBytes, exe, catalog.Levels);
             // Spyro 2's Spyro (Spyro's look) in every level with room for him.
             await NativeSpyroLook.ApplyForExportAsync(sourceImage, replacements, disc.EntryBytes, exe, catalog.Levels);
+            if (balloons) NativeBalloonModelRoom.ApplyForExport(replacements, disc.EntryBytes, UniversalDiscImage.Read(sourceImage).EntryBytes, catalog.Levels);
             byte[] Entry(int entry) => replacements.TryGetValue(entry, out var bytes) ? bytes : disc.EntryBytes(entry);
             if (GameRam.Extended) NativeExtendedRam.ApplyForExport(exe, Entry, catalog.Levels, UniversalDiscImage.Read(sourceImage));
             byte[] wad = replacements.Count == 0 ? disc.Wad.ToArray() : disc.RebuildWad(replacements);

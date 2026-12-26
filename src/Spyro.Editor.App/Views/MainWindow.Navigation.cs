@@ -1,3 +1,4 @@
+using Spyro.Editor.Core.Exporting;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Spyro.Editor.Core.Diagnostics;
@@ -79,6 +80,8 @@ public sealed partial class MainWindow
             else _statusText.Text = "No brush stroke to undo. To put a tile back the way it was, select it and use Undo Terrain.";
             return;
         }
+        // In Look, the brand-new song last used in this level is taken back (MainWindow.NewSongs.cs).
+        if (_modernLevelWorkspaceTab?.IsSelected == true && _currentLevel != null && HasSongBefore(EditorGame.Spyro1, _currentLevel.Key)) { _ = PutBackLevelSongAsync(); return; }
         if (_objectUndoRemoveButton?.IsEnabled == true) UndoLastRemovedMoby();
         else _statusText.Text = "No removal to undo. To put an object back the way it was, select it and use Undo.";
     }
@@ -157,37 +160,8 @@ public sealed partial class MainWindow
         return _showExportedGameButton;
     }
 
-    private void ShowExportedGame()
-    {
-        string? cue = _lastExportedCuePath;
-        if (cue == null || !File.Exists(cue))
-        {
-            RememberExportedGame(null);
-            _statusText.Text = "That game file is no longer there. Use Create BIN to make it again.";
-            return;
-        }
-        try
-        {
-            System.Diagnostics.ProcessStartInfo start;
-            if (OperatingSystem.IsMacOS())
-            {
-                start = new("open") { UseShellExecute = false };
-                start.ArgumentList.Add("-R"); start.ArgumentList.Add(cue);
-            }
-            else if (OperatingSystem.IsWindows())
-                start = new("explorer.exe") { UseShellExecute = false, Arguments = "/select,\"" + cue + "\"" };
-            else
-            {
-                start = new("xdg-open") { UseShellExecute = false };
-                start.ArgumentList.Add(Path.GetDirectoryName(cue)!);
-            }
-            System.Diagnostics.Process.Start(start);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
-        {
-            _statusText.Text = $"Could not open the folder. The game file is at {cue}";
-        }
-    }
+    private void ShowExportedGame() => _statusText.Text = ShowCreatedGame(_lastExportedCuePath,
+        [.. new[] { CreatedGameFiles.Kind.AuthoredLevel, CreatedGameFiles.Kind.AllSavedEdits }.SelectMany(k => CreatedGameFiles.Candidates("", k))]);
 
     private string SummarizeEditorStatus(string message)
     {
@@ -196,7 +170,7 @@ public sealed partial class MainWindow
             !message.Contains("unavailable", StringComparison.OrdinalIgnoreCase) &&
             !message.Contains("could not", StringComparison.OrdinalIgnoreCase);
         string file = _lastExportedCuePath == null ? "" : ": " + Path.GetFileName(_lastExportedCuePath);
-        string find = _lastExportedCuePath == null ? "" : " Show Game File finds it.";
+        string find = _lastExportedCuePath == null ? "" : $" It is in {Path.GetDirectoryName(_lastExportedCuePath)} (Show Game File opens it).";
         string flight = message.Contains("Fly Anywhere is on", StringComparison.Ordinal) ? " Fly Anywhere is on."
             : message.Contains("Fly Anywhere is off", StringComparison.Ordinal) ? " Fly Anywhere is off." : "";
         int with = message.IndexOf(" With ", StringComparison.Ordinal), from = message.IndexOf(" from the Game tab.", StringComparison.Ordinal);

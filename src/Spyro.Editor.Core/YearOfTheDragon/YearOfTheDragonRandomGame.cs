@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Music.NewSongs;
 using Spyro.Editor.Core.Spyro2;
 
 namespace Spyro.Editor.Core.YearOfTheDragon;
@@ -115,9 +116,10 @@ public static class YotdRandomGame
         OriginalCampaignSeed = o.TurnOf(index) == 0 ? null : RandomGamePlanner.SlotSeed(o.Seed, Place(index)),
         Seed = RandomGamePlanner.SlotSeed(o.Seed, Place(index), o.TurnOf(index)),
         Size = o.Size == LevelSize.Medium || YearOfTheDragonTerrainCompiler.DoorwayCount(YearOfTheDragonLevels.All[index]) > 0 ? LevelSize.Medium : LevelSize.Small,
-        Difficulty = o.Difficulty, Looks = o.Looks, Kinds = o.Kinds, SceneryFrom = o.SceneryFrom, Swimming = o.Swimming,
+        Difficulty = o.Difficulty, Looks = o.Looks, Kinds = o.Kinds, SceneryFrom = o.SceneryFrom, Places = o.Places, Swimming = o.Swimming,
         Pictures = new Dictionary<SurfaceRole, string>(),
         Doorways = YearOfTheDragonTerrainCompiler.DoorwayCount(YearOfTheDragonLevels.All[index]),
+        DoorwayLooks = YearOfTheDragonHomeworlds.Behind(YearOfTheDragonLevels.All[index]),
         // Supercharge tracks down to metal chests (YearOfTheDragonSupercharge): left to the seed and kind (none for a friend or a speedway).
         SuperchargeTracks = SuperchargeRules.YotdTracksRefusal(YearOfTheDragonLevels.All[index]) is null ? null : false,
     }, YearOfTheDragonLevels.All[index].Kind == YearOfTheDragonLevelKind.Homeworld);
@@ -146,15 +148,38 @@ public static class YotdRandomGame
     /// <summary>Spyro 2's songs a level can be given (those its levels play), as Year of the Dragon tracks.</summary>
     public static IReadOnlyList<int> Spyro2Songs { get; } = [.. Spyro2Music.All.Where(s => s.Levels.Count > 0).Select(s => MusicTrackCatalog.Spyro2TrackBase + s.Number)];
 
+    /// <summary>Gives every level its brand-new song (<see cref="NewSongChooser.Share"/> where they don't all fit). Null, with
+    /// nothing changed, when the game can't hold even one.</summary>
+    private static IReadOnlyList<string>? SetNewSongs(YotdEdits edits, IReadOnlyList<YearOfTheDragonLevel> levels, Func<YearOfTheDragonLevel, NewSong> brandNew)
+    {
+        var before = levels.Select(l => (Level: l, Song: edits.LookOf(l.Index)?.Song, Other: edits.LookOf(l.Index)?.OtherSong)).ToList();
+        var given = NewSongChooser.Share([.. levels.Select(l => (l.Index, brandNew(l)))], songs =>
+        {
+            foreach (var level in levels) { var look = edits.Look(level); look.Song = null; look.OtherSong = songs[level.Index].TrackId; }
+            return YearOfTheDragonSongs.Plan(edits).Problem == null;
+        }, level => level / 9);
+        if (given == null)
+        {
+            foreach (var (level, song, other) in before) { var look = edits.Look(level); look.Song = song; look.OtherSong = other; }
+            edits.TidyLooks();
+            return null;
+        }
+        return [.. levels.Select(l => $"{l.Name} plays {given[l.Index].Name}.")];
+    }
+
     /// <summary>Gives the levels their songs by <paramref name="shuffle"/> (deterministic by the game's seed): Year of the
     /// Dragon's own songs shuffled among them, or for each level a game picked (Year of the Dragon, or Spyro the Dragon's /
     /// Spyro 2's when their discs are there) and one of its songs. A song of another game the game has no room for (one
     /// song place each, a 74-minute CD-R: <see cref="YearOfTheDragonSongs.Plan"/>) gives way to one of Year of the Dragon's.
-    /// Returns a line per level that changed.</summary>
-    public static IReadOnlyList<string> SetSongs(YotdEdits edits, IReadOnlyList<YearOfTheDragonLevel> levels, YotdSongShuffle shuffle, long seed, bool spyro1, bool spyro2, RandomSources? sources = null)
+    /// With <paramref name="brandNew"/> every level gets the brand-new song it names instead; levels whose songs are most alike
+    /// share one where the game can't hold one each. Returns a line per level that changed.</summary>
+    public static IReadOnlyList<string> SetSongs(YotdEdits edits, IReadOnlyList<YearOfTheDragonLevel> levels, YotdSongShuffle shuffle, long seed, bool spyro1, bool spyro2, RandomSources? sources = null,
+        Func<YearOfTheDragonLevel, NewSong>? brandNew = null)
     {
         List<string> said = [];
-        if (shuffle == YotdSongShuffle.Own || levels.Count == 0) return said;
+        if (levels.Count == 0) return said;
+        if (brandNew != null && SetNewSongs(edits, levels, brandNew) is { } given) return given;
+        if (shuffle == YotdSongShuffle.Own) return said;
         var rnd = new LevelRandom(RandomGamePlanner.SlotSeed(seed ^ 0x534F_4E47, 3999));
         var own = YearOfTheDragonSongs.OwnSongs.Select(s => s.Number).Where(n => n >= 0).Distinct().Order().ToList();
         // Year of the Dragon's songs: the levels' own, shuffled so each plays another's where it can; more songs drawn when
@@ -283,6 +308,8 @@ public sealed record YotdRandomGameRecord
     public LookGames? Looks { get; init; }
     public LookGames? Kinds { get; init; }
     public SceneryFrom? SceneryFrom { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PlacesMix Places { get; init; }
     public bool AllGamesObjects { get; init; }
     public RandomSources? Sources { get; init; }
     public RandomGemSource GemSource { get; init; }
@@ -295,6 +322,8 @@ public sealed record YotdRandomGameRecord
     public bool Homeworlds { get; init; }
     public bool EverythingNew { get; init; }
     public YotdSongShuffle Songs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NewSongs { get; init; }
     public YotdSkyShuffle Skies { get; init; }
     public bool FlyIn { get; init; }
     public bool Powers { get; init; }
@@ -318,8 +347,9 @@ public sealed record YotdRandomGameRecord
         {
             SpreadSourceGames = SpreadSourceGames,
             MatchCampaignLooks = MatchCampaignLooks,
-            Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, AllGamesObjects = AllGamesObjects, BothGamesObjects = AllGamesObjects, Sources = Sources, GemSource = GemSource, Terrain = Terrain,
+            Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, Places = Places, AllGamesObjects = AllGamesObjects, BothGamesObjects = AllGamesObjects, Sources = Sources, GemSource = GemSource, Terrain = Terrain,
             Swimming = Swimming, Size = Size, FitEncounters = FitEncounters, Levels = Levels, Turns = Turns, Powers = Powers,
+            NewSongs = NewSongs,
         },
         NewGrounds = NewGrounds, Homeworlds = Homeworlds, EverythingNew = EverythingNew && NewGrounds, Songs = Songs, Skies = Skies, FlyIn = FlyIn, Dragons = Dragons, Orbs = Orbs,
     };
@@ -328,9 +358,10 @@ public sealed record YotdRandomGameRecord
     {
         SpreadSourceGames = o.Game.SpreadSourceGames,
         MatchCampaignLooks = o.Game.MatchCampaignLooks,
-        Seed = o.Game.Seed, Difficulty = o.Game.Difficulty, Looks = o.Game.Looks, Kinds = o.Game.Kinds, SceneryFrom = o.Game.SceneryFrom, AllGamesObjects = o.Game.AllGamesObjects, Sources = o.Game.Sources, GemSource = o.Game.GemSource, Terrain = o.Game.Terrain,
+        Seed = o.Game.Seed, Difficulty = o.Game.Difficulty, Looks = o.Game.Looks, Kinds = o.Game.Kinds, SceneryFrom = o.Game.SceneryFrom, Places = o.Game.Places, AllGamesObjects = o.Game.AllGamesObjects, Sources = o.Game.Sources, GemSource = o.Game.GemSource, Terrain = o.Game.Terrain,
         Swimming = o.Game.Swimming, Size = o.Game.Size, FitEncounters = o.Game.FitEncounters, NewGrounds = o.NewGrounds, Homeworlds = o.Homeworlds, EverythingNew = o.EverythingNew && o.NewGrounds, Songs = o.Songs, Skies = o.Skies, FlyIn = o.FlyIn, Powers = o.Game.Powers, Dragons = o.Dragons, Orbs = o.Orbs,
         Levels = [.. o.Game.Levels ?? YotdRandomGame.Randomized.Select(l => l.Index)], Turns = o.Game.Turns is { Count: > 0 } t ? new Dictionary<int, int>(t) : null, Made = [.. made ?? []],
+        NewSongs = o.Game.NewSongs,
     };
 
     private static readonly JsonSerializerOptions Json = new()

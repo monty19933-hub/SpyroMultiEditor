@@ -117,6 +117,20 @@ internal static class StartBlankUiCases
             Check(Get<ComboBox>(window,"_levelJumpBox").SelectedItem is LevelDefinition {Key:"artisans"} &&
                 Get<ListBox>(window,"_levelList").SelectedItem is LevelDefinition {Key:"artisans"},
                 "returning from a replacement to original retail data keeps both level pickers selected");
+            // A level is shown in the pictures it is built with (2026-12-24: a random level in another game's look was shown in
+            // the castle tiles of the retail textures whose places its own pictures take). No disc is needed for them.
+            string grass=Path.Combine(root,"grass.png"),stone=Path.Combine(root,"stone.png");
+            foreach(var (file,colour) in new[]{(grass,Avalonia.Media.Colors.Green),(stone,Avalonia.Media.Colors.Gray)})
+                using(var made=new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(32,32))){using(var draw=made.CreateDrawingContext())draw.FillRectangle(new Avalonia.Media.SolidColorBrush(colour),new Avalonia.Rect(0,0,32,32));made.Save(file);}
+            var pictured=SceneDocument.New("Own Pictures");
+            pictured=pictured with{Surfaces=[..pictured.Surfaces.Select((f,i)=>f with{Material=new(11,3){Image=i==0?stone:grass}})]};
+            Invoke(window,"ApplyFreshScene",pictured);
+            Complete((Task)Invoke(window,"RefreshFreshMaterialPreviewAsync")!);
+            var drawn=Get<Dictionary<string,Avalonia.Media.Imaging.Bitmap>>(shownViewport,"_authoredTerrainPictures");
+            var faceDrawn=Get<Dictionary<string,Avalonia.Media.Imaging.Bitmap>>(shownViewport,"_authoredTerrainTextureImages");
+            geometry=Get<GeometryCandidate>(window,"_currentGeometry");
+            Check(drawn.Keys.ToHashSet().SetEquals([grass,stone])&&geometry.Polygons.All(f=>faceDrawn.TryGetValue(f.RuntimeKey,out var picture)&&ReferenceEquals(picture,drawn[f.SectorIndex==0?stone:grass])),
+                "a level's faces are shown in its own pictures, without a disc, not in the retail textures whose places they take");
             Check(File.ReadAllText(Path.Combine(root,"protected.txt"))=="unrelated"&&!Directory.EnumerateFiles(root,"*.bin",SearchOption.AllDirectories).Any(),"unrelated file unchanged and no native image authored");
             Console.WriteLine($"START_BLANK_UI_OK checks={checks} sourceOpened=false nativeOutputWritten=false fixtures={root}");
         }

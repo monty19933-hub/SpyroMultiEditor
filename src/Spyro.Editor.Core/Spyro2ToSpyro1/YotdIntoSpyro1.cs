@@ -69,32 +69,51 @@ public static class YotdIntoSpyro1
         new("lizard", "Year of the Dragon lizard", Spyro2IntoSpyro1Category.Fodder, "Midnight Mountain Home", 0x108, "townsquare", 14,
             "Behaves as Spyro the Dragon's chicken: it scuttles about, runs from Spyro, and a flame or a charge turns it into a butterfly that refills Sparx.")
         { DonorClass = 0x19D, Animations = [1, 0, 2], Collision = Spyro2IntoSpyro1Collision.Donor, FromYotd = true },
-        // Enemies on the Stone Hill ram's behaviour (its animations as its code plays them: 0 standing, 1 running at Spyro
-        // and back to its place, 2 defeated by a flame, 3 the charge that hits, 4 getting over it).
-        // Sunny Villa's rhynoc with his gong-shield: 0 standing, 1 walking, 4 a swing, 6 knocked down and getting up,
-        // 8 knocked flat on his back, 13 running.
-        new("rhynoc", "Year of the Dragon rhynoc (Sunny Villa)", Spyro2IntoSpyro1Category.Enemy, "Sunny Villa", 0x0FD, "stonehill", 0,
-            "Behaves as Spyro the Dragon's ram in Stone Hill, with Sunny Villa's rhynoc's own moves: he stands his ground, runs at Spyro when he comes near and swings at him (a Sparx level), then goes back to his place; a flame knocks him flat and he drops his gem (green, 2), counted toward the level's treasure.")
-        { DonorClass = 0x079, Animations = [0, 13, 8, 4, 6], Collision = Spyro2IntoSpyro1Collision.Donor, MaxFrames = 6, FromYotd = true },
-        // Desert Ruins' scorpion: 0 and 1 standing with its tail raised, 2 a lunge with its claws, 3 a sting, 4 curling up
-        // struck, 5 creeping.
-        new("scorpion", "Year of the Dragon scorpion (Desert Ruins)", Spyro2IntoSpyro1Category.Enemy, "Desert Ruins", 0x1F0, "stonehill", 0,
-            "Behaves as Spyro the Dragon's ram in Stone Hill, with Desert Ruins' scorpion's own moves: it waits with its tail raised, creeps at Spyro when he comes near and lunges at him (a Sparx level), then goes back to its place; a flame curls it up and it drops its gem (green, 2), counted toward the level's treasure.")
-        { DonorClass = 0x079, Animations = [0, 5, 4, 2, 1], Collision = Spyro2IntoSpyro1Collision.Donor, MaxFrames = 6, FromYotd = true },
-        // (2026-11-24.) Lost Fleet's crab: 0 standing (two frames), 1 scuttling, 2 flipping over flat, 3 standing still, 4 a
-        // long pinch with its big claw, 5 crushed flat.
-        new("crab", "Year of the Dragon crab (Lost Fleet)", Spyro2IntoSpyro1Category.Enemy, "Lost Fleet", 0x09B, "stonehill", 0,
-            "Behaves as Spyro the Dragon's ram in Stone Hill, with Lost Fleet's crab's own moves: it stands its ground, scuttles at Spyro when he comes near and pinches him with its big claw (a Sparx level), then goes back to its place; a flame flips it over and it drops its gem (green, 2), counted toward the level's treasure.")
-        { DonorClass = 0x079, Animations = [0, 1, 2, 4, 3], Collision = Spyro2IntoSpyro1Collision.Donor, MaxFrames = 6, FromYotd = true },
-        // Charmed Ridge's cat witch: 0 looking about, 1 casting with her arms up, 2 hopping along, 3 standing, 4 shrinking away.
-        new("cat-witch", "Year of the Dragon cat witch (Charmed Ridge)", Spyro2IntoSpyro1Category.Enemy, "Charmed Ridge", 0x16E, "stonehill", 0,
-            "Behaves as Spyro the Dragon's ram in Stone Hill, with Charmed Ridge's cat witch's own moves: she stands her ground, hops at Spyro when he comes near and casts at him (a Sparx level), then goes back to her place; a flame shrinks her away and she drops her gem (green, 2), counted toward the level's treasure.")
-        { DonorClass = 0x079, Animations = [3, 2, 4, 1, 0], Collision = Spyro2IntoSpyro1Collision.Donor, MaxFrames = 6, FromYotd = true },
+        // Enemies on the Stone Hill ram's behaviour, each with its own moves for the ram's (standing; running at Spyro and back
+        // to its place; beaten; the attack; what it does after it) in their own time, and its own speed, reach and moment of
+        // the blow (BroughtMoves.cs).
+        // Sunny Villa's rhynoc with his gong-shield: 0 standing and looking about, 1 shading his eyes, 2 running with the gong
+        // over his head, 3 running with it in front, 4 a leap with it raised, 5 laughing, 6 bowled over and getting up, 7 and 10
+        // behind his gong, 8 knocked off his feet, 9 tumbling on, 11 and 12 the gong raised, 13 coming down behind it.
+        new Spyro2IntoSpyro1Kind("rhynoc", "Year of the Dragon rhynoc (Sunny Villa)", Spyro2IntoSpyro1Category.Enemy, "Sunny Villa", 0x0FD, "stonehill", 0,
+            "Behaves much like Spyro the Dragon's ram in Stone Hill, with Sunny Villa's rhynoc's own moves: he stands looking about, runs at Spyro behind his gong when he comes near, leaps and brings the gong down on him (a Sparx level), laughs and goes back to his place, and stops before a drop; a flame or a charge sends him tumbling and he drops his gem (green, 2), counted toward the level's treasure.")
+        { FromYotd = true }.Fights(new() { Run = 125, Back = 100, Lunge = 80, Brake = 14, Reach = 88 },
+            stand: new(4, new BroughtClip(0)), run: new(6, new BroughtClip(3)) { Pace = 0.67 },
+            beaten: new(6, new BroughtClip(8), new BroughtClip(9, 0, 4)) { Hold = 5 },
+            attack: new(6, new BroughtClip(4), new BroughtClip(13)) { Blow = 7 }, after: new(4, new BroughtClip(5))),
+        // Desert Ruins' scorpion: 0 standing with its tail raised, 1 scuttling (three quick poses), 2 rearing up, 3 snapping its
+        // claws reared up, 4 the sting (its tail over its head, flat on the ground, and up again), 5 coming down.
+        new Spyro2IntoSpyro1Kind("scorpion", "Year of the Dragon scorpion (Desert Ruins)", Spyro2IntoSpyro1Category.Enemy, "Desert Ruins", 0x1F0, "stonehill", 0,
+            "Behaves much like Spyro the Dragon's ram in Stone Hill, with Desert Ruins' scorpion's own moves: it waits with its tail raised, scuttles at Spyro when he comes near, rears up and stings him (a Sparx level), snaps its claws and goes back to its place, and stops before a drop; a flame or a charge flattens it and it drops its gem (green, 2), counted toward the level's treasure.")
+        { FromYotd = true }.Fights(new() { Run = 95, Back = 85, Lunge = 60, Brake = 10, Reach = 88, Turn = 6 },
+            stand: new(5, new BroughtClip(0)), run: new(3, new BroughtClip(1)) { Pace = 0.8 },
+            beaten: new(4, new BroughtClip(4, 3, 6)) { Pace = 0.6, Hold = 5 },
+            attack: new(9, new BroughtClip(2), new BroughtClip(4)) { Blow = 11 }, after: new(6, new BroughtClip(3), new BroughtClip(5))),
+        // Lost Fleet's crab: 0 scuttling (two quick poses), 1 standing and breathing, 2 both claws thrown up and clapped down in
+        // front, 3 still, 4 snapping its small claw, 5 crushed flat behind its claws.
+        new Spyro2IntoSpyro1Kind("crab", "Year of the Dragon crab (Lost Fleet)", Spyro2IntoSpyro1Category.Enemy, "Lost Fleet", 0x09B, "stonehill", 0,
+            "Behaves much like Spyro the Dragon's ram in Stone Hill, with Lost Fleet's crab's own moves: it stands its ground, scuttles at Spyro when he comes near and claps its claws down on him (a Sparx level), then snaps a claw at him and goes back to its place, and stops before a drop; a flame or a charge flattens it behind its claws and it drops its gem (green, 2), counted toward the level's treasure.")
+        { FromYotd = true }.Fights(new() { Run = 90, Back = 80, Lunge = 60, Brake = 10, Reach = 92, Turn = 6 },
+            stand: new(4, new BroughtClip(1)), run: new(2, new BroughtClip(0)),
+            beaten: new(3, new BroughtClip(5)) { Pace = 0.5, Hold = 5 },
+            attack: new(6, new BroughtClip(2)) { Blow = 4 }, after: new(5, new BroughtClip(4)) { Pace = 1.5 }),
+        // Charmed Ridge's cat witch: 0 looking about, 1 her arms thrown up and the spell cast, 2 swinging her tail, 3 gliding
+        // along, 4 thrown up and shrinking into her hat.
+        new Spyro2IntoSpyro1Kind("cat-witch", "Year of the Dragon cat witch (Charmed Ridge)", Spyro2IntoSpyro1Category.Enemy, "Charmed Ridge", 0x16E, "stonehill", 0,
+            "Behaves much like Spyro the Dragon's ram in Stone Hill, with Charmed Ridge's cat witch's own moves: she stands swinging her tail, glides at Spyro when he comes near and casts her spell at him from close by (a Sparx level), then looks about and goes back to her place, and stops before a drop; a flame or a charge shrinks her into her hat and she drops her gem (green, 2), counted toward the level's treasure.")
+        { FromYotd = true }.Fights(new() { Run = 90, Back = 80, Lunge = 40, Brake = 8, Reach = 100 },
+            stand: new(4, new BroughtClip(2)), run: new(4, new BroughtClip(3)),
+            beaten: new(8, new BroughtClip(4)) { Hold = 1 },
+            attack: new(7, new BroughtClip(1)) { Blow = 5 }, after: new(6, new BroughtClip(0)) { Pace = 1.4 }),
         // Molten Crater's rhynoc with sword and shield (its class 0x0E7 is a sheep elsewhere: classes are a level's own): 0
-        // looking about, 1 sword raised, 2 marching, 6 a sword swing, 7 knocked down.
-        new("sword-rhynoc", "Year of the Dragon rhynoc with a sword (Molten Crater)", Spyro2IntoSpyro1Category.Enemy, "Molten Crater", 0x0E7, "stonehill", 0,
-            "Behaves as Spyro the Dragon's ram in Stone Hill, with Molten Crater's sword rhynoc's own moves: he stands his ground, marches at Spyro when he comes near and swings his sword (a Sparx level), then goes back to his place; a flame knocks him down and he drops his gem (green, 2), counted toward the level's treasure.")
-        { DonorClass = 0x079, Animations = [0, 2, 7, 6, 1], Collision = Spyro2IntoSpyro1Collision.Donor, MaxFrames = 6, FromYotd = true },
+        // looking about, 1 sword raised, 2 running, 3 a slash with a turn on his heel, 4 roaring, 5 struck, 6 thrown back, 7
+        // landing on his seat.
+        new Spyro2IntoSpyro1Kind("sword-rhynoc", "Year of the Dragon rhynoc with a sword (Molten Crater)", Spyro2IntoSpyro1Category.Enemy, "Molten Crater", 0x0E7, "stonehill", 0,
+            "Behaves much like Spyro the Dragon's ram in Stone Hill, with Molten Crater's sword rhynoc's own moves: he stands looking about, runs at Spyro when he comes near and slashes at him with his sword (a Sparx level), then roars and goes back to his place, and stops before a drop; a flame or a charge knocks him on his seat and he drops his gem (green, 2), counted toward the level's treasure.")
+        { FromYotd = true }.Fights(new() { Run = 110, Back = 95, Lunge = 70, Brake = 10, Reach = 92 },
+            stand: new(4, new BroughtClip(0)), run: new(6, new BroughtClip(2)) { Pace = 0.9 },
+            beaten: new(8, new BroughtClip(5), new BroughtClip(6, 0, 3), new BroughtClip(7, 0, 9)) { Hold = 1 },
+            attack: new(8, new BroughtClip(3)) { Blow = 4 }, after: new(5, new BroughtClip(4))),
         // Props: drawn only, with no behaviour (the donor is a decoration the level's code never touches).
         new("torch", "Year of the Dragon torch", Spyro2IntoSpyro1Category.Prop, "Sheila's Alp", 0x048, "stonehill", 38,
             "Decoration: Year of the Dragon's torch with its flickering flame. Spyro passes through it.")
@@ -213,6 +232,7 @@ public static class YotdIntoSpyro1
         var data = new UniversalLevelData(donorData.Bytes.ToArray());
         var sheet = new Spyro2PictureSheet(donorData.Vram().ToArray(), new byte[Spyro2PictureSheet.Side * Spyro2PictureSheet.Side * 2], Spyro2PictureSheet.DonorAreas(donorData));
         List<(int Class, byte[] Package)> models = [];
+        List<(byte[] Package, BroughtSounds.Plan Plan, byte[]? Donor, Spyro2IntoSpyro1Category Category)> voices = [];
         foreach (var kind in kinds)
         {
             int cls = BinaryPrimitives.ReadUInt16LittleEndian(data.Row(kind.DonorRow).AsSpan(0x36));
@@ -220,7 +240,14 @@ public static class YotdIntoSpyro1
             if (models.Any(m => m.Class == cls)) throw new InvalidDataException($"Two objects of '{sourceKey}' take the behaviour of one class (0x{cls:X3}).");
             bool local = data.Registrations().Any(r => r.ClassId == cls);
             byte[] donorPackage = local ? data.Package(cls) : library.SharedModelPackage(cls);
-            models.Add((cls, Model(disc, kind, donorPackage, sheet)));
+            var moves = Moves(disc, kind);
+            var voice = OwnSounds(disc, kind, donorPackage, moves);
+            byte[] own = Model(disc, kind, donorPackage, sheet, voice, moves);
+            if (kind.Temper is { } temper && moves is not null) overlay = BroughtRam.With(overlay, temper, moves[BroughtMoves.Attack]);
+            models.Add((cls, own));
+            // (See Spyro2IntoSpyro1.Source: the donor's row starts at a pose these moves need not have.)
+            if (moves is not null) data.SetRowFirstPose(kind.DonorRow);
+            if (voice is not null) voices.Add((own, voice, local ? donorPackage : null, kind.Category));
             // The pieces it throws when it breaks: Year of the Dragon's own (as Spyro 2's pot's are).
             foreach (var (pieceClass, yotdClass, part) in kind.Pieces)
             {
@@ -230,6 +257,7 @@ public static class YotdIntoSpyro1
                 models.Add((pieceClass, PieceModel(disc, kind, yotdClass, part, piece, sheet)));
             }
         }
+        BroughtSounds.AddTo(data, voices);
         var replaced = models.Select(m => m.Class).Where(c => data.Registrations().Any(r => r.ClassId == c)).ToArray();
         if (replaced.Length > 0) data.RemoveModels(replaced);
         // Back to back before the donor's first model, so each package ends where the next begins (as Spyro 2's kinds).
@@ -247,7 +275,9 @@ public static class YotdIntoSpyro1
     /// <summary>A kind's converted model over a donor package (its pictures laid into <paramref name="sheet"/>): a donor
     /// drawn with the game's simple model (the shared gems) takes a simple shine model of the cut, any other an animated
     /// model with the donor's animations.</summary>
-    public static byte[] Model(YearOfTheDragonDisc disc, Spyro2IntoSpyro1Kind kind, byte[] donorPackage, Spyro2PictureSheet sheet)
+    public static byte[] Model(YearOfTheDragonDisc disc, Spyro2IntoSpyro1Kind kind, byte[] donorPackage, Spyro2PictureSheet sheet) => Model(disc, kind, donorPackage, sheet, null, Moves(disc, kind));
+
+    private static byte[] Model(YearOfTheDragonDisc disc, Spyro2IntoSpyro1Kind kind, byte[] donorPackage, Spyro2PictureSheet sheet, BroughtSounds.Plan? sounds, IReadOnlyList<BroughtTimed>? moves)
     {
         var area = Area(disc, kind.Spyro2Level);
         var entry = area.FindModel(kind.Spyro2Class) ?? throw new InvalidDataException($"{kind.Spyro2Level} has no model for Year of the Dragon class 0x{kind.Spyro2Class:X3}.");
@@ -259,6 +289,8 @@ public static class YotdIntoSpyro1
             return Spyro2ToSpyro1Model.ShineGem(cut, Spyro2ToSpyro1Model.HostGemSize(cut, donorPackage));
         }
         var donor = Spyro2ToSpyro1Model.Donor.Of(donorPackage);
+        // (With its own sounds the slots are filled once the source level holds them: BroughtSounds.AddTo.)
+        if (sounds is not null) donor = donor with { SoundSlots = [.. donor.SoundSlots.Select(_ => (byte)0xFF)] };
         Spyro2Shape shape;
         double size = kind.Size;
         if (entry.Animated)
@@ -272,9 +304,31 @@ public static class YotdIntoSpyro1
         int count = shape.Animations.Count;
         var pick = Enumerable.Range(0, donor.FrameCounts.Count).Select(a => Math.Min(a, count - 1)).ToArray();
         sheet.Source = area.Vram;
-        return Spyro2ToSpyro1Model.Build(shape, donor, pick, sheet, size, kind.LitColour,
+        return Spyro2ToSpyro1Model.Build(shape, donor, pick, sheet, moves, size, kind.LitColour,
             collision: kind.Collision != Spyro2IntoSpyro1Collision.None, donorCollision: kind.Collision == Spyro2IntoSpyro1Collision.Donor, maxFrames: kind.MaxFrames,
-            hidesParts: kind.HidesParts).Package;
+            hidesParts: kind.HidesParts, frameSounds: sounds?.Frames).Package;
+    }
+
+    /// <summary>A creature's own moves in the ram's place (<see cref="Spyro2IntoSpyro1Kind.Moves"/>); null for any other kind.</summary>
+    internal static IReadOnlyList<BroughtTimed>? Moves(YearOfTheDragonDisc disc, Spyro2IntoSpyro1Kind kind)
+    {
+        if (kind.Moves.Count == 0) return null;
+        var area = Area(disc, kind.Spyro2Level);
+        var entry = area.FindModel(kind.Spyro2Class) ?? throw new InvalidDataException($"{kind.Spyro2Level} has no model for Year of the Dragon class 0x{kind.Spyro2Class:X3}.");
+        return BroughtMoves.Time(kind, Animations(area, Shift(disc), entry.Offset), Spyro2Spyro1Convert.Host(area.ModelBytes(entry), Shift(disc)));
+    }
+
+    /// <summary>What the kind plays in Year of the Dragon, laid over its donor (null: the donor's sounds stay).</summary>
+    private static BroughtSounds.Plan? OwnSounds(YearOfTheDragonDisc disc, Spyro2IntoSpyro1Kind kind, byte[] donorPackage, IReadOnlyList<BroughtTimed>? moves)
+    {
+        try
+        {
+            var level = YearOfTheDragonLevels.Find(kind.Spyro2Level);
+            var area = Area(disc, kind.Spyro2Level);
+            if (area.FindModel(kind.Spyro2Class) is not { } entry) return null;
+            return BroughtSounds.InSpyro1(kind, BroughtSounds.Sequel(area.ModelBytes(entry), Shift(disc), YearOfTheDragonForeignWriter.LevelSounds(YearOfTheDragonLevels.ReadEntry(disc, level), level.Name)), donorPackage, moves);
+        }
+        catch (InvalidDataException) { return null; }
     }
 
     // On the Molten Crater sword rhynoc the blade and shield have 23

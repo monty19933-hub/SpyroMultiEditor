@@ -2,9 +2,19 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using Spyro.Editor.Core.Crash;
 using Spyro.Editor.Core.Exporting;
+using Spyro.Editor.Core.Music.NewSongs;
 using Spyro.Editor.Core.Spyro2;
 
 namespace Spyro.Editor.Core.Music;
+
+/// <summary>The music of one Spyro the Dragon game: the track each level given music plays, by its level index
+/// (<see cref="MusicTrackCatalog.GetLevelIndex"/>), and the tracks anything else in the game plays (the levels of a new world).
+/// It tells which songs need a free song place and which of Spyro's own tracks nobody hears any more.</summary>
+public sealed record SpyroGameMusic(IReadOnlyDictionary<int, int> Levels, IReadOnlyCollection<int>? AlsoPlayed = null)
+{
+    /// <summary>The songs from other games and brand-new songs it plays.</summary>
+    public IReadOnlyList<int> Songs => [.. Levels.Values.Concat(AlsoPlayed ?? []).Where(MusicTrackCatalog.IsCustom).Distinct().Order()];
+}
 
 /// <summary>Songs from other games in Spyro's unused XA slots. Spyro's music is six streams of eight interleaved XA
 /// channels (track t is channel t % 8 of PETEXA{t / 8}.STR: every eighth sector). A track is its audio sectors, the
@@ -32,12 +42,44 @@ public static class CustomMusicSlots
     /// <summary>PETEXA5.STR's length in sectors on the USA disc (it holds tracks 40-47).</summary>
     private const int ReleaseStream5Sectors = 37128;
 
+    /// <summary>The six stream files' lengths in sectors on the USA disc (PETEXA0-5.STR).</summary>
+    private static readonly int[] ReleaseStreamSectors = [24584, 28864, 33736, 37624, 41576, ReleaseStream5Sectors];
+
     public static int ReleaseCapacity(int slot) =>
         slot == MusicTrackCatalog.UnusedSlotA ? ReleaseCapacityA : slot == MusicTrackCatalog.UnusedSlotB ? ReleaseCapacityB
-        : MusicTrackCatalog.IsTwinSlot(slot) ? (ReleaseStream5Sectors - EndMarkAfterLast - 1 - slot % Channels) / Channels + 1 : 0;
+        : slot is >= 0 and < TrackCount ? (ReleaseStreamSectors[slot / Channels] - EndMarkAfterLast - 1 - slot % Channels) / Channels + 1 : 0;
 
-    private static readonly string Places = $"{Words(MusicTrackCatalog.FreeSlots.Count)} free song places";
+    private static string Places(int more) => $"{Words(MusicTrackCatalog.FreeSlots.Count + more)} free song places";
     private static string Words(int n) => n switch { 2 => "two", 8 => "eight", _ => n.ToString() };
+
+    /// <summary>The track the title screen and the ending start from their own code (no table names it).</summary>
+    private const int TitleTrack = 20;
+
+    /// <summary>Spyro's own tracks nobody hears in <paramref name="game"/>, so a song can be written over them: a track no level
+    /// plays, neither as its music nor as the late music it changes to after 8-12 minutes (a level given music keeps that music
+    /// instead). The title's track always stays. The eight <see cref="MusicTrackCatalog.FreeSlots"/> are not listed.</summary>
+    public static IReadOnlyList<int> Freed(SpyroGameMusic? game)
+    {
+        if (game == null) return [];
+        HashSet<int> heard = [TitleTrack, .. MusicTrackCatalog.FreeSlots];
+        foreach (int track in game.AlsoPlayed ?? []) Hear(track);
+        // (Entry 35 of the table is the New Level's.)
+        for (int level = 0; level < MappedLevels; level++)
+        {
+            if (game.Levels.TryGetValue(level, out int given)) { Hear(given); continue; }
+            Hear(MusicTrackCatalog.NativeTrack(level));
+            if (MusicTrackCatalog.LateMusic(level) is { } late) for (int k = 0; k < 3; k++) Hear(late + k);
+        }
+        return [.. Enumerable.Range(0, TrackCount).Where(t => !heard.Contains(t))];
+
+        void Hear(int track)
+        {
+            heard.Add(track);
+            if (MusicTrackCatalog.IsTwinSlot(track)) heard.Add(MusicTrackCatalog.TwinOf(track));
+        }
+    }
+
+    private const int MappedLevels = 36;
 
     /// <summary>"m:ss" for a number of sectors of a song channel.</summary>
     public static string Length(int sectors)
@@ -51,32 +93,37 @@ public static class CustomMusicSlots
     /// level that plays it. Crash Bandicoot: Warped's song always uses slot 30 and Year of the Dragon's slot 35; Spyro 2's
     /// songs take the places left, 30 and 35 first (the longest the larger), then the twins' places, so a game with two
     /// songs from other games or fewer leaves the twins as they are. The same songs always get the same places, so every
-    /// part of Create BIN agrees. Refusals are <see cref="InvalidDataException"/>s in words for the user.</summary>
-    public static IReadOnlyDictionary<int, int> Assign(IEnumerable<MusicTrackEntry> tracks, Func<int, int>? capacity = null)
+    /// part of Create BIN agrees. When the eight are not enough, Spyro's own tracks nobody hears in the game any more
+    /// (<paramref name="freed"/>, <see cref="Freed"/>) are used as well. Refusals are <see cref="InvalidDataException"/>s in words
+    /// for the user.</summary>
+    public static IReadOnlyDictionary<int, int> Assign(IEnumerable<MusicTrackEntry> tracks, Func<int, int>? capacity = null, IReadOnlyList<int>? freed = null)
     {
-        var (places, problem) = TryAssign(tracks, capacity ?? ReleaseCapacity);
+        var (places, problem) = TryAssign(tracks, capacity ?? ReleaseCapacity, freed ?? []);
         return problem == null ? places : throw new InvalidDataException(problem);
     }
 
     /// <summary>Why <paramref name="track"/> cannot come into a game whose other levels play <paramref name="others"/>
     /// (a song and the levels that play it); null when it can (Spyro's own tracks always can).</summary>
-    public static string? WhyNot(MusicTrackEntry track, IEnumerable<(MusicTrackEntry Track, string Level)> others, Func<int, int>? capacity = null)
+    public static string? WhyNot(MusicTrackEntry track, IEnumerable<(MusicTrackEntry Track, string Level)> others, Func<int, int>? capacity = null,
+        IReadOnlyList<int>? freed = null)
     {
         capacity ??= ReleaseCapacity;
+        freed ??= [];
+        int all = MusicTrackCatalog.FreeSlots.Count + freed.Count;
         var used = others.Where(o => o.Track.CustomSlot != null).ToList();
         if (track.CustomSlot == null || used.Any(o => o.Track.TrackId == track.TrackId)) return null;
-        if (TryAssign([track], capacity).Problem is { } alone) return alone;
-        if (TryAssign([.. used.Select(o => o.Track), track], capacity).Problem == null) return null;
+        if (TryAssign([track], capacity, freed).Problem is { } alone) return alone;
+        if (TryAssign([.. used.Select(o => o.Track), track], capacity, freed).Problem == null) return null;
         var songs = used.GroupBy(o => o.Track.TrackId).Select(g => $"{g.First().Track.DisplayName} in {string.Join(" and ", g.Select(o => o.Level).Distinct())}").ToList();
-        if (TryAssign(used.Select(o => o.Track), capacity).Problem != null)
-            return $"Your game already asks for more songs from other games than Spyro the Dragon's {Places} hold ({string.Join("; ", songs)}).";
-        if (songs.Count >= MusicTrackCatalog.FreeSlots.Count) return $"All {Places} are taken: {string.Join(", and ", songs)}.";
+        if (TryAssign(used.Select(o => o.Track), capacity, freed).Problem != null)
+            return $"Your game already asks for more songs from other games than Spyro the Dragon's {Places(freed.Count)} hold ({string.Join("; ", songs)}).";
+        if (songs.Count >= all) return $"All {Places(freed.Count)} are taken: {string.Join(", and ", songs)}.";
         // Places left, but too short for this song (or for one already there, moved).
-        int left = MusicTrackCatalog.FreeSlots.Max(capacity);
+        int left = MusicTrackCatalog.FreeSlots.Concat(freed).Max(capacity);
         return $"It is longer ({Length(track.SlotSectors ?? 0)}) than the free song places left ({Length(left)} at most): {string.Join(", and ", songs)} have the others.";
     }
 
-    private static (IReadOnlyDictionary<int, int> Places, string? Problem) TryAssign(IEnumerable<MusicTrackEntry> tracks, Func<int, int> capacity)
+    private static (IReadOnlyDictionary<int, int> Places, string? Problem) TryAssign(IEnumerable<MusicTrackEntry> tracks, Func<int, int> capacity, IReadOnlyList<int> freed)
     {
         var list = tracks.Where(t => t.CustomSlot != null).DistinctBy(t => t.TrackId).ToList();
         Dictionary<int, int> places = [];
@@ -93,8 +140,11 @@ public static class CustomMusicSlots
         var free = new[] { MusicTrackCatalog.UnusedSlotA, MusicTrackCatalog.UnusedSlotB }.Where(s => !owner.ContainsKey(s))
             .OrderByDescending(capacity).ThenBy(s => s).Concat(MusicTrackCatalog.TwinSlots).ToList();
         var flexible = list.Where(t => t.AnySlot).OrderByDescending(t => t.SlotSectors ?? 0).ThenBy(t => t.TrackId).ToList();
+        // More songs than the eight places take, or longer ones: the tracks nobody hears any more too, the longest song in the largest.
+        if (freed.Count > 0 && (flexible.Count > free.Count || flexible.Where((t, i) => (t.SlotSectors ?? 0) > capacity(free[i])).Any()))
+            free = [.. free.Concat(freed).OrderByDescending(capacity).ThenBy(s => freed.Contains(s)).ThenBy(s => s)];
         if (flexible.Count > free.Count)
-            return (places, $"Spyro the Dragon has {Places} for songs from other games, and this game asks for {list.Count}: {string.Join(", ", list.Select(t => t.DisplayName))}. Give some of those levels Spyro's own music.");
+            return (places, $"Spyro the Dragon has {Places(freed.Count)} for songs from other games, and this game asks for {list.Count}: {string.Join(", ", list.Select(t => t.DisplayName))}. Give some of those levels Spyro's own music.");
         for (int i = 0; i < flexible.Count; i++)
         {
             var t = flexible[i]; int slot = free[i];
@@ -111,10 +161,20 @@ public static class CustomMusicSlots
     /// default its own): two passes of it when they fit (the game's loop seek is then half as frequent), each a whole
     /// number of sectors long. The slot's capacity comes from the image.</summary>
     public static EncodedSong Encode(MusicTrackEntry track, CrashWarpedDisc? crash, string imagePath, YearOfTheDragonDisc? yotd = null,
-        Spyro2Disc? spyro2 = null, int? slot = null)
+        Spyro2Disc? spyro2 = null, int? slot = null, NewSongDiscs? newSongs = null)
     {
         int place = slot ?? track.CustomSlot ?? throw new ArgumentException($"{track.DisplayName} is one of Spyro's own tracks.", nameof(track));
-        if (!MusicTrackCatalog.FreeSlots.Contains(place)) throw new ArgumentException("Songs from other games play from slot 30, 35, 40, 42-45 or 47.", nameof(slot));
+        if (place is < 0 or >= TrackCount or TitleTrack) throw new ArgumentException($"A song can't be written over track {place}.", nameof(slot));
+        if (NewSong.Of(track.TrackId) is { } made)
+        {
+            // Made now, from the sounds on the user's own discs (never the image being built: its tracks may be written over).
+            if (newSongs == null || newSongs.Missing(made) is { })
+                throw new InvalidDataException(newSongs?.Missing(made) ?? $"{track.DisplayName} is made from the music on your own discs, and none was given.");
+            int free = Capacity(imagePath, place);
+            if (NewSongMaker.Sectors(made) > free) throw new InvalidDataException($"{track.DisplayName} ({Length(NewSongMaker.Sectors(made))}) is longer than its free song place ({Length(free)}).");
+            byte[][] whole = NewSongMaker.Xa(made, newSongs, free);
+            return new EncodedSong(track, place, whole.Length / NewSongMaker.Sectors(made), whole);
+        }
         if (MusicTrackCatalog.Spyro2SongOf(track.TrackId) is { } spyro2Song)
         {
             // Spyro 2's music is the same XA as Spyro's (stereo, 37.8 kHz, one sector in eight): copied as it is.
@@ -245,7 +305,7 @@ public static class CustomMusicSlots
     /// <summary>Writes songs into a finished image: each one's audio, then its loop mark in the image's executable. Each
     /// goes into the place <paramref name="places"/> gives it (default: <see cref="Assign"/> of these songs).</summary>
     public static IReadOnlyList<EncodedSong> Install(string imagePath, IEnumerable<MusicTrackEntry> tracks, CrashWarpedDisc? crash, YearOfTheDragonDisc? yotd = null,
-        Spyro2Disc? spyro2 = null, IReadOnlyDictionary<int, int>? places = null)
+        Spyro2Disc? spyro2 = null, IReadOnlyDictionary<int, int>? places = null, NewSongDiscs? newSongs = null)
     {
         var list = tracks.Where(t => t.CustomSlot != null).DistinctBy(t => t.TrackId).ToArray();
         places ??= Assign(list, slot => Capacity(imagePath, slot));
@@ -254,7 +314,7 @@ public static class CustomMusicSlots
         List<EncodedSong> installed = [];
         foreach (var track in list)
         {
-            var song = Encode(track, crash, imagePath, yotd, spyro2, places[track.TrackId]);
+            var song = Encode(track, crash, imagePath, yotd, spyro2, places[track.TrackId], newSongs);
             WriteAudio(imagePath, song);
             DiscLayout layout = DiscImage.DetectLayout(imagePath);
             int exeLba; byte[] exe;

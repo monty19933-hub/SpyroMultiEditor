@@ -2,6 +2,7 @@
 //
 // Modes:
 //   --source-free                          names, songs, skies, colours and the edits on synthetic data (no disc)
+//   --yotd-doorways YOTD.bin               the skies in Year of the Dragon's doorways and flights (YearOfTheDragonDoorwaySkies)
 //   --disc SPYRO2.bin [out-folder]         the real game: names, font widths, songs, every sky decoded, every sky into every
 //                                          level (memory), the executable written and read back, look-only edits leave the
 //                                          object file byte for byte; with a folder, each sky as a panorama picture
@@ -16,6 +17,7 @@
 using Spyro.Editor.Core.Spyro2;
 
 if (args.Length == 1 && args[0] == "--source-free") return LookFree.Run();
+if (args.Length == 2 && args[0] == "--yotd-doorways") return DoorwaySkyCases.YearOfTheDragon(args[1]);
 if (args.Length is 2 or 3 && args[0] == "--disc") return LookDisc.Run(args[1], args.Length == 3 ? args[2] : null);
 if (args.Length == 2 && args[0] == "--creature-survey")
 {

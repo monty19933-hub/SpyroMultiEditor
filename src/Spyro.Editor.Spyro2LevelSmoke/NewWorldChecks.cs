@@ -23,6 +23,7 @@ internal static class NewWorldChecks
             Plans();
             EditsFile();
             CaveCode();
+            FilmLookup();
             Executable();
             Hook();
             Logic();
@@ -129,6 +130,55 @@ internal static class NewWorldChecks
         }
     }
 
+    /// <summary>As much of the loading overlay as the hook looks at: its level store and three words of its film lookup.</summary>
+    private static byte[] LoadingOverlay()
+    {
+        byte[] overlay = new byte[0x7000];
+        int film = (int)(Spyro2NewWorld.FilmLookup - Spyro2NewWorld.LoadingOverlayBase);
+        BinaryPrimitives.WriteUInt32LittleEndian(overlay.AsSpan(film + 12), 0x28420046);
+        BinaryPrimitives.WriteUInt32LittleEndian(overlay.AsSpan(film + 44), 0xACA20000);
+        BinaryPrimitives.WriteUInt32LittleEndian(overlay.AsSpan(film + 88), 0x00001021);
+        return overlay;
+    }
+
+    /// <summary>The film lookup run word by word (delay slots, and no value used in the word after its load): a level's own
+    /// films and New Game's opening films keep their numbers, a new level's place among the opening films gives none.</summary>
+    private static void FilmLookup()
+    {
+        uint[] code = Spyro2NewWorld.FilmLookupCode();
+        Check(code.Length == 12, "the film lookup fits the game's twelve words");
+        foreach (var (id, number, part, want) in new[] { (51, 28, 0, 28), (51, 29, 0, 29), (62, 34, 2, 34), (62, 35, 0, 35), (11, 0, 0, 0), (60, 36, 0, -1), (60, 37, 0, -1), (63, 41, 0, -1), (63, 42, 3, -1), (64, 46, 0, -1), (64, 47, 0, -1), (55, 256, 0, -1),
+            (70, 36, 0, 36), (70, 36, 1, 37), (71, 41, 1, 42), (72, 46, 0, 46), (81, 86, 1, 87) })
+        {
+            var reg = new uint[32];
+            reg[2] = (uint)number; reg[5] = 0x80068C3C; reg[17] = 1; reg[4] = 0xA0A0;
+            uint kept = (uint)number, loaded = 0; int at = 0, next = -1, steps = 0;
+            while (at < code.Length && steps++ < 40)
+            {
+                uint w = code[at], op = w >> 26, rs = (w >> 21) & 31, rt = (w >> 16) & 31, rd = (w >> 11) & 31, was = loaded;
+                short imm = (short)(w & 0xFFFF); int to = -1; loaded = 0;
+                if (was != 0) Check(rs != was && !(rt == was && op is 0 or 4 or 5 or 43), $"word {at} does not use what the word before loads");
+                switch (op)
+                {
+                    case 0: if (w != 0) reg[rd] = reg[rs] + reg[rt]; break;
+                    case 4: if (reg[rs] == reg[rt]) to = at + 1 + imm; break;
+                    case 5: if (reg[rs] != reg[rt]) to = at + 1 + imm; break;
+                    case 9: reg[rt] = reg[rs] + (uint)imm; break;
+                    case 10: reg[rt] = (int)reg[rs] < imm ? 1u : 0u; break;
+                    case 11: reg[rt] = reg[rs] < (uint)(int)imm ? 1u : 0u; break;
+                    case 15: reg[rt] = (w & 0xFFFF) << 16; break;
+                    case 35: reg[rt] = (reg[rs] + (uint)imm) switch { 0x80066F90 => (uint)id, 0x80067118 => (uint)part, var a => throw new InvalidOperationException($"reads {a:x8}") }; loaded = rt; break;
+                    case 43: if (reg[rs] + (uint)imm != 0x80068C3C) throw new InvalidOperationException("writes elsewhere"); kept = reg[rt]; break;
+                    default: throw new InvalidOperationException($"unexpected instruction {w:x8}");
+                }
+                reg[0] = 0;
+                (at, next) = next >= 0 ? (next, -1) : (at + 1, to);
+            }
+            Check(want < 0 ? at == 21 : at == 12 && kept == (uint)want, $"level id {id}, film {number}: {(want < 0 ? "none" : $"film {want}")}");
+            Check(reg[4] == 0xA0A0 && reg[5] == 0x80068C3C && reg[17] == 1, $"level id {id}: a0, a1 and s1 kept");
+        }
+    }
+
     private static byte[] SyntheticExe()
     {
         byte[] exe = new byte[Spyro2Disc.ExecutableBytes];
@@ -188,16 +238,22 @@ internal static class NewWorldChecks
 
     private static void Hook()
     {
-        byte[] overlay = new byte[0x4000];
+        byte[] overlay = LoadingOverlay();
         int at = (int)(Spyro2NewWorld.LevelStore - Spyro2NewWorld.LoadingOverlayBase);
         BinaryPrimitives.WriteUInt32LittleEndian(overlay.AsSpan(at), 0x3C018006);       // lui at,0x8006
         BinaryPrimitives.WriteUInt32LittleEndian(overlay.AsSpan(at + 4), 0xAC226F54);   // sw v0,0x6F54(at)
         byte[] hooked = Spyro2NewWorld.HookLoadingOverlay(overlay);
         Check(BinaryPrimitives.ReadUInt32LittleEndian(hooked.AsSpan(at)) == 0x0C000000 + (Spyro2NewWorld.Code >> 2 & 0x3FFFFFF) && BinaryPrimitives.ReadUInt32LittleEndian(hooked.AsSpan(at + 4)) == 0, "the loading overlay calls the cave where it stored the index");
-        Check(hooked.AsSpan(0, at).SequenceEqual(overlay.AsSpan(0, at)) && hooked.AsSpan(at + 8).SequenceEqual(overlay.AsSpan(at + 8)), "nothing else changes");
+        int film = (int)(Spyro2NewWorld.FilmLookup - Spyro2NewWorld.LoadingOverlayBase), after = film + 4 * Spyro2NewWorld.FilmLookupCode().Length;
+        Check(hooked.AsSpan(0, at).SequenceEqual(overlay.AsSpan(0, at)) && hooked.AsSpan(at + 8, film - at - 8).SequenceEqual(overlay.AsSpan(at + 8, film - at - 8)) && hooked.AsSpan(after).SequenceEqual(overlay.AsSpan(after)), "nothing else changes");
+        Check(Spyro2NewWorld.FilmLookupCode().Select((w, k) => BinaryPrimitives.ReadUInt32LittleEndian(hooked.AsSpan(film + 4 * k)) == w).All(same => same), "a new level looks up no opening film");
         bool refused = false;
         try { Spyro2NewWorld.HookLoadingOverlay(hooked); } catch (InvalidDataException) { refused = true; }
         Check(refused, "a loading overlay that is not the release's is refused");
+        refused = false;
+        byte[] other = (byte[])overlay.Clone(); other[film + 12] ^= 1;
+        try { Spyro2NewWorld.HookLoadingOverlay(other); } catch (InvalidDataException) { refused = true; }
+        Check(refused, "one whose film lookup is not the release's too");
     }
 
     /// <summary>The extra homeworld's places are levels of the editor's own: indices 29-31, their templates' entries, the
@@ -344,7 +400,7 @@ internal static class NewWorldChecks
     private static void LevelCases()
     {
         var plan = Spyro2NewWorld.Default();
-        byte[] overlay = new byte[0x4000];
+        byte[] overlay = LoadingOverlay();
         int at = (int)(Spyro2NewWorld.LevelStore - Spyro2NewWorld.LoadingOverlayBase);
         BinaryPrimitives.WriteUInt32LittleEndian(overlay.AsSpan(at), 0x3C018006);
         BinaryPrimitives.WriteUInt32LittleEndian(overlay.AsSpan(at + 4), 0xAC226F54);

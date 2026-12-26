@@ -24,6 +24,7 @@ using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Universal;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Music.NewSongs;
 using Spyro.Editor.Core.Persistence;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Scene;
@@ -177,6 +178,7 @@ public sealed partial class MainWindow : Window
     private readonly ComboBox _levelMusicTrackBox = new();
     private Button? _levelMusicSaveButton;
     private Button? _levelMusicResetButton;
+    private ContentControl? _levelNewSongRow;
     private readonly TextBlock _portalControlDetails = new();
     private readonly ComboBox _portalControlBox = new();
     private readonly ComboBox _exeStringPresetBox = new();
@@ -1875,6 +1877,8 @@ public sealed partial class MainWindow : Window
         _levelMusicResetButton.Name = "LevelMusicResetButton";
         buttons.Children.Add(_levelMusicSaveButton);
         buttons.Children.Add(_levelMusicResetButton);
+        // "Make a new song…" (MainWindow.NewSongs.cs), in its own row; the way back shows once one was used in the level.
+        _levelNewSongRow = new ContentControl { Name = "LevelNewSongRow" };
         Button yotdDisc = NewAsyncButton("Year of the Dragon disc…", ChooseYearOfTheDragonDiscAsync);
         yotdDisc.Name = "LevelMusicYearOfTheDragonDisc";
         ToolTip.SetTip(yotdDisc, "Songs marked (Spyro: Year of the Dragon) are copied from your copy of that disc (USA, Rev 1). It is only read, never changed.");
@@ -1886,6 +1890,7 @@ public sealed partial class MainWindow : Window
         spyro2Disc.HorizontalAlignment = HorizontalAlignment.Left;
 
         panel.Children.Add(_levelMusicTrackBox);
+        panel.Children.Add(_levelNewSongRow);
         panel.Children.Add(_levelMusicDetails);
         panel.Children.Add(buttons);
         panel.Children.Add(yotdDisc);
@@ -11920,6 +11925,8 @@ public sealed partial class MainWindow : Window
 
     private void RefreshLevelMusicEditor(LevelDefinition level)
     {
+        if (_levelNewSongRow != null)
+            _levelNewSongRow.Content = NewSongButtons("Level", MakeNewSongForLevelAsync, HasSongBefore(EditorGame.Spyro1, level.Key), () => _ = PutBackLevelSongAsync(), NewSongRefusal());
         if (_freshSceneDocument is { } authored)
         {
             _levelMusicTrackBox.IsEnabled = true;
@@ -11998,6 +12005,10 @@ public sealed partial class MainWindow : Window
 
     /// <summary>For a song from another game: where its audio comes from (and, greyed, why it can't come in).</summary>
     private string CustomMusicNote(MusicTrackEntry? track) => track?.CustomSlot == null ? ""
+        : NewSong.Of(track.TrackId) is { } made
+        ? (_musicUnavailable.TryGetValue(track.TrackId, out string? cannot) ? "\nCan't come in. " + cannot : "") +
+          $"\nA brand-new song ({CustomMusicSlots.Length(track.SlotSectors ?? 0)}, {NewSong.EnergyName(made.Energy).ToLowerInvariant()}). Create BIN makes it again from the music on your own discs " +
+          "and puts it in a free song place, so the disc stays the same size. \"Make a new song…\" plays it and makes others."
         : (_musicUnavailable.TryGetValue(track.TrackId, out string? why) ? "\nCan't come in. " + why : "") + (MusicTrackCatalog.Spyro2SongOf(track.TrackId) is { } spyro2Song
         ? $"\nCreate BIN copies this song ({CustomMusicSlots.Length(track.SlotSectors ?? 0)}, {spyro2Song.Name}) from your Spyro 2: Ripto's Rage! disc (choose it with \"Spyro 2 disc…\" below) " +
           "into one of the game's eight free song places, so the disc stays the same size. A game holds eight songs from other games " +
@@ -13798,19 +13809,15 @@ public sealed partial class MainWindow : Window
         await CompleteCombinedExportPublicationAsync(
             sourceImage, outputDir, targets, result, targetSummary, currentBuildSafetyReport);
         _statusText.Text += NativeEggTotals.DescribeGame(result.OutputImagePath) + NativeDragonTotals.DescribeGame(result.OutputImagePath) + objectivesNote + MemoryModeExportNote(memory) + LeftOutNote();
-        _createdGameCue = result.OutputCuePath;
         // (Spyro Multi-Editor 1.0.1 names its games after itself: the one an earlier release made under Spyro Editor's
         // name in this folder was the previous game, which Create BIN used to write over.)
         CreatedGameFiles.RemoveOlderNamed(outputDir, CreatedGameFiles.Kind.AllSavedEdits);
-        try
-        {
-            _statusText.Text += _quietCreate ? $" Output folder: {outputDir}" : OpenContainingFolderStatus(result.OutputCuePath);
-        }
-        catch (Exception ex)
-        {
-            EditorDiagnostics.RecordWarning("Test BIN published; could not reveal its output folder", ex.Message);
-            _statusText.Text += $" Output folder: {outputDir}";
-        }
+        // Finished: it goes where the player wants created games, and is shown there.
+        var (cue, where) = await PutCreatedGameAwayAsync(result.OutputCuePath);
+        RememberExportedGame(cue);
+        _createdGameCue = cue;
+        _statusText.Text += where;
+        if (!_quietCreate) RevealCreatedGame(cue);
     }
 
     private async Task CompleteCombinedExportPublicationAsync(
@@ -14045,6 +14052,7 @@ public sealed partial class MainWindow : Window
         IReadOnlyList<(int LevelIndex, int Row, int Colour)> activeDragonflyEggs = [];
         IReadOnlySet<string> signLevelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Dictionary<int, IReadOnlyList<NativePortalReturnClass>> returnClasses = [];
+        bool homeworldModels = false;   // objects, and so perhaps models, added to a homeworld
         // An explicit "off" needs its own rebuild only when it is the whole export (so a game made
         // earlier with flight on is replaced). With other saved changes the output is rebuilt from the
         // original disc anyway, and the flight plan's exact-reference-disc requirement would add
@@ -14578,6 +14586,8 @@ public sealed partial class MainWindow : Window
         if (levelMusicEdits.Count > 0)
         {
             string outputPrefix = Path.Combine(tempDir, $"{++step:00}-level-music");
+            var yotdMusic = levelMusicEdits.Any(edit => MusicTrackCatalog.NeedsDisc(edit.TrackId, NewSongGame.YearOfTheDragon)) ? ResolveYearOfTheDragonDisc() : null;
+            var spyro2Music = levelMusicEdits.Any(edit => MusicTrackCatalog.NeedsDisc(edit.TrackId, NewSongGame.Spyro2)) ? ResolveSpyro2MusicDisc() : null;
             LevelMusicBatchPatchResult musicResult = await LevelMusicPatchExporter.ExportBatchAsync(new LevelMusicBatchPatchRequest(
                 SourceImagePath: currentImage,
                 SourceCuePath: currentCue,
@@ -14587,9 +14597,12 @@ public sealed partial class MainWindow : Window
                 ConsumeDisposableSourceImage:
                     IsDisposableCombinedBuildImage(currentImage, tempDir),
                 Crash: levelMusicEdits.Any(edit => MusicTrackCatalog.IsCustom(edit.TrackId)) ? ResolveUniversalCrashDisc() : null,
-                Yotd: levelMusicEdits.Any(edit => MusicTrackCatalog.IsYearOfTheDragon(edit.TrackId)) ? ResolveYearOfTheDragonDisc() : null,
-                Spyro2: levelMusicEdits.Any(edit => MusicTrackCatalog.IsSpyro2(edit.TrackId)) ? ResolveSpyro2MusicDisc() : null,
-                ProjectSongs: _stageProjectSongs));
+                Yotd: yotdMusic,
+                Spyro2: spyro2Music,
+                // (Without rebuilt levels these edits are all of the game's new music.)
+                Game: _stageGameMusic ?? new SpyroGameMusic(levelMusicEdits.ToDictionary(edit => MusicTrackCatalog.GetLevelIndex(edit.Level), edit => edit.TrackId)),
+                // Brand-new songs are made from the user's untouched disc, never the image being built.
+                NewSongs: new NewSongDiscs(ResolveUniversalSourceDisc() is { Length: > 0 } original ? original : null, spyro2Music?.ImagePath, yotdMusic?.ImagePath)));
             if (musicResult.WroteImage)
                 musicLevelPatches += musicResult.Plan.EditedLevelCount;
             stepSummaries.Add(new
@@ -14778,6 +14791,7 @@ public sealed partial class MainWindow : Window
                 var returnLevel = _retailCatalog.FindByKey(level.LevelKey)
                     ?? throw new InvalidDataException("The imported object's level is missing from the catalog.");
                 returnClasses[returnLevel.LevelId] = NativePortalReturnClass.Capture(level.Compose.Classes);
+                homeworldModels |= NativeBalloonModelRoom.IsHomeworld(returnLevel.LevelId);
                 objectPatches += level.Compose.NewRowIndices.Count;
                 if (level.Compose.TreasureDelta != 0)
                 {
@@ -14855,7 +14869,7 @@ public sealed partial class MainWindow : Window
         if (!deferSharedRuntimeHooks)
         {
             string before = currentImage;
-            (currentImage, currentCue) = await ApplyMemoryModeStageAsync(sourceImage, currentImage, currentCue, tempDir, step + 1, _retailCatalog);
+            (currentImage, currentCue) = await ApplyMemoryModeStageAsync(sourceImage, currentImage, currentCue, tempDir, step + 1, _retailCatalog, homeworldModels && flightStage == null);
             // Game Settings alone (hover, Spyro's colours) make a game from the original too: with no level edits, or
             // when none of them could be exported (the skipped ones are still reported).
             gameSettingsOnly = PathsEqual(before, sourceImage) && !PathsEqual(currentImage, sourceImage);
@@ -25226,7 +25240,9 @@ public sealed partial class MainWindow : Window
             CandidateKind = candidateKind,
             BehaviorNote = behaviorNote
         };
-        return ApplyTerrainPlacementLift(position, classifier);
+        // Its kind alone: it stands nowhere yet, so the ground at 0, 0 says nothing of its height (a level whose sea reaches
+        // that corner had every new object placed as far under the floor as the sea lies high).
+        return ShouldApplyTerrainPlacementLift(classifier) ? ApplyTerrainGroundOffset(position, DefaultTerrainGroundOffset) : position;
     }
 
     private static Vector3f ApplyTerrainGroundOffset(Vector3f position, float groundOffset)
@@ -28387,7 +28403,7 @@ public sealed partial class MainWindow : Window
 
         AddHelpSection(panel, "Save and Create BIN", [
             $"Save ({mod}S) keeps the open level's changes in your project. It does not make a game.",
-            "Create BIN saves first, then builds a new playable game — a BIN and a CUE — from everything saved in the project. The files go in the project's output folder; open the CUE in a PlayStation emulator (DuckStation, for example).",
+            "Create BIN saves first, then builds a new playable game — a BIN and a CUE — from everything saved in the project. When it is done, the game is shown in its folder: open the CUE in a PlayStation emulator (DuckStation, for example). ☰ › Save Created Games To… chooses the folder.",
             "Your original disc image is never written to.",
             "Create BIN builds the whole project whichever level is open: every level you changed or built, your new world, and the Game tab's settings.",
             "If something cannot be put in the game, the editor says what and where, and Fix It For Me appears beside the message. One press gets the game made: the editor repairs what it can (it places the way into your world; it trims a world's homeworld to the objects it can hold) and, for anything else, makes the game without the part of your project that stops it, and tells you what it left out. A left-out part stays in your project; ☰ › Left Out of the Game… says why and puts it back. ☰ › Check for Export Issues… runs Create BIN's check without building."

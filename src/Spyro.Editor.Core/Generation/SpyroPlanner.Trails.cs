@@ -39,7 +39,9 @@ internal static partial class SpyroPlanner
             HashSet<(double X, double Y)> doorMouths = [];
             foreach (var d in L.Doors.Where(d => d.Area == a.Id))
             {
-                (double X, double Y) front = (d.X - d.Dx * Math.Min(220, 0.5 * d.Front), d.Y - d.Dy * Math.Min(220, 0.5 * d.Front));
+                // (Up to its platform's steps, where it stands on one.)
+                double at = L.Courts.TryGetValue(L.Doors.IndexOf(d), out var court) ? court.Cut!.Court!.Front + DoorCourt.Margin + 4 : Math.Min(220, 0.5 * d.Front);
+                (double X, double Y) front = (d.X - d.Dx * at, d.Y - d.Dy * at);
                 mouths.Add(front); doorMouths.Add(front);
             }
             if (a.Id == 0 && L.StartAt is { } start) mouths.Add(start);
@@ -140,8 +142,75 @@ internal static partial class SpyroPlanner
                 for (int q = 2; q < laid.Count - 1; q += 2) L.Gems.Add((laid[q].X, laid[q].Y, a.Zone.Id));
             }
         }
+        if (LevelPaint.On) Patches(L, rnd.Aside("patches"));
         if (made > 0) L.Count(_route switch { RouteStyle.Trodden => "trodden path", RouteStyle.Paved => "paved road", _ => "gem trail across open ground" }, made);
         if (plazas > 0) L.Count("stone plaza", plazas);
+    }
+
+    /// <summary>The natural grounds a look's rooms are patched with besides their floors' own (<see cref="GroundDress.Patches"/>).</summary>
+    [ThreadStatic] private static IReadOnlyList<SurfaceRole>? _patches;
+
+    /// <summary>How much of a room's floor its second ground covers, and its third, as measured on the games' own levels.</summary>
+    private const double SecondShare = 0.32, ThirdShare = 0.12;
+
+    /// <summary>Bare or overgrown ground on the rooms' floors, as the games break theirs up: the second ground in wide spreads
+    /// from the walls into the open, the third along the foot of the walls where little grows, each a few blobs grown
+    /// together with a clean edge the mesh follows, until each covers its share of the room.</summary>
+    private static void Patches(PlannedLevel L, LevelRandom rnd)
+    {
+        var plan = L.Plan;
+        if (_patches is not { Count: > 0 } grounds) return;
+        foreach (var a in L.Areas)
+        {
+            if (a.Zone.Kind != "room" || a.Zone.Liquid != null || a.R < 230 || IsBranch(a)) continue;
+            if (a.Zone.Floor is not (SurfaceRole.Ground or SurfaceRole.GroundAlt)) continue;
+            // Points of the room's own floor, evenly spread, to tell how much of it is covered.
+            var floor = new List<(double X, double Y)>();
+            double step = Math.Max(48, a.R / 9);
+            for (double x = a.X - a.Reach; x <= a.X + a.Reach; x += step)
+                for (double y = a.Y - a.Reach; y <= a.Y + a.Reach; y += step)
+                    if (plan.ZoneAt(x, y) == a.Zone.Id) floor.Add((x, y));
+            if (floor.Count < 12) continue;
+            for (int layer = 0; layer < grounds.Count; layer++)
+            {
+                // (A room floored with the second ground is patched with the first.)
+                var with = grounds[layer] == a.Zone.Floor ? SurfaceRole.Ground : grounds[layer];
+                double share = (layer == 0 ? SecondShare : ThirdShare) * Range(rnd, 0.7, 1.25), covered = 0;
+                for (int n = 0; n < 9 && covered < share; n++)
+                {
+                    double turn = Range(rnd, 0, 6.2832); bool wall = layer > 0 || rnd.Chance(0.6);
+                    var u = Dir(turn);
+                    // Out to the room's edge that way, then a little back in: the patch runs under the wall.
+                    double edge = -1;
+                    for (double t = 60; t < a.Reach + 200; t += 24) if (a.Zone.Sdf(a.X + u.X * t, a.Y + u.Y * t, plan.Noise) > 0) { edge = t; break; }
+                    if (edge < 0) continue;
+                    double wide = Math.Clamp(a.R / 520, 0.85, 1.5);
+                    double at = wall ? edge - Range(rnd, 0, 70) : Range(rnd, 0.25, 0.7) * edge, r = wide * (layer > 0 ? Range(rnd, 110, 160) : Range(rnd, wall ? 150 : 160, wall ? 250 : 240));
+                    double x = a.X + u.X * at, y = a.Y + u.Y * at;
+                    if (!wall && plan.ZoneAt(x, y) != a.Zone.Id) continue;
+                    var patch = new TerrainZone { Kind = "patch", Area = a.Id, Blend = 0, Wobble = 14, WobbleScale = 190, Floor = with };
+                    patch.Discs.Add((x, y, r));
+                    // Along the wall (or any way in the open) from the first.
+                    var along = wall ? (X: -u.Y, Y: u.X) : Dir(Range(rnd, 0, 6.2832));
+                    for (int k = 0, more = 1 + rnd.Next(3); k < more; k++)
+                    {
+                        double s = (k % 2 == 0 ? 1 : -1) * (0.75 + 0.7 * (k / 2)) * r, q = r * Range(rnd, 0.6, 0.95), px = x + along.X * s, py = y + along.Y * s;
+                        if (wall)
+                        {
+                            // (Kept to the wall as it bends.)
+                            var v = Unit(px - a.X, py - a.Y);
+                            double e = Dist(px, py, a.X, a.Y);
+                            for (double t = 60; t < a.Reach + 200; t += 24) if (a.Zone.Sdf(a.X + v.X * t, a.Y + v.Y * t, plan.Noise) > 0) { e = t - Range(rnd, 0, 60); break; }
+                            px = a.X + v.X * e; py = a.Y + v.Y * e;
+                        }
+                        patch.Discs.Add((px, py, q));
+                    }
+                    // (The first ground found at a point is the one laid: a later patch shows round the earlier ones.)
+                    if (layer > 0) plan.Patches.Insert(0, patch); else plan.Patches.Add(patch);
+                    covered = floor.Count(f => plan.Patches.Any(p => p.Area == a.Id && p.Floor == with && p.Sdf(f.X, f.Y, plan.Noise) < 0)) / (double)floor.Count;
+                }
+            }
+        }
     }
 
     /// <summary>Try a gentle bend on each side before trying a wider sweep.

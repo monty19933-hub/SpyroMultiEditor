@@ -1,3 +1,4 @@
+using Spyro.Editor.Core.Spyro2;
 using System.Buffers.Binary;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Primitives;
@@ -132,6 +133,71 @@ static class RandomGameFree
         return r.Gems + main.Foreign.Sum(YearOfTheDragonForeign.Gems) - r.ReleaseGems;
     }
 
+    /// <summary>Several kinds of Spyro the Dragon's chests in one level, each where it can be opened; a locked chest only with its key.</summary>
+    static void Chests(YearOfTheDragonAreaData data)
+    {
+        YotdForeignChoice C(string key) => new(YearOfTheDragonForeign.Find("spyro1:" + key)!, key == "chest-key" ? 0 : 200, "Gem basket", null);
+        List<YotdForeignChoice> all = [C("chest"), C("charge-chest"), C("strong-chest"), C("firework-chest"), C("locked-chest"), C("chest-key")];
+        // Twenty baskets and twenty loose gems: half of the gems on the ground Spyro walks from his start and back, the others where he gets
+        // no other way than with what a level gives him later.
+        var walked = YearOfTheDragonRandomObjects.FloorOf(data).Survey(data.Start, requireReturn: true);
+        bool Walked(Vector3f p) => walked.Floor.Under(p, 24, 96) is { } at && walked.Reached(at);
+        var objects = Enumerable.Range(0, 40).Select(i => new YotdAreaObject(i, i < 20 ? 200 : 1, i < 20 ? new Vector3f(12000 + 300 * i, 12000, 300) : i < 30 ? new Vector3f(920 + 45 * (i - 20), 2000 + 30 * (i % 4), 300) : new Vector3f(100000 + 300 * (i % 20), 101000, 300), 0, 0, new[] { 1, 5, 2, 10 }[i % 4]) { Remembered = true }).ToList();
+        int total = objects.Sum(o => o.Byte50), locked = 0, most = 0, bad = 0, lost = 0;
+        for (int seed = 1; seed <= 40; seed++)
+        {
+            var main = new YotdAreaEdits { Level = 1, Area = 0 };
+            YearOfTheDragonRandomObjects.Mix(main, objects, all, seed, data: data);
+            int own = objects.Where(o => main.Find(o.Index) is not { Removed: true }).Sum(o => o.Byte50), theirs = main.Foreign.Sum(YearOfTheDragonForeign.Gems);
+            var chest = main.Foreign.Where(f => f.Kind == "spyro1:locked-chest").ToList(); var key = main.Foreign.Where(f => f.Kind == "spyro1:chest-key").ToList();
+            float dx = chest.Count == 1 && key.Count == 1 ? chest[0].Position.X - key[0].Position.X : 0, dy = dx == 0 ? 0 : 1000;
+            if (key.Any(k => !Walked(k.Position))) lost++;
+            if (own + theirs != total || chest.Count != key.Count || chest.Count > 1 || chest.Count == 1 && (dx * dx + dy * dy < ChestGuard.KeyAway * ChestGuard.KeyAway || objects[key[0].Replaces!.Value].Class != 1)) bad++;
+            locked += chest.Count; most = Math.Max(most, main.Foreign.Where(f => f.Kind.EndsWith("chest", StringComparison.Ordinal)).Select(f => f.Kind).Distinct().Count());
+            YearOfTheDragonRandomObjects.Unmix(main);
+            if (main.Foreign.Count != 0 || main.Objects.Any(o => o.Removed)) bad++;
+        }
+        Check(bad == 0 && locked is > 8 and < 32, $"in about half the levels one locked chest and its key, far apart, the key in a loose gem's place; the gems add up and all of it is taken back ({locked} of 40, {bad} wrong)");
+        Check(lost == 0, $"the key never stands where Spyro doesn't walk from his start and back ({lost} of {locked} keys)");
+        Check(most == 5, $"up to five kinds of chest in one level ({most})");
+        var few = new YotdAreaEdits { Level = 1, Area = 0 };
+        var unknown = YearOfTheDragonRandomObjects.Mix(few, objects, all, 3);
+        Check(unknown.Swapped > 0 && few.Foreign.All(f => f.Kind == "spyro1:chest"), "over ground nobody knows only the plain chest, which opens anywhere");
+        few = new YotdAreaEdits { Level = 1, Area = 0 };
+        var (kept, no) = YearOfTheDragonRandomObjects.MixWithin(few, objects, all, 3, () => few.Foreign.Select(f => f.Kind).Distinct().Count() > 2 ? "no memory" : null, data: data);
+        Check(no.Count == 2 && kept.Swapped > 0 && few.Foreign.Select(f => f.Kind).Distinct().Count() == 2, "a level without the memory for them all keeps two kinds of chest");
+        few = new YotdAreaEdits { Level = 1, Area = 0 };
+        (kept, _) = YearOfTheDragonRandomObjects.MixWithin(few, objects, all, 3, () => few.Foreign.Select(f => f.Kind).Distinct().Count() > 1 ? "no memory" : null, data: data);
+        Check(kept.Swapped > 0 && few.Foreign.All(f => YearOfTheDragonRandomObjects.OwnWay(YearOfTheDragonForeign.Find(f.Kind)!)), "with room for one kind it is a chest that opens in its own way, not the plain one");
+        static (Vector3f, Vector3f, Vector3f, Spyro2ScatterFloor.Ground) T(float x, float z, Spyro2ScatterFloor.Ground g) => (new(x, 0, z), new(x + 400, 0, z), new(x, 400, z), g);
+        var pool = new Spyro2ScatterFloor([T(0, 0, Spyro2ScatterFloor.Ground.Plain), T(0, 200, Spyro2ScatterFloor.Ground.Water), T(1000, 0, Spyro2ScatterFloor.Ground.Plain)]);
+        Check(!pool.Dry(new(100, 100, 0)) && !pool.Dry(new(100, 100, 200)) && pool.Dry(new(100, 100, 260)) && pool.Dry(new(1100, 100, 0)), "a pool's bottom and its water are not dry; the shore and a ledge over the water are");
+    }
+
+    /// <summary>Several kinds of the other games' animals and creatures in one level, both games' among them; one where the memory allows no more.</summary>
+    static void Animals()
+    {
+        var kinds = YearOfTheDragonForeign.Kinds.Where(k => k.Role is YotdForeignRole.Fodder or YotdForeignRole.Enemy).ToList();
+        List<YotdForeignChoice> all = [.. kinds.Select(k => new YotdForeignChoice(k, k.Role == YotdForeignRole.Fodder ? 0x0F1 : 0x0FD, "Its host", null))];
+        var objects = Enumerable.Range(0, 40).Select(i => new YotdAreaObject(i, i < 20 ? 0x0F1 : 0x0FD, new Vector3f(100000 + 300 * (i % 20), i < 20 ? 100000 : 101000, 300), 0, 0, 0)).ToList();
+        int bad = 0, both = 0; HashSet<string> seen = [];
+        int Of(YotdAreaEdits e, YotdForeignRole role) => e.Foreign.Select(f => YearOfTheDragonForeign.Find(f.Kind)!).Where(k => k.Role == role).Distinct().Count();
+        for (int seed = 1; seed <= 40; seed++)
+        {
+            var main = new YotdAreaEdits { Level = 1, Area = 0 };
+            YearOfTheDragonRandomObjects.Mix(main, objects, all, seed);
+            // Half of each role's own, one for one, each a copy of the one it replaces.
+            if (main.Foreign.Count != 20 || main.Objects.Count(o => o.Removed) != 20 || main.Foreign.Any(f => f.Donor is not { } d || objects[d].Position != f.Position)) bad++;
+            if (Of(main, YotdForeignRole.Fodder) != YearOfTheDragonRandomObjects.WideCreatureKinds || Of(main, YotdForeignRole.Enemy) != YearOfTheDragonRandomObjects.WideCreatureKinds) bad++;
+            if (main.Foreign.Select(f => YearOfTheDragonForeign.Find(f.Kind)!).GroupBy(k => k.Role).All(g => g.Select(k => k.Game).Distinct().Count() == 2)) both++;
+            seen.UnionWith(main.Foreign.Select(f => f.Kind));
+        }
+        Check(bad == 0 && both == 40 && seen.Count > kinds.Count * 3 / 4, $"three kinds of animal and three of creature from both other games in a level, one for one ({bad} wrong, {both} of 40 with both games, {seen.Count} of {kinds.Count} kinds seen)");
+        var few = new YotdAreaEdits { Level = 1, Area = 0 };
+        var (kept, no) = YearOfTheDragonRandomObjects.MixWithin(few, objects, all, 3, () => few.Foreign.Select(f => f.Kind).Distinct().Count() > 2 ? "no memory" : null);
+        Check(no.Count == 1 && kept.Swapped == 20 && Of(few, YotdForeignRole.Fodder) == 1 && Of(few, YotdForeignRole.Enemy) == 1, "a level without the memory for them keeps one of each, not none");
+    }
+
     static void Mixed(byte[] entry)
     {
         var data = Main(entry);
@@ -171,6 +237,27 @@ static class RandomGameFree
         Check(main.Foreign.Single().Kind == "spyro1:tree", "an object of another game added by hand stays when the swaps are taken back");
         main.Foreign.Clear();
 
+        // The metal chest at a supercharge track holds the gems of a basket taken out for it. When the ground goes, the chest
+        // goes and the basket comes back (left in, Sunny Villa made again held 346 of its 336 gems and was refused).
+        int basket = data.Objects.First(o => YearOfTheDragonNewGroundObjects.Role(o) == "container").Index;
+        foreach (string kept in new[] { "names its basket", "from 1.0.4, which doesn't", "left behind by 1.0.4 with its basket back" })
+        {
+            var track = YotdEdits.FromJson(mixed).Areas[0];
+            YearOfTheDragonRandomObjects.Unmix(track);
+            Vector3f foot = new(5000, 6000, 300);
+            var chest = track.AddForeign(YearOfTheDragonSupercharge.MetalChestKind, foot with { X = foot.X + 0.03f, Z = foot.Z + 11 }, 0, data.Objects[basket].Byte50);
+            if (kept[0] != 'l') { track.Change(basket).Removed = true; track.Change(basket).Position = foot; }
+            if (kept[0] == 'n') chest.Replaces = basket;
+            var tree = track.AddForeign("spyro1:tree", new(1000, 2000, 300), 0);
+            int off = GemsOff(entry, track);
+            YearOfTheDragonRandomObjects.Unmix(track);
+            bool stays = track.Foreign.Contains(chest);
+            var power = track.AddForeign(Spyro.Editor.Core.Powers.YotdPowers.Box.Key, foot, 0, 5);
+            stays &= YearOfTheDragonRandomObjects.GroundGoes(track).Single() == power;
+            Check(off == (kept[0] == 'l' ? data.Objects[basket].Byte50 : 0) && stays && track.Foreign.Single() == tree && track.Find(basket)?.Removed != true && GemsOff(entry, track) == 0,
+                $"a track's metal chest that {kept}: gone with the ground, its basket back, the gems add up (a power-up's chest handed back for the next ground); a tree added by hand stays");
+        }
+
         // Fewer roles when the level can't take them all.
         var moved = YotdEdits.FromJson(mixed).Areas[0];
         var replacement = moved.Foreign.Single(f => f.Kind == "spyro1:chest");
@@ -207,11 +294,24 @@ static class RandomGameFree
         YearOfTheDragonRandomObjects.Fill(deleted, data, 31);
         Check(deleted.Find(0)?.Removed == true, "reroll preserves hand deletions");
         var (fewer, refused) = YearOfTheDragonRandomObjects.MixWithin(main, data.Objects, Choices(), 9, () => main.Foreign.Any(f => f.Kind == "spyro1:sheep") ? "no memory for the sheep" : null);
-        Check(refused.Count == 2 && fewer.Swapped == 2 && !main.Foreign.Any(f => f.Kind == "spyro1:sheep") && main.Find(3) is not { Removed: true }, "creatures and animals are left out first when the level has no room for them");
+        Check(refused.Count == 1 && fewer.Swapped == 2 && !main.Foreign.Any(f => f.Kind == "spyro1:sheep") && main.Find(3) is not { Removed: true }, "creatures and animals are left out first when the level has no room for them");
         Check(GemsOff(entry, main) == 0, "the gems still add up with fewer kinds");
         YearOfTheDragonRandomObjects.Unmix(main);
         var (none, all) = YearOfTheDragonRandomObjects.MixWithin(main, data.Objects, Choices(), 9, () => "never");
         Check(none.Swapped == 0 && all.Count == 4 && new YotdEdits { Areas = [main] }.ToJson() == before, "when nothing fits the level is as it was");
+
+        Chests(data);
+        // The finished level's route check asks for the key too, or the chest's gems would count behind a lock nobody opens.
+        string Route(Vector3f key)
+        {
+            var e = new YotdAreaEdits { Level = 1, Area = 0, NewGround = new() { Level = 1, CheckCompletion = true } };
+            foreach (var o in data.Objects) e.Change(o.Index).Removed = true;
+            e.AddForeign("spyro1:locked-chest", data.Start with { Z = 300 }, 0, 10); e.AddForeign("spyro1:chest-key", key, 0);
+            try { YearOfTheDragonRandomObjects.CheckRoute(new(YearOfTheDragonLevels.All[1], entry, [], 0, 0, 0, 0), [e]); return ""; } catch (InvalidDataException x) { return x.Message; }
+        }
+        Check(Route(new(50000, 50000, 300)).Contains("no return route to spyro1:chest-key") && !Route(new(1000, 2000, 300)).Contains("no return route"), "a locked chest whose key is out of reach stops the finished level");
+        Animals();
+        Holders(entry);
 
         // Room: remembered objects only among an area's first 255.
         var many = Enumerable.Range(0, 250).Select(i => new YotdAreaObject(i, 1, new Vector3f(1000 + i, 2000, 300), 0, 0, 1) { Remembered = true }).ToList();
@@ -219,6 +319,96 @@ static class RandomGameFree
         crowded.Add(0, new(1, 1, 1), 0); crowded.Add(1, new(1, 1, 1), 0);
         YearOfTheDragonRandomObjects.Mix(crowded, many, Choices(), 9);
         Check(crowded.Foreign.Count == 3, "swaps stop where the game stops remembering (object 254)");
+    }
+
+    /// <summary>The game's own chests on a new ground: a basket, a strong chest with two gems, a "?" vase with three places and a gem, a
+    /// locked chest and its key, and a totem that carries the basket: every gem, the key and the basket put far off, as the dice would.</summary>
+    static void Holders(byte[] entry)
+    {
+        const int Basket = 0, Strong = 1, Hops = 4, Locked = 6, Key = 7, Totem = 8;
+        (int Class, Vector3f At, int Value, bool Creature)[] made =
+        [
+            (YearOfTheDragonHolders.Basket, new(1000, 2000, 300), 1, false), (YearOfTheDragonHolders.StrongChest, new(1150, 2150, 300), 255, false),
+            (YearOfTheDragonHolders.WaitingGem, new(1050, 2200, 300), 5, false), (YearOfTheDragonHolders.WaitingGem, new(1200, 2050, 300), 10, false),
+            (YearOfTheDragonHolders.HoppingVase, new(1250, 2250, 300), 255, false), (YearOfTheDragonHolders.WaitingGem, new(1300, 2200, 300), 2, false),
+            (YearOfTheDragonHolders.LockedChest, new(1100, 2300, 300), 25, false), (YearOfTheDragonHolders.ChestKey, new(1300, 2000, 300), 0, false),
+            (YearOfTheDragonHolders.Totem, new(1000, 2000, 300), 0, false),
+        ];
+        byte[] logic = WriteFree.Logic(new(1100, 2100, 300), 64, made);
+        var file = YearOfTheDragonLogicFile.Parse(logic, "made");
+        int records = file.Block(YearOfTheDragonLogicFile.ObjectBlock).At + 8;
+        int Own(int i) => I32(logic, records + 0x58 * i);
+        void Put(int at, int value) => BinaryPrimitives.WriteInt32LittleEndian(logic.AsSpan(at), value);
+        for (int i = 0; i < made.Length; i++) logic[records + 0x58 * i + 0x3B] = 125;
+        BinaryPrimitives.WriteInt32LittleEndian(logic.AsSpan(records + 0x58 * Strong + 0x54), 0x5050502A);
+        Put(Own(2), Strong); Put(Own(3), Strong); Put(Own(5), Hops);
+        Put(Own(Hops), Own(Hops) + 8); Put(Own(Hops) + 8, 3 | 1 << 16);
+        Put(Own(Locked) + 4 * YearOfTheDragonHolders.KeyWord, Key);
+        Put(Own(Totem) + 4, Basket);
+        entry = YearOfTheDragonLevelWriter.Relayout(entry, YearOfTheDragonAreaData.Subfiles(entry, Villa.Name), new Dictionary<int, byte[]> { [3] = logic }, Villa.Name);
+        var data = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(Villa, 0), entry);
+        int worth = YearOfTheDragonHolders.Worth(data.Objects);
+        Check(worth == 42 && YearOfTheDragonClasses.Gems(data.Objects[Basket]) == 1, $"the chests' gems are counted: 5 and 10, 2 and the locked chest's 25, the basket's one apart ({worth})");
+        Check(YearOfTheDragonHolders.Opens(24, YearOfTheDragonHolders.StrongChest) == YearOfTheDragonHolders.Opening.Move && YearOfTheDragonHolders.Opens(15, YearOfTheDragonHolders.StrongChest) == YearOfTheDragonHolders.Opening.OldGround
+            && YearOfTheDragonHolders.Opens(1, 0x0CF) == YearOfTheDragonHolders.Opening.Move && YearOfTheDragonHolders.Opens(1, 0x084) == null, "Bentley breaks strong chests himself, Sgt. Byrd doesn't; a thing that holds no gems has no answer");
+
+        // Placed by dice over a wide floor: the gems, the key and the locked chest far off, one gem beside the floor.
+        const float Side = 3000;
+        var wide = new Spyro2ScatterFloor([(new(0, 0, 300), new(Side, 0, 300), new(Side, Side, 300), Spyro2ScatterFloor.Ground.Plain), (new(0, 0, 300), new(Side, Side, 300), new(0, Side, 300), Spyro2ScatterFloor.Ground.Plain)]);
+        Vector3f[] dice = [new(400, 400, 300), new(1500, 1500, 300), new(200, 2800, 300), new(9000, 9000, 300), new(2400, 600, 300), new(300, 300, 300), new(2500, 2500, 300), new(2400, 2450, 300), new(700, 2200, 300)];
+        var placed = dice.Select((p, i) => new YotdPlacement(i, made[i].Class, "other", p, 0, true)).ToList();
+        List<string> notes = [];
+        List<YotdPlacement> Settled() => YearOfTheDragonHolders.Settle(placed, data.Objects, logic, Villa.Name, 1, () => wide.Survey(new(1500, 1000, 300), requireReturn: true), notes);
+        var settled = Settled();
+        float Apart(int a, int b) => MathF.Sqrt(MathF.Pow(settled[a].Position.X - settled[b].Position.X, 2) + MathF.Pow(settled[a].Position.Y - settled[b].Position.Y, 2));
+        Check(Apart(2, Strong) is > 30 and < 200 && Apart(3, Strong) is > 30 and < 200 && Apart(5, Hops) is > 30 and < 200 && Apart(2, 3) >= 30, $"every gem a chest gives lies round it, none on another ({Apart(2, Strong):0}, {Apart(3, Strong):0}, {Apart(5, Hops):0})");
+        Check(Apart(Key, Locked) >= ChestGuard.KeyAway && settled[Key].Position.X is > 0 and < Side && settled[Key].Position.Y is > 0 and < Side, $"the key lies on the floor, away from its chest ({Apart(Key, Locked):0})");
+        Check(settled[Basket].Position == dice[Totem], "the basket a totem carries stands where the totem does");
+        Check(new[] { Strong, Hops, Locked, Totem }.All(i => settled[i].Position == dice[i]), "the chests themselves stay where the dice put them");
+        Check(notes.Any(n => n.Contains("is a basket here")) && notes.Any(n => n.Contains("first hit")) && notes.Any(n => n.Contains("key lies")), "and the level's notes say what became of them");
+        Check(Settled().SequenceEqual(settled), "the same ground gives the same places");
+
+        // Written: with a new ground the strong chest is a basket and the "?" vase has no places left; without one both stay.
+        YotdAreaEdits Edits(bool ground)
+        {
+            var e = new YotdAreaEdits { Level = 1, Area = 0 };
+            e.Move(Basket, new(1010, 2000, 300));
+            if (ground) e.NewGround = new YotdNewGround { Level = 1, Sectors = [1], CheckCompletion = true, HolderGems = worth, SubDoors = [[1, 1000 * 16, 2350 * 16, 300 * 16, 0], [2, 1300 * 16, 2350 * 16, 300 * 16, 0]] };
+            return e;
+        }
+        (int Strong, int Tint, int Places) Built(YotdAreaEdits e)
+        {
+            byte[] built = YearOfTheDragonLevelWriter.Apply(Villa, entry, [e], null).Entry;
+            var (o, size) = YearOfTheDragonAreaData.Subfiles(built, Villa.Name)[3];
+            byte[] l = built.AsSpan(o, size).ToArray();
+            int at = YearOfTheDragonLogicFile.Parse(l, "made").Block(YearOfTheDragonLogicFile.ObjectBlock).At + 8;
+            return (BinaryPrimitives.ReadUInt16LittleEndian(l.AsSpan(at + 0x58 * Strong + 0x36)), I32(l, at + 0x58 * Strong + 0x54), I32(l, I32(l, I32(l, at + 0x58 * Hops))));
+        }
+        Check(Built(Edits(true)) == (YearOfTheDragonHolders.Basket, 0, 0), $"on a new ground the strong chest is a basket and the \"?\" vase bursts at the first hit ({Built(Edits(true))})");
+        Check(Built(Edits(false)) == (YearOfTheDragonHolders.StrongChest, 0x5050502A, 3 | 1 << 16), "on the level's own ground both are as the game has them");
+
+        // The finished level is asked for all of it.
+        string Route(Action<YotdAreaEdits>? change = null, byte[]? unwritten = null)
+        {
+            var e = Edits(true);
+            change?.Invoke(e);
+            var result = YearOfTheDragonLevelWriter.Apply(Villa, entry, [e], null);
+            try { YearOfTheDragonRandomObjects.CheckRoute(unwritten == null ? result : result with { Entry = unwritten }, [e]); return ""; } catch (InvalidDataException x) { return x.Message; }
+        }
+        Check(Route() == "", $"a level whose chests all open passes ({Route()})");
+        Check(Route(unwritten: entry).Contains("opens only by something of the level's own ground"), "a strong chest left as it was stops it");
+        Check(Route(e => e.Move(Key, new(9000, 9000, 300))).Contains("the key of locked chest #6"), "so does a key out of reach");
+        Check(Route(e => e.Move(3, new(9000, 9000, 300))).Contains("the gem #3 a chest gives"), "and a chest's gem that would fly out of reach");
+        Check(Route(e => e.Move(Totem, new(1350, 2350, 300))).Contains("totem #8 carries gem basket #0"), "and a totem whose basket stands elsewhere");
+        Check(Route(e => e.Remove(2)) == "" && Route(e => e.Remove(Strong)) == "", "a chest's gem or a chest taken out by hand is meant so, as a loose gem is");
+        int[] ours = [YearOfTheDragonHolders.Basket, 0x0C9, 0x0D1, 0x0CA, 0x09A, 0x0CF, 0x0D0, 0x06E, YearOfTheDragonHolders.StrongChest, YearOfTheDragonHolders.HoppingVase, YearOfTheDragonHolders.LockedChest,
+            YearOfTheDragonHolders.ChestKey, YearOfTheDragonHolders.WaitingGem, YearOfTheDragonHolders.Totem];
+        Check(ours.All(c => YearOfTheDragonOldThings.Why(new YotdAreaObject(0, c, default, 0, 0, 255)) == null), "no chest, key, waiting gem or totem is among the things a new ground puts away");
+        byte[] poorer = YearOfTheDragonLevelWriter.Apply(Villa, entry, [Edits(true)], null).Entry;
+        var (from, length) = YearOfTheDragonAreaData.Subfiles(poorer, Villa.Name)[3];
+        poorer[from + YearOfTheDragonLogicFile.Parse(poorer.AsSpan(from, length).ToArray(), "made").Block(YearOfTheDragonLogicFile.ObjectBlock).At + 8 + 0x58 * 2 + 0x50] = 1;
+        Check(Route(unwritten: poorer).Contains("give 38 gems on the new ground and 42 on its own"), "and a sum that differs from the level's own on the player's disc");
+        Check(Route(e => e.NewGround!.HolderGems = worth + 1) == "", "but never a project whose stored sum was counted by an older list of kinds");
     }
 
     static void Songs()

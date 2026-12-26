@@ -173,6 +173,7 @@ internal static class NativeAuthoredMeshRenderer
     {
         var sectors=new List<byte[]>();int cache=1;
         foreach(var batch in batches){sectors.Add(Encode(batch,cache,!proved));cache+=batch.Faces.Count;}
+        NativeFaceNeighbours.Write(sectors);LastSectors=sectors;
         int count=sectors.Count,total=8+count*4+sectors.Sum(s=>s.Length);byte[] env=new byte[total];W(env,0,(uint)total);W(env,4,(uint)count);
         int cursor=8+count*4;
         for(int i=0;i<count;i++){W(env,8+i*4,(uint)(cursor-4));sectors[i].CopyTo(env,cursor);cursor+=sectors[i].Length;}
@@ -221,7 +222,9 @@ internal static class NativeAuthoredMeshRenderer
     /// in its heaviest views); one over <see cref="NativeDrawLoad.TerrainLimit"/> even so is refused.</summary>
     private static DrawPlan? PlanDraw(SceneDocument doc,List<Batch> batches,bool proved,Dictionary<int,AuthoredFarMesh>? supplied)
     {
-        if(DrawPlanDisabled||batches.Count==0)return null;
+        // (A level that brings its own distant meshes keeps them, and its grids.)
+        bool together=!DistantGround.Off&&supplied==null;
+        if(DrawPlanDisabled||batches.Count==0){if(together)Together(batches);return null;}
         var spots=NativeDrawLoad.Spots(doc);
         var cameras=NativeDrawLoad.Cameras(spots).ToList();
         var original=batches.Select(b=>b.Far).ToArray();
@@ -247,6 +250,20 @@ internal static class NativeAuthoredMeshRenderer
             foreach(var v in all.Take(32))if(!hot.Contains((v.Pose,v.Spot)))hot.Add((v.Pose,v.Spot));
         }
         if(!confirmed)worst=NativeDrawLoad.Survey(NativeDrawLoad.Parse(Environment(batches,proved)),cameras,near)[0];
+        if(together)
+        {
+            // The grids said how simple the distance has to be. Made together its tables are no bigger in all and no view is
+            // heavier: with as many faces as such tables hold, or else with no more faces than the grids leave.
+            var grids=batches.Select(b=>b.Far).ToArray();bool found=false;
+            foreach(bool full in new[]{true,false})
+            {
+                Together(batches,cap??int.MaxValue,full);
+                var whole=NativeDrawLoad.Survey(NativeDrawLoad.Parse(Environment(batches,proved)),cameras,near)[0];
+                if(whole.Load.Whole>worst.Load.Whole)continue;
+                worst=whole;found=true;break;
+            }
+            if(!found)for(int i=0;i<batches.Count;i++)batches[i].Far=grids[i];
+        }
         LastFarReport=(batches.Count(b=>b.Far is {Supplied:true}),batches.Count(b=>b.Far is {Supplied:false}));
         var plan=Plan();
         if(worst.Load.Whole>NativeDrawLoad.TerrainLimit)
@@ -273,7 +290,9 @@ internal static class NativeAuthoredMeshRenderer
         int flags=group>=0&&!s.CloseDetail?(ImportedFlagsOverride?.Invoke(s)??ImportedFaceFlags):0;
         if(s.TwoSided)flags|=TwoSidedFaceFlag;
         if(s.FrontReversed)flags|=FrontReversedFaceFlag;
+        flags|=(s.Order&7)<<3;
         var distant=s.DistantColors??far;
+        near=NativeAuthoredFarColors.AtDistance(s,near);
         bool see=s.Material?.SeeThrough!=null;
         if(s.Vertices.Length==4&&(group>=0?ConvexQuad(s.Vertices):CompatibleQuad(s.Vertices)))faces.Add(new(s.Vertices,near,far,material,group,flags,distant){SeeThrough=see,LiquidLight=s.LiquidLight});
         else
@@ -317,6 +336,8 @@ internal static class NativeAuthoredMeshRenderer
     internal const int MaxNearVertices=170;
     private const float NearDistance=2048, PoseSpacing=128;
 
+    /// <summary>The sectors last compiled (labs count what their faces name: <see cref="NativeFaceNeighbours.Count"/>).</summary>
+    internal static IReadOnlyList<byte[]> LastSectors{get;private set;}=[];
     /// <summary>The last compile's sector count and heaviest simulated subdivision-queue load (for smoke tests).</summary>
     internal static (int Sectors,int QueueLoad,string Where) LastReport{get;private set;}
     /// <summary>The last compile's far meshes: sectors drawing their scene-given distant mesh, and simplified copies.</summary>
@@ -488,6 +509,41 @@ internal static class NativeAuthoredMeshRenderer
         if(piece.Count==faces.Count){int half=faces.Count/2;SplitImported(ordered[..half],output);SplitImported(ordered[half..],output);return;}
         SplitImported(piece,output);
     }
+    /// <summary>The distant meshes of the sectors that have none of their own, made simpler together where a sector is too big for
+    /// the far tables or has more than <paramref name="maxFaces"/> faces, so that they still meet (<see cref="DistantGround"/>), with no
+    /// bigger tables in all than each alone on its grid would leave, and no more faces unless <paramref name="full"/>. One that cannot
+    /// be made that small this way keeps its grid.</summary>
+    private static void Together(List<Batch> batches,int maxFaces=int.MaxValue,bool full=false)
+    {
+        var own=batches.Where(b=>b.Far is not {Supplied:true}).ToList();
+        bool Needs(Batch b)=>NeedsFarMesh(b)||b.Faces.Count>maxFaces;
+        foreach(var b in own)b.Far=Needs(b)?Simplify(b,maxFaces):null;
+        LastTogether=default;
+        if(!own.Any(Needs))return;
+        List<DistantGround.Part> parts=[];int faces=0,words=0;
+        foreach(var b in own)
+        {
+            var index=b.Vertices.Select((p,i)=>(p,i)).ToDictionary(x=>x.p,x=>x.i);
+            var sums=new (float R,float G,float B,int N)[b.Vertices.Count];List<int[]> rings=[];
+            foreach(var f in b.Faces)
+            {
+                rings.Add([..FarOrder(f).Select(i=>index[f.Points[i]])]);
+                for(int i=0;i<f.Points.Length;i++){int at=index[f.Points[i]];var s=sums[at];var c=f.Lp[i];sums[at]=(s.R+c.R,s.G+c.G,s.B+c.B,s.N+1);}
+            }
+            parts.Add(new(b.Vertices,[..sums.Select(s=>s.N==0?(0f,0f,0f):(s.R/s.N,s.G/s.N,s.B/s.N))],rings,Needs(b),maxFaces));
+            int left=b.Far?.Faces.Count??b.Faces.Count;faces+=left;words+=DistantGround.Words(b.Far?.Vertices.Count??b.Vertices.Count,left);
+        }
+        var merged=DistantGround.Merge(parts,64,255,batches.Where(b=>b.Far is {Supplied:true}).SelectMany(b=>b.Vertices.Concat(b.Far!.Vertices)),full?int.MaxValue:faces,words);
+        static byte Channel(float v)=>(byte)Math.Clamp(Math.Round(v),0,255);
+        for(int k=0;k<own.Count;k++)
+            if(merged[k].Copy is {} copy)
+                own[k].Far=new(copy.Points,[..copy.Colours.Select(c=>new ColorRgba(Channel(c.R),Channel(c.G),Channel(c.B)))],copy.Faces,null,
+                    [..copy.From.Select(f=>(own[k].Faces[f].Flags&TwoSidedFaceFlag)!=0?FarTwoSidedFlag:0)]);
+        LastTogether=(merged.Count(m=>!m.Fits),faces,words,own.Sum(b=>b.Far?.Faces.Count??b.Faces.Count),own.Sum(b=>DistantGround.Words(b.Far?.Vertices.Count??b.Vertices.Count,b.Far?.Faces.Count??b.Faces.Count)));
+    }
+    /// <summary>The last <see cref="Together"/>: sectors that kept their grid, and the faces and words in all that the grids would have
+    /// left beside those there are.</summary>
+    [ThreadStatic]internal static (int OnGrid,int GridFaces,int GridWords,int Faces,int Words) LastTogether;
     private static bool NeedsFarMesh(Batch b)=>b.Vertices.Count>64||b.Colors.Count>64||b.Vertices.Count+b.Colors.Count+2*b.Faces.Count>255;
     /// <summary>The far mesh of a big sector: its vertices merged on a grid (the cell grows until the LP tables fit
     /// their 6-bit indices and one-byte HP offset), one colour per merged vertex (the faces' distant colours averaged),
@@ -726,8 +782,9 @@ internal static class NativeAuthoredMeshRenderer
         uint Pack(Vector3f p)=>(uint)(((int)p.X-x)<<21|((int)p.Y-y)<<10|((int)p.Z-z));
         for(int i=0;i<v;i++){uint packed=Pack(batch.Vertices[i]);if(far==null)W(s,lpv+4*i,packed);W(s,hpv+4*i,packed);}
         // The face pass modulates a textured face with the first near table (hpfar) up close and fades to the second (hpnear)
-        // by the near distance (USA 0x80026DB8..0x80026FB4; subdivided faces read the first only); the far tier draws the
-        // face untextured in its distant colours, which share the near tables' colour indices.
+        // by the near distance (USA 0x80026DB8..0x80026FB4; subdivided faces read the first only), while the texture itself
+        // fades to plain grey (NativeAuthoredFarColors.AtDistance); the far tier draws the face untextured in its distant
+        // colours, which share the near tables' colour indices.
         for(int i=0;i<c;i++){if(far==null)W(s,lpc+4*i,Rgb(batch.Colors[i].Distant));W(s,hpfar+4*i,Rgb(batch.Colors[i].Far));W(s,hpnear+4*i,Rgb(batch.Colors[i].Near));}
         if(far!=null)
         {
@@ -793,9 +850,10 @@ internal static class NativeAuthoredMeshRenderer
         List<byte[]> sectors=[];int cache=firstCache;
         foreach(var batch in batches)
         {
-            batch.Far=NeedsFarMesh(batch)?Simplify(batch):null;
+            batch.Far=NeedsFarMesh(batch)?Simplify(batch):null;   // (one of the game's own levels: byte for byte as it was)
             sectors.Add(Encode(batch,cache,trueRadius:true));cache+=batch.Faces.Count;
         }
+        NativeFaceNeighbours.Write(sectors);
         return sectors;
     }
     private static int Unit(float v){if(v!=MathF.Truncate(v)||v is <0 or >16383)throw new InvalidDataException("Native authored vertices require whole editor units.");return(int)v;}

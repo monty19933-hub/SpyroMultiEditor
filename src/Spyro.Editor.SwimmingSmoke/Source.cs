@@ -77,6 +77,12 @@ static class Source
             Check(NativeSwimming.InstalledController(exe, levelId, installedSwim.Overlay) ==
                 (prior.Data + NativeSwimming.ModeOffset, prior.Data + NativeSwimming.FloorOffset),
                 "controllers with dive-floor tracking and the earlier camera retain their state addresses");
+            var before = NativeSwimming.ControllerParts(installedSwim.Controller, old.Update, 0,
+                schedule: true, cacheGlobals: true, ownPose: false);
+            before.Code.CopyTo(installedSwim.Overlay, checked((int)(installedSwim.Controller - UniversalOverlay.Base)));
+            Check(NativeSwimming.InstalledController(exe, levelId, installedSwim.Overlay) ==
+                (before.Data + NativeSwimming.ModeOffset, before.Data + NativeSwimming.FloorOffset),
+                "controllers exported before the pose shown was kept in step keep their state addresses too");
         }
         Check(installed >= 20, $"most ground levels take it ({installed} did, {refused} have no room)");
         Console.WriteLine($"installed in {installed} ground levels, {refused} without room");
@@ -131,6 +137,7 @@ static class Source
         allowed.Add(NativeSwimPauseAudio.InventoryStopCall);
         allowed.Add(NativeSwimPauseAudio.MixerCall);
         for (uint word = NativeSwimSurfaceMotion.Stub; word < NativeSwimSurfaceMotion.End; word += 4) allowed.Add(word);
+        for (int i = 0; i < NativeIdlePoses.Own.Length; i++) allowed.Add(NativeIdlePoses.Table + 4 * (uint)i);
         for (uint word = NativeSwimBubbleDepth.Stub; word < NativeSwimBubbleDepth.End; word += 4) allowed.Add(word);
         for (uint word = NativeSwimPauseAudio.Stub; word < NativeSwimPauseAudio.End; word += 4) allowed.Add(word);
         Check(changed.IsSubsetOf(allowed) && hooked.Late != 0 && UniversalExeBindings.Read(world, dry)[NativeSwimming.ParticleUpdateGlobal].Value == before[NativeSwimming.ParticleUpdateGlobal].Value,

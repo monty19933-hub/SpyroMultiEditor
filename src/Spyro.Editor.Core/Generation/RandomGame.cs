@@ -34,6 +34,10 @@ public static class RandomGameSlots
             // (Gnasty Gnorc's level ends in the game's ending, not a vortex.)
             role is RandomGameRole.Level or RandomGameRole.Bonus || role == RandomGameRole.Boss && id != 63);
 
+    /// <summary>The levels behind a homeworld's doorways by their names (<see cref="RandomLevelOptions.DoorwayLooks"/>); a level
+    /// of the player's own world has no look the game knows.</summary>
+    public static string Behind(IEnumerable<string> names) => DoorwayStyles.Behind(names.Select(n => SpyroTheDragon.FirstOrDefault(s => s.Name == n) is { } s ? (s.LevelId, s.Key) : (0, "")));
+
     public static IReadOnlyList<RandomGameSlot> SpyroTheDragon { get; } =
     [
         S(10, "artisans", "Artisans", RandomGameRole.Homeworld, 4, 0, 100),
@@ -137,12 +141,17 @@ public sealed record RandomGameOptions
     public LookGames? Kinds { get; init; }
     /// <summary>Where trees, rocks and buildings come from (null: the generator's usual).</summary>
     public SceneryFrom? SceneryFrom { get; init; }
+    /// <summary>Whole places of the games' own levels in the levels made (<see cref="RandomLevelOptions.Places"/>); none in saved games without this setting.</summary>
+    public PlacesMix Places { get; init; }
     /// <summary>Objects from both games (Spyro 2's gems, pots, chests, animals… among Spyro the Dragon's).</summary>
     public bool BothGamesObjects { get; init; }
     /// <summary>Objects from all three games: Year of the Dragon's gems, baskets, vases, animals, rhynoc and scorpion and
     /// torches as well (with <see cref="BothGamesObjects"/>; needs the Year of the Dragon disc).</summary>
     public bool AllGamesObjects { get; init; }
     public RandomSources? Sources { get; init; }
+    /// <summary>Every level made plays a brand-new song of its own (<see cref="Core.Music.NewSongs.NewSongChooser"/>), its sounds
+    /// from the music of <see cref="NewSongSounds"/>. Games saved before it keep picking the games' songs.</summary>
+    public bool NewSongs { get; init; }
     public RandomGemSource GemSource { get; init; }
     public RandomGameTerrain? Terrain { get; init; }
     /// <summary>Exact Spyro the Dragon treasure targets for selected places; unset places absorb the difference in their world.</summary>
@@ -174,6 +183,31 @@ public sealed record RandomGameOptions
     {
         var options = Terrain?.Apply(level, homeworld) ?? level;
         return Sources == null ? options : options with { SceneryGames = Sources.Objects, SceneryFrom = Generation.SceneryFrom.AllGames };
+    }
+
+    /// <summary>A level's options with the names and the places the game's other levels have left out, so none is seen twice in a
+    /// game, and its share of the places left: the levels still to be made (<paramref name="levels"/> without the made ones) have as many each.
+    /// A level made again the same way (its seed as it was) is told what it was told the first time: the levels made after it
+    /// kept off its places and its name.</summary>
+    /// <param name="levels">The game's levels that can have places (its homeworlds have none).</param>
+    public static RandomLevelOptions Without(RandomLevelOptions level, IEnumerable<RandomGameMade>? made, int levelId, IEnumerable<int> levels)
+    {
+        if (RandomGameMade.ToldBefore(made, levelId, level.Seed) is { } told) return told.Tell(level);
+        var others = (made ?? []).Where(m => m.LevelId != levelId).ToList();
+        var names = others.Select(m => m.Name.ToUpperInvariant()).Where(n => n.Length > 0).ToHashSet();
+        if (names.Count > 0) level = level with { NotNames = names };
+        if (level.Places == PlacesMix.None) return level;
+        var done = others.Select(m => m.LevelId).ToHashSet();
+        return level with { NotPlaces = others.SelectMany(m => m.Places ?? []).ToHashSet(), PlaceShare = 1 + levels.Distinct().Count(l => l != levelId && !done.Contains(l)) };
+    }
+
+    /// <summary>The games whose music brand-new songs take their sounds from, of those whose discs are there
+    /// (<paramref name="available"/>): the source mix's Music row, all of them without one. Null: no brand-new songs.</summary>
+    public Core.Music.NewSongs.NewSongGame? NewSongSounds(Core.Music.NewSongs.NewSongGame available)
+    {
+        if (!NewSongs || available == Core.Music.NewSongs.NewSongGame.None) return null;
+        var asked = (Core.Music.NewSongs.NewSongGame)(int)(Sources?.Music ?? SourceGames.All) & available;
+        return asked == Core.Music.NewSongs.NewSongGame.None ? available : asked;
     }
 
     public int TurnOf(int levelId) => Turns != null && Turns.TryGetValue(levelId, out int turn) ? turn : 0;
@@ -403,10 +437,11 @@ public static class RandomGamePlanner
             Seed = seed, Size = home ? LevelSize.Medium : size, Difficulty = options.Difficulty, Looks = options.Looks, Kinds = options.Kinds,
             EncounterFloor = !home && options.FitEncounters ? EncounterFloor(Editing.LevelScatter.EnemiesFor(slot.Treasure, options.Difficulty),
                 Editing.LevelScatter.AnimalsFor(options.Difficulty), slot.Treasure / 2, slot.Dragons + slot.Eggs) : 0,
-            SceneryFrom = options.SceneryFrom, Swimming = home ? false : options.Swimming,
+            SceneryFrom = options.SceneryFrom, Places = options.Places, Swimming = home ? false : options.Swimming,
             // Supercharge tracks down to metal chests: left to each level's seed and kind (none in a homeworld).
             SuperchargeTracks = home ? false : null,
             Doorways = home ? RandomGameSlots.SpyroTheDragon.Count(s => s.LevelId / 10 == slot.LevelId / 10 && s.LevelId != slot.LevelId) : 0,
+            DoorwayLooks = home ? RandomGameSlots.Behind(RandomGameSlots.SpyroTheDragon.Where(s => s.LevelId / 10 == slot.LevelId / 10 && s.LevelId != slot.LevelId).OrderBy(s => s.LevelId).Select(s => s.Name)) : null,
             // One shared empty set of pictures: two plans' options for a place are then equal as records.
             Pictures = NoPictures,
         }, home);
@@ -420,8 +455,9 @@ public static class RandomGamePlanner
     {
         OriginalCampaignSeed = options.TurnOf(levelIndex) == 0 ? null : SlotSeed(options.Seed, 1000 + levelIndex),
         Seed = SlotSeed(options.Seed, 1000 + levelIndex, options.TurnOf(levelIndex)), Size = options.Size == LevelSize.Medium ? LevelSize.Medium : LevelSize.Small,
-        Difficulty = options.Difficulty, Looks = options.Looks, Kinds = options.Kinds, SceneryFrom = options.SceneryFrom, Swimming = options.Swimming, Pictures = NoPictures,
+        Difficulty = options.Difficulty, Looks = options.Looks, Kinds = options.Kinds, SceneryFrom = options.SceneryFrom, Places = options.Places, Swimming = options.Swimming, Pictures = NoPictures,
         Doorways = levelIndex is >= 0 and < Spyro2.Spyro2Levels.Count ? Spyro2.Spyro2Homeworlds.DoorwayCount(Spyro2.Spyro2Levels.All[levelIndex]) : 0,
+        DoorwayLooks = levelIndex is >= 0 and < Spyro2.Spyro2Levels.Count ? Spyro2.Spyro2Homeworlds.Behind(Spyro2.Spyro2Levels.All[levelIndex]) : null,
         // Supercharge tracks down to metal boxes (Spyro2Supercharge): left to the seed and kind, as Spyro the Dragon's levels.
         SuperchargeTracks = levelIndex is >= 0 and < Spyro2.Spyro2Levels.Count && SuperchargeRules.Spyro2TracksRefusal(Spyro2.Spyro2Levels.All[levelIndex]) is null ? null : false,
     }, levelIndex is >= 0 and < Spyro2.Spyro2Levels.Count && Spyro2.Spyro2Levels.All[levelIndex].IsHomeworld);
@@ -499,6 +535,8 @@ public sealed record RandomGameRecord
     public LookGames? Looks { get; init; }
     public LookGames? Kinds { get; init; }
     public SceneryFrom? SceneryFrom { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PlacesMix Places { get; init; }
     public bool BothGamesObjects { get; init; }
     public bool AllGamesObjects { get; init; }
     public RandomSources? Sources { get; init; }
@@ -517,6 +555,8 @@ public sealed record RandomGameRecord
     /// <summary>Places made again another way (level id → times).</summary>
     public Dictionary<int, int>? Turns { get; init; }
     public bool Powers { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NewSongs { get; init; }
     public Spyro2RandomGameSettings? Spyro2Settings { get; init; }
     public List<RandomGameMade> Made { get; init; } = [];
 
@@ -524,8 +564,9 @@ public sealed record RandomGameRecord
     {
         SpreadSourceGames = SpreadSourceGames,
         MatchCampaignLooks = MatchCampaignLooks,
-        Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, BothGamesObjects = BothGamesObjects, AllGamesObjects = AllGamesObjects, Sources = Sources, GemSource = GemSource, Terrain = Terrain, TreasureByLevel = TreasureByLevel, ObjectsFollowLook = ObjectsFollowLook,
+        Seed = Seed, Difficulty = Difficulty, Looks = Looks, Kinds = Kinds, SceneryFrom = SceneryFrom, Places = Places, BothGamesObjects = BothGamesObjects, AllGamesObjects = AllGamesObjects, Sources = Sources, GemSource = GemSource, Terrain = Terrain, TreasureByLevel = TreasureByLevel, ObjectsFollowLook = ObjectsFollowLook,
         Swimming = Swimming, Size = Size, FitEncounters = FitEncounters, Levels = Levels, Orbs = Orbs, YotdEggs = YotdEggs, DragonRescues = DragonRescues, Turns = Turns, Powers = Powers,
+        NewSongs = NewSongs,
     };
 
     private static readonly int[] Spyro2OrdinaryPlaces =
@@ -535,9 +576,10 @@ public sealed record RandomGameRecord
     {
         SpreadSourceGames = o.SpreadSourceGames,
         MatchCampaignLooks = o.MatchCampaignLooks,
-        Host = host, Seed = o.Seed, Difficulty = o.Difficulty, Looks = o.Looks, Kinds = o.Kinds, SceneryFrom = o.SceneryFrom, BothGamesObjects = o.BothGamesObjects, AllGamesObjects = o.AllGamesObjects, Sources = o.Sources, GemSource = o.GemSource, Terrain = o.Terrain, TreasureByLevel = o.TreasureByLevel is { Count: > 0 } targets ? new(targets) : null, ObjectsFollowLook = o.ObjectsFollowLook,
+        Host = host, Seed = o.Seed, Difficulty = o.Difficulty, Looks = o.Looks, Kinds = o.Kinds, SceneryFrom = o.SceneryFrom, Places = o.Places, BothGamesObjects = o.BothGamesObjects, AllGamesObjects = o.AllGamesObjects, Sources = o.Sources, GemSource = o.GemSource, Terrain = o.Terrain, TreasureByLevel = o.TreasureByLevel is { Count: > 0 } targets ? new(targets) : null, ObjectsFollowLook = o.ObjectsFollowLook,
         Swimming = o.Swimming, Size = o.Size, FitEncounters = o.FitEncounters, Levels = [.. o.Levels ?? (host == "spyro2" ? Spyro2OrdinaryPlaces : RandomGameSlots.Ordinary)], Orbs = o.Orbs, YotdEggs = o.YotdEggs, DragonRescues = o.DragonRescues, Powers = o.Powers,
         Turns = o.Turns is { Count: > 0 } t ? new Dictionary<int, int>(t) : null, Made = [.. made ?? []],
+        NewSongs = o.NewSongs,
     };
 
     private static readonly JsonSerializerOptions Json = new()
@@ -577,6 +619,37 @@ public sealed record RandomGameRecord
     public RandomGameRecord With(RandomGameMade made) => this with { Made = [.. Made.Where(m => m.LevelId != made.LevelId).Append(made).OrderBy(m => m.LevelId)] };
 }
 
+/// <summary>What a level of a Random Game was told of the others when it was made: the names and the games' places those made
+/// before it had, how many levels were to share the places left, and the songs those before it play. Told of every other
+/// level instead, a level made again "the same way" came out another one (2026-12-23).</summary>
+public sealed record RandomGameTold
+{
+    /// <summary>The seed it was asked for with; made from another one, a level keeps off all the others.</summary>
+    public long Seed { get; init; }
+    public List<string>? NotNames { get; init; }
+    public List<string>? NotPlaces { get; init; }
+    public int PlaceShare { get; init; }
+    /// <summary>The brand-new songs of the levels before it, by track number, and whether each is of its own homeworld.</summary>
+    public Dictionary<int, bool>? Songs { get; init; }
+
+    public static RandomGameTold Of(RandomLevelOptions level) => new()
+    {
+        Seed = level.Seed, NotNames = level.NotNames is { Count: > 0 } n ? [.. n.Order(StringComparer.Ordinal)] : null,
+        NotPlaces = level.NotPlaces is { Count: > 0 } p ? [.. p.Order(StringComparer.Ordinal)] : null, PlaceShare = level.PlaceShare,
+        Songs = level.NewSongsBeside is { Count: > 0 } s ? s.DistinctBy(x => x.Song.TrackId).ToDictionary(x => x.Song.TrackId, x => x.Near) : null,
+    };
+
+    internal RandomLevelOptions Tell(RandomLevelOptions level)
+    {
+        if (NotNames is { Count: > 0 }) level = level with { NotNames = NotNames.ToHashSet() };
+        return level.Places == PlacesMix.None ? level : level with { NotPlaces = (NotPlaces ?? []).ToHashSet(), PlaceShare = PlaceShare };
+    }
+
+    public IReadOnlyCollection<Core.Music.NewSongs.NewSongNeighbour> SongsBeside() =>
+        [.. (Songs ?? []).Select(s => (Song: Core.Music.NewSongs.NewSong.Of(s.Key), s.Value)).Where(s => s.Song != null)
+            .Select(s => new Core.Music.NewSongs.NewSongNeighbour(s.Song!, s.Value))];
+}
+
 /// <summary>What a place got in a Random Game: its level (name, seed, look, kind, faces) and what was placed in it, by kind,
 /// against what it was to hold; and anything said about it in plain words (what did not fit, what was made smaller).</summary>
 public sealed record RandomGameMade
@@ -587,9 +660,21 @@ public sealed record RandomGameMade
     public long Seed { get; init; }
     public string Look { get; init; } = "";
     public string Kind { get; init; } = "";
+    /// <summary>The games' places it is laid out from (<see cref="StoodPlace.Id"/>): no other level of the game takes them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Places { get; init; }
+    /// <summary>What it was told of the game's other levels when it was made (null: a game of an older version).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RandomGameTold? Told { get; init; }
+    /// <summary>What a level was told when it was made from this seed; null: it was not, or an older version made it.</summary>
+    public static RandomGameTold? ToldBefore(IEnumerable<RandomGameMade>? made, int levelId, long seed) =>
+        made?.FirstOrDefault(m => m.LevelId == levelId)?.Told is { } told && told.Seed == seed ? told : null;
     public LevelSize Size { get; init; }
     public int Faces { get; init; }
     public bool Made { get; init; }
+    /// <summary>The mood a brand-new song for it has (what the level looks like).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Core.Music.NewSongs.NewSongMood? SongMood { get; init; }
     public int Treasure { get; init; }
     public int TreasureWanted { get; init; }
     public int Dragons { get; init; }

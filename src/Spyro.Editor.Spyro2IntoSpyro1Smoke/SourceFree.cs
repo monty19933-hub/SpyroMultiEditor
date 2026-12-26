@@ -148,6 +148,7 @@ static class SourceFree
         var none = Spyro2ToSpyro1Model.Build(shape, donor, [0, 1, 0], new Spyro2PictureSheet(new byte[0x80000], new byte[0x80000], []) { Source = s2vram }, collision: false);
         Check(BinaryPrimitives.ReadInt32LittleEndian(none.Package.AsSpan(0x14)) == 0, "decoration has no collision block");
         Check(Refuses(() => Spyro2ToSpyro1Model.Build(shape, donor, [0, 1], sheet2)), "one shape animation per donor animation");
+        OwnSoundsFree.Run(Check, p, plan => Spyro2ToSpyro1Model.Build(shape, donor, [0, 1, 0], new Spyro2PictureSheet(new byte[0x80000], new byte[0x80000], []) { Source = s2vram }, frameSounds: plan.Frames).Package);
 
         // ---- Gem shine model (the game's simple model).
         var gemPart = new Spyro2StaticPart([(0, 0, 2), (80, 0, -80), (0, 80, -80), (-80, 0, -80), (0, -80, -80), (0, 0, -122)],
@@ -260,10 +261,10 @@ static class SourceFree
             "Year of the Dragon: each kind names its level (class numbers are a level's own) and statics are drawn at twice their stored size, as Spyro 2's");
         int[] YAnims(string id) => [.. YotdIntoSpyro1.Find(id)!.Animations];
         Check(YAnims("frog").SequenceEqual([1, 4]) && YAnims("bunny").SequenceEqual([1, 2]) && YAnims("lizard").SequenceEqual([1, 0, 2])
-            && YAnims("rhynoc").SequenceEqual([0, 13, 8, 4, 6]) && YAnims("scorpion").SequenceEqual([0, 5, 4, 2, 1]),
+            && YAnims("rhynoc").SequenceEqual([0, 3, 8, 4, 5]) && YAnims("scorpion").SequenceEqual([0, 1, 4, 2, 3]),
             "Year of the Dragon: each creature's moves where its donor's code plays them (hop, leap; stand, run, fall, swing, get up)");
-        Check(YAnims("crab").SequenceEqual([0, 1, 2, 4, 3]) && YAnims("cat-witch").SequenceEqual([3, 2, 4, 1, 0]) && YAnims("sword-rhynoc").SequenceEqual([0, 2, 7, 6, 1])
-            && new[] { "crab", "cat-witch", "sword-rhynoc" }.All(id => YotdIntoSpyro1.Find(id) is { Category: Spyro2IntoSpyro1Category.Enemy, DonorClass: 0x079, DonorLevel: "stonehill", DonorRow: 0, MaxFrames: 6, Collision: Spyro2IntoSpyro1Collision.Donor }),
+        Check(YAnims("crab").SequenceEqual([1, 0, 5, 2, 4]) && YAnims("cat-witch").SequenceEqual([2, 3, 4, 1, 0]) && YAnims("sword-rhynoc").SequenceEqual([0, 2, 5, 3, 4])
+            && new[] { "crab", "cat-witch", "sword-rhynoc" }.All(id => YotdIntoSpyro1.Find(id) is { Category: Spyro2IntoSpyro1Category.Enemy, DonorClass: 0x079, DonorLevel: "stonehill", DonorRow: 0, Collision: Spyro2IntoSpyro1Collision.Donor }),
             "Year of the Dragon's crab, cat witch and sword rhynoc: the ram's job with their own moves (stand, run, fall, strike, get up)");
         var friends = new[] { "moneybags", "sheila", "sgt-byrd", "bentley", "agent-9" }.Select(id => YotdIntoSpyro1.Find(id)).ToList();
         Check(friends.All(k => k is { Category: Spyro2IntoSpyro1Category.Prop, DonorClass: 0x0AC, Collision: Spyro2IntoSpyro1Collision.None } && k.Animations.SequenceEqual([0])
@@ -289,6 +290,31 @@ static class SourceFree
         var o = new Spyro.Editor.Core.Spyro2.Spyro2Spyro1Object { Class = 0xC1, SourceLevel = "yotd:frog" };
         Check(YotdIntoSpyro1.OfSpyro2Object(o)?.Id == "frog" && YotdIntoSpyro1.OfSpyro2Object(new Spyro.Editor.Core.Spyro2.Spyro2Spyro1Object { Class = 0xC1, SourceLevel = "peacekeepers" }) == null,
             "an object brought into Spyro 2 is named by its Year of the Dragon kind");
+        // ---- Creatures on the ram's behaviour: their own moves in their own time (BroughtMoves).
+        var fighters = kinds.Concat(yotd).Where(k => k.Category == Spyro2IntoSpyro1Category.Enemy && k.Offered).ToList();
+        Check(fighters.Count == 6 && fighters.All(k => k.Moves.Count == 5 && k.Temper is not null && k.DonorClass == BroughtRam.Class), "every enemy offered has its own five moves and its own temper on the ram's behaviour");
+        Check(fighters.All(k => k.Moves[BroughtMoves.Stand].Loops && k.Moves[BroughtMoves.Run].Loops && !k.Moves[BroughtMoves.Beaten].Loops && !k.Moves[BroughtMoves.Attack].Loops && k.Moves[BroughtMoves.Attack].Blow > 0
+            && k.Moves.Sum(m => m.Frames) <= 34), "standing and running go round, the blow falls inside the attack, and no enemy keeps more than 34 poses (level memory)");
+        Check(fighters.All(k => k.Behaviour.Contains("ram") && k.Behaviour.Contains("drop")), "each says that it behaves much like the ram and stops before a drop");
+        Check(Spyro2IntoSpyro1.Find("caveman") is { Moves.Count: 0, Temper: null, DonorClass: 0x079 } old && old.Animations.SequenceEqual([0, 2, 3, 6, 1]), "a caveman placed as an enemy before still comes in as he was");
+        // One point moving 60 forward in 4 ticks' poses: two updates each, drawn at 3, 2 and 5 poses.
+        (int X, int Y, int Z)[] P(int x, int z = 0) => [(x, 0, z)];
+        IReadOnlyList<IReadOnlyList<(int X, int Y, int Z)[]>> walk = [[P(0), P(10), P(20), P(30), P(40)]];
+        IReadOnlyList<int[]> ticks = [[3, 3, 3, 3, 3]], heard = [[-1, -1, -1, 2, -1]];
+        var once = BroughtMoves.Time(new(3, new BroughtClip(0)) { Blow = 3 }, walk, ticks, heard);
+        Check(once.Frames.Select(f => f[0].X).SequenceEqual([0, 20, 40]) && once.Rate == 16 && once.Sounds.SequenceEqual([-1, -1, 2]) && once.Blow == 2,
+            "a move keeps as many poses as asked, evenly in time from its first to its last, lasts as long as at home and keeps its sound and blow in place");
+        var round = BroughtMoves.Time(new(4, new BroughtClip(0, 0, 3)) { Loops = true, Pace = 2 }, walk, [[3, 7, 3, 3, 3]], heard);
+        Check(round.Frames.Select(f => f[0].X).SequenceEqual([0, 11, 18, 28]) && round.Rate == 51,
+            "a loop's poses cover the way back to its first, and Pace plays it faster");
+        var joined = BroughtMoves.Time(new(4, new BroughtClip(0, 0, 1), new BroughtClip(0, 3, 4)) { Hold = 2 }, walk, ticks, heard);
+        Check(joined.Frames.Select(f => f[0].X).SequenceEqual([0, 10, 30, 40, 40, 40]) && joined.Sounds.Length == 6, "pieces play one after another, and the last pose is held");
+        IReadOnlyList<IReadOnlyList<(int X, int Y, int Z)[]>> hop = [[P(0), P(0), P(0, -200), P(0, -200)]];
+        var leap = BroughtMoves.Time(new(4, new BroughtClip(0)) { Loops = true, Leaps = true }, hop, [[3, 3, 3, 3]], [[-1, -1, -1, -1]], 100);
+        Check(leap.Frames[1][0].X - leap.Frames[0][0].X == -200 && leap.Frames[2][0].X > leap.Frames[1][0].X, "a creature that leaps stays where its feet are down and makes the way in the air");
+        var temper = new BroughtTemper { Lunge = 80, Reach = 88 };
+        Check(BroughtRam.From(temper, 5, 3) == 157 && BroughtRam.From(temper with { Lunge = 0 }, 5, 3) == 92 && BroughtRam.From(temper with { Lunge = 250 }, 9, 4) == 240,
+            "an attack begins as far off as the way run until its blow, and never beyond the ram's own");
         return checks;
     }
 }

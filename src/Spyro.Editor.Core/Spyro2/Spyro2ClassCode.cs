@@ -256,6 +256,28 @@ public static class Spyro2CodeReach
         return pairs;
     }
 
+    /// <summary>The routine that plays one of an object's own sounds: PlaySlot(object, slot) plays its model's byte 4 + slot.</summary>
+    public const uint PlaySlot = 0x80050648;
+
+    /// <summary>The sound slots of its model that a class's own code plays (a slot it works out while running is left out).</summary>
+    public static HashSet<int> OwnSlots(Spyro2Overlay o, int cls)
+    {
+        const int slotRegister = 5;
+        var code = Analyse(o, cls, withSpawn: false).Code;
+        HashSet<int> slots = [];
+        foreach (uint a in code)
+        {
+            uint w = o.Word(a);
+            if (!UniversalMips.IsJal(w) || UniversalMips.BranchTarget(w, a) != PlaySlot) continue;
+            slots.UnionWith(ConstantsAt(o, code, a, slotRegister).Values);
+            // Slot 0 is set from the zero register.
+            for (uint s = a + 4; s + 0x20 > a && code.Contains(s); s -= 4)
+                if (s != a && Copy(o.Word(s), slotRegister) == 0) { slots.Add(0); break; }
+                else if (s != a && Writes(o.Word(s), slotRegister)) break;
+        }
+        return slots;
+    }
+
     /// <summary>The constant a register holds at <paramref name="at"/> (an addiu/ori from zero in the few instructions
     /// before it, or in its delay slot), null when it is not a constant.</summary>
     public static int? ConstantAt(Spyro2Overlay o, IReadOnlySet<uint> code, uint at, int reg)

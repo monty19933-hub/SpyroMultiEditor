@@ -151,7 +151,7 @@ public static class YearOfTheDragonSubDoorways
 
     // Give Spyro room to approach a prize, collect it and turn back without retriggering
     // either box. Also keep the landing clear when the game puts him outside both boxes.
-    internal static bool InApproach(IReadOnlyList<int[]>? doors, Vector3f at, float room)
+    public static bool InApproach(IReadOnlyList<int[]>? doors, Vector3f at, float room)
     {
         if (doors == null) return false;
         foreach (var row in doors)

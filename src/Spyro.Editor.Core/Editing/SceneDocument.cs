@@ -63,6 +63,11 @@ public sealed record AuthoredSurface(string Id, Vector3f[] Vertices, ColorRgba C
     /// reversed to match, so the texture keeps its orientation.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool FrontReversed { get; init; }
+    /// <summary>How much farther than it is the game takes the face for when it decides which face is painted over which, in
+    /// steps of 32 units (0-7; bits 3-5 of a near face's last word in Spyro the Dragon, 7-9 in the other two). The games give flat
+    /// ground 1 and the ground under a thing 2 or 3, or it is painted over the thing's foot (<see cref="Generation.FaceOrder"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Order { get; init; }
     /// <summary>Drawn only: Spyro passes through it (scenery out of his reach, such as an imported level's backdrop beyond
     /// its invisible walls). Saves the level's collision triangles and data. Textured faces only (an untextured face's
     /// drawing comes from its collision pieces, so it always keeps them).</summary>
@@ -145,7 +150,13 @@ public sealed record AuthoredObject(string Identity, Moby Value);
 /// collision only (split like a textured face's collision, at most 255 units per piece and axis; keep a wall's pieces
 /// within that so they stay exactly upright).</summary>
 public sealed record AuthoredCollisionFace(Vector3f[] Vertices,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] AuthoredSurfaceKind? Kind = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] AuthoredSurfaceKind? Kind = null)
+{
+    /// <summary>A wall at a made level's outer edge: 1 where Spyro would walk out, 2 where he would jump, 3 where he would glide
+    /// (<see cref="Generation.RimWalls"/>: when a level is too big, those of the highest number go first). Null: any other face.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Edge { get; init; }
+}
 
 /// <summary>A doorway of a rebuilt homeworld: the original homeworld's portal to <see cref="DestinationLevelId"/>
 /// (its walk-in path, name lettering, return point and the destination's sky seen through it), moved so the bottom
@@ -162,6 +173,10 @@ public sealed record AuthoredPortal(int DestinationLevelId, Vector3f Position, i
     /// <summary>The shape's size (<see cref="DoorwayShapes.MinScale"/>..<see cref="DoorwayShapes.MaxScale"/>); null: 1.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public float? Scale { get; init; }
+    /// <summary>An opening of its own, cut to the arch that stands round it (<see cref="Generation.RealArches"/>), in editor units as it
+    /// is, in the order of <see cref="DoorwayShape.Opening"/>; null: its shape's. Another shape or size takes its place.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DoorwayPoint>? Opening { get; init; }
     /// <summary>The texture of the frame's front and back, and of its sides; the frame's faces carry their own once built
     /// (repainting them repaints the frame), these are the frame's own choice when it is rebuilt.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -175,6 +190,9 @@ public sealed record AuthoredPortal(int DestinationLevelId, Vector3f Position, i
     [System.Text.Json.Serialization.JsonIgnore]
     public double SizeScale => Scale ?? 1;
 }
+
+/// <summary>A point of a doorway's opening in its own plane (editor units): along it from its bottom middle, and up.</summary>
+public readonly record struct DoorwayPoint(float U, float V);
 
 /// <summary>The main editor's neutral authored scene. Native ID65 is its actual compilation target,
 /// never a cache donor. Geometry and actors originate only in this document.</summary>
@@ -206,6 +224,10 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
     /// camera then show ground, not sky. Null: the sky as it is. Generated levels set it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ColorRgba? SkyBelow { get; init; }
+    /// <summary>The colour of the level's open water from afar: the sky takes it from just under the horizon down to where that water ends
+    /// (<see cref="Sky.NativeSkyBelow"/>), so the sea runs to the horizon. Null: the level has no open water. Generated levels set it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ColorRgba? SeaBelow { get; init; }
     /// <summary>The level's ways (generated levels): each a line of points along a path between rooms or a trodden path
     /// across a room, on the floor. Random objects lines them with lamps and torches, as the game lights its ways.
     /// Null: none known.</summary>
@@ -294,7 +316,7 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
                 nearColors:slots.Select(p=>s.NearColors?[p]??s.Color).ToArray(),farColors:slots.Select(p=>s.FarColors?[p]??s.Color).ToArray(),
                 nativeFaceWord0:slotWord,nativeFaceWord1:slotWord,nativeFaceWord2:(uint)(s.Material?.TextureId??255),nativeFaceWord3:0x80,
                 nativeMaterialByte:s.Material?.TextureId??255,nativeUntexturedSentinel:s.Material==null,
-                nativePrimitiveSemiTransparent:false,nativeTextureId:s.Material?.TextureId??-1));
+                nativePrimitiveSemiTransparent:false,nativeTextureId:s.Material?.TextureId??-1) { NearColorsLightCloseUp = ViewOnlyGame != null });
             // A face's ground kind shows in the editor as a staged tile type and comes back through Capture.
             if (s.Kind is { } kind)
                 geometry.Polygons[^1].ApplySurfaceBehaviorEdit(new(kind.Type, kind.Param1, kind.Param2, "built", s.Id,
@@ -337,7 +359,7 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
                     // Kept as made: the close-up cutting of a sector's faces, the scenery piece (not for a copy: it is a tile of
                     // its own), and the distant copy's colours while the face keeps its picture (a new picture: the
                     // compiler's own from the far colours).
-                    CloseDetail = old?.CloseDetail ?? false, Group = p.IsTerrainAddClone ? null : old?.Group,
+                    CloseDetail = old?.CloseDetail ?? false, Order = p.IsTerrainAddClone ? 0 : old?.Order ?? 0, Group = p.IsTerrainAddClone ? null : old?.Group,
                     Job = sameSurface ? old!.Job : null, NaturalJob = sameSurface && old!.NaturalJob,
                     DistantColors = old?.DistantColors is { } distant && distant.Length == p.Points.Count && Equals(material, old.Material) && !p.HasTextureVisualEdit ? distant : null,
                 });
@@ -500,6 +522,9 @@ public sealed record SceneDocument(int SchemaVersion, string Id, string Name, Ve
                     throw new InvalidDataException($"A doorway has a shape this editor does not know ({p.Shape}).");
                 if (p.Scale is float scale && (!float.IsFinite(scale) || scale < DoorwayShapes.MinScale || scale > DoorwayShapes.MaxScale))
                     throw new InvalidDataException("A doorway's size is outside what the editor allows.");
+                if (p.Opening != null && (p.Shape == null || p.Opening.Any(o => !float.IsFinite(o.U) || !float.IsFinite(o.V) || Math.Abs(o.U) > 1024 || Math.Abs(o.V) > 1024)
+                    || DoorwayShapes.Check([.. p.Opening.Select(o => ((double)o.U, (double)o.V))]) != null))
+                    throw new InvalidDataException("A doorway's own opening is not one the game can draw.");
                 frameFaces.AddRange(p.FrameFaces ?? []);
             }
             if (frameFaces.Distinct(StringComparer.Ordinal).Count() != frameFaces.Count || frameFaces.Any(id => !Guid.TryParseExact(id, "N", out _)))

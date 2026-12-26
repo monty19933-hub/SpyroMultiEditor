@@ -148,14 +148,18 @@ public static class YearOfTheDragonForeignWriter
             case YotdForeignRole.Objective: return First(GemClass) ?? First(BasketClass);
             default:
             {
-                // The main area's own animals (or creatures) with code and an animated model there; the most placed first.
+                // The main area's own animals (or creatures) with code and an animated model there; the most placed first (one
+                // named later only where there is no other: the choice is made anew at every Create BIN, for older games too).
                 string want = role == YotdForeignRole.Fodder ? "fodder" : "enemy";
-                var best = v.Classes[0].Where(c => YearOfTheDragonClasses.Find(c).Kind == want && v.Table[c] != 0 && v.MainModel(c) is { } m && I32(m, 0) > 0)
-                    .GroupBy(c => c).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault();
-                return best is null ? null : First(best.Key);
+                return Commonest(v.Classes[0].Where(c => YearOfTheDragonClasses.Find(c).Kind == want && v.Table[c] != 0 && v.MainModel(c) is { } m && I32(m, 0) > 0))
+                    is { } best ? First(best) : null;
             }
         }
     }
+
+    /// <summary>The class most of these objects have (null: none), one named later only where there is no other.</summary>
+    internal static int? Commonest(IEnumerable<int> classes) => classes.GroupBy(c => c)
+        .OrderBy(g => YearOfTheDragonClasses.NamedLater(g.Key)).ThenByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault()?.Key;
 
     private static string RoleWords(YotdForeignRole role) => role switch
     {
@@ -227,7 +231,7 @@ public static class YearOfTheDragonForeignWriter
     /// <see cref="YearOfTheDragonLevelWriter.Apply"/>). Unchanged (and a null report) when there are none.</summary>
     public static (byte[] Entry, byte[] Overlay, List<YotdAreaEdits> Edits, YotdForeignReport? Report) Prepare(YearOfTheDragonLevel level, byte[] entry, byte[] overlay,
         byte[] exe, IReadOnlyList<YotdAreaEdits> edits, YotdForeignSources? sources, int rescueDetail = 0, int? dialoguePoseCount = null,
-        bool shareRescueFaces = false)
+        bool shareRescueFaces = false, bool ownSounds = true, bool springGems = true)
     {
         string name = level.Name;
         var list = edits.Where(e => !e.IsEmpty).ToList();
@@ -247,7 +251,11 @@ public static class YearOfTheDragonForeignWriter
             used.UnionWith(YearOfTheDragonLevelWriter.RegisteredClasses(entry, v.Subs, a));
         var free = new Queue<int>(YearOfTheDragonForeign.FreeClasses.Where(c => !used.Contains(c)));
         List<(string Group, YotdForeignKind Kind, int Class, Donor? Donor, List<YotdForeignObject> Objects)> kinds = [];
-        foreach (var o in main.Foreign)
+        // (Each spring chest's gem is an object of its own, in the chest's colour of gem; without springGems a hit opens the chest.)
+        int nextId = main.Foreign.Count == 0 ? 0 : main.Foreign.Max(o => o.Id);
+        List<YotdForeignObject> all = [.. main.Foreign, .. main.Foreign.Where(o => springGems && YearOfTheDragonForeign.IsSpringChest(o))
+            .Select(o => new YotdForeignObject { Id = ++nextId, Kind = YearOfTheDragonForeign.SpringGem.Key, Position = o.Position, GemValue = YearOfTheDragonForeign.Gems(o) })];
+        foreach (var o in all)
         {
             var kind = YearOfTheDragonForeign.Find(o.Kind) ?? throw new InvalidDataException($"{name} holds an object of another game the editor does not know ({o.Kind}).");
             string group = kind.Role == YotdForeignRole.Gem && kind.Game == YotdForeignGame.SpyroTheDragon && !CrossoverBonus.IsBonus(kind) ? "spyro1:gems" : kind.Key;
@@ -274,12 +282,13 @@ public static class YearOfTheDragonForeignWriter
             foreach (var m in data.Models.Where(m => m.Slot > 0 && m.Class != 0 && m.Length > 4))
                 levelModels.Add(data.ModelBlock.AsSpan(m.Offset, m.Length).ToArray());
             if (AreaPicture(entry, v.Subs, a) is { } pic) pictures.Add(pic);
+            pictures.AddRange(SpritePictures(entry, v.Subs, a));
         }
         List<(int Class, byte[] Model)> added = [];
         // What the level's terrain, models (its own and those added so far) and area pictures read.
         Spyro2TextureSpace Space()
         {
-            var space = new Spyro2TextureSpace(vram);
+            var space = new Spyro2TextureSpace(vram) { ScreenPicturesLast = true };
             ReserveRuntimePictures(space);
             foreach (var t in v.Main.Textures) space.MarkTerrain(t);
             foreach (var model in levelModels.Concat(added.Select(x => x.Model)))
@@ -288,6 +297,7 @@ public static class YearOfTheDragonForeignWriter
                 catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException) { }
             }
             foreach (var (x, y, w, h) in pictures) space.Mark(x, y, x + w - 1, y + h - 1);
+            space.KeepUnknown();
             return space;
         }
         var space = Space();
@@ -297,14 +307,15 @@ public static class YearOfTheDragonForeignWriter
         // Append the original collectible sounds to the free tail of the level's SPU bank and descriptor table.
         byte[]? newSub1 = null;
         int nextDescriptor = -1, bankAt = 0, length = 0, tableAt = 0;
-        int AddSound((byte[] Descriptor, byte[] Sample)? asset, string effect, bool landingCue = false, bool optional = false)
+        Spyro2SoundTable? levelSounds = null;
+        int AddSound((byte[] Descriptor, byte[] Sample)? asset, string effect, bool landingCue = false, bool optional = false, int sampleAt = -1)
         {
             if (asset is { } sound)
             {
                 if (newSub1 is null)
                 {
                     newSub1 = entry.AsSpan(v.Subs[1].Offset, v.Subs[1].Size).ToArray();
-                    var sounds = Spyro2SoundTable.Read(newSub1, sub0, name, YearOfTheDragonAreaData.VramBytes);
+                    var sounds = levelSounds = Spyro2SoundTable.Read(newSub1, sub0, name, YearOfTheDragonAreaData.VramBytes);
                     nextDescriptor = sounds.Count;
                     bankAt = sounds.BankUsed;
                     tableAt = sounds.TableAt;
@@ -319,16 +330,18 @@ public static class YearOfTheDragonForeignWriter
                             current.Sample(i).AsSpan().SequenceEqual(sound.Sample))
                             return i;
                 }
-                int used = bankAt + sound.Sample.Length;
+                // (sampleAt: a sample the level's bank holds already, of which only the settings are new.)
+                int used = sampleAt >= 0 ? bankAt : bankAt + sound.Sample.Length;
                 if (nextDescriptor < 0xFF && used <= MaxSoundBank)
                 {
                     // Generated terrain ends exactly at the sound table. Relayout moves the following sub-files.
                     int needed = tableAt + length + sound.Descriptor.Length;
                     if (needed > newSub1.Length) Array.Resize(ref newSub1, needed);
                     sound.Descriptor.CopyTo(newSub1, tableAt + length);
-                    W32(newSub1, tableAt + length, bankAt);
+                    W32(newSub1, tableAt + length, sampleAt >= 0 ? sampleAt : bankAt);
                     W32(newSub1, tableAt, length += 20);
                     W32(newSub1, tableAt + 0x104, nextDescriptor + 1);
+                    if (sampleAt >= 0) return nextDescriptor++;
                     int storage = YearOfTheDragonAreaData.VramBytes + (used + 2047) / 2048 * 2048;
                     if (storage > sub0.Length) Array.Resize(ref sub0, storage);
                     sound.Sample.CopyTo(sub0, YearOfTheDragonAreaData.VramBytes + bankAt);
@@ -351,6 +364,24 @@ public static class YearOfTheDragonForeignWriter
         int dragonDeparture = kinds.Any(k => k.Kind == YearOfTheDragonObjectives.Dragon)
             ? AddSound(Objectives.DragonRescueDialogue.ForSource(sources.Spyro1)?.DepartureSound, "dragon farewell", optional: true) : 0xFF;
 
+        // What a container or creature plays in place of the level's own kind's sounds; null: it has none.
+        List<(string Name, byte[] Model, BroughtSounds.Plan Plan, byte[] Host)> voices = [];
+        BroughtSounds.Plan? OwnSounds(YotdForeignKind kind, Spyro1Model shape, byte[]? host, List<int> map)
+        {
+            if (!ownSounds || host is null || CrossoverBonus.IsBonus(kind) || kind.Role is not (YotdForeignRole.Holder or YotdForeignRole.Fodder or YotdForeignRole.Enemy)) return null;
+            try
+            {
+                var voice = SourceVoice(kind, sources, shape);
+                if (kind.Role == YotdForeignRole.Holder)
+                    return BroughtSounds.Container(voice, kind.Game == YotdForeignGame.SpyroTheDragon ? Spyro2Spyro1Import.WoodenBreak(sources.Spyro1!) : null, map.Count,
+                        kind is { Game: YotdForeignGame.SpyroTheDragon, SourceClass: ChestGuard.SpringChest });
+                if (I32(host, 0) <= 0) return null;
+                var anims = Spyro2Spyro1Convert.Host(host, steps);
+                return BroughtSounds.Creature(voice, map, anims, BroughtSounds.Unnamed(host.AsSpan(4, 16).ToArray(), anims), kind.Role == YotdForeignRole.Fodder);
+            }
+            catch (InvalidDataException) { return null; }
+        }
+
         // Models.
         int texels = 0, palettes = 0;
         List<YotdForeignPlaced> placed = [];
@@ -366,10 +397,18 @@ public static class YearOfTheDragonForeignWriter
             {
                 YotdForeignRole.Gem => Spyro2Spyro1Role.Gem, YotdForeignRole.Holder => Spyro2Spyro1Role.Basket,
                 YotdForeignRole.Fodder => Spyro2Spyro1Role.Fodder, YotdForeignRole.Enemy => Spyro2Spyro1Role.Enemy,
-                YotdForeignRole.Objective => Spyro2Spyro1Role.Objective, _ => Spyro2Spyro1Role.Prop,
+                YotdForeignRole.Objective => Spyro2Spyro1Role.Objective, _ => kind == YearOfTheDragonForeign.SpringGem ? Spyro2Spyro1Role.Gem : Spyro2Spyro1Role.Prop,
             };
             bool own = kind.Role is YotdForeignRole.Prop or YotdForeignRole.Objective;
             byte[]? host = own ? null : donor?.Model;
+            if (kind.Role == YotdForeignRole.Gem && !CrossoverBonus.IsBonus(kind) && Spyro2Spyro1Convert.StillGem(s1, host) is { } gem)
+            {
+                // Drawn, picked up and heard as the level's own gems.
+                added.Add((cls, gem));
+                placed.Add(new(kind.Key, kind.Name, cls, donor!.Class, donor.Name, gem.Length, [.. Spyro2Spyro1Convert.GemColours.Select(_ => -1)], objects.Count));
+                continue;
+            }
+            var springColours = YearOfTheDragonForeign.IsSpringChest(kind) ? ChestGuard.SpringColours(objects.Select(YearOfTheDragonForeign.Gems)) : null;
             Spyro2ModelSpec spec;
             List<int> map;
             Spyro2ModelSpec Convert(Spyro1Model m, out List<int> animations, int shrink = 1)
@@ -377,7 +416,7 @@ public static class YearOfTheDragonForeignWriter
                 try
                 {
                     var r = Spyro2Spyro1Convert.Spec(m, sourceVram, space, vram, fade, new Spyro2Spyro1Kind(kind.SourceClass, kind.Name, role), host, steps, what, name,
-                        out animations, out int t, out int p, shrink);
+                        out animations, out int t, out int p, shrink, springColours: springColours);
                     texels += t; palettes += p;
                     return r;
                 }
@@ -396,15 +435,23 @@ public static class YearOfTheDragonForeignWriter
                 {
                     before.CopyTo(vram, 0);
                     space = Space();
-                    // The cage's gold pattern is part of the orb's appearance. Try smaller copies of its original textures.
-                    if (kind == YearOfTheDragonObjectives.Orb && shrink < 4) continue;
-                    spec = Convert(Plain(s1, sourceVram), out map);
+                    // Smaller copies of its pictures first (as on Spyro 2's tab), then its pictures' colours.
+                    if (shrink < 4) continue;
+                    spec = Convert(Lit(Plain(s1, sourceVram)), out map);
                     warnings.Add($"{what} is drawn in plain colours in {name}: the level's texture memory has no room left for its pictures.");
                     break;
                 }
             }
             // A still donor (the basket) keeps its four sound slots for the same sounds (breaking).
             if (host is not null && I32(host, 0) < 0) host.AsSpan(4, 4).CopyTo(spec.SoundSlots);
+            var voice = OwnSounds(kind, s1, host, map);
+            if (voice is not null)
+            {
+                // Its own game's sounds (their slots are filled below, once every kind's are known).
+                spec.SoundSlots.AsSpan().Fill(0xFF);
+                if (voice.Frames.Count == spec.Animations.Count)
+                    spec = spec with { Animations = [.. spec.Animations.Select((a, i) => a with { Sounds = voice.Frames[i].Length == a.Frames.Count ? voice.Frames[i] : [.. a.Frames.Select(_ => -1)] })] };
+            }
             if (kind == YearOfTheDragonObjectives.Orb)
             {
                 if (orbSound != 0xFF) spec.SoundSlots[0] = (byte)orbSound;
@@ -425,9 +472,43 @@ public static class YearOfTheDragonForeignWriter
                     shareNearFaces: compactRescue || shareRescueFaces, dialoguePoseCount: dialoguePoseCount, portraitTriangles: compactRescue ? 110 : null);
                 if (rescueDetail > 0) warnings.Add($"The rescue in {name} uses reduced animation detail to fit the level.");
             }
+            if (voice is not null) voices.Add((kind.Name, model, voice, host!));
             added.Add((cls, model));
             placed.Add(new(kind.Key, kind.Name, cls, own ? 0 : donor!.Class, own ? "" : donor!.Name, model.Length, map, objects.Count));
         }
+
+        // The brought kinds' own sounds: every kind's break or defeat sound first, then the rest, while there is sound memory.
+        Dictionary<string, int> ownPlaced = [], ownSamples = [];
+        int PlaceOwn(BroughtSounds.Sound s)
+        {
+            if (ownPlaced.TryGetValue(s.Key, out int have)) return have;
+            // The games share samples: one the level has already is used where it lies.
+            levelSounds ??= Spyro2SoundTable.Read(entry.AsSpan(v.Subs[1].Offset, v.Subs[1].Size).ToArray(), sub0, name, YearOfTheDragonAreaData.VramBytes);
+            if (!ownSamples.TryGetValue(s.SampleKey, out int at))
+            {
+                int same = Enumerable.Range(0, levelSounds.Count).FirstOrDefault(i => levelSounds.Sample(i).AsSpan().SequenceEqual(s.Sample), -1);
+                at = same < 0 ? -1 : I32(levelSounds.Descriptor(same), 0);
+            }
+            int number = AddSound((s.Descriptor, s.Sample), "", optional: true, sampleAt: at);
+            if (number == 0xFF) return number;
+            ownPlaced[s.Key] = number;
+            ownSamples[s.SampleKey] = I32(newSub1!, tableAt + 0x108 + 20 * number);
+            return number;
+        }
+        for (int turn = 0; voices.Any(x => turn < x.Plan.Slots.Count); turn++)
+            foreach (var (kind, model, plan, host) in voices.Where(x => turn < x.Plan.Slots.Count))
+            {
+                var (slot, sound) = plan.Slots[turn];
+                model[4 + slot] = (byte)PlaceOwn(sound);
+                if (model[4 + slot] != 0xFF) continue;
+                // Without room for its own it sounds like the level's kind whose behaviour it has.
+                if (turn == 0) model[4 + slot] = BroughtSounds.HostNumber(host, slot);
+                warnings.Add(turn > 0 ? $"The {kind} makes only some of its own sounds in {name}: the level has no sound memory left for the rest."
+                    : model[4 + slot] != 0xFF ? $"The {kind} sounds like {name}'s own kinds: the level has no sound memory left for its own sound."
+                    : $"The {kind} makes no sound in {name}: the level has no sound memory left for its own.");
+            }
+        if (!ownSounds && kinds.Any(k => k.Kind.Role is YotdForeignRole.Holder or YotdForeignRole.Fodder or YotdForeignRole.Enemy))
+            warnings.Add($"The containers and creatures from other games sound like {name}'s own kinds: the level has no memory left for the settings of their own sounds.");
 
         // Sub-file 2: the models after the area's last, before the class-0 slot that ends them.
         var regs = YearOfTheDragonAreaData.Registered(entry, YearOfTheDragonAreaData.RegistrationOffsets, YearOfTheDragonAreaData.RegistrationClasses);
@@ -435,8 +516,7 @@ public static class YearOfTheDragonForeignWriter
         var (o2, s2) = v.Subs[2];
         if (endSlot < 0 || regs.Take(endSlot + 1).Any(r => r.Offset < o2 || r.Offset >= o2 + s2) || I32(entry, o2) != regs[endSlot].Offset - o2)
             throw new InvalidDataException($"{name}'s model list is not laid out as the editor expects, so objects from other games can't be added to it.");
-        if (endSlot + 1 + added.Count > Registrations)
-            throw new InvalidDataException($"{name} has no room for more kinds of objects: the game lists at most {Registrations - 1} models in an area and {name} already has {endSlot - 1} (these need {added.Count} more).");
+        YearOfTheDragonAreaData.CheckModelRoom(name, endSlot - 1, added.Count);
         int endAt = regs[endSlot].Offset - o2;
         byte[] sub2 = entry.AsSpan(o2, s2).ToArray();
         var newSub2 = new List<byte>(sub2.Length + added.Sum(a => a.Model.Length + 4));
@@ -495,7 +575,8 @@ public static class YearOfTheDragonForeignWriter
                 bool own = o.Donor is int di && di >= 0 && di < v.Classes[0].Count && v.Classes[0][di] == donor!.Class;
                 var copy = own ? mainCopy.Add(o.Donor!.Value, o.Position, o.Heading, value)
                     : mainCopy.Add(donor!.Index, o.Position, o.Heading, value, donor.Area == 0 ? null : level.Index, donor.Area == 0 ? null : donor.Area);
-                copy.Patch = new YotdRecordPatch(cls, kind.Role is YotdForeignRole.Prop or YotdForeignRole.Objective) { Name = $"The {kind.Name} from {kind.GameName}" };
+                copy.Patch = new YotdRecordPatch(cls, kind.Role is YotdForeignRole.Prop or YotdForeignRole.Objective) { Name = $"The {kind.Name} from {kind.GameName}", SpringValue = kind == YearOfTheDragonForeign.SpringGem ? o.GemValue : null,
+                    Pose = YearOfTheDragonForeign.IsSpringChest(kind) ? ChestGuard.SpringPose(ChestGuard.SpringColours(objects.Select(YearOfTheDragonForeign.Gems)), YearOfTheDragonForeign.Gems(o)) : 0 };
             }
         var report = new YotdForeignReport(placed, main.Foreign.Count, texels, palettes, modelBytes, gems, warnings)
         {
@@ -503,6 +584,25 @@ public static class YearOfTheDragonForeignWriter
                 CrossoverBonus.Key(CrossoverBonus.Sign)).Select(o => o.SignText)]
         };
         return (rebuilt, newOverlay, translated, report);
+    }
+
+    /// <summary>The brought chests of a level that open their own way (<see cref="ChestGuard"/>): each kind's class, how it
+    /// opens and how many there are.</summary>
+    internal static IReadOnlyList<(int Class, ChestOpening Opening, int Count)> OwnOpenings(YotdForeignReport? report) => report is null ? [] :
+        [.. report.Kinds.Select(k => (Placed: k, Kind: YearOfTheDragonForeign.Find(k.Kind)))
+            .Where(k => k.Kind is { Game: YotdForeignGame.SpyroTheDragon, Role: YotdForeignRole.Holder or YotdForeignRole.Prop } && ChestGuard.Of(k.Kind.SourceClass) != ChestOpening.Any)
+            .Select(k => (k.Placed.Class, ChestGuard.Of(k.Kind!.SourceClass), k.Placed.Objects))];
+
+    /// <summary>The level's code with those classes' entries sent through <see cref="ChestGuard"/>'s program (in whole sectors
+    /// after the overlay's end word, stored plain), which goes on to the basket's own code.</summary>
+    internal static byte[] GuardOpenings(byte[] overlay, string name, IReadOnlyList<(int Class, ChestOpening Opening, int Count)> chests, int springGem = 0)
+    {
+        var table = ClassTable(overlay, name, out _);
+        if (chests.All(c => c.Opening == ChestOpening.Key)) return overlay;   // (a key alone opens nothing: it stands as scenery)
+        if (chests.FirstOrDefault(c => c.Opening != ChestOpening.Key && table[c.Class] == 0) is { Class: > 0 }) throw new InvalidDataException($"{name}'s brought chest has no code to open it.");
+        var program = ChestGuard.Build(OverlayBase + (uint)overlay.Length, ChestGuard.YearOfTheDragon, [.. chests.Select(c => (c.Class, c.Opening, table[c.Class]))], chests.Sum(c => c.Count),
+            keys: Math.Max(0, chests.Where(c => c.Opening == ChestOpening.Locked).Sum(c => c.Count) - chests.Where(c => c.Opening == ChestOpening.Key).Sum(c => c.Count)), springGem: springGem);
+        return WithClassTable(program.AddTo(overlay), name, program.Entries);
     }
 
     /// <summary>Keep new pictures clear of uploads that persist after a scene. Coordinates are in the
@@ -515,6 +615,21 @@ public static class YearOfTheDragonForeignWriter
     {
         foreach (var (x, y, w, h) in RuntimePictures) space.Mark(x, y, x + w - 1, y + h - 1);
     }
+
+    /// <summary>The three pictures an area's object file names in its header and the game's own code draws (its sparkles, the
+    /// round shadow under every object, small sparks), with their palettes, in the level's half of texture memory
+    /// (<see cref="Spyro2TextureSpace.HeaderPictures"/>); and the sparks, glows and splashes the level's ground file lists
+    /// (<see cref="Spyro2TextureSpace.ParticlePictures"/>).</summary>
+    internal static List<(int X, int Y, int W, int H)> SpritePictures(byte[] entry, (int Offset, int Size)[] subs, YearOfTheDragonArea area)
+    {
+        var (offset, size) = subs[area.LogicSubfile];
+        var found = Spyro2TextureSpace.HeaderPictures(entry.AsSpan(offset, size), SpriteRecords);
+        if (area.Main) found.AddRange(Spyro2TextureSpace.ParticlePictures(entry.AsSpan(subs[1].Offset, subs[1].Size)));
+        return found;
+    }
+
+    /// <summary>Where an object file's header names those pictures (the level start copies the words at 0x8002BC10).</summary>
+    private const int SpriteRecords = 0x18;
 
     /// <summary>The picture an area's model file ends with (the game copies it into texture memory when the area loads), in
     /// the level's half of texture memory (null: none).</summary>
@@ -556,9 +671,37 @@ public static class YearOfTheDragonForeignWriter
             {
                 R = (byte)Math.Min(255, a.R * c.R / 128), G = (byte)Math.Min(255, a.G * c.G / 128), B = (byte)Math.Min(255, a.B * c.B / 128), U = 0, V = 0,
             }).ToArray();
-            return new(corners, f.TwoSided, false, 0, 0);
+            return new(corners, f.TwoSided, false, 0, 0) { Flattened = true };
         }
         return m with { Animations = [.. m.Animations.Select(a => a with { Faces = [.. a.Faces.Select(Flat)] })] };
+    }
+
+    /// <summary>A model drawn in its pictures' colours (<see cref="Plain"/>) with light from above and a little from one side on
+    /// the faces that lost their picture: a picture also shows an object's form, and without it a Spyro the Dragon metal chest
+    /// was one flat grey patch. Faces with colours of their own (gems, eyes) keep them.</summary>
+    internal static Spyro1Model Lit(Spyro1Model m)
+    {
+        Spyro1Animation Light(Spyro1Animation a)
+        {
+            if (a.Frames.Count == 0 || a.Frames[0].Length == 0) return a;
+            var points = a.Frames[0];
+            double mx = points.Average(p => p.X), my = points.Average(p => p.Y), mz = points.Average(p => p.Z);
+            Spyro1Face Shaded(Spyro1Face f)
+            {
+                if (!f.Flattened || f.Corners.Length < 3 || f.Corners.Any(c => c.Vertex < 0 || c.Vertex >= points.Length)) return f;
+                var (p, q, r) = (points[f.Corners[0].Vertex], points[f.Corners[1].Vertex], points[f.Corners[2].Vertex]);
+                double ax = q.X - p.X, ay = q.Y - p.Y, az = q.Z - p.Z, bx = r.X - p.X, by = r.Y - p.Y, bz = r.Z - p.Z;
+                double nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, size = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                if (size < 1e-6) return f;
+                if (nx * (p.X - mx) + ny * (p.Y - my) + nz * (p.Z - mz) < 0) size = -size;
+                // (A model's z points down. In few steps: a model has at most 128 colours.)
+                double light = Math.Round((0.84 - 0.26 * nz / size + 0.12 * nx / size + 0.06 * ny / size) * 12) / 12;
+                byte By(byte v) => (byte)Math.Clamp((int)Math.Round(v * light), 0, 255);
+                return f with { Corners = [.. f.Corners.Select(c => c with { R = By(c.R), G = By(c.G), B = By(c.B) })] };
+            }
+            return a with { Faces = [.. a.Faces.Select(Shaded)] };
+        }
+        return m with { Animations = [.. m.Animations.Select(Light)] };
     }
 
     internal static (byte R, byte G, byte B) TextureAverage(Spyro1Face f, byte[] vram)
@@ -601,7 +744,7 @@ public static class YearOfTheDragonForeignWriter
             if (level.Length == 0 && !Spyro2Spyro1Import.IsShared(lib, kind.Role == YotdForeignRole.Gem ? 0x53 : kind.SourceClass))
                 throw new InvalidDataException($"{what} can't come in: no level of Spyro the Dragon on your disc has a model for it.");
             var (package, vram) = Spyro2Spyro1Import.Model(lib, kind.Role == YotdForeignRole.Gem ? 0x53 : kind.SourceClass, level);
-            try { return (Spyro1Models.Read(package), vram); }
+            try { return (Spyro1Models.Read(package, kind.SourceClass, part => Spyro2Spyro1Import.Model(lib, part, level).Package), vram); }
             catch (InvalidDataException e) { throw new InvalidDataException($"{what} can't come in: {e.Message}", e); }
         }
         var disc = sources.Spyro2!;
@@ -610,6 +753,23 @@ public static class YearOfTheDragonForeignWriter
         var entry = models.Find(kind.SourceClass) ?? throw new InvalidDataException($"{what} can't come in: {s2level.Name} on your Spyro 2 disc has no model for it.");
         var shape = Spyro2AsSpyro1(models, entry, kind.Part, what, lit: kind == YearOfTheDragonObjectives.Orb);
         return (kind == YearOfTheDragonObjectives.Orb ? YearOfTheDragonObjectives.Lift(shape) : shape, models.Vram);
+    }
+
+    /// <summary>A level's sound table: its data entry begins with the place and size of each sub-file, the bank in the first,
+    /// the table at the end of the second.</summary>
+    internal static Spyro2SoundTable LevelSounds(byte[] entry, string name) => Spyro2SoundTable.Read(entry.AsSpan(I32(entry, 8), I32(entry, 12)).ToArray(),
+        entry.AsSpan(I32(entry, 0), I32(entry, 4)).ToArray(), name, YearOfTheDragonAreaData.VramBytes);
+
+    /// <summary>What a kind plays in its own game.</summary>
+    private static BroughtSounds.Voice SourceVoice(YotdForeignKind kind, YotdForeignSources sources, Spyro1Model shape)
+    {
+        if (kind.Game == YotdForeignGame.SpyroTheDragon)
+            return BroughtSounds.Spyro1(sources.Spyro1!, shape, Spyro2Spyro1Import.ModelLevel(sources.Spyro1!, kind.SourceClass) ?? "");
+        var disc = sources.Spyro2!;
+        var level = Spyro2Levels.Find(kind.SourceLevel);
+        var source = Spyro2SourceLevel.From(level, Spyro2Levels.ReadEntry(disc, level), Spyro2Levels.ReadOverlay(disc, level));
+        byte[] bytes = source.Model(kind.SourceClass)?.Bytes ?? throw new InvalidDataException($"{level.Name} has no model for {kind.Name}.");
+        return BroughtSounds.Sequel(bytes, Spyro2Models.ShiftTable(disc.Executable()), source.Sounds);
     }
 
     /// <summary>A lit face's corners in the orb's green, shaded by the face's outward normal (from the part's middle).</summary>

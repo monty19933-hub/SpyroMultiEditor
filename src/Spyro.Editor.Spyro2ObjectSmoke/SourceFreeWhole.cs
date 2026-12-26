@@ -124,6 +124,17 @@ internal static partial class SourceFree
         Spyro2SourceLevel Source(Spyro2Level l) => l.Index == 3 ? Spyro2SourceLevel.From(l, aEntry, aOverlay) : throw new InvalidDataException("no such level");
         var (entry, overlay, report) = Spyro2ObjectImport.Apply(glimmer, bEntry, bOverlay, imports, Source, [], 1 << 20);
 
+        // The same with a map in Glimmer's texture memory (one painted row; its place is 32 halfwords from row 432): the brought
+        // picture and palette go beside it.
+        byte[] mapped = (byte[])bvram.Clone();
+        mapped.AsSpan(470 * 1024, 64).Fill(1);
+        static int InMap(byte[] was, byte[] entry)
+        {
+            int at = Spyro2LevelData.Subfile(entry, "Glimmer")[0].Offset;
+            return Enumerable.Range(0, 80 * 32).Count(i => { int o = ((432 + i / 32) * 512 + i % 32) * 2; return was[o] != entry[at + o] || was[o + 1] != entry[at + o + 1]; });
+        }
+        var beside = Spyro2ObjectImport.Apply(glimmer, Entry(mapped, Bank(2), 2, [(100, StaticModel())], [(100, new byte[24], [])]), bOverlay, imports, Source, [], 1 << 20);
+        Check(InMap(bvram, entry) > 0 && InMap(mapped, beside.Entry) == 0 && beside.Report.TextureHalfwords == report.TextureHalfwords, "whole: brought pictures stay out of the level's map");
         Check(report.Objects == 1 && report.CodeFrom.SequenceEqual(["Colossus"]) && report.CodeClasses.SequenceEqual([300, 301]) && report.SpawnClasses.SequenceEqual([301]), "whole: Colossus's code for 300 and what it makes (301, with its set-up)");
         Check(report.Models.SequenceEqual([300, 301]) && report.Sounds == 1 && report.Palettes == 1 && report.TextureHalfwords == 32, "whole: two models, one sound, one palette, one 4 x 8 picture");
         var data = Spyro2LevelData.Parse(glimmer, entry);
@@ -205,7 +216,8 @@ internal static partial class SourceFree
         byte[] fullVram = new byte[0x80000];
         Array.Fill(fullVram, (byte)1);
         var fullEntry = Entry(fullVram, Bank(2), 2, [(100, StaticModel())], [(100, new byte[24], [])]);
-        Check(Refused(() => Spyro2ObjectImport.Apply(glimmer, fullEntry, bOverlay, imports, Source, [], 1 << 20), "texture memory has no room"), "whole: refused without texture room");
+        // (A speedway: it draws all the pictures its file holds; any other level's leftover speedway words would be given up.)
+        Check(Refused(() => Spyro2ObjectImport.Apply(Spyro2Levels.All[7], fullEntry, bOverlay, imports, Source, [], 1 << 20), "texture memory has no room"), "whole: refused without texture room");
         var lastSlots = Entry(bvram, Bank(2), 2, [.. Enumerable.Range(400, 59).Select(c => (c, StaticModel()))], [(100, new byte[24], [])]);
         var (filledSlots, _, _) = Spyro2ObjectImport.Apply(glimmer, lastSlots, bOverlay, imports, Source, [], 1 << 20);
         Check(Spyro2Models.Registered(filledSlots).Count == 63 && I32(filledSlots, Spyro2Models.RegistrationOffsets + 63 * 4) == 0,
@@ -225,7 +237,45 @@ internal static partial class SourceFree
         var rb = Spyro2SourceLevel.From(glimmer, replacedEntry, bOverlay);
         Check(rregs.Select(r => r.Class).SequenceEqual([0, 100, 300, 301, 0]) && rb.Model(300)!.Value.Bytes.Length == AnimatedModel(0x0C, aclut, 16, 1).Length && replacedReport.Models.Contains(300),
             "whole: a model of the destination's own for a class whose code comes from the source is replaced by the source's, in the same slot");
+        Flickers();
         var none = Spyro2ObjectImport.Apply(glimmer, bEntry, bOverlay, new Spyro2ImportEdits(), Source, [], 1 << 20);
         Check(none.Entry.SequenceEqual(bEntry) && none.Overlay.SequenceEqual(bOverlay), "whole: nothing brought, nothing changed");
+
+        // A model whose picture changes as it plays (a power-up gate's flickering flame): a list of changes at +0x34, here the same
+        // face's corners and then another picture (rows 16-23) with another palette (row 312).
+        void Flickers()
+        {
+            byte[] lit = (byte[])avram.Clone();
+            for (int y = 0; y < 8; y++) for (int x = 0; x < 4; x++) BinaryPrimitives.WriteUInt16LittleEndian(lit.AsSpan(((16 + y) * 512 + 256 + 4 + x) * 2), (ushort)(0x1234 * (x + 1) + y));
+            for (int i = 0; i < 16; i++) BinaryPrimitives.WriteUInt16LittleEndian(lit.AsSpan((312 * 512 + 32 + i) * 2), (ushort)(0x8000 | i * 0x401));
+            int clut2 = (512 + 32) / 16 | 312 << 6;
+            byte[] plain = AnimatedModel(0x0C, aclut, 16, 1);
+            byte[] flame = [.. plain, .. new Writer().W(4).W(0x01000008, 0x03020100).W(unchecked((int)0x8300000C)).B(16, 16, (byte)clut2, (byte)(clut2 >> 8), 31, 16, 0x0C, 0, 16, 23, 31, 23).Bytes];
+            W32(flame, 0x34, plain.Length);
+            byte[] other = [.. plain, .. new Writer().W(0x62, 0x00800303, 0x0BB80000, 0x0BB80000, 0x80, 0).Bytes];
+            W32(other, 0x34, plain.Length);
+            Check(Spyro2ModelFaces.SwapFields(flame).SequenceEqual([(plain.Length + 16, 0x7C)]) && Spyro2ModelFaces.FaceFields(flame).Count == 1 && Spyro2ModelFaces.TextureFields(flame).Count == 2,
+                "flicker: the changing picture and the face it goes into are found");
+            Check(Spyro2ModelFaces.SwapFields(plain).Count == 0 && Spyro2ModelFaces.SwapFields(other).Count == 0 && Spyro2ModelFaces.TextureFields(other).Count == 1, "flicker: what other models keep there is not taken for pictures");
+            Spyro2SourceLevel Lit(byte[] model) => Spyro2SourceLevel.From(colossus, Entry(lit, Bank(3), 3, [(300, model), (301, StaticModel())], [(300, own, [0]), (300, own, [0])]), aOverlay);
+            (byte[] Model, byte[] Vram, Spyro2ImportReport Report) Bring(byte[] model, byte[] memory, int level = 1)
+            {
+                var made = Spyro2ObjectImport.Apply(Spyro2Levels.All[level], Entry(memory, Bank(2), 2, [(100, StaticModel())], [(100, new byte[24], [])]), bOverlay, imports, _ => Lit(model), [], 1 << 20);
+                return (Spyro2SourceLevel.From(glimmer, made.Entry, bOverlay).Model(300)!.Value.Bytes, made.Entry.AsSpan(Spyro2LevelData.Subfile(made.Entry, "Glimmer")[0].Offset, 0x80000).ToArray(), made.Report);
+            }
+            var brought = Bring(flame, bvram);
+            Spyro2TextureField from = Spyro2ModelFaces.Field(flame, plain.Length + 16), to = Spyro2ModelFaces.Field(brought.Model, plain.Length + 16);
+            bool shown = to.PageY >= 256 && to.ClutY >= 256;
+            for (int vv = 0; vv < 8 && shown; vv++) for (int u = 0; u < 16; u++) shown &= Texel(brought.Vram, to, to.U[0] + u, to.V[0] + vv) == Texel(lit, from, from.U[0] + u, from.V[0] + vv);
+            Check(shown && brought.Report.Palettes == 2 && brought.Report.TextureHalfwords == 64, "flicker: the changing picture comes along with its palette");
+            // Room for the face's own picture and palette only (a speedway draws everything its file holds).
+            byte[] tight = new byte[0x80000];
+            Array.Fill(tight, (byte)1);
+            for (int y = 0; y < 8; y++) { tight.AsSpan(((340 + y) * 512 + 200) * 2, 8).Clear(); tight.AsSpan(((300 + y) * 512 + 64) * 2, 32).Clear(); }
+            var kept = Bring(flame, tight, 7);
+            Check(kept.Model.AsSpan(plain.Length + 16, 12).SequenceEqual(kept.Model.AsSpan(0x7C, 12)) && kept.Report.Palettes == 1 && kept.Report.TextureHalfwords == 32, "flicker: without room for it the object keeps the picture it has");
+            var untouched = Bring(other, bvram);
+            Check(untouched.Model.AsSpan(plain.Length, 24).SequenceEqual(other.AsSpan(plain.Length)), "flicker: what other models keep there comes along as it was");
+        }
     }
 }

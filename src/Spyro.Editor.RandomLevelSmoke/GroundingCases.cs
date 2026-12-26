@@ -179,6 +179,16 @@ internal static class GroundingCases
         check(Raw(members[1].Position.X) - Raw(members[0].Position.X) == spacing
             && Spyro1Grounding.FitLinked(floor, members, [], null, 120) == default(Vector3f),
             "grounding: both native spacing and the second pass are stable");
+        // A dragon set down at the floor's height, its pedestal 7.7 under it (as in the games): the pedestal comes to stand on
+        // the floor, not in it, and the dragon as far over it as before.
+        const float pedestal = 123 / 16f;
+        var dragon = new[]
+        {
+            new Moby { Position = new(200, 160, 100), SourceByte36 = 0xFA },
+            new Moby { Position = new(200, 160, 100 - pedestal), SourceByte36 = 0x4B, SourceByte37 = 1 },
+        };
+        var up = Spyro1Grounding.FitLinked(floor, dragon, [], null, 120);
+        check(up is { X: 0, Y: 0 } lift && MathF.Abs(lift.Z - pedestal) < 0.07f, $"grounding: a dragon's pedestal stands on the floor, not in it (moved {up})");
     }
 
     /// <summary>Random Level + Random objects on Spyro the Dragon's tab, placed as the editor places them (the planned

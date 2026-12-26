@@ -293,6 +293,11 @@ public sealed class TerrainPolygon
 
     private readonly Vector2f[] _points;
 
+    /// <summary>A face of a Spyro 2 or Year of the Dragon level: its <see cref="NearColors"/> light it up close. A Spyro the
+    /// Dragon face's are the ones for the near distance, and <see cref="FarColors"/> light it up close (the names are the old
+    /// exporter's).</summary>
+    public bool NearColorsLightCloseUp { get; init; }
+
     public IReadOnlyList<Vector2f> Points => _points;
     public IReadOnlyList<Vector2f> OriginalPoints { get; }
     public float[] ZValues { get; }

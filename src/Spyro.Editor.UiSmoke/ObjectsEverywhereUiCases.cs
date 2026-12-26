@@ -131,10 +131,12 @@ internal static class ObjectsEverywhereUiCases
             Check(new[] { "crab", "cat-witch", "sword-rhynoc", "moneybags", "sheila", "sgt-byrd", "bentley", "agent-9" }.All(id => s1FromYotd.Any(e => e.Id == YotdIntoSpyro1.KeyPrefix + id)),
                 "with Year of the Dragon's crab, cat witch, sword rhynoc and its friends and Moneybags (decoration)");
             var s2FromYotd = YotdIntoSpyro1.Spyro2Kinds.ToList();
-            Check(Spyro2Spyro1Catalog.Kinds.Count == 82 && s2FromYotd.Count == 20 && s2FromYotd.Count(k => k.Category == Spyro2IntoSpyro1Category.Enemy) == 5,
-                $"Spyro 2's tab: Spyro the Dragon's 82 kinds and 20 of Year of the Dragon's (its gems are Spyro 2's own cut), five of them creatures ({Spyro2Spyro1Catalog.Kinds.Count}, {s2FromYotd.Count})");
+            // 84 since 2026-12-22: the locked chest and its key came along.
+            Check(Spyro2Spyro1Catalog.Kinds.Count == 84 && new[] { 0x0AE, 0x0AD }.All(c => Spyro2Spyro1Catalog.Kinds.Any(k => k.Class == c)) && s2FromYotd.Count == 20 && s2FromYotd.Count(k => k.Category == Spyro2IntoSpyro1Category.Enemy) == 5,
+                $"Spyro 2's tab: Spyro the Dragon's 84 kinds (its locked chest and key among them) and 20 of Year of the Dragon's (its gems are Spyro 2's own cut), five of them creatures ({Spyro2Spyro1Catalog.Kinds.Count}, {s2FromYotd.Count})");
             int yS1 = YearOfTheDragonForeign.Kinds.Count(k => k.Game == YotdForeignGame.SpyroTheDragon), yS2 = YearOfTheDragonForeign.Kinds.Count(k => k.Game == YotdForeignGame.Spyro2);
-            Check(yS1 == 69 && yS2 == 16, $"Year of the Dragon's tab: 69 of Spyro the Dragon's kinds and 16 of Spyro 2's ({yS1}, {yS2})");
+            Check(yS1 == 71 && new[] { "locked-chest", "chest-key" }.All(c => YearOfTheDragonForeign.Kinds.Any(k => k.Game == YotdForeignGame.SpyroTheDragon && k.Key.EndsWith(c, StringComparison.Ordinal))) && yS2 == 16,
+                $"Year of the Dragon's tab: 71 of Spyro the Dragon's kinds (its locked chest and key among them) and 16 of Spyro 2's ({yS1}, {yS2})");
 
             // 5. Year of the Dragon's Add Object window lists them, game by game.
             window.SelectEditorGame(EditorGame.YearOfTheDragon); Pump();

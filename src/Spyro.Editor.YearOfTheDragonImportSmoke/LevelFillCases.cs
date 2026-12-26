@@ -49,6 +49,15 @@ static class LevelFillCases
         Check(LevelFill.Make(scene, 0, [], false, 200, maxGems: 3).Gems is { Count: 3 } few && few.Sum(g => g.Value) == 200 && few.Any(g => g.Value >= 50),
             "three gems carry 200 with a teal or rainbow gem");
 
+        // The far floor has no way back (a glide down): it is filled only because Return Home is there, asked for or standing.
+        bool Far(LevelFill.Plan p) => p.Gems.Any(g => g.Position.X > 2600) || p.Dragons.Any(d => d.Position.X > 2600);
+        Check(Far(plan), "the floor at the end of the glide is filled: Return Home leads out of it");
+        Check(!Far(LevelFill.Make(scene, 3, [], false, 200)), "without Return Home nothing goes where Spyro could not leave");
+        Check(Far(LevelFill.Make(scene, 3, [], false, 200, wayOut: new(3000, 500, 300))), "a Return Home that stands there already opens the floor");
+        Check(!Far(LevelFill.Make(scene, 3, [], false, 200, wayOut: new(1500, 500, 560))), "one that stands elsewhere does not");
+        var made = LevelFill.Make(scene with { Design = [new DesignSpot("room", new(500, 500, 500), new(1500, 500, 560), 0)] }, 3, [8], true, 200);
+        Check(!Far(made) && made.Exit!.Position.X <= 2000, "a generated level's rewards and Return Home always have a way back");
+
         // A walking route shrinks until it fits the floor; a flying one keeps its height over the floor.
         var home = new Vector3f(0, 0, 0);
         var wide = new[] { new Vector3f(-600, 0, 0), new Vector3f(600, 0, 0) };

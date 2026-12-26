@@ -18,6 +18,11 @@ internal static class RandomSourcesLab
 
     internal static RandomGameOptions Select(RandomGameOptions options)
     {
+        // RANDOM_PLACES=many|some: whole places of the games in its levels.
+        if (Enum.TryParse<PlacesMix>(Environment.GetEnvironmentVariable("RANDOM_PLACES"), true, out var places)) options = options with { Places = places };
+        // RANDOM_GAME_WINDOW=1: as the window offers a new game with all three discs: every game's kinds, looks and objects.
+        if (Environment.GetEnvironmentVariable("RANDOM_GAME_WINDOW") == "1")
+            options = options with { Kinds = LookGames.AllGames, Looks = LookGames.AllGames, BothGamesObjects = true, AllGamesObjects = true, ObjectsFollowLook = true };
         if (Environment.GetEnvironmentVariable("RANDOM_GAME_FIT") == "1")
             options = options with { FitEncounters = true, Size = null };
         if (Environment.GetEnvironmentVariable("RANDOM_GAME_SOURCES") is not { Length: > 0 } json) return options;

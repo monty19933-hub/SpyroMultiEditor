@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Spyro.Editor.Core.Universal;
 using System.Text.Json.Serialization;
 using Spyro.Editor.Core.Primitives;
@@ -92,13 +93,24 @@ public sealed record YotdRecordPatch(int Class, bool Prop)
     /// <summary>How the writer's refusals name the object ("The Tree from Spyro the Dragon"); null: by its donor.</summary>
     public string? Name { get; init; }
 
+    /// <summary>A spring chest's gem: the gems that chest holds (its colour); it waits far under the chest.</summary>
+    public int? SpringValue { get; init; }
+
+    /// <summary>The pose the object starts in (a spring chest's: the colour of the gem on its lid).</summary>
+    public int Pose { get; init; }
+
     internal void ApplyTo(byte[] r)
     {
         r[0x36] = (byte)Class; r[0x37] = (byte)(Class >> 8);
         // The animation fields start on the converted model's first animation (a gem's colour is set by its code).
-        r[0x3C] = 0; r[0x3D] = 0; r[0x3E] = 0; r[0x3F] = 0; r[0x40] = 0;
+        r[0x3C] = r[0x3D] = (byte)Pose; r[0x3E] = 0; r[0x3F] = 0; r[0x40] = 0;
         if (r[0x48] == YearOfTheDragonLevelWriter.RemovedState) r[0x48] = 0;
         if (!Prop) return;
+        if (SpringValue is { } v)
+        {
+            r[0x3C] = r[0x3D] = (byte)Spyro2.ChestGuard.GemColour(v);
+            BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x14), BinaryPrimitives.ReadInt32LittleEndian(r.AsSpan(0x14)) - Spyro2.ChestGuard.KeyDrop);
+        }
         r[0x3A] = 0; r[0x3B] = 0x7F; r[0x41] = 1; r[0x43] = 0xFF; r[0x48] = 0; r[0x50] = 0xFF;
     }
 }
@@ -128,7 +140,7 @@ public static class YearOfTheDragonForeign
         new("chest", "Flame/charge chest", S1, H, 0x0C2, "",
             "Spyro the Dragon's wicker chest, as a Year of the Dragon basket: a flame or a charge breaks it and it gives the gems it holds (choose how many), counted toward the level's gems; it stays broken."),
         new("charge-chest", "Charge chest", S1, H, 0x0C3, "",
-            "Spyro the Dragon's charge chest, as a Year of the Dragon basket: here a flame breaks it too (Year of the Dragon's charge-only vase can't take another look), and it gives the gems it holds."),
+            "Spyro the Dragon's charge chest, opening as in its own game: only a charge breaks it (a flame makes it shake), and it gives the gems it holds."),
         new("metal-chest", "Metal chest", S1, H, 0x191, "",
             "Spyro the Dragon's metal chest, as a Year of the Dragon basket: only a supercharged Spyro breaks it (a flame or a charge bounces off) and it gives the gems it holds. It goes only into a level with supercharge ground (a random level made with supercharge tracks)."),
         new("sheep", "Sheep", S1, F, 0x00A, "", "Spyro the Dragon's sheep, doing the job of this level's own animal: it runs from Spyro, and a flame turns it into a butterfly."),
@@ -142,9 +154,11 @@ public static class YearOfTheDragonForeign
         new("red-flag", "Red flag", S1, P, 0x0F3, "", "Scenery: Spyro the Dragon's red flag."),
         new("cactus", "Short cactus", S1, P, 0x0CE, "", "Scenery: Spyro the Dragon's short cactus."),
         // More of Spyro the Dragon's kinds (2026-11-24, as the Spyro 2 tab offers them: the same conversion of their models).
-        new("firework-chest", "Firework chest", S1, H, 0x138, "", "Spyro the Dragon's firework chest, as a Year of the Dragon basket: a flame or a charge breaks it and it gives the gems it holds (choose how many), counted toward the level's gems; it stays broken."),
-        new("spring-chest", "Spring chest", S1, H, 0x149, "", "Spyro the Dragon's spring chest, as a Year of the Dragon basket: a flame or a charge breaks it and it gives the gems it holds (choose how many), counted toward the level's gems; it stays broken."),
-        new("strong-chest", "Strong chest", S1, H, 0x186, "", "Spyro the Dragon's strong chest, as a Year of the Dragon basket: a flame or a charge breaks it and it gives the gems it holds (choose how many), counted toward the level's gems; it stays broken."),
+        new("firework-chest", "Firework chest", S1, H, 0x138, "", "Spyro the Dragon's firework chest, opening as in its own game: a flame lights its fuse and it bursts two seconds later, a charge bursts it at once, and it gives the gems it holds (choose how many), counted toward the level's gems; it stays broken."),
+        new("spring-chest", "Spring chest", S1, H, 0x149, "", "Spyro the Dragon's spring chest, opening as in its own game: a flame or a charge springs its gem up for a second and a half, and Spyro has to jump and take it (else the chest shuts again); then it breaks and gives the gems it holds (choose how many), counted toward the level's gems; it stays broken."),
+        new("strong-chest", "Strong chest (three flames)", S1, H, 0x186, "", "Spyro the Dragon's three-flame chest, opening as in its own game: three flames in quick succession open it, a charge does nothing, and it gives the gems it holds (choose how many), counted toward the level's gems; it stays broken."),
+        new("locked-chest", "Locked chest (needs the chest key)", S1, H, 0x0AE, "", "Spyro the Dragon's locked chest, opening as in its own game: once Spyro has a chest key any hit opens it, and it gives the gems it holds (choose how many), counted toward the level's gems; it stays broken. Each key opens one chest; in a level with too few keys the hit alone is enough."),
+        new("chest-key", "Chest key", S1, P, 0x0AD, "", "The key of Spyro the Dragon's locked chests: it turns in the air and Spyro takes it by touching it."),
         new("goat", "Goat", S1, F, 0x024, "", "Spyro the Dragon's goat, doing the job of this level's own animal: it runs from Spyro, and a flame turns it into a butterfly."),
         new("bat", "Bat", S1, F, 0x0D5, "", "Spyro the Dragon's bat, doing the job of this level's own animal: it runs from Spyro, and a flame turns it into a butterfly."),
         new("frilled-lizard", "Frilled lizard", S1, F, 0x0EE, "", "Spyro the Dragon's frilled lizard, doing the job of this level's own animal: it runs from Spyro, and a flame turns it into a butterfly."),
@@ -224,7 +238,15 @@ public static class YearOfTheDragonForeign
         new(S1, "The wavy-shield gnorc, the green wizard and Beast Makers' torch", "Their models change their faces from frame to frame (a shield, a hat, a flame) or use a face command the editor does not convert yet, so no level could take them."),
     ];
 
-    public static YotdForeignKind? Find(string key) => Kinds.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.Ordinal))
+    /// <summary>Whether this is Spyro the Dragon's spring chest.</summary>
+    internal static bool IsSpringChest(YotdForeignObject o) => Find(o.Kind) is { } kind && IsSpringChest(kind);
+    internal static bool IsSpringChest(YotdForeignKind kind) => kind is { Game: YotdForeignGame.SpyroTheDragon, SourceClass: Spyro2.ChestGuard.SpringChest };
+
+    /// <summary>The gem a spring chest springs up (<see cref="ChestGuard"/>): one more object for each such chest, made as the level is
+    /// written and never offered. Its model holds the five gem colours.</summary>
+    internal static readonly YotdForeignKind SpringGem = new("spring-gem", "Spring chest's gem", S1, P, 0x053, "", "");
+
+    public static YotdForeignKind? Find(string key) => key == SpringGem.Key ? SpringGem : Kinds.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.Ordinal))
         ?? Universal.CrossoverBonus.Third.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.Ordinal))
         ?? YearOfTheDragonObjectives.Kinds.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.Ordinal))
         ?? Powers.YotdPowers.Kinds.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.Ordinal));

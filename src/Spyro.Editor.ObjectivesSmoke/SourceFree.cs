@@ -45,9 +45,57 @@ static class SourceFree
         Ledger();
         Goal();
         Totals();
+        RebuiltBonusLevels();
+        WholeDisc();
         _checks += SaveRows.Run();                 // the column counts through a level's save map after swimming, Return Home and the look
+        _checks += PictureCases.Run();             // the other games' own pictures: the counter, the inventory's icons, the level load
+        _checks += EggScan.Run();                  // dragonfly eggs are found where the level loads in both memory modes
         _checks += OrbLook.Run();                  // Spyro 2's orb: its size, green ball, bounce and turn (Spyro2OrbLook)
         return _checks;
+    }
+
+    /// <summary>A new Gnasty's Loot (or Gnasty's World) has none of the game's own bonus gates: eggs leave it alone, and
+    /// refuse only a level of the game whose gate isn't the one they know.</summary>
+    static void RebuiltBonusLevels()
+    {
+        Spyro.Editor.Core.Levels.LevelDefinition L(int id, string key, string name, int entry) => new() { LevelId = id, Key = key, ScriptKey = key, DisplayName = name, SourceWadEntry = entry };
+        var catalog = new Spyro.Editor.Core.Levels.LevelCatalog([L(60, "gnastysworld", "Gnasty's World", 70), L(64, "gnastysloot", "Gnasty's Loot", 78)]);
+        byte[] none = new byte[0xC000];
+        Dictionary<int, byte[]> made = new() { [77] = [.. none] };
+        UniversalEggUnlocks.PatchOverlays(catalog, _ => none, _ => none, made, 3, new HashSet<string> { "gnastysworld", "gnastysloot" });
+        Check(made.Count == 1 && made[77].AsSpan().SequenceEqual(none), "eggs changed a new Gnasty's Loot's code");
+        Check(Refuses(() => UniversalEggUnlocks.PatchOverlays(catalog, _ => none, _ => none, made, 3, new HashSet<string> { "gnastysworld" })), "a Gnasty's Loot of the game with unknown code took the gate");
+        Check(Refuses(() => UniversalEggUnlocks.PatchOverlays(catalog, _ => none, _ => none, made, 3)), "levels of the game with unknown code took the gates");
+        UniversalEggUnlocks.PatchOverlays(catalog, _ => none, _ => none, made, 0);
+        Check(made.Count == 1, "a game without eggs changed the bonus gates");
+    }
+
+    /// <summary>A disc is read in full once (<see cref="WholeDiscHash"/>), and again when the file has changed.</summary>
+    static void WholeDisc()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "whole-disc-" + Guid.NewGuid().ToString("N") + ".bin");
+        try
+        {
+            byte[] bytes = new byte[3 << 20]; new Random(5).NextBytes(bytes);
+            string Real() => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+            string Ask(bool wait = false)
+            {
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                file.Position = 77;
+                string hash = wait ? WholeDiscHash.OfAsync(file).GetAwaiter().GetResult() : WholeDiscHash.Of(file);
+                Check(file.Position == file.Length, "the disc check did not leave the file at its end");
+                return hash;
+            }
+            File.WriteAllBytes(path, bytes);
+            int before = WholeDiscHash.Readings;
+            Check(Ask() == Real() && Ask() == Real() && Ask(true) == Real() && WholeDiscHash.Readings == before + 1, "an unchanged disc was read more than once");
+            bytes[2_000_000] ^= 1;
+            File.WriteAllBytes(path, bytes); File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(3));
+            Check(Ask(true) == Real() && Ask() == Real() && WholeDiscHash.Readings == before + 2, "a changed disc was not read again");
+            File.WriteAllBytes(path, bytes[..^5]); bytes = bytes[..^5];
+            Check(Ask() == Real(), "a shorter disc was taken for the old one");
+        }
+        finally { File.Delete(path); }
     }
 
     static void Kinds()
@@ -584,53 +632,7 @@ static class SourceFree
 
     static void Hud()
     {
-        foreach (var (name, shape, model, address) in new[]
-        {
-            ("orb", ObjectiveOrbHud.OrbShape(), ObjectiveOrbHud.Model(UniversalSpecialBehaviors.EggModelAddress), UniversalSpecialBehaviors.EggModelAddress),
-            ("egg", ObjectiveOrbHud.EggShape(), ObjectiveOrbHud.EggModel(UniversalSpecialBehaviors.EggHudAddress), UniversalSpecialBehaviors.EggHudAddress),
-        })
-        {
-            byte[] m = model;
-            Check(m[0] >= shape.Vertices.Count && m[0] <= 127 && m[1] == shape.Faces.Count && m[3] == 0xFF, $"{name} model header ({m[0]} corners, {m[1]} faces, {m.Length} bytes)");
-            Check(W(m, 4) > address && W(m, 8) > W(m, 4) && W(m, 12) > W(m, 8) && W(m, 12) + 8 * m[1] == address + m.Length, $"{name}: pointers absolute and in order");
-            bool baked = W(m, 4) == address + 0x10;
-            Check(baked == (name == "orb"), $"{name}: the orb uses baked colours and the egg keeps the inventory lighting");
-            // Every face wound so that cross(b - a, c - a) points into the model (the inventory models' rule).
-            int positions = (int)(W(m, 4) - address), faceTable = (int)(W(m, 12) - address);
-            (int X, int Y, int Z) P(int i) => ((sbyte)m[positions + 3 * i], (sbyte)m[positions + 3 * i + 1], (sbyte)m[positions + 3 * i + 2]);
-            int inward = 0;
-            for (int f = 0; f < m[1]; f++)
-            {
-                uint w = W(m, faceTable + 8 * f);
-                var (a, b, c) = (P((int)(w >> 23 & 127)), P((int)(w >> 16 & 127)), P((int)(w >> 9 & 127)));
-                var (u, v) = ((b.X - a.X, b.Y - a.Y, b.Z - a.Z), (c.X - a.X, c.Y - a.Y, c.Z - a.Z));
-                var n = (u.Item2 * v.Item3 - u.Item3 * v.Item2, u.Item3 * v.Item1 - u.Item1 * v.Item3, u.Item1 * v.Item2 - u.Item2 * v.Item1);
-                var o = shape.Faces[f].Outward;
-                if (n.Item1 * o.X + n.Item2 * o.Y + n.Item3 * o.Z < 0) inward++;
-            }
-            Check(inward == m[1], $"{name}: every face turned the inventory's way ({inward} of {m[1]})");
-            Check(shape.Vertices.All(p => p.Z <= 0.5 && p.Z >= -64.5 && Math.Abs(p.X) <= 33 && Math.Abs(p.Y) <= 33), $"{name}: stands from 0 to -64, as the column's egg");
-            if (baked)
-            {
-                int colours = (int)(W(m, 8) - address);
-                int colourCount = (faceTable - colours) / 4;
-                for (int f = 0; f < m[1]; f++)
-                {
-                    uint shading = W(m, faceTable + 8 * f + 4);
-                    int[] corners = [23, 16, 9, 2];
-                    bool sphere = f < 3 * ObjectiveOrbHud.BallSides;
-                    Check(corners.All(shift =>
-                    {
-                        uint index = (shading >> shift) & 127;
-                        if (index >= colourCount) return false;
-                        uint colour = W(m, colours + 4 * (int)index);
-                        int red = (int)(colour & 255), green = (int)((colour >> 8) & 255), blue = (int)((colour >> 16) & 255);
-                        return sphere ? green > red && green > blue : red > green && green > blue;
-                    }), $"orb face {f}: every corner uses the green sphere or gold ring palette");
-                }
-            }
-        }
-        // The column's area: models, kinds, select, counter and line fit before the row code, for the most entries.
+        // The column's area: kinds, select, counter, line and pictures' code fit before the row code, for the most entries.
         foreach (int n in new[] { 1, 2, UniversalSpecialBehaviors.MaxDragonflyEggs })
         {
             var entries = Enumerable.Range(0, n).Select(i => (1 + i % 30, i % 200, i % 2 == 0 ? ObjectiveCollectibles.OrbColumnColour : ObjectiveCollectibles.EggColumnColour)).ToList();
@@ -645,45 +647,10 @@ static class SourceFree
         Check(total[^2] == 0x252F6425 && total[^1] == 0x64, "the line's format is \"%d/%d\"");
         var kindsOnlyEggs = UniversalSpecialBehaviors.ObjectiveColumnArea([(2, 7, ObjectiveCollectibles.EggColumnColour)]).Single(a => a.Address == UniversalSpecialBehaviors.ObjectiveKindsAddress).Words;
         var kindsBoth = UniversalSpecialBehaviors.ObjectiveColumnArea([(2, 7, ObjectiveCollectibles.EggColumnColour), (1, 3, ObjectiveCollectibles.OrbColumnColour)]).Single(a => a.Address == UniversalSpecialBehaviors.ObjectiveKindsAddress).Words;
-        Check(kindsOnlyEggs[0] == 1 && kindsOnlyEggs[1] == ObjectiveCollectibles.EggColumnColour && kindsOnlyEggs[2] == UniversalSpecialBehaviors.EggHudAddress,
+        Check(kindsOnlyEggs[0] == 1 && kindsOnlyEggs[1] == ObjectiveCollectibles.EggColumnColour,
             "a game with eggs only shows the egg kind");
-        Check(kindsBoth[0] == 2 && kindsBoth[1] == ObjectiveCollectibles.OrbColumnColour && kindsBoth[2] == UniversalSpecialBehaviors.OrbHudModelPointer && kindsBoth[3] == ObjectiveCollectibles.EggColumnColour,
+        Check(kindsBoth[0] == 2 && kindsBoth[1] == ObjectiveCollectibles.OrbColumnColour && kindsBoth[2] == ObjectiveCollectibles.EggColumnColour,
             "a game with both turns from the orbs to the eggs");
-        PickupLayout();
-    }
-
-    /// <summary>The orb pickup counter as Spyro 2 shows its own (measured on screen: the orb's cage 48 x 32 round a ball
-    /// 40 x 27, the orb's middle at x 240, the count ending at x 206, the word from x 272).</summary>
-    static void PickupLayout()
-    {
-        var orb = ObjectiveOrbHud.OrbShape();
-        int ballCorners = 2 * ObjectiveOrbHud.BallSides + 2;
-        var ball = orb.Vertices.Take(ballCorners).ToList();
-        var cage = orb.Vertices.Skip(ballCorners).ToList();
-        // The ball's corners lie on its ellipsoid (radius across, Upright times that up), its poles at the top and bottom.
-        double ballAcross = 2 * ObjectiveOrbHud.BallRadius, ballHigh = ball.Max(v => v.Z) - ball.Min(v => v.Z);
-        Check(ball.All(v => v.X * v.X + v.Y * v.Y <= ObjectiveOrbHud.BallRadius * ObjectiveOrbHud.BallRadius + 0.01),
-            "the ball's corners lie within its radius");
-        double cageAcross = cage.Max(v => v.X) - cage.Min(v => v.X);
-        Check(cageAcross / ballAcross is > 1.1 and < 1.3,
-            $"the gold cage hugs the ball as Spyro 2's does (cage {cageAcross:0} across a ball of {ballAcross:0}; Spyro 2: 48 round 40)");
-        Check(Math.Abs(ballHigh / ballAcross - ObjectiveOrbHud.Upright) < 0.02 && ObjectiveOrbHud.Upright is > 1.05 and < 1.3,
-            "the ball is stretched up to make up for the HUD's flatter drawing, so it comes out about 40 x 27 as Spyro 2's");
-        byte[] model = ObjectiveOrbHud.Model(UniversalSpecialBehaviors.EggModelAddress);
-        int colours = (int)(W(model, 8) - UniversalSpecialBehaviors.EggModelAddress), faceTable = (int)(W(model, 12) - UniversalSpecialBehaviors.EggModelAddress);
-        int Green(uint index) => (int)(W(model, colours + 4 * (int)index) >> 8 & 255);
-        // Each side of the ball: its top cap, its band round the middle, its bottom cap.
-        int Brightest(int face) => new[] { 23, 16, 9 }.Max(shift => Green(W(model, faceTable + 8 * face + 4) >> shift & 127));
-        Check(Enumerable.Range(0, ObjectiveOrbHud.BallSides).All(side => Brightest(3 * side) > Brightest(3 * side + 1) && Brightest(3 * side + 1) > Brightest(3 * side + 2))
-            && Brightest(0) >= 150, "the ball is lit from above, the same whichever way it has turned, up to Spyro 2's grey-green highlight");
-        var format = System.Text.Encoding.ASCII.GetString(UniversalSpecialBehaviors.OrbPickupHud.Format).TrimEnd('\0');
-        int x = UniversalSpecialBehaviors.OrbPickupHud.TextX, step = UniversalSpecialBehaviors.OrbPickupHud.TextStep;
-        int lastDigit = x + step * 3, word = x + step * format.IndexOf("ORB", StringComparison.Ordinal);
-        Check(format.StartsWith("A%3d", StringComparison.Ordinal) && UniversalSpecialBehaviors.OrbPickupHud.IconX == 240
-            && step >= 16 && lastDigit is >= 196 and <= 206 && word is >= 270 and <= 280,
-            $"the orb's middle at x 240, the count's last digit at x {lastDigit} (Spyro 2 ends it at 206), the word from x {word} (Spyro 2: 272)");
-        Check(UniversalSpecialBehaviors.OrbPickupHud.TextDepth >= 0x1300 && UniversalSpecialBehaviors.OrbPickupHud.IconDepth < 0x400,
-            "the word's letters about 9 pixels high and the orb about 32 high, as Spyro 2's (not same-size letters and a small orb)");
     }
 
     static void Column()
@@ -720,13 +687,13 @@ static class SourceFree
         Check(Count(1, Orb) == (1, 2) && Count(4, Orb) == (0, 1) && Count(2, Orb) == (0, 0), "orbs found/placed per level");
         Check(Count(2, Egg) == (0, 1) && Count(4, Egg) == (1, 1) && Count(1, Egg) == (0, 0) && Count(3, Egg) == (0, 0), "Year of the Dragon eggs found/placed per level");
         Check(Count(-1, Orb) == (1, 3) && Count(-1, Egg) == (1, 2), "the whole game's of each kind");
-        (uint Mark, uint Model, uint A0) Select(uint spin)
+        (uint Mark, uint A0) Select(uint spin)
         {
             cpu.Put(0x80077FE4, spin); cpu.Regs[4] = 0x1234;
             cpu.Call(UniversalSpecialBehaviors.ObjectiveSelectAddress);
-            return (cpu.Regs[2], cpu.Regs[3], cpu.Regs[4]);
+            return (cpu.Regs[2], cpu.Regs[4]);
         }
-        Check(Select(5) == (Orb, UniversalSpecialBehaviors.OrbHudModelPointer, 0x1234) && Select(200) == (Egg, UniversalSpecialBehaviors.EggHudAddress, 0x1234),
+        Check(Select(5) == (Orb, 0x1234) && Select(200) == (Egg, 0x1234),
             "the column turns from the orbs to the eggs with the chest's spin (the level kept in a0)");
         var one = new ColumnCpu();
         foreach (var (address, words) in UniversalSpecialBehaviors.ObjectiveColumnArea([(4, 60, Egg)])) one.Put(address, words);

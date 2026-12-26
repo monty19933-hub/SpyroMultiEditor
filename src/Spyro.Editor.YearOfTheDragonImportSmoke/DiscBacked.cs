@@ -24,6 +24,21 @@ static class DiscBacked
             Console.WriteLine(Survey.Line(disc, level));
         }
 
+        // Every homeworld doorway has the one marker that names its level.
+        foreach (var level in levels.Where(l => YearOfTheDragonTerrainCompiler.DoorwayCount(l) > 0))
+        {
+            byte[] entry = YearOfTheDragonLevels.ReadEntry(disc, level); var logic = YearOfTheDragonAreaData.Subfiles(entry, level.Name)[3];
+            var data = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(level, 0), entry); var file = YearOfTheDragonTerrainCompiler.Terrain(level, entry);
+            var doors = YearOfTheDragonTerrainCompiler.Doorways(data, file);
+            var marked = YearOfTheDragonTerrainCompiler.MarkerDoorways(data.Objects, doors, file, YearOfTheDragonEverythingNew.OwnWords(entry.AsSpan(logic.Offset, logic.Size).ToArray(), level.Name, 1));
+            Check(marked.Count == doors.Count && marked.Values.Distinct().Count() == doors.Count, $"{level.Name}: each of its {doors.Count} doorways has its own marker");
+        }
+
+        // Seashell Shore's dry start: the release's code is known, only the two pieces change, and nothing changes twice.
+        byte[] shore = disc.WadEntry(levels[YearOfTheDragonDryStart.Level].WadEntry + 1), dry = YearOfTheDragonDryStart.Apply(shore);
+        int changed = Enumerable.Range(0, shore.Length / 4).Count(k => !shore.AsSpan(4 * k, 4).SequenceEqual(dry.AsSpan(4 * k, 4)));
+        Check(dry.Length == shore.Length && changed is > 20 and <= 31 && ReferenceEquals(YearOfTheDragonDryStart.Apply(dry), dry), "Seashell Shore's code gets its dry start in place, once");
+
         // Lost Fleet: the general decoder's distant meshes are the pinned reader's.
         var lostFleet = YearOfTheDragonLevels.Find("Lost Fleet");
         var lf = YearOfTheDragonLevelData.Read(disc, lostFleet);

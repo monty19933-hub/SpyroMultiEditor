@@ -14,6 +14,15 @@ public sealed record RandomLevelPicture(SurfaceRole Role, string Path, Rgba32[] 
 /// smallest first) and the project folder the pictures go in.</summary>
 public sealed record PictureCarriers(IReadOnlyList<(int Wad, int Id)> Slots, string Folder);
 
+/// <summary>A real room of one of the games standing in a random level: its name in the library, its level and game, its middle.</summary>
+public sealed record StoodPlace(string Id, string Name, string LevelName, SceneryGame Game, Vector3f At)
+{
+    /// <summary>How it stands (the lab measures by it).</summary>
+    internal PlacedPlace? Where { get; init; }
+    /// <summary>It stands joined to another of the games' places, opening to opening.</summary>
+    public bool Joined { get; init; }
+}
+
 public sealed record RandomLevelReport
 {
     public long Seed { get; init; }
@@ -24,6 +33,8 @@ public sealed record RandomLevelReport
     /// <summary>The Spyro the Dragon level whose objects suit the level (the look's own, or the look of Spyro the Dragon
     /// a Spyro 2 look goes with): Random objects starts on it.</summary>
     public string ObjectsLevel { get; init; } = "";
+    /// <summary>The mood a brand-new song for the level has (by the level its look comes from, else its kind).</summary>
+    public Core.Music.NewSongs.NewSongMood SongMood { get; init; }
     /// <summary>A Spyro 2 look's level (its name; null for Spyro the Dragon's looks).</summary>
     public string? Spyro2Level { get; init; }
     /// <summary>The look's textures that came as they are and those that took a Spyro the Dragon texture instead.</summary>
@@ -42,6 +53,8 @@ public sealed record RandomLevelReport
     public int Materials { get; init; }
     public IReadOnlyDictionary<string, int> Counts { get; init; } = new Dictionary<string, int>();
     public IReadOnlyList<LevelLink> Links { get; init; } = [];
+    /// <summary>The games' own places the level is laid out from: which, and where each stands.</summary>
+    public IReadOnlyList<StoodPlace> Places { get; init; } = [];
     public int Attempts { get; init; }
     /// <summary>Sampled floors the level needs, and how many of them Spyro cannot reach from the start or cannot get back
     /// from.</summary>
@@ -80,11 +93,21 @@ public sealed record DoorwaySpot(Vector3f Position, int Heading, bool Plaza)
     /// kind (<see cref="LevelThemes.DoorwayShapes"/>), its size, the level's own stonework for its front and for its
     /// sides, and the colours the level paints those with (128 grey leaves the texture as it is). Null: the caller's choice.</summary>
     public string? Shape { get; init; }
+    /// <summary>The opening made for the arch that stands here (<see cref="Arch"/>), at its own size.</summary>
+    public DoorwayShape? Opening { get; init; }
+    /// <summary>How far behind the middle of that arch a sequel's opening lies (<see cref="RealArches.Behind"/>).</summary>
+    public float Back { get; init; }
+    /// <summary>How much wider to each side and higher it is there (<see cref="RealArches.Larger"/>).</summary>
+    public (float Wide, float High) Larger { get; init; }
     public float Scale { get; init; } = 1;
     public AuthoredMaterial? Face { get; init; }
     public AuthoredMaterial? Side { get; init; }
     public ColorRgba? FaceTint { get; init; }
     public ColorRgba? SideTint { get; init; }
+    /// <summary>The colour of the look behind the doorway (<see cref="DoorwayStyles"/>), which a sequel's made frame is painted
+    /// under, its front and its sides; null: its stone as it is.</summary>
+    public ColorRgba? Tint { get; init; }
+    public ColorRgba? TintSide { get; init; }
     /// <summary>How far the room's floor is kept open and level in front of the doorway and behind it (Spyro comes back
     /// out of a doorway in front of it, or with some homeworlds' doorways a little way behind it).</summary>
     public float ClearFront { get; init; }
@@ -113,6 +136,9 @@ public sealed record RandomLevelResult(SceneDocument Scene, RandomLevelReport Re
     /// <summary>A homeworld's doorway places (<see cref="RandomLevelOptions.Doorways"/>), the plaza's first and then
     /// from the nearest room to the farthest; fewer than asked for when the level had no room for more.</summary>
     public IReadOnlyList<DoorwaySpot> Doorways { get; init; } = [];
+    /// <summary>A look for each doorway of a homeworld, in the doorways' order (<see cref="DoorwayStyles"/>), for the places its
+    /// host adds to these as well; empty for an ordinary level.</summary>
+    public IReadOnlyList<DoorwayStyles.Style> DoorwayLooks { get; init; } = [];
     /// <summary>The texture for doorway frames: one the level already uses (its stonework, else its rock).</summary>
     public AuthoredMaterial? DoorwayMaterial { get; init; }
     /// <summary>A top-down picture of the level (one pixel per 30 units, north up): height-shaded floor colours.</summary>
@@ -152,6 +178,9 @@ public static class RandomLevelGenerator
     /// <summary>The most doorways a homeworld can be made with: Spyro the Dragon's homeworlds keep at most
     /// <see cref="NativeHubPortals.MaxDoorways"/> (its callers ask no more), Year of the Dragon's Midnight Mountain has seven.</summary>
     public const int MaxDoorways = 8;
+    /// <summary>(Autumn Plains has ten and its boss's: a homeworld of the later two games gets as many as it asks for, each planned
+    /// with the ground.)</summary>
+    private static int MostDoorways(RandomLevelOptions options) => DoorCourt.On && options.ForGame != SceneryGame.SpyroTheDragon ? DoorwayStyles.Most : MaxDoorways;
 
     public const int Origin = 2048;
     /// <summary>Mixed into the seed for swimming's own random numbers.</summary>
@@ -165,6 +194,9 @@ public static class RandomLevelGenerator
         (SurfaceRole.Needles, SurfaceRole.Leaves), (SurfaceRole.Bark, SurfaceRole.Wood), (SurfaceRole.Leaves, SurfaceRole.GroundAlt),
         (SurfaceRole.GroundAlt, SurfaceRole.Ground), (SurfaceRole.Ceiling, SurfaceRole.CaveWall), (SurfaceRole.Underside, SurfaceRole.Cliff),
         (SurfaceRole.CaveWall, SurfaceRole.Cliff), (SurfaceRole.Paving, SurfaceRole.Path), (SurfaceRole.Sand, SurfaceRole.Dirt),
+        // (The walls' bands: those across them first, the feet, the lips last.)
+        (SurfaceRole.CliffBand, SurfaceRole.Cliff), (SurfaceRole.BrickBand, SurfaceRole.Brick), (SurfaceRole.BrickFoot, SurfaceRole.Brick),
+        (SurfaceRole.CliffFoot, SurfaceRole.Cliff), (SurfaceRole.BrickLip, SurfaceRole.Brick), (SurfaceRole.CliffLip, SurfaceRole.Cliff),
         (SurfaceRole.Rock, SurfaceRole.Cliff), (SurfaceRole.Roof, SurfaceRole.Brick), (SurfaceRole.Dirt, SurfaceRole.Path),
         (SurfaceRole.Charge, SurfaceRole.Path), (SurfaceRole.CliffTop, SurfaceRole.Cliff), (SurfaceRole.Brick, SurfaceRole.Cliff),
         // (A natural landform's own rock and ground, where its look's are built, last of all.)
@@ -232,6 +264,9 @@ public static class RandomLevelGenerator
     /// games' trees, rocks and buildings the rest): the editor asks for fewer while they do not fit the level's texture
     /// memory, the buildings' pictures going first, then the trees' and rocks', then the terrain's.</summary>
     public const int TextureBudget = 40, TerrainTextures = 24;
+    /// <summary>The textures a level laid out from the games' own places may have (fifty fit a built level's texture memory with the
+    /// objects' share kept free, sixty do not: measured on five levels' places, 2026-12-21).</summary>
+    public const int PlaceTextures = 50;
 
     public static RandomLevelResult Generate(RandomLevelOptions options, LevelCatalog catalog, PictureCarriers? carriers = null,
         int textureBudget = TextureBudget, bool compile = true, CancellationToken token = default, Func<string, LevelPropSource?>? source = null, SceneryLibrary? scenery = null,
@@ -239,7 +274,10 @@ public static class RandomLevelGenerator
     {
         var rnd = new LevelRandom(options.Seed);
         var (kind, theme, lookNote) = Pick(options, looks, rnd);
+        // (With places of the games' own the level's look follows its main place.)
+        if (PlaceDealer.Main(options, scenery, RandomLevelLooks.Pool(looks, options.Looks), LevelKinds.Base(kind), carriers is { Slots.Count: >= 40 }) is { } main) { theme = main.Look; options = options with { MainPlace = main.Place.Id }; }
         var style = LevelKinds.Base(kind);
+        if (!LevelPaint.On) theme = LevelThemes.Before(theme);
         // Matching textures: the look of another game makes its trees of its own textures (see MatchingTrees).
         if (options.TextureMix == TextureMix.Matching) theme = MatchingTrees(theme);
         // Liquids are liquids (TextureNature.WithLiquids): water, lava and ooze each a liquid of its own kind, never a
@@ -250,6 +288,9 @@ public static class RandomLevelGenerator
         // ground), the look's own texture for the job takes its place, else one of a look like it.
         IReadOnlyList<SurfaceRole> refitted = [];
         if (!TextureRoles.Off) theme = TextureRoles.Fix(theme, looks, out refitted);
+        // The look's own trims for its walls (WallDress; not with pictures of the user's own or painted ones).
+        bool dressed = WallDress.On && options.Textures == LevelTextureMode.GameTextures && options.Pictures.Count == 0;
+        if (dressed) theme = GroundDress.Water(GroundDress.Put(WallDress.Put(theme), looks));
         bool F(bool? choice, double chance) => choice ?? rnd.Chance(chance);
         // A Spyro 2 kind's own chances (its measured levels: a lagoon's or a coast's water is its lake or sea, a temple
         // town's terraces carry temples and walls, badlands are bare with lava between their mesas).
@@ -277,12 +318,26 @@ public static class RandomLevelGenerator
         var route = RouteOf(options, kind);
         // (Ways over water on land: its rooms crossed by rivers with bridges, where the level has a liquid for them.)
         if (route == RouteStyle.Bridges && style is not (LevelStyle.Islands or LevelStyle.SkyIslands)) features = features with { Rivers = true };
+        var placeNotes = new List<string>(); int spared = 0;
         for (int shrink = 0; ; shrink++)
         {
             var notes = new List<string>();
             if (lookNote != null) notes.Add(lookNote);
             if (shrink > 0) notes.Add("Built smaller than usual so the game can hold and draw it.");
+            notes.AddRange(placeNotes);
             try { return Build(options, catalog, carriers, textureBudget, compile, token, rnd.Fork("size" + shrink), style, theme, features, shrink, notes, source, scenery, kind, route); }
+            catch (PlaceDealer.NoRoomException e)
+            {
+                // A place that cannot be joined to the ground here: another in its stead; the third time, fewer places; the sixth, made land.
+                if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places") Console.Error.WriteLine($"NO ROOM {spared + 1}: {e.Place}");
+                bool given = options.GivenPlaces is { Places.Count: > 1 };
+                options = ++spared >= 6 || options.GivenPlaces != null && !given ? options with { Places = PlacesMix.None, GivenPlaces = null }
+                    : given ? options with { GivenPlaces = new([.. options.GivenPlaces!.Places.Where(p => p.Id != e.Place)]) }
+                    : options with { Places = spared >= 3 ? PlacesMix.Some : options.Places, NotPlaces = new HashSet<string>(options.NotPlaces ?? new HashSet<string>()) { e.Place } };
+                if (spared == 3 && !given && options.Places == PlacesMix.Some) placeNotes.Add("Fewer of the games' own places than asked for: more could not be joined to this level's ground.");
+                if (options.Places == PlacesMix.None && options.GivenPlaces == null) { placeNotes.Clear(); placeNotes.Add("The games' own places could not be joined to this level's ground, so it is made land all over (another seed has them)."); }
+                shrink--;
+            }
             catch (InvalidDataException e) when (compile && shrink < 3)
             {
                 if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "1") Console.Error.WriteLine($"shrink {shrink}: {e.Message}");
@@ -319,13 +374,29 @@ public static class RandomLevelGenerator
         // The games' own trees and rocks for the level's look (chosen from a random of their own, so a level made without a
         // library is the same as before); its buildings for each plan tried (what the plan builds decides which).
         bool gamePictures = options.Textures == LevelTextureMode.GameTextures || options.ForGame == SceneryGame.Spyro2;
+        var deal = gamePictures ? options.GivenPlaces ?? PlaceDealer.Deal(options, scenery, theme, style, carriers is { Slots.Count: >= 40 }, textureBudget, shrink) : null;
+        if (deal != null) deal = new PlaceDeal([.. deal.Places.Select(PlaceRaise.Of)]);
+        if (deal != null && options.Textures == LevelTextureMode.GameTextures) deal = PlaceDealer.Native(deal, theme);
+        if (deal != null)
+        {
+            // What stands round them is seen from all sides: whole, or not there.
+            if (scenery != null) scenery = PlaceClose.Whole(scenery);
+            if (props != null) props = PlaceClose.Whole(props);
+            // Places bring their own pictures: a level of them may have more textures than a made one (what fits is measured:
+            // PlaceTextures), the most of them the places'.
+            int all = textureBudget == TextureBudget ? PlaceTextures : textureBudget;
+            deal = deal.Folded(PlaceDealer.PicturesFor(all), out double lost);
+            if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "places") Console.Error.WriteLine($"dealt: {string.Join(", ", deal.Places.Select(p => $"{p.Id} {p.Pictures.Count}"))}; {deal.Pictures} pictures, {100 * lost:0.0}% changed");
+            textureBudget = Math.Max(10, all - deal.Pictures);
+        }
         var basePalette = gamePictures ? SceneryPalette.Choose(scenery, theme.Spyro1Key, options, carriers is { Slots.Count: >= 40 }, textureBudget,
             new LevelRandom(options.Seed ^ 0x5CE7E2 ^ shrink), theme.Spyro2Level, kind, new LevelRandom(options.Seed ^ 0x484F555345 ^ shrink), theme) : null;
         (PlannedLevel Planned, TerrainMesher Mesher, (int Required, int Unreached, int NoWayBack, List<(double X, double Y)> Bad, int SwimRegions, int StrandedSwimRegions) Check, bool Arrival, SceneryPalette? Palette)? best = null;
         bool wantsSwim = options.Swimming == true && style != LevelStyle.SkyIslands;
         int SwimFaults(int regions, int stranded) => stranded + (wantsSwim && regions == 0 ? 1 : 0);
         (int Land, int Swim, int Draft)? bestScore = null;
-        double bestArea = -1;
+        string? noRoom = null;
+        double bestArea = -1, bestFirst = -1; int soundPlans = 0;
         int viable = 0;
         int attempts = 0, squeeze = 0;
         long planSeed = (long)rnd.Fork("plan0").Next64();
@@ -357,19 +428,23 @@ public static class RandomLevelGenerator
             PlannedLevel tried;
             SpyroPlanner.RealHouses = basePalette?.Houses;
             SpyroPlanner.Game = options.ForGame;
+            SpyroPlanner.Deal = deal;
             try
             {
-                tried = SpyroPlanner.Build(style, options.Size, features, theme, new LevelRandom(planSeed), shrink, options.Difficulty, Math.Clamp(options.Doorways, 0, MaxDoorways),
+                tried = SpyroPlanner.Build(style, options.Size, features, theme, new LevelRandom(planSeed), shrink, options.Difficulty, Math.Clamp(options.Doorways, 0, MostDoorways(options)),
                     options.Layout, squeeze, options.Liquid, cuts, features.Swim ? options.Seed ^ SwimSalt ^ ((long)shrink << 40) : null, kind, branchCap, route);
             }
-            finally { SpyroPlanner.RealHouses = null; SpyroPlanner.Game = SceneryGame.SpyroTheDragon; }
+            finally { SpyroPlanner.RealHouses = null; SpyroPlanner.Game = SceneryGame.SpyroTheDragon; SpyroPlanner.Deal = null; }
             // Into the built level's coordinates: whole units from 0, the lowest floor (and what hangs under floating
             // land) well above the bottom.
             // (By the level as laid before its side branches: a level with branches is that level with them added.)
             var (bx0, by0, bx1, by1) = tried.Plan.Bounds(baseOnly: true);
             double lowest = tried.Plan.Zones.Min(z => Math.Min(z.Z, z.Z1));
             double under = tried.Plan.Kind == EnclosureKind.Sky ? 320 + 0.55 * tried.Plan.Zones.Where(z => !z.IsPath).Max(z => z.Radius) : 0;
-            Shift(tried, Math.Round(Origin - bx0), Math.Round(Origin - by0), Math.Round(BaseHeight + under - lowest));
+            double lift = BaseHeight + under - lowest;
+            // (A real place's own faces may reach far under its floor: they stay above the bottom too.)
+            foreach (var z in tried.Plan.Zones) if (z.Place is { } stood) lift = Math.Max(lift, DeepestFace - stood.Place.Faces.Min(f => f.Corners.Min(c => stood.At(c).Z)));
+            Shift(tried, Math.Round(Origin - bx0), Math.Round(Origin - by0), Math.Round(lift));
             // The games' own buildings where the plan built houses: their blocks laid flat for them (before the ground is
             // meshed), each from a random of its own.
             var triedPalette = basePalette?.WithBuildings(tried, kind, textureBudget, new LevelRandom(planSeed ^ 0x4255494C44));
@@ -379,7 +454,8 @@ public static class RandomLevelGenerator
             mesh.Build(new LevelRandom(planSeed ^ 0x6D657368));
             // More faces than a level of this size may have (the game must hold and draw them): the same level
             // again with smaller rooms.
-            int cutFaces = tried.Plan.Zones.Where(z => z.Cut != null && mesh.Sewn.Contains(z.Id)).Sum(z => z.Cut!.Cut.Faces.Count);
+            int cutFaces = tried.Plan.Zones.Where(z => z.Cut != null && mesh.Sewn.Contains(z.Id)).Sum(z => z.Cut!.FaceCount)
+                + tried.Plan.Zones.Where(z => z.Place != null).Sum(z => z.Place!.Place.Faces.Count);
             if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "faces") Console.Error.WriteLine($"plan {plans} squeeze {squeeze}: {mesh.Pieces.Count} + {cutFaces} faces of {FaceTarget(options.Size)}; {tried.Areas.Count} areas, {tried.Areas.Count(SpyroPlanner.IsBranch)} branches");
             int target = FaceTarget(options.Size), faces = mesh.Pieces.Count + cutFaces, branched = tried.Areas.Count(SpyroPlanner.IsBranch);
             bool over = faces > target;
@@ -417,7 +493,8 @@ public static class RandomLevelGenerator
             bool Arrival(TerrainMesher m) => !compile || NativeAuthoredSpawn.PortalArrivalCovered(at,
                 m.Pieces.Where(p => p.Collides).Select(p => p.Corners)
                     .Concat(tried.Plan.Zones.Where(z => z.Cut != null && m.Sewn.Contains(z.Id))
-                    .SelectMany(z => z.Cut!.Faces()).Where(p => p.Collides).Select(p => p.Corners)));
+                    .SelectMany(z => z.Cut!.Faces()).Where(p => p.Collides).Select(p => p.Corners))
+                    .Concat(tried.Plan.Zones.Where(z => z.Place != null && m.Sewn.Contains(z.Id)).SelectMany(z => z.Place!.Pieces(z.Id)).Where(p => p.Collides).Select(p => p.Corners)));
             TerrainMesher Finish(long seed)
             {
                 var laid = new TerrainMesher(tried.Plan, tried.Spacing);
@@ -438,6 +515,33 @@ public static class RandomLevelGenerator
             long warp = planSeed ^ 0x6D657368;
             var final = Finish(warp);
             var reach = final.Reach(tried.Start.X, tried.Start.Y, tried.Glides);
+            // The cuts along a patch of second ground can leave a triangle no route is proved to: first without the patches
+            // near it, then without any. A patch never costs a level its layout.
+            int Faults((int Required, int Unreached, int NoWayBack, List<(double X, double Y)> Bad, int SwimRegions, int StrandedSwimRegions) r) =>
+                r.Unreached + r.NoWayBack + SwimFaults(r.SwimRegions, r.StrandedSwimRegions);
+            if (Faults(draft) + Faults(reach) > 0 && tried.Plan.Patches.Count > 0)
+            {
+                var all = tried.Plan.Patches.ToList(); bool proved = false;
+                foreach (bool none in new[] { false, true })
+                {
+                    token.ThrowIfCancellationRequested();
+                    var bad = draft.Bad.Concat(reach.Bad).ToList();
+                    if (tried.Plan.Patches.RemoveAll(p => none || bad.Any(b => p.Sdf(b.X, b.Y, tried.Plan.Noise) < 200)) == 0) continue;
+                    var barer = new TerrainMesher(tried.Plan, tried.Spacing) { AsPlanned = true };
+                    barer.Build(new LevelRandom(planSeed ^ 0x6D657368));
+                    var drafted = barer.Reach(tried.Start.X, tried.Start.Y, tried.Glides);
+                    var laid = Finish(warp);
+                    var tested = laid.Reach(tried.Start.X, tried.Start.Y, tried.Glides);
+                    if (Faults(drafted) + Faults(tested) > 0 && !none) continue;
+                    if (Faults(drafted) + Faults(tested) >= Faults(draft) + Faults(reach)) break;
+                    proved = true;
+                    (mesh, draft, final, reach) = (barer, drafted, laid, tested);
+                    draftFaults = Faults(draft); arrival = Arrival(mesh);
+                    break;
+                }
+                // (No better without them: they are not what is wrong.)
+                if (!proved) { tried.Plan.Patches.Clear(); tried.Plan.Patches.AddRange(all); }
+            }
             // A narrow ledge can miss by one triangle. Try another alignment
             // of the same rooms before deleting a reward branch or replacing
             // the layout. Never spend this retry on a missing water feature.
@@ -461,28 +565,48 @@ public static class RandomLevelGenerator
             }
             if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "first")
                 Console.Error.WriteLine($"plan {plans} {tried.Shape}: {reach.Unreached} unreached, {reach.NoWayBack} no way back of {reach.Required}; {string.Join(" ", reach.Bad.Take(12).Select(b => $"{b.X:0},{b.Y:0}"))}");
-            var score = (Land: reach.Unreached + reach.NoWayBack, Swim: SwimFaults(reach.SwimRegions, reach.StrandedSwimRegions), Draft: draftFaults);
+            // (A place whose ground could not be sewn: another plan.)
+            int unsewn = tried.Plan.Zones.Count(z => z.Place != null && !final.Sewn.Contains(z.Id));
+            if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places" && final.PlaceTrouble.Count > 0) Console.Error.WriteLine($"plan {plans}: {string.Join("; ", final.PlaceTrouble)}");
+            // (And one Spyro does not walk to and back from over the ground as it stands.)
+            var blocked = deal != null && unsewn == 0 && reach.Unreached + reach.NoWayBack == 0 ? PlaceWalk.Blocked(tried, final) : [];
+            if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places" && blocked.Count > 0) Console.Error.WriteLine($"plan {plans}: not walked: {string.Join("; ", blocked)}");
+            // (Nor one he can fall out of: another plan, or the one with the fewest such spots.)
+            int pits = deal != null && unsewn == 0 && blocked.Count == 0 && reach.Unreached + reach.NoWayBack == 0 ? PlaceWalk.Pits(tried, final) : 0;
+            if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places" && pits > 0) Console.Error.WriteLine($"plan {plans}: {pits} pits");
+            string? trouble = unsewn > 0 ? tried.Plan.Zones.First(z => z.Place != null && !final.Sewn.Contains(z.Id)).Place!.Place.Id
+                : blocked.Count > 0 ? tried.Areas.Select(a => a.Place?.Place.Id).FirstOrDefault(id => id != null && blocked.Any(b => b.StartsWith(id + " ", StringComparison.Ordinal))) ?? tried.Areas.Last(a => a.Place != null).Place!.Place.Id : null;
+            var score = (Land: reach.Unreached + reach.NoWayBack + 1000 * unsewn + 10 * blocked.Count + pits, Swim: SwimFaults(reach.SwimRegions, reach.StrandedSwimRegions), Draft: draftFaults);
             // Compare floor area only between fully reachable layouts. Keep the same
             // size, theme and features. Leave a fitting first plan alone and bound
             // the additional work even if every candidate is cramped.
             bool landed = arrival && Arrival(final);
             bool valid = score == (0, 0, 0) && landed;
             double area = valid && options.EncounterFloor > 0 ? final.EncounterArea() : 0;
+            // What he sees first: of the sound plans with places the one that shows most of them from the start.
+            // (A few spots at the places' edges count as sound: they are closed below.)
+            bool sound = deal != null && !PlaceFirst.RuleOff && landed && score.Swim == 0 && score.Draft == 0 && score.Land == pits && pits <= 3; double first = sound ? PlaceFirst.Share(tried, final) - 0.03 * pits : 1;
+            if (sound && Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places") Console.Error.WriteLine($"plan {plans}: seen first {first:P0} real place{(tried.FacingAt != null ? ", he arrives in one" : "")}");
             // A route score alone cannot qualify an unusable spawn. In
             // particular, a tied later plan with a safe start must win.
             bool improves = bestScore == null || score.CompareTo(bestScore.Value) < 0 ||
                 valid && options.EncounterFloor > 0 && area > bestArea;
+            if (sound && bestFirst >= 0) improves = first > bestFirst;
+            else if (!sound && bestFirst >= 0) improves = false;
             if (retryLanding && best is { } previous && previous.Arrival != landed) improves = landed;
             if (improves)
             {
                 bestScore = score;
-                bestArea = valid ? area : -1;
+                noRoom = trouble;
+                bestArea = valid ? area : -1; bestFirst = sound ? first : -1;
                 best = (tried, final, reach, landed, triedPalette);
             }
             if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "first") break;
+            if (sound && !valid && (first >= PlaceFirst.Enough || ++soundPlans >= PlaceFirst.Looks)) break;
             if (valid || (!retryLanding && score == (0, 0, 0)))
             {
-                if (options.EncounterFloor <= 0 || area >= options.EncounterFloor || ++viable >= 3) break;
+                bool shown = !sound || first >= PlaceFirst.Enough || ++soundPlans >= PlaceFirst.Looks;
+                if (shown && (options.EncounterFloor <= 0 || area >= options.EncounterFloor || ++viable >= 3)) break;
             }
             // A floor not proved reachable on a plan with side branches: the same plan with fewer of them, then none, before
             // another plan altogether (a branch never costs a level its layout).
@@ -491,6 +615,11 @@ public static class RandomLevelGenerator
             plans++; squeeze = 0; branchCap = -1; branchSteps = 0; reachSteps = 0; branchBase = null; withBranches = null; grown = false;
             planSeed = (long)rnd.Fork("plan" + plans).Next64();
         }
+        // (Nor one laid out without any of them: the places dealt do not go together, two dead ends say. Others in their stead, the
+        // one with the fewest openings first; a level with even one of them is as it was.)
+        if (noRoom == null && deal is { Places.Count: > 0 } && best is { } bare && bare.Planned.Plan.Zones.All(z => z.Place == null) && !PlaceDealer.SilentRuleOff)
+            noRoom = deal.Places.OrderBy(p => p.Openings.Count).ThenBy(p => p.Faces.Count).First().Id;
+        if (noRoom != null) throw new PlaceDealer.NoRoomException(noRoom);
         var (planned, mesher, check, landing, palette) = best ??
             throw new InvalidDataException("The terrain did not fit. Try a smaller level.");
         if (!landing) throw new InvalidDataException("Portal arrival needs a continuous solid landing area round the start.");
@@ -502,12 +631,16 @@ public static class RandomLevelGenerator
             foreach (var z in planned.Plan.Zones.Where(z => z.Kind != "room" && z.Kind != "path")) Console.Error.WriteLine($"zone {z.Id} {z.Kind} area {z.Area} z {z.Z:0} discs {string.Join(" ", z.Discs.Select(c => $"{c.X:0},{c.Y:0},{c.R:0}"))} boxes {string.Join(" ", z.Boxes.Select(c => $"{c.X:0},{c.Y:0}"))} spine {string.Join(" ", z.Spine.Take(1).Concat(z.Spine.TakeLast(1)).Select(c => $"{c.X:0},{c.Y:0}"))}");
         }
         var plan = planned.Plan;
+        if (WallDress.On && options.Textures == LevelTextureMode.GameTextures && options.Pictures.Count == 0)
+            WallDress.Apply(mesher, theme, options.Seed, [.. planned.Doors.Select(d => (d.X, d.Y))]);
         var pieces = mesher.Pieces;
         var opening = OpeningRoute.Aim(planned, mesher);
         planned.Look = theme.Name;
         pieces.AddRange(SpyroStructures.Build(planned, style, rnd.Fork("structures"), props, features, theme.Spyro1Key, palette));
         // The games' own arch round each of a homeworld's doorways, where one was chosen (else their made frames, counted).
-        var arched = StandArches(planned, palette, options, pieces);
+        var doorStyles = planned.Doors.Count > 0 && DoorwayStyles.On
+            ? DoorwayStyles.For(DoorwayStyles.Looks(options.DoorwayLooks), options.ForGame != SceneryGame.SpyroTheDragon, rnd.Aside("doorway looks")) : [];
+        var arched = StandArches(planned, mesher, palette, options, pieces, doorStyles, rnd.Aside("doorway arches"));
         if (palette != null)
         {
             if (palette.Describe() is { } stood) notes.Add(stood);
@@ -519,9 +652,47 @@ public static class RandomLevelGenerator
             if (mesher.Sewn.Contains(zone.Id)) pieces.AddRange(zone.Cut!.Faces());
             else notes.Add($"{zone.Cut!.Cut.Name} could not be joined to the ground round it and was left out.");
         }
+        // The places of the games' own, where the ground was sewn to them.
+        foreach (var zone in plan.Zones.Where(z => z.Place != null))
+        {
+            if (mesher.Sewn.Contains(zone.Id)) pieces.AddRange(zone.Place!.Pieces(zone.Id));
+            else notes.Add($"{zone.Place!.Place.Name} of {zone.Place.Place.LevelName} could not be joined to the ground round it and was left out.");
+        }
+        // Nowhere to fall through where the places meet the ground (a level without places is as it was).
+        if (plan.Zones.Any(z => z.Place != null && mesher.Sewn.Contains(z.Id)))
+        {
+            // (Beside a place level ground is ground: no lone triangle of cliff in it.)
+            for (int k = 0; k < pieces.Count; k++)
+            {
+                var p = pieces[k]; if (p.Role != SurfaceRole.Cliff || p.Wall || p.Scenery != null || p.Texture != null || p.Group != null || p.Kind != null || p.Drawn) continue;
+                if (p.Corners.Max(c => c.Z) - p.Corners.Min(c => c.Z) > 12 || Math.Abs(SceneryCutter.Up(p.Corners, p.FrontReversed)) < 0.98) continue;
+                if (plan.Zones.Any(z => z.Place != null && p.Corners.Any(c => z.Place.Sdf(c.X, c.Y) < 800))) pieces[k] = p with { Role = SurfaceRole.Ground, Natural = true };
+            }
+            var (patches, open) = PlacePits.Mend(pieces, new((float)planned.Start.X, (float)planned.Start.Y, (float)plan.Height(planned.StartZone, planned.Start.X, planned.Start.Y)), (layer, x, y) => plan.Light(layer, x, y),
+                (x, y) => plan.Zones.Any(z => z.Place != null && z.Place.Sdf(x, y) < 260));
+            if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places") Console.Error.WriteLine($"mended: {patches} pieces of ground, {open.Count} spots left: {string.Join("; ", open.Take(6).Select(p => $"{p.X:0},{p.Y:0},{p.Z:0}{(p.Hop ? " by a jump" : "")}"))}");
+            var hug = PlaceHug.Drop(pieces, plan, new((float)planned.Start.X, (float)planned.Start.Y, (float)plan.Height(planned.StartZone, planned.Start.X, planned.Start.Y)));
+            if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places") Console.Error.WriteLine($"land in the places' walls: {hug.Dropped} faces left out, {hug.Kept} kept for what shows without them");
+            // (A place he could still fall out of is no place for this level: another in its stead, as one there is no room for. Named by hand it is told.)
+            if (open.Count > 0 && options.GivenPlaces == null && !PlaceDealer.SilentRuleOff)
+                throw new PlaceDealer.NoRoomException(plan.Zones.Where(z => z.Place != null).MinBy(z => z.Place!.Sdf(open[0].X, open[0].Y))!.Place!.Place.Parts[0].Place.Id);
+            if (open.Count > 0) notes.Add($"{open.Count} {(open.Count == 1 ? "spot" : "spots")} by the games' own places could not be closed; look there when you play it.");
+        }
         // Finish the outer sea after ground, structures and doorway placement.
         // Appending also preserves existing surface IDs for the same seed.
         mesher.FinishSea();
+        // No sky through the ground where the places join it, from anywhere Spyro walks.
+        if (plan.Zones.Any(z => z.Place != null && mesher.Sewn.Contains(z.Id)))
+        {
+            int filled = PlaceGaps.Mend(pieces, new((float)planned.Start.X, (float)planned.Start.Y, (float)plan.Height(planned.StartZone, planned.Start.X, planned.Start.Y)), (layer, x, y) => plan.Light(layer, x, y),
+                (x, y) => plan.Zones.Any(z => z.Place != null && z.Place.Sdf(x, y) < 300));
+            if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places") Console.Error.WriteLine($"gaps: {filled} pieces of ground, {PlaceGaps.Last.Climbing} of them climbing");
+            int lids = PlaceTraps.Lid(pieces, new((float)planned.Start.X, (float)planned.Start.Y, (float)plan.Height(planned.StartZone, planned.Start.X, planned.Start.Y)), (layer, x, y) => plan.Light(layer, x, y),
+                (x, y) => plan.Zones.Any(z => z.Place != null && z.Place.Sdf(x, y) < 300));
+            if (lids > 0 && Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places") Console.Error.WriteLine($"lids: {lids} pieces of ground over small pits");
+            var traps = PlaceTraps.Beside(pieces, plan, new((float)planned.Start.X, (float)planned.Start.Y, (float)plan.Height(planned.StartZone, planned.Start.X, planned.Start.Y)));
+            if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places") Console.Error.WriteLine($"trenches: {traps.Count} by the places; {string.Join("; ", traps.Take(8).Select(t => $"{t.At.Lip.X:0},{t.At.Lip.Y:0},{t.At.Lip.Z:0} down to {t.At.Bed.X:0},{t.At.Bed.Y:0},{t.At.Bed.Z:0} ({t.Ways})"))}");
+        }
         if (check.Unreached + check.NoWayBack > 0)
             notes.Add($"{check.Unreached + check.NoWayBack} of {check.Required} floors could not be proved reachable both ways; play it through once.");
         token.ThrowIfCancellationRequested();
@@ -579,7 +750,7 @@ public static class RandomLevelGenerator
         // Spyro 2 pictures already given a material (by its level's data entry and texture), shared by the look's surfaces
         // and the scenery of the same picture.
         var spyro2Carried = new Dictionary<(int Entry, int Texture), AuthoredMaterial?>();
-        List<SurfaceRole> uncarried = [];
+        List<SurfaceRole> uncarried = [], plainBands = [];
         string? hostKey = options.ForGame == SceneryGame.Spyro2 && options.HostLevel != null ? RandomLevelLooks.KeyFor(options.HostLevel) : null;
         AuthoredMaterial? LookPicture(ThemeTexture t, string file, SurfaceRole role)
         {
@@ -622,7 +793,10 @@ public static class RandomLevelGenerator
             {
                 // A Spyro 2 look's texture: its picture, carried as the level's game carries it; else the Spyro the
                 // Dragon texture nearest it in colour that does the same job.
-                if (LookPicture(t, file, role) is { } carried)
+                var brought = LookPicture(t, file, role);
+                // (A wall's band whose picture finds no slot is drawn as the wall it runs along.)
+                if (brought == null && WallDress.IsBand(role) && theme.Textures.ContainsKey(WallDress.BodyOf(role))) { plainBands.Add(role); continue; }
+                if (brought is { } carried)
                 {
                     materialOf[role] = carried; textureOf[role] = t;
                     if (t.MeasuredAverage is { } measured) averages[carried] = measured;
@@ -652,6 +826,13 @@ public static class RandomLevelGenerator
             materialOf[role] = catalog.FindByKey(t.Level) is { } level ? new AuthoredMaterial(level.SourceWadEntry, t.Id) : null;
             if (materialOf[role] is { } game && LevelDna.Average(t.Level, t.Id) is { } average) averages[game] = average;
         }
+        foreach (var band in plainBands)
+        {
+            var body = fold.GetValueOrDefault(WallDress.BodyOf(band), WallDress.BodyOf(band));
+            if (!materialOf.ContainsKey(body)) body = materialOf.Keys.Where(r => TextureNature.IsRockJob(r) || r == SurfaceRole.Brick).DefaultIfEmpty(materialOf.Keys.First()).First();
+            materialOf[band] = materialOf[body];
+            if (textureOf.TryGetValue(body, out var same)) textureOf[band] = same;
+        }
         string? standIns = null;
         int lookPictures = textureOf.Values.Where(t => t.Picture != null).Select(t => (t.Entry, t.Id)).Distinct().Count();
         if (uncarried.Count > 0)
@@ -668,19 +849,27 @@ public static class RandomLevelGenerator
         var lookLevel = catalog.FindByKey(theme.Key);
         var propMaterials = new Dictionary<int, AuthoredMaterial>();
         var sceneryMaterials = new Dictionary<int, AuthoredMaterial?>();
+        int withoutPicture = 0;
+        var noFile = new HashSet<int>();
+        // (A level of places may have none of the games' single pieces, and no palette then: the pictures are the library's either way.)
+        var shownBy = palette?.Library ?? scenery!;
         // A picture of the games' own pieces as a texture of the level (null: none could be given).
         AuthoredMaterial? SceneryMaterial(int at)
         {
             if (sceneryMaterials.TryGetValue(at, out var known)) return known;
-            var picture = palette!.Library.Pictures[at];
+            var picture = shownBy.Pictures[at];
             AuthoredMaterial? m = null;
             if (picture.Game == SceneryGame.SpyroTheDragon) m = new AuthoredMaterial(picture.Entry, picture.Texture);
             else if (options.ForGame == SceneryGame.Spyro2)
+            {
                 m = picture.Game == SceneryGame.Spyro2 && string.Equals(picture.Level, options.HostLevel, StringComparison.OrdinalIgnoreCase)
-                    ? new AuthoredMaterial(picture.Entry, picture.Texture) : new AuthoredMaterial(picture.Entry, picture.Texture) { Image = palette.Library.PicturePath(picture) };
+                    ? new AuthoredMaterial(picture.Entry, picture.Texture) : new AuthoredMaterial(picture.Entry, picture.Texture) { Image = shownBy.PicturePath(picture) };
+                // (The compiler takes the level's texture nearest in colour for a picture it cannot read; the report counts the faces.)
+                if (m.Image is { } image && !File.Exists(image)) noFile.Add(at);
+            }
             else if (picture.Game != SceneryGame.SpyroTheDragon && spyro2Carried.TryGetValue((picture.Entry, picture.Texture), out var shared) && shared != null)
                 m = shared; // the look's own texture, already carried
-            else if (carriers != null && slot < carriers.Slots.Count && palette.Library.PicturePath(picture) is { } file && File.Exists(file))
+            else if (carriers != null && slot < carriers.Slots.Count && shownBy.PicturePath(picture) is { } file && File.Exists(file))
             {
                 // A Spyro 2 or Year of the Dragon picture in a Spyro the Dragon level: carried by a texture slot of the
                 // original disc, written into the level's own pictures folder with the level's other pictures.
@@ -694,6 +883,9 @@ public static class RandomLevelGenerator
             if (m != null && m.Image == null) averages[m] = picture.Average;
             return sceneryMaterials[at] = m;
         }
+        // The level's own texture nearest a colour (a face of a place whose picture could not be had).
+        AuthoredMaterial? NearestMaterial(ColorRgba want) => materialOf.Values.OfType<AuthoredMaterial>().Where(averages.ContainsKey)
+            .MinBy(m => { var c = averages[m]; return (c.R - want.R) * (c.R - want.R) + (c.G - want.G) * (c.G - want.G) + (c.B - want.B) * (c.B - want.B); });
         // Each face's texture as the level shows it, for the texture coherence measure (TextureCoherence).
         var swatches = new List<TextureSwatch>();
         var faceTextures = new List<(string?, bool)>();
@@ -703,25 +895,138 @@ public static class RandomLevelGenerator
         // of scenery's or of the look's level).
         var faceJobs = new List<(SurfaceRole?, string?, bool)>();
         bool roles = !TextureRoles.Off;
+        // Each face's texture's colour as a whole (PlaceBlend).
+        var shownColours = new List<ColorRgba?>();
         void Swatch(Vector3f[] corners, ColorRgba[] paint, string source, SceneryGame game, string part, ColorRgba? average, bool liquid = false)
         {
+            shownColours.Add(average);
             if (average is { } a) swatches.Add(new(source, game, part, SceneryCutter.Area(corners), TextureCoherence.Drawn(a, TextureCoherence.Mean(paint)), liquid));
+        }
+        // How the level is painted and lit (LevelPaint): each corner's step of light and of hue in its texture's own shades.
+        // (The sun has a seed of its own: nothing else about the level changes.)
+        var paintwork = LevelPaint.On ? new LevelPaint(plan.Noise, new LevelRandom(options.Seed ^ 0x53554E).NextDouble() * 2 * Math.PI) : null;
+        paintwork?.Read(pieces);
+        double leastRock = LevelPaint.LeastOn(theme.Textures[SurfaceRole.Ground]);
+        // The ground's average drawn colour (a path is kept apart from it).
+        ColorRgba? fieldShown = null;
+        if (paintwork != null && theme.Textures[SurfaceRole.Ground] is { Shades.Count: > 0 } field0 && (field0.MeasuredAverage ?? field0.Average) is { } fieldAverage)
+            fieldShown = TextureCoherence.Drawn(fieldAverage, TextureCoherence.Mean(LevelPaint.Open(LevelPaint.Lift(LevelPaint.Green(field0.Shades, fieldAverage), fieldAverage, 2.6), fieldAverage, LevelPaint.DarkestFloor)));
+        bool upright = WallDress.On && options.Textures == LevelTextureMode.GameTextures && options.Pictures.Count == 0;
+        static double Facing(Vector3f[] c) { var n = LevelPaint.Normal(c); double l = Math.Sqrt((double)n.X * n.X + (double)n.Y * n.Y + (double)n.Z * n.Z); return l < 1e-6 ? 1 : n.Z / l; }
+        bool Roofed(TerrainPiece p) => p.Role is SurfaceRole.Ceiling or SurfaceRole.CaveWall || p.Layer >= 0 && p.Layer < plan.Zones.Count && plan.Zones[p.Layer].Roof > 0;
+        if (paintwork != null && pieces.Where(p => p.Group == null && p.Kind == null && p.Role != SurfaceRole.Ceiling && p.Layer != TerrainPlan.Bed).ToList() is { Count: > 0 } land)
+            paintwork.Under(land.Count(Roofed) / (double)land.Count);
+        // Each picture keeps the colour its own level paints it in on the whole (LevelPaint.Balance): a level with more hollows and
+        // roofs than the look's own had its ground duller and turned toward the shade's hue (Ice Cavern's blue-green ice was mauve).
+        var balance = new Dictionary<SurfaceRole, (double R, double G, double B)>(); IReadOnlyList<ColorRgba>? painted0 = null;
+        ColorRgba[] Lit(TerrainPiece p, ThemeTexture shown, IReadOnlyList<ColorRgba> ramp, AuthoredMaterial? material)
+        {
+            if (paintwork == null) return [.. p.Light.Select(u => Paint(ramp, u))];
+            var shades = (material != null && (material.Image == null || shown.Picture != null) ? shown.Shades : null) ?? LevelPaint.FromRamp(ramp);
+            if (p.Role == SurfaceRole.Water) shades = LevelPaint.UnderSky(shades, material != null && averages.TryGetValue(material, out var wet) ? wet : shown.Average, theme.SkyBackground ?? theme.SkyHorizon, theme.MurkySky);
+            if (TextureNature.IsLiquidJob(p.Role)) shades = LevelPaint.Waves(shades, material != null && averages.TryGetValue(material, out var drawnWet) ? drawnWet : shown.Average, p.Role == SurfaceRole.Water);
+            else if (p.Kind == null)
+            {
+                // (What stands on the ground too, where it is wood, rock or leaves: a trunk of a look's darkest planks was a
+                // black shape on bright grass. A building's dark metal and glass stay.)
+                bool grown = p.Group != null && (p.Natural || p.Role is SurfaceRole.Bark or SurfaceRole.Leaves or SurfaceRole.Needles or SurfaceRole.Rock or SurfaceRole.Cliff or SurfaceRole.CliffTop);
+                if (p.Role is SurfaceRole.Path or SurfaceRole.Paving && (TextureNature.IsBuilt(shown) || TextureRoles.IsWalkedStone(shown))) shades = LevelPaint.Calm(shades);
+                if (p.Group == null || grown)
+                {
+                    ColorRgba? average = material != null ? averages.TryGetValue(material, out var known) ? known : shown.Average : null;
+                    if (p.Role is SurfaceRole.Ground or SurfaceRole.GroundAlt or SurfaceRole.NaturalGround && p.Group == null) shades = LevelPaint.Green(shades, average);
+                    shades = LevelPaint.Lift(shades, average, 2.6, TextureNature.IsRockJob(p.Role) || grown ? leastRock : LevelPaint.LeastLight);
+                    shades = LevelPaint.Open(shades, average, TextureNature.IsRockJob(p.Role) || grown ? LevelPaint.DarkestWall : LevelPaint.DarkestFloor);
+                    if (p.Role is SurfaceRole.Path or SurfaceRole.Paving && p.Group == null && average is { } drawn && fieldShown is { } field) shades = LevelPaint.Apart(shades, TextureCoherence.Drawn(drawn, TextureCoherence.Mean(shades)), field);
+                }
+            }
+            bool roofed = Roofed(p);
+            // A liquid, a bed and the land under an island keep their own depths, a building its own shading.
+            bool liquid = p.Kind != null || TextureNature.IsLiquidJob(p.Role), deep = p.Layer == TerrainPlan.Bed || p.Role == SurfaceRole.Underside;
+            double own = liquid || deep ? 1 : p.Group != null ? 0.5 : 0;
+            painted0 = shades;
+            ColorRgba[] lit = [.. p.Light.Select((u, k) => { var (light, hue) = paintwork.At(p, k, roofed); return LevelPaint.Shade(shades, light + (u - light) * own, hue); })];
+            return own == 0 && balance.TryGetValue(fold[p.Role], out var to) ? LevelPaint.Balanced(lit, to) : lit;
+        }
+        // Where two textures of natural ground meet, or a cliff's bands, their corners meet in colour (LevelPaint.Meeting).
+        (AuthoredMaterial? Material, ColorRgba? Average, char Kind) Meets(TerrainPiece p)
+        {
+            var role = fold[p.Role]; var shown = textureOf.GetValueOrDefault(role) ?? theme.Textures[role]; var material = materialOf[role];
+            ColorRgba? average = material == null || material.Image != null && shown.Picture == null ? null : averages.TryGetValue(material, out var known) ? known : shown.Average;
+            char kind = p.Kind != null || p.Group != null || p.Scenery != null || p.Texture != null || TextureNature.IsLiquidJob(p.Role) ? ' '
+                : p.Role is SurfaceRole.Path or SurfaceRole.Paving ? 'g' // (grass grows over the edge of a paved way too)
+                : p.Role is SurfaceRole.Ground or SurfaceRole.GroundAlt or SurfaceRole.Dirt or SurfaceRole.Sand ? TextureNature.IsBuilt(shown) ? ' ' : 'g'
+                : p.Role is SurfaceRole.Cliff or SurfaceRole.CliffTop or SurfaceRole.Rock or SurfaceRole.CaveWall or SurfaceRole.CliffLip or SurfaceRole.CliffBand or SurfaceRole.CliffFoot ? 'c' : ' ';
+            return (material, average, kind);
+        }
+        LevelPaint.Meeting? meeting = null; var cliffs = new List<(Vector3f At, double Area, ColorRgba Drawn)>();
+        if (paintwork != null)
+        {
+            meeting = new();
+            var sums = new Dictionary<SurfaceRole, (double Area, double R, double G, double B, double R0, double G0, double B0)>();
+            if (!LevelPaint.Unbalanced)
+                foreach (var p in pieces)
+                {
+                    if (p.Scenery != null || p.Texture != null || p.Layer == TerrainPlan.Bed || p.Role == SurfaceRole.Underside || Meets(p).Kind == ' ') continue;
+                    var role = fold[p.Role]; var shown = textureOf.GetValueOrDefault(role) ?? theme.Textures[role]; var material = materialOf[role];
+                    var is_ = TextureCoherence.Mean(Lit(p, shown, Ramp(shown, theme.Colors[role], material), material)); var own = TextureCoherence.Mean(painted0!); double area = SceneryCutter.Area(p.Corners);
+                    var s = sums.GetValueOrDefault(role); sums[role] = (s.Area + area, s.R + area * is_.R, s.G + area * is_.G, s.B + area * is_.B, s.R0 + area * own.R, s.G0 + area * own.G, s.B0 + area * own.B);
+                }
+            foreach (var (role, s) in sums) if (s.Area > 0) balance[role] = (LevelPaint.Balance(s.R0, s.R), LevelPaint.Balance(s.G0, s.G), LevelPaint.Balance(s.B0, s.B));
+            foreach (var p in pieces)
+            {
+                if (p.Scenery != null || p.Texture != null || Meets(p) is not { Kind: not ' ', Average: { } average, Material: { } material } meets) continue; // (by job: one picture may do two)
+                var role = fold[p.Role]; var shown = textureOf.GetValueOrDefault(role) ?? theme.Textures[role];
+                var lit = Lit(p, shown, Ramp(shown, theme.Colors[role], material), material);
+                meeting.Add(p.Corners, lit, average, role, meets.Kind, shown.Level);
+                if (meets.Kind == 'c' && LevelPaint.Normal(p.Corners) is var n && n.Z * n.Z < 0.4 * (n.X * n.X + n.Y * n.Y + n.Z * n.Z))
+                    cliffs.Add((new(p.Corners.Average(c => c.X), p.Corners.Average(c => c.Y), p.Corners.Average(c => c.Z)), SceneryCutter.Area(p.Corners), TextureCoherence.Drawn(average, TextureCoherence.Mean(lit))));
+            }
+        }
+        // A boulder brought from another level is lit as that level's lamps lit it (blue feet, pink tops): here each keeps its
+        // own light and shade, but not another place's coloured glow.
+        var glow = new Dictionary<string, ColorRgba>();
+        if (paintwork != null)
+            foreach (var g in pieces.Where(p => p.Natural && p.Scenery != null && p.Paint != null && p.Group != null).GroupBy(p => p.Group!)) glow[g.Key] = TextureCoherence.Mean(g.SelectMany(p => p.Paint!));
+        // The faces of real places say themselves which is painted over which (FaceOrder).
+        var saysOrder = new HashSet<string>(StringComparer.Ordinal);
+        // A boulder came down from the rock it lies under: it is as that is drawn there, in its light, with its own light and shade.
+        var stones = new Dictionary<string, (double R, double G, double B)>(StringComparer.Ordinal);
+        foreach (var g in pieces.Where(p => p.Boulder && p.Scenery != null && p.Paint != null && p.Group != null).GroupBy(p => p.Group!, StringComparer.Ordinal))
+        {
+            double x = g.Average(p => p.Corners.Average(c => c.X)), y = g.Average(p => p.Corners.Average(c => c.Y)), r = 0, gr = 0, b = 0, all = 0;
+            foreach (var c in cliffs)
+            {
+                double d = Math.Sqrt((c.At.X - x) * (c.At.X - x) + (c.At.Y - y) * (c.At.Y - y)); if (d > 900) continue;
+                double w = c.Area / (1 + d * d / (160.0 * 160)); r += w * c.Drawn.R; gr += w * c.Drawn.G; b += w * c.Drawn.B; all += w;
+            }
+            if (all <= 0) continue;
+            var own = TextureCoherence.Mean(g.SelectMany(p => p.Paint!)); double light = Math.Max(1, 0.3 * own.R + 0.59 * own.G + 0.11 * own.B);
+            var picture = palette!.Library.Pictures[g.First().Scenery!.Value].Average;
+            stones[g.Key] = (128 * r / all / Math.Max(1.0, picture.R) / light, 128 * gr / all / Math.Max(1.0, picture.G) / light, 128 * b / all / Math.Max(1.0, picture.B) / light);
         }
         foreach (var p in pieces)
         {
             if (p.Scenery is int pic && p.Paint is { } painted)
             {
+                if (p.Group != null && stones.TryGetValue(p.Group, out var stone))
+                    painted = [.. painted.Select(c => 0.3 * c.R + 0.59 * c.G + 0.11 * c.B).Select(l => new ColorRgba((byte)Math.Clamp(Math.Round(l * stone.R), 0, 255), (byte)Math.Clamp(Math.Round(l * stone.G), 0, 255), (byte)Math.Clamp(Math.Round(l * stone.B), 0, 255)))];
+                else if (p.Natural && p.Group != null && glow.TryGetValue(p.Group, out var usual)) painted = LevelPaint.Calm(painted, usual);
                 // A face of one of the games' pieces, as its level has it.
                 // (Never without a picture: the palette takes only pieces whose pictures it can give. Should one go
                 // missing, the face keeps its place with the level's first texture.)
                 // A rock cut from an original level still needs a rock texture when the host
                 // cannot carry its own picture. Keep the job through the host's remapping pass.
-                var picture = SceneryMaterial(pic) ?? (p.Natural ? materialOf.GetValueOrDefault(fold.GetValueOrDefault(SurfaceRole.Rock, SurfaceRole.Rock)) : null)
+                var ownPicture = SceneryMaterial(pic);
+                if (ownPicture == null || noFile.Contains(pic)) withoutPicture++;
+                var picture = ownPicture ?? (p.Natural ? materialOf.GetValueOrDefault(fold.GetValueOrDefault(SurfaceRole.Rock, SurfaceRole.Rock)) : null)
+                    ?? (options.Places != PlacesMix.None || options.GivenPlaces != null ? NearestMaterial(shownBy.Pictures[pic].Average) : null)
                     ?? materialOf.Values.OfType<AuthoredMaterial>().First();
-                surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(painted), picture, painted)
+                surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(painted), picture, painted, paintwork != null ? painted : null)
                 { TwoSided = p.TwoSided, FrontReversed = p.FrontReversed, NoCollision = !p.Collides, DistantColors = Distant(painted, picture, averages), Group = p.Group,
-                  Job = roles && p.Natural ? SurfaceRole.Rock : null, NaturalJob = roles && p.Natural });
-                var shown = palette!.Library.Pictures[pic];
+                  Job = roles && p.Natural ? SurfaceRole.Rock : null, NaturalJob = roles && p.Natural, Order = p.Order ?? 0 });
+                if (p.Order != null) saysOrder.Add(surfaces[^1].Id);
+                var shown = shownBy.Pictures[pic];
                 Swatch(p.Corners, painted, SourceKey(shown.Game, shown.Level), shown.Game, "scenery", shown.Average);
                 faceTextures.Add((null, p.Natural));
                 faceLiquids.Add((null, null));
@@ -736,7 +1041,7 @@ public static class RandomLevelGenerator
                     propMaterials[texture] = own = new AuthoredMaterial(lookLevel.SourceWadEntry, texture);
                     if (LevelDna.Average(theme.Key, texture) is { } average) averages[own] = average;
                 }
-                surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(paint), own, paint)
+                surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(paint), own, paint, paintwork != null ? paint : null)
                 { TwoSided = p.TwoSided, FrontReversed = p.FrontReversed, DistantColors = Distant(paint, own, averages) });
                 Swatch(p.Corners, paint, SourceKey(theme.Key), SceneryGame.SpyroTheDragon, "own", LevelDna.Average(theme.Key, texture));
                 faceTextures.Add((null, p.Natural));
@@ -748,21 +1053,41 @@ public static class RandomLevelGenerator
             var material = materialOf[role];
             var shownAs = textureOf.GetValueOrDefault(role) ?? theme.Textures[role];
             var ramp = Ramp(shownAs, theme.Colors[role], material);
-            var near = p.Light.Select(u => Paint(ramp, u)).ToArray();
-            surfaces.Add(new AuthoredSurface(faceRandom.Id(), p.Corners, Average(near), material, near)
+            // (A place's own ground in the level's texture keeps its level's light: PlaceDealer.Native.)
+            bool drawnPlace = p.Drawn && p.Paint != null;
+            var near = drawnPlace && p.Shadow == null ? PlaceDealer.Shades(p.Paint!, shownAs.Average) : Lit(p, shownAs, ramp, material);
+            if (p.Shadow is { } shadow) near = [.. near.Select((c, k) => new ColorRgba(PlaceBlend.Shade(c.R * shadow[k]), PlaceBlend.Shade(c.G * shadow[k]), PlaceBlend.Shade(c.B * shadow[k]), c.A))];
+            if (!drawnPlace && meeting != null && Meets(p) is { Kind: not ' ', Average: { } drawnAs, Material: not null } meets) near = meeting.Blend(p.Corners, near, drawnAs, role, meets.Kind,
+                p.Role is SurfaceRole.Path or SurfaceRole.Paving && (TextureNature.IsBuilt(shownAs) || TextureRoles.IsWalkedStone(shownAs)) ? 0.42 : null); // (a path a cell wide is all border: it keeps more of its own)
+            var corners = p.Corners;
+            // A wall's picture the way up its level draws it (WallDress; a dressed look only).
+            if (upright && material != null && (material.Image == null || shownAs.Picture != null) && p.Kind == null && (TextureNature.IsRockJob(p.Role) || p.Role == SurfaceRole.Brick || WallDress.IsBand(p.Role))
+                && (Math.Abs(Facing(corners)) < (TextureNature.IsRockJob(p.Role) ? 0.93 : 0.62) || p.Role == SurfaceRole.CliffFoot) && WallDress.Shift(corners, WallDress.TurnOf(shownAs)) is var by and not 0)
+            {
+                int n = corners.Length;
+                corners = [.. Enumerable.Range(0, n).Select(k => p.Corners[(k + by) % n])];
+                near = [.. Enumerable.Range(0, n).Select(k => near[(k + by) % n])];
+            }
+            // (FarColors are what Spyro the Dragon draws a face in up close. Left out, the compiler fills them with the
+            // face's one average colour, and the ground round Spyro is a patchwork of flat squares.)
+            surfaces.Add(new AuthoredSurface(faceRandom.Id(), corners, Average(near), material, near, paintwork != null ? near : null)
             { Kind = p.Kind, NoCollision = !p.Collides && material != null, TwoSided = p.TwoSided, FrontReversed = p.FrontReversed, DistantColors = Distant(near, material, averages), Group = p.Group,
-              Job = roles ? p.Role : null, NaturalJob = roles && p.Natural && p.Kind == null });
+              Job = roles ? p.Role : null, NaturalJob = roles && p.Natural && p.Kind == null, Order = p.Order ?? 0 });
+            if (p.Order != null) saysOrder.Add(surfaces[^1].Id);
             faceJobs.Add((p.Role, material?.Image != null && shownAs.Picture == null ? null : TextureNature.KeyOf(shownAs), p.Natural && p.Kind == null));
             bool painting = material?.Image != null && shownAs.Picture == null;
             Swatch(p.Corners, near, painting ? "painted" : SourceKey(shownAs.Level), painting ? options.ForGame : GameOf(shownAs.Level), PartOf(role), painting ? Average(near) : shownAs.Average,
                 role is SurfaceRole.Water or SurfaceRole.Lava or SurfaceRole.Goo || p.Kind != null);
             // A grouped outcrop is still natural terrain. Keep the same flag in the study
             // and in the job exported for the sequels, even if it uses a scenery picture.
-            faceTextures.Add((painting || p.Group != null ? null : TextureNature.KeyOf(shownAs), p.Natural && p.Kind == null));
+            faceTextures.Add((painting || p.Group != null ? null : TextureNature.KeyOf(shownAs), p.Natural && p.Kind == null && !WallDress.IsBand(p.Role)));
             // (A painted liquid is painted as one: ProceduralPictures.)
             var wanted = TextureNature.IsLiquidJob(p.Role) ? p.Role : TextureNature.LiquidOf(p.Kind);
             faceLiquids.Add((wanted, painting ? (TextureNature.IsLiquidJob(role) ? role : null) : TextureNature.LiquidOf(shownAs)));
         }
+        if (withoutPicture > 0 && plan.Zones.Any(z => z.Place != null)) notes.Add($"{withoutPicture} faces of the games' places could not have their own pictures and show the level's.");
+        PlaceBlend.Carry(surfaces, pieces, shownColours, plan, (near, material) => Distant(near, material, averages));
+        if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") is "1" or "places" && plan.Zones.Any(z => z.Place != null)) Console.Error.WriteLine($"grass and path by the places: {PlaceBlend.Last.Corners} shared corners, {PlaceBlend.Last.Before:0.0} apart, {PlaceBlend.Last.After:0.0} after");
         var coherence = TextureCoherence.Measure(swatches);
         // Sectors: faces are grouped by where they are (squares a few faces across), as the game's levels group theirs.
         // A face with a sector keeps its four corners, as the game's own faces do (they are not flat either); without
@@ -784,31 +1109,44 @@ public static class RandomLevelGenerator
             for (int k = 0; k < surfaces.Count; k++) surfaces[k] = surfaces[k] with { Sector = of[k], CloseDetail = true };
             break;
         }
+        if (LevelPaint.On) FaceOrder.Set(surfaces, saysOrder);
         // The start, facing into the level.
         var spawn = new Vector3f((float)Math.Round(planned.Start.X), (float)Math.Round(planned.Start.Y),
             (float)Math.Round(plan.Height(planned.StartZone, planned.Start.X, planned.Start.Y)) + 32);
         int heading = opening.Heading;
         // The made-up name is always drawn, so a name typed in its place changes nothing else about the level.
         string madeUp = Name(theme, rnd);
-        string name = options.Name is { } given && TextTargetName(given) ? given.Trim().ToUpperInvariant() : madeUp;
+        string name = options.Name is { } given && TextTargetName(given) ? given.Trim().ToUpperInvariant()
+            : options.NotNames?.Contains(madeUp) == true ? AnotherName(theme, rnd, options.NotNames) ?? madeUp : madeUp;
         var gems = planned.Gems.Select(g => new Vector3f((float)Math.Round(g.X), (float)Math.Round(g.Y), (float)Math.Round(plan.Height(g.Zone, g.X, g.Y)))).Distinct().Take(120).ToArray();
+        var mood = Core.Music.NewSongs.NewSongChooser.MoodOf(style, theme.Spyro2Level, theme.YotdLevel, theme.Spyro1Key);
+        // No way out of the level over its outer edge (levels of islands are open on purpose).
+        List<AuthoredCollisionFace> unseen = [.. mesher.Hidden.Select(v => new AuthoredCollisionFace(v))];
+        if (TrueSpyro.On && !RimWalls.RuleOff && plan.Kind is not (EnclosureKind.Sea or EnclosureKind.Sky))
+            unseen.AddRange(RimWalls.Find([.. pieces.Where(p => p.Collides).Select(p => (p.Corners, RimWalls.Harms(p.Kind), RimWalls.IsLoose(p.Group)))], mesher.Hidden, spawn));
+        // (The faces with a picture as they look from afar: Create BIN gives them those colours, and their own only light the picture.
+        // A dark purple sea lit red had a red band behind it, 2026-12-23.)
+        IReadOnlyList<AuthoredSurface> afar = FarSea.On && pictures.Count > 0 ? FarSea.Afar(surfaces, pictures) : surfaces;
         var scene = SceneDocument.New(name) with
         {
             Id = rnd.Id(), Spawn = spawn, Heading = heading, Surfaces = surfaces, SkyColor = theme.SkyHorizon,
-            MusicTrack = options.Music is int music ? music : rnd.Pick(theme.Music),
+            // (The look's song is drawn even when a brand-new one plays, so nothing else about the level changes with it.)
+            MusicTrack = options.Music is int music ? music : rnd.Pick(theme.Music) is var lookSong && options.NewSongSounds is { } sounds
+                ? Core.Music.NewSongs.NewSongChooser.For(options.Seed, mood, sounds, options.NewSongsBeside).TrackId : lookSong,
             SkySourceWadEntry = catalog.FindByKey(theme.SkyLevel)?.SourceWadEntry,
             GemSpots = gems,
             // Below the horizon the sky takes the ground's colour, so the hairline gaps the game leaves between finely
             // cut and whole tiles near the camera show ground, not sky (NativeSkyBelow). Sky islands keep their sky:
             // what is under them is meant to be seen.
             // Historical layouts retain their original automatic tint in the saved scene.
-            SkyBelow = style == LevelStyle.SkyIslands ? null : GroundColour(surfaces, legacy: !TrueSpyro.On),
+            SkyBelow = style == LevelStyle.SkyIslands ? null : GroundColour(afar, legacy: !TrueSpyro.On, own: LevelPaint.On),
+            SeaBelow = FarSea.On && (plan.Kind == EnclosureKind.Sea || plan.Coast) ? FarSea.Colour(afar) : null,
             Ways = Ways(planned),
             Design = Design(planned, pieces),
             // The seabed is ordinary visible ground. The outer movement limit
             // remains separate from the rocky outline the player sees.
             Swimming = surfaces.Any(f => f.Kind == AuthoredSurfaceKind.SwimWater),
-            CollisionFaces = mesher.Hidden.Count > 0 ? [.. mesher.Hidden.Select(v => new AuthoredCollisionFace(v))] : null,
+            CollisionFaces = unseen.Count > 0 ? unseen : null,
         };
         // A look of another game brings its own sky (turned into the game's sky format), unless a painted one is asked for.
         if (!options.PaintedSky && theme.Sky is { } ownSky && options.ForGame == SceneryGame.SpyroTheDragon)
@@ -832,32 +1170,62 @@ public static class RandomLevelGenerator
         var shapes = LevelThemes.DoorwayShapes(theme.Spyro1Key);
         var mainShape = doorRandom.Pick<DoorwayShape>(shapes);
         bool mixed = doorRandom.Chance(0.3);
-        (AuthoredMaterial Material, ColorRgba Tint)? Stone(SurfaceRole[] roles, AuthoredMaterial? not, double bright)
+        bool ofSpyro = options.ForGame == SceneryGame.SpyroTheDragon;
+        (AuthoredMaterial Material, ColorRgba Tint, ColorRgba Grey)? Stone(SurfaceRole[] roles, AuthoredMaterial? not, double bright)
         {
             var options = roles.Where(role => fold.TryGetValue(role, out var folded) && materialOf.GetValueOrDefault(folded) is { } m && m != not).Select(role => fold[role]).Distinct().ToList();
             if (options.Count == 0) return null;
             var chosen = doorRandom.Pick(options);
-            return (materialOf[chosen]!, Paint(Ramp(textureOf.GetValueOrDefault(chosen) ?? theme.Textures[chosen], theme.Colors[chosen], materialOf[chosen]), bright));
+            // (To be painted under the colour of the look behind each: the greyest of them, neither snow nor soot.)
+            ColorRgba Lights(SurfaceRole o) => Paint(Ramp(textureOf.GetValueOrDefault(o) ?? theme.Textures[o], theme.Colors[o], materialOf[o]), bright);
+            // (As it is drawn: a sequel's frame takes the texture as it is, one of Spyro the Dragon's the level's own colours too.)
+            ColorRgba? Drawn(SurfaceRole o) => (textureOf.GetValueOrDefault(o) ?? theme.Textures[o]).Average is not { } average ? null : ofSpyro ? TextureCoherence.Drawn(average, Lights(o)) : average;
+            if (doorStyles.Count > 0) chosen = options.OrderBy(o => Drawn(o) is { } c && TextureCoherence.Lab(c) is var lab ? Math.Sqrt(lab.A * lab.A + lab.B * lab.B) + Math.Abs(lab.L - 55) / 2 : 99).First();
+            return (materialOf[chosen]!, Lights(chosen), DoorwayStyles.Greyed(Drawn(chosen)));
         }
-        var face = Stone([SurfaceRole.Brick, SurfaceRole.Rock, SurfaceRole.Cliff, SurfaceRole.CaveWall, SurfaceRole.Paving], null, 0.66)
+        var face = Stone(doorStyles.Count > 0 ? [SurfaceRole.Brick, SurfaceRole.Rock, SurfaceRole.Cliff, SurfaceRole.CaveWall, SurfaceRole.Paving, SurfaceRole.CliffTop]
+            : [SurfaceRole.Brick, SurfaceRole.Rock, SurfaceRole.Cliff, SurfaceRole.CaveWall, SurfaceRole.Paving], null, 0.66)
             ?? Stone([SurfaceRole.CliffTop, SurfaceRole.Underside, SurfaceRole.Wood, SurfaceRole.Path, SurfaceRole.Ground], null, 0.66);
         var side = Stone([SurfaceRole.Rock, SurfaceRole.Cliff, SurfaceRole.CliffTop, SurfaceRole.Paving, SurfaceRole.Brick, SurfaceRole.CaveWall], face?.Material, 0.5) ?? face;
-        var ordered = planned.Doors.OrderBy(d => d.Area == 0 ? 0 : 1).ThenBy(d => planned.Areas[d.Area].Depth).ThenBy(d => d.Area).ToList();
+        doorStyles = [.. doorStyles.Select(s => s with { Front = DoorwayStyles.Under(s.Tint, face?.Grey ?? new(128, 128, 128)), Sides = DoorwayStyles.Under(s.Tint, side?.Grey ?? new(128, 128, 128)) })];
+        // A platform's top and steps in the doorways' own stone where the look has no paving or stonework of its own (sand steps on
+        // a sandy field were a mound, not a platform).
+        if (planned.Courts.Count > 0 && face is { } masonry)
+        {
+            ThemeTexture? Shown(SurfaceRole role) => fold.TryGetValue(role, out var folded) ? textureOf.GetValueOrDefault(folded) ?? theme.Textures.GetValueOrDefault(folded) : null;
+            bool paved = Shown(SurfaceRole.Paving) is { } top && (TextureNature.IsBuilt(top) || TextureRoles.IsWalkedStone(top)), walled = TextureNature.IsBuilt(Shown(SurfaceRole.Brick));
+            var under = ofSpyro ? DoorwayStyles.Under(masonry.Tint, masonry.Grey) : masonry.Grey;
+            AuthoredSurface Dressed(AuthoredSurface s)
+            {
+                if (s.Group?.StartsWith(DoorCourt.GroupName, StringComparison.Ordinal) != true) return s;
+                float low = s.Vertices.Min(v => v.Z), high = s.Vertices.Max(v => v.Z);
+                bool slope = high - low > 4;
+                if (slope ? walled : paved) return s;
+                ColorRgba[] near = [.. s.Vertices.Select(v => (byte)(slope ? v.Z > low + 4 ? 116 : 84 : 138)).Select(g => DoorwayStyles.Under(new(g, g, g), under))];
+                return s with { Material = masonry.Material, Color = near[0], NearColors = near, FarColors = null, DistantColors = Distant(near, masonry.Material, averages) };
+            }
+            if (!paved || !walled) scene = scene with { Surfaces = [.. scene.Surfaces.Select(Dressed)] };
+        }
+        var ordered = InOrder(planned);
         var doorways = ordered.Select((d, index) =>
         {
             var area = planned.Areas[d.Area];
-            var at = new Vector3f((float)Math.Round(d.X), (float)Math.Round(d.Y), (float)Math.Round(plan.Height(area.Zone.Id, d.X, d.Y)));
+            var at = new Vector3f((float)Math.Round(d.X), (float)Math.Round(d.Y), (float)Math.Round(DoorFloor(planned, mesher, planned.Doors.IndexOf(d))));
             var shape = mixed ? doorRandom.Pick<DoorwayShape>(shapes) : mainShape;
             bool grand = index == ordered.Count - 1 && ordered.Count > 1;
             // In steps of a twentieth, as the Doorways tool's sizes are.
             float scale = (float)Math.Round((grand ? 1.15 + 0.15 * doorRandom.NextDouble() : 0.9 + 0.25 * doorRandom.NextDouble()) * 20) / 20;
             // (Round the games' own arch: the biggest opening that fits in it, and no frame of its own.)
+            var style = index < doorStyles.Count ? doorStyles[index] : null;
+            if (style != null) shape = style.Shape;
             if (arched.TryGetValue(planned.Doors.IndexOf(d), out var arch)) { shape = arch.Shape; scale = (float)arch.Scale; }
+            ColorRgba? Painted(ColorRgba? stone, ColorRgba? grey) => style != null && stone is { } under ? DoorwayStyles.Under(DoorwayStyles.Under(under, grey!.Value), style.Tint) : stone;
             return new DoorwaySpot(at, (int)Math.Round(Math.Atan2(d.Dy, d.Dx) * 128 / Math.PI) & 0xFF, d.Area == 0)
-            { Shape = shape.Id, Scale = scale, Face = face?.Material, Side = side?.Material, FaceTint = face?.Tint, SideTint = side?.Tint, ClearFront = (float)d.Front, ClearBehind = (float)d.Behind,
-              Arch = arch == null ? null : $"an arch of {arch.Piece.LevelName} ({SceneryLibrary.GameName(arch.Piece.Game)})" };
+            { Shape = shape.Id, Opening = arch == null ? null : ofSpyro ? (arch.Cut is { } cut ? arch.Shape with { Opening = cut } : null) : style != null ? arch.Shape : null, Scale = scale, Face = face?.Material, Side = side?.Material, FaceTint = Painted(face?.Tint, face?.Grey), SideTint = Painted(side?.Tint, side?.Grey),
+              Tint = style?.Front, TintSide = style?.Sides, ClearFront = (float)d.Front, ClearBehind = (float)d.Behind,
+              Back = arch == null || ofSpyro || !DoorCourt.On ? 0 : RealArches.Behind(arch), Larger = arch == null || ofSpyro || !DoorCourt.On ? default : RealArches.Larger(arch), Arch = arch == null ? null : $"an arch of {arch.Piece.LevelName} ({SceneryLibrary.GameName(arch.Piece.Game)})" };
         }).ToArray();
-        if (options.Doorways > 0 && doorways.Length < Math.Min(options.Doorways, MaxDoorways))
+        if (options.Doorways > 0 && doorways.Length < Math.Min(options.Doorways, MostDoorways(options)))
             notes.Add($"The level has room for {doorways.Length} of the {options.Doorways} doorways; another seed or a larger size may fit them all.");
         AuthoredMaterial? doorwayMaterial = new[] { SurfaceRole.Brick, SurfaceRole.Rock, SurfaceRole.Cliff, SurfaceRole.CaveWall, SurfaceRole.CliffTop, SurfaceRole.Paving, SurfaceRole.Path }
             .Select(role => fold.TryGetValue(role, out var folded) ? materialOf.GetValueOrDefault(folded) : null).FirstOrDefault(m => m != null) ?? materials.FirstOrDefault();
@@ -877,12 +1245,13 @@ public static class RandomLevelGenerator
         int heightSpan = floorHeights.Count == 0 ? 0 : (int)Math.Round(floorHeights[Math.Min(floorHeights.Count - 1, (int)(0.98 * floorHeights.Count))] - floorHeights[(int)(0.02 * floorHeights.Count)]);
         var report = new RandomLevelReport
         {
-            Seed = options.Seed, Style = kind, Theme = theme.Key, LookGame = theme.Game, ObjectsLevel = theme.Spyro1Key, Spyro2Level = theme.Spyro2Level,
+            Seed = options.Seed, Style = kind, Theme = theme.Key, LookGame = theme.Game, ObjectsLevel = theme.Spyro1Key, Spyro2Level = theme.Spyro2Level, SongMood = mood,
             Size = options.Size, Difficulty = options.Difficulty, Layout = planned.Shape,
             Features = string.Join(", ", new[] { features.Caves ? "caves" : null, features.ChargePaths ? "supercharge paths" : null, features.SuperchargeTracks > 0 ? "supercharge tracks" : null, features.Glides ? "glides" : null,
                 features.Hazards ? "hazards" : null, features.Bridges ? "bridges" : null, features.Secrets ? "secrets" : null,
                 scene.Swimming ? "swimming" : null }.OfType<string>()),
             Areas = planned.Areas.Count, HeightSpan = heightSpan, Faces = surfaces.Count, Materials = materials.Count, Counts = planned.Counts, Links = planned.Links,
+            Places = [.. plan.Zones.Where(z => z.Place != null && mesher.Sewn.Contains(z.Id)).Select(z => z.Place!).SelectMany(p => p.Place.Parts.Select(q => { var at = p.At(q.At); return new StoodPlace(q.Place.Id, q.Place.Name, q.Place.LevelName, q.Place.Game, new(at.X, at.Y, (float)p.FloorAt(at.X, at.Y))) { Where = p, Joined = p.Place.Joined != null }; }))],
             Attempts = attempts, RequiredFloors = check.Required, Unreached = check.Unreached, NoWayBack = check.NoWayBack,
             GlideMoves = planned.Glides.Count, DrawPlan = drawPlan, Notes = notes,
             RealScenery = palette?.RealCounts() ?? new Dictionary<string, int>(),
@@ -908,7 +1277,7 @@ public static class RandomLevelGenerator
                 if (col >= 0 && col < mw && row >= 0 && row < mh) map[(mh - 1 - row) * mw + col] = new Rgba32(255, 236, 96, 255);
             }
         }
-        return new(scene, report, pictures, materials) { Map = map, MapWidth = mw, MapHeight = mh, Opening = opening, ReroutedTrails = planned.ReroutedTrails, Doorways = doorways, DoorwayMaterial = doorwayMaterial, PlayFloor = playFloor, Shape = planned.Shape, Swatches = swatches, FaceTextures = faceTextures, FaceLiquids = faceLiquids, FaceJobs = faceJobs,
+        return new(scene, report, pictures, materials) { Map = map, MapWidth = mw, MapHeight = mh, Opening = opening, ReroutedTrails = planned.ReroutedTrails, DoorwayLooks = doorStyles, Doorways = doorways, DoorwayMaterial = doorwayMaterial, PlayFloor = playFloor, Shape = planned.Shape, Swatches = swatches, FaceTextures = faceTextures, FaceLiquids = faceLiquids, FaceJobs = faceJobs,
             Faces = [.. pieces.Select(p => (p.Role, p.Wall, p.Group != null || p.Scenery != null || p.Texture != null ? "scenery" : p.Layer >= 0 && p.Layer < plan.Zones.Count ? plan.Zones[p.Layer].Kind : p.Layer switch
             {
                 TerrainPlan.Enclosure => "enclosure", TerrainPlan.Sea => "sea", TerrainPlan.Fill => "fill", TerrainPlan.Bed => "bed", TerrainPlan.SeaRim => "sea rim", _ => "other",
@@ -934,37 +1303,90 @@ public static class RandomLevelGenerator
     /// opening's middle on the doorway's, its way through along Spyro's way in; by the doorway's index in the plan. Where
     /// none was chosen, a Spyro the Dragon homeworld's doorways keep their made frames, counted as made. The level's
     /// bridges (between islands, over rivers, the boardwalks over marshes) are still made: counted too.</summary>
-    private static Dictionary<int, RealArches.Fit> StandArches(PlannedLevel planned, SceneryPalette? palette, RandomLevelOptions options, List<TerrainPiece> pieces)
+    private static Dictionary<int, RealArches.Fit> StandArches(PlannedLevel planned, TerrainMesher mesher, SceneryPalette? palette, RandomLevelOptions options, List<TerrainPiece> pieces,
+        IReadOnlyList<DoorwayStyles.Style> styles, LevelRandom random)
     {
         var arched = new Dictionary<int, RealArches.Fit>();
         if (palette == null) return arched;
+        var chosen = Arches(planned, palette, options, styles, random);
         for (int k = 0; k < planned.Doors.Count; k++)
         {
             var d = planned.Doors[k];
-            if (palette.Doorway is not { } arch)
+            if (chosen.GetValueOrDefault(k) is not { } arch)
             {
                 if (options.ForGame == SceneryGame.SpyroTheDragon) palette.MadeOne("doorway arch", "no arch of the games' own fits a doorway");
                 continue;
             }
             var area = planned.Areas[d.Area];
-            pieces.AddRange(RealArches.Stand(arch, d.X, d.Y, planned.Plan.Height(area.Zone.Id, d.X, d.Y), d.Dx, d.Dy, $"doorway arch {k + 1}"));
+            var stood = RealArches.Stand(arch, d.X, d.Y, DoorFloor(planned, mesher, k), d.Dx, d.Dy, $"doorway arch {k + 1}");
+            // (In the level's own stone: under the colour of the look behind it, as a made frame is.)
+            if (styles.Count > 0 && arch.Piece.Id.EndsWith(SceneryPalette.RepaintMark, StringComparison.Ordinal))
+            {
+                var tint = styles[Math.Min(styles.Count - 1, InOrder(planned).IndexOf(d))].Tint;
+                stood = stood.Select(p => p.Paint != null ? p : p with { Drawn = true, Paint = [.. p.Light.Select(l => { byte grey = (byte)Math.Clamp(l * 255, 56, 176); return DoorwayStyles.Under(new(grey, grey, grey), tint); })] });
+            }
+            pieces.AddRange(stood);
             palette.Used[arch.Piece.Id] = palette.Used.GetValueOrDefault(arch.Piece.Id) + 1;
             arched[k] = arch;
         }
         int bridges = planned.Counts.GetValueOrDefault("bridge") + planned.Counts.GetValueOrDefault("river with a bridge") + planned.Counts.GetValueOrDefault("marsh with a boardwalk");
         // (Since 2026-11-30 the games' own bridges over the gaps they fit: RealBridges.)
-        int real = LevelFeel.On ? StandBridges(planned, palette, pieces) : 0;
+        int real = LevelFeel.On ? StandBridges(planned, mesher, palette, pieces) : 0;
         for (int k = real; k < bridges; k++) palette.MadeOne("bridge", LevelFeel.On ? palette.Bridges.Count == 0 ? "no bridge of the games' own for the look" : "none of the games' bridges fits the gap" : "no bridge of the games' own is cut for random levels yet");
         return arched;
     }
 
+    /// <summary>The height of the floor a doorway stands on: its room's, or the top of its platform (<see cref="DoorCourt"/>).</summary>
+    private static double DoorFloor(PlannedLevel planned, TerrainMesher mesher, int door)
+    {
+        var d = planned.Doors[door];
+        double floor = planned.Plan.Height(planned.Areas[d.Area].Zone.Id, d.X, d.Y);
+        return planned.Courts.TryGetValue(door, out var zone) && mesher.Sewn.Contains(zone.Id) ? floor + zone.Cut!.Court!.Rise : floor;
+    }
+
+    /// <summary>A homeworld's doorways in the order of the levels behind them: the plaza's first, then the nearest rooms'.</summary>
+    private static List<(double X, double Y, double Dx, double Dy, int Area, double Front, double Behind)> InOrder(PlannedLevel planned) =>
+        // (One with no room for a platform last: a homeworld is made with one doorway more than it has levels.)
+        [.. planned.Doors.Select((d, k) => (Door: d, Bare: planned.Courts.Count > 0 && !planned.Courts.ContainsKey(k)))
+            .OrderBy(d => d.Bare).ThenBy(d => d.Door.Area == 0 ? 0 : 1).ThenBy(d => planned.Areas[d.Door.Area].Depth).ThenBy(d => d.Door.Area).Select(d => d.Door)];
+
+    /// <summary>The arch at each doorway, by its index in the plan (none: a made frame). Since 2026-12-22 an arch from a level of
+    /// the look behind the doorway, no arch twice while another suits; a doorway no arch suits has its made frame in the
+    /// colours of its look, as has one in three of those for which any arch would do.</summary>
+    private static Dictionary<int, RealArches.Fit> Arches(PlannedLevel planned, SceneryPalette palette, RandomLevelOptions options, IReadOnlyList<DoorwayStyles.Style> styles, LevelRandom random)
+    {
+        if (styles.Count == 0) return palette.Doorway is { } one ? Enumerable.Range(0, planned.Doors.Count).ToDictionary(k => k, _ => one) : [];
+        Dictionary<int, RealArches.Fit> chosen = [];
+        Dictionary<string, int> used = [];
+        var ordered = InOrder(planned);
+        for (int index = 0; index < ordered.Count; index++)
+        {
+            // (A sequel's last place is its boss's: no doorway stands there.)
+            if (options.ForGame != SceneryGame.SpyroTheDragon && index == ordered.Count - 1 && ordered.Count > 1) break;
+            var look = styles[index].Look;
+            var size = DoorwayStyles.SizeOf(options.DoorwayLooks, index, options.SceneryHome == SceneryGame.YearOfTheDragon);
+            var suit = palette.Doorways.Where(a => a.Look == look || look == SceneryLook.None)
+                .Select(a => (Fit: options.ForGame == SceneryGame.SpyroTheDragon ? a.Fit : RealArches.Sized(a.Fit, size), a.Look)).Where(a => a.Fit != null).Select(a => (Fit: a.Fit!, a.Look)).ToList();
+            // (Its feet on the platform, where the doorway has one.)
+            if (planned.Courts.GetValueOrDefault(planned.Doors.IndexOf(ordered[index]))?.Cut?.Court is { } court)
+                suit.RemoveAll(a => RealArches.Foot(a.Fit) is var foot && (foot.Across > court.Half - 6 || foot.Along > DoorCourt.HalfDepth - 6));
+            if (suit.Count == 0 || look == SceneryLook.None && random.Chance(0.34)) continue;
+            var pick = random.Pick<(RealArches.Fit Fit, SceneryLook Look)>([.. suit.Select(a => (a, 1 / (1 + 6.0 * used.GetValueOrDefault(a.Fit.Piece.Id))))]);
+            used[pick.Fit.Piece.Id] = used.GetValueOrDefault(pick.Fit.Piece.Id) + 1;
+            // (Not a third time: a made frame says more than the same arch again.)
+            if (used[pick.Fit.Piece.Id] <= 2) chosen[planned.Doors.IndexOf(ordered[index])] = pick.Fit;
+        }
+        return chosen;
+    }
+
     /// <summary>Each of the plan's bridges whose gap one of the palette's bridges fits (<see cref="RealBridges"/>): the
     /// made faces over the gap taken out, the games' bridge stood across it. How many stood.</summary>
-    private static int StandBridges(PlannedLevel planned, SceneryPalette palette, List<TerrainPiece> pieces)
+    private static int StandBridges(PlannedLevel planned, TerrainMesher mesher, SceneryPalette palette, List<TerrainPiece> pieces)
     {
         if (palette.Bridges.Count == 0) return 0;
         var plan = planned.Plan;
         int stood = 0;
+        var gone = new HashSet<int>(); var spanned = new HashSet<int>(); var decks = new List<TerrainPiece>();
         foreach (var zone in plan.Zones.Where(z => z.Kind == "bridge").ToList())
         {
             if (RealBridges.Gap(plan, zone, pieces) is not { } gap) continue;
@@ -982,11 +1404,17 @@ public static class RandomLevelGenerator
             // (Each end on the floor's own height where it lies: the landing the made bridge leaves there.)
             var from = (mx - ux * half, my - uy * half, plan.Height(zone.Id, mx - ux * half, my - uy * half));
             var to = (mx + ux * half, my + uy * half, plan.Height(zone.Id, mx + ux * half, my + uy * half));
-            foreach (int i in gap.Faces.OrderByDescending(i => i)) pieces.RemoveAt(i);
-            pieces.AddRange(RealBridges.Stand(fit.B, fit.S.Value, from, to, $"bridge {stood + 1}"));
+            gone.UnionWith(gap.Faces); spanned.Add(zone.Id);
+            decks.AddRange(RealBridges.Stand(fit.B, fit.S.Value, from, to, $"bridge {stood + 1}"));
             palette.Used[fit.B.Id] = palette.Used.GetValueOrDefault(fit.B.Id) + 1;
             stood++;
         }
+        if (stood == 0) return 0;
+        // (All of them at once: two bridges may lie side by side.)
+        var under = mesher.UnderBridges(spanned, gone, pieces);
+        foreach (int i in gone.OrderByDescending(i => i)) pieces.RemoveAt(i);
+        pieces.AddRange(under);
+        pieces.AddRange(decks);
         return stood;
     }
 
@@ -997,10 +1425,12 @@ public static class RandomLevelGenerator
 
     /// <summary>The lowest floor's height in the built level.</summary>
     public const int BaseHeight = 512;
+    /// <summary>The height a real place's lowest face is kept above.</summary>
+    private const int DeepestFace = 96;
 
     private static void Shift(PlannedLevel L, double dx, double dy, double dz)
     {
-        foreach (var z in L.Plan.Zones.Concat(L.Plan.Decals).Concat(L.Plan.KeepClear))
+        foreach (var z in L.Plan.Zones.Concat(L.Plan.Decals).Concat(L.Plan.KeepClear).Concat(L.Plan.Patches))
         {
             for (int k = 0; k < z.Discs.Count; k++) z.Discs[k] = (z.Discs[k].X + dx, z.Discs[k].Y + dy, z.Discs[k].R);
             for (int k = 0; k < z.Boxes.Count; k++) z.Boxes[k] = z.Boxes[k] with { X = z.Boxes[k].X + dx, Y = z.Boxes[k].Y + dy };
@@ -1008,6 +1438,7 @@ public static class RandomLevelGenerator
             for (int k = 0; k < z.Spine.Count; k++) z.Spine[k] = (z.Spine[k].X + dx, z.Spine[k].Y + dy);
             z.Z += dz; z.Z1 += dz;
             if (z.Cut != null) { z.Cut.X += dx; z.Cut.Y += dy; z.Cut.Z += dz; }
+            if (z.Place != null) { z.Place.X += dx; z.Place.Y += dy; z.Place.Z += dz; }
         }
         L.Plan.SeaLevel += dz;
         for (int k = 0; k < L.Plan.Walled.Count; k++) L.Plan.Walled[k] = (L.Plan.Walled[k].X + dx, L.Plan.Walled[k].Y + dy, L.Plan.Walled[k].R);
@@ -1079,6 +1510,15 @@ public static class RandomLevelGenerator
             if (s.Length <= Math.Min(NewWorldDocument.MaxNameLength, Spyro.Editor.Core.Exporting.NativeLevelWindow.MaxNameLength)) return s;
         }
         return rnd.Pick(theme.Nouns);
+    }
+
+    /// <summary>Another of the look's names, none of <paramref name="taken"/> (null: all are taken); <paramref name="rnd"/> is
+    /// left as it was, so nothing else about the level changes.</summary>
+    private static string? AnotherName(LevelTheme theme, LevelRandom rnd, IReadOnlySet<string> taken)
+    {
+        int most = Math.Min(NewWorldDocument.MaxNameLength, Spyro.Editor.Core.Exporting.NativeLevelWindow.MaxNameLength);
+        var free = theme.Adjectives.SelectMany(a => theme.Nouns.Select(n => a + " " + n)).Where(s => s.Length <= most && !taken.Contains(s)).Distinct().ToList();
+        return free.Count == 0 ? null : rnd.Aside("another name").Pick(free);
     }
 
     private static ColorRgba Average(ColorRgba[] c) =>
@@ -1162,10 +1602,12 @@ public static class RandomLevelGenerator
     }
 
     /// <summary>Estimate the visible colour of the floors, weighted by surface area.
-    /// The old calculation included decorative ocean tiles extending far beyond the shore.</summary>
-    internal static ColorRgba? GroundColour(IReadOnlyList<AuthoredSurface> surfaces, bool legacy = false)
+    /// The old calculation included decorative ocean tiles extending far beyond the shore. <paramref name="own"/>: the look's own
+    /// ground alone, where a fair part of the floors is that (it is what the band under the horizon goes on from: with orange
+    /// earth and grey paving in it, it was olive beside green grass).</summary>
+    internal static ColorRgba? GroundColour(IReadOnlyList<AuthoredSurface> surfaces, bool legacy = false, bool own = false)
     {
-        double r = 0, g = 0, b = 0, w = 0;
+        double r = 0, g = 0, b = 0, w = 0, r1 = 0, g1 = 0, b1 = 0, w1 = 0;
         foreach (var s in surfaces)
         {
             if (s.Kind != null || s.Vertices.Length < 3) continue;
@@ -1184,7 +1626,9 @@ public static class RandomLevelGenerator
                     SurfaceRole.Bark or SurfaceRole.Leaves or SurfaceRole.Needles)) continue;
             var c = s.DistantColors ?? s.NearColors ?? [s.Color];
             r += area * c.Average(x => x.R); g += area * c.Average(x => x.G); b += area * c.Average(x => x.B); w += area;
+            if (own && s.Job == SurfaceRole.Ground) { r1 += area * c.Average(x => x.R); g1 += area * c.Average(x => x.G); b1 += area * c.Average(x => x.B); w1 += area; }
         }
+        if (w1 > 0.15 * w) (r, g, b, w) = (r1, g1, b1, w1);
         return w <= 0 ? null : new ColorRgba((byte)Math.Round(r / w), (byte)Math.Round(g / w), (byte)Math.Round(b / w));
     }
 
@@ -1354,7 +1798,7 @@ public static class RandomLevelGenerator
     private static string PartOf(SurfaceRole role) => role switch
     {
         SurfaceRole.Ground or SurfaceRole.GroundAlt or SurfaceRole.Path or SurfaceRole.Dirt or SurfaceRole.Sand or SurfaceRole.Paving or SurfaceRole.Charge or SurfaceRole.NaturalGround => "floor",
-        SurfaceRole.Brick or SurfaceRole.Roof or SurfaceRole.Wood => "built",
+        SurfaceRole.Brick or SurfaceRole.Roof or SurfaceRole.Wood or SurfaceRole.BrickLip or SurfaceRole.BrickBand or SurfaceRole.BrickFoot => "built",
         SurfaceRole.Leaves or SurfaceRole.Needles or SurfaceRole.Bark => "made trees",
         SurfaceRole.Water or SurfaceRole.Lava or SurfaceRole.Goo => "liquid",
         _ => "rock",
@@ -1368,7 +1812,9 @@ public static class RandomLevelGenerator
         SurfaceRole.CaveWall => "cave walls", SurfaceRole.Ceiling => "ceilings", SurfaceRole.Brick => "castle walls", SurfaceRole.Paving => "paving",
         SurfaceRole.Roof => "roofs", SurfaceRole.Wood => "planks", SurfaceRole.Underside => "undersides", SurfaceRole.Water => "water",
         SurfaceRole.Lava => "lava", SurfaceRole.Goo => "ooze", SurfaceRole.Charge => "charge ramps", SurfaceRole.NaturalRock => "the hills' rock",
-        SurfaceRole.NaturalGround => "the hills' ground", _ => role.ToString().ToLowerInvariant(),
+        SurfaceRole.NaturalGround => "the hills' ground",
+        SurfaceRole.CliffLip => "cliff edges", SurfaceRole.CliffBand => "bands of rock", SurfaceRole.CliffFoot => "the feet of cliffs",
+        SurfaceRole.BrickLip => "cornices", SurfaceRole.BrickBand => "bands on walls", SurfaceRole.BrickFoot => "the feet of walls", _ => role.ToString().ToLowerInvariant(),
     };
 
     private static string Plural(string what, int n) => n == 1 ? what : what switch

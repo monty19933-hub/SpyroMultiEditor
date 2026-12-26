@@ -202,6 +202,10 @@ internal static class MenusUnifiedUiCases
                 && spots.SelectMany((p, i) => spots.Skip(i + 1).Select(q => D(p, q))).All(d => d >= Spyro2Homeworlds.PlacesApart),
                 "It keeps a place for each doorway asked for, away from Spyro's start and from each other.");
             Check(BlankGround.Make(catalog).Doorways.Count == 0, "Without doorways it keeps no places.");
+            // An imported level has no seed to change: a refusal's advice says what can be done instead, the rest stays.
+            Check(MainWindow.YotdImportRefusal("Sunny Villa needs open ground for the chicken chase. Try another seed.") is var advice && advice.StartsWith("Sunny Villa needs open ground for the chicken chase. Choose another", StringComparison.Ordinal)
+                && !advice.Contains("seed", StringComparison.Ordinal) && MainWindow.YotdImportRefusal("Sunny Villa has no memory for this ground.") == "Sunny Villa has no memory for this ground.",
+                "An imported level's refusal does not speak of seeds.");
         }
         finally
         {

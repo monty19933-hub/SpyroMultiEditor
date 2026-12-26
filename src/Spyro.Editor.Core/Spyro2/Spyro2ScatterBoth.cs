@@ -7,7 +7,7 @@ public static partial class Spyro2Scatter
     /// <summary>Random objects with both games (<see cref="Spyro2ScatterOptions.Spyro1"/>), keeping only what the level can
     /// take: the arrangement is built into the level as Create BIN would (<see cref="Spyro2Spyro1Import.Refusal"/>: memory,
     /// model slots, the 255 places gems can have), and while it is refused Spyro the Dragon's enemies, then its animals,
-    /// then its chests are left out and fewer groups are its, until it fits (at worst the level's own only, as with this
+    /// then its gems, then its chests are left out (fewer kinds of each go first, and of the chests the plain one) and fewer groups are its, until it fits (at worst the level's own only, as with this
     /// game alone). The words say what was left out and why. <paramref name="edits"/> are not changed (what an earlier
     /// arrangement brought is taken out of a copy first: <see cref="TakeOutBrought"/>).</summary>
     public static Spyro2ScatterResult ArrangeBoth(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits? edits, Spyro2ScatterOptions options, UniversalSourceLibrary spyro1)
@@ -18,8 +18,17 @@ public static partial class Spyro2Scatter
         var gemsOnly = options with { Spyro1Enemies = false, Spyro1Fodder = false, Spyro1Holders = false };
         var steps = new List<Spyro2ScatterOptions>
         {
-            options, options with { Spyro1Enemies = false }, options with { Spyro1Enemies = false, Spyro1Fodder = false }, gemsOnly,
+            // (The owner, 2026-12-23: every ordinary level should show a chest or two of the first game's: creatures, which cost the most,
+            // give way before them.)
+            options, options with { Spyro1ChestKinds = 3 }, options with { Spyro1ChestKinds = 3, Spyro1CreatureKinds = 1 },
+            options with { Spyro1Enemies = false, Spyro1ChestKinds = 3, Spyro1CreatureKinds = 1 },
         };
+        var chests = options with { Spyro1Enemies = false, Spyro1Fodder = false };
+        steps.AddRange([chests, chests with { Spyro1ChestKinds = 2 }, chests with { Spyro1ChestKinds = 1 }]);
+        // (The first game's gems only where they are not what was asked for.)
+        if (options.Spyro1Holders && options.GemSource is not (Generation.RandomGemSource.SpyroTheDragon or Generation.RandomGemSource.Mixed))
+            steps.AddRange([chests with { Spyro1Gems = false, Spyro1ChestKinds = 2 }, chests with { Spyro1Gems = false, Spyro1ChestKinds = 1 }]);
+        steps.AddRange([chests with { Spyro1WideHolders = false }, gemsOnly]);
         if (options.GemSource == Generation.RandomGemSource.SpyroTheDragon)
             steps.AddRange(new[] { 0.75, 0.5, 0.35, 0.2, 0.15 }.Select(share => gemsOnly with { GemImportShare = share }));
         else

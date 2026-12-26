@@ -623,8 +623,10 @@ QUICK START
    choose your own USA Spyro 2: Ripto's Rage! and Spyro: Year of the Dragon
    (Rev 1) discs on those tabs. The editor only reads them.
 4. Pick a level in "Your game" on the left and change it in the tabs on the
-   right. Press Save, then Create BIN: the new BIN and CUE go in your project's
-   "output" folder. Open that CUE in your PlayStation emulator.
+   right. Press Save, then Create BIN: when the game is done, the editor opens
+   its folder with the new CUE selected. Open that CUE in your PlayStation
+   emulator. "Save Created Games To..." in the menu at the top right chooses the
+   folder.
 
 GOOD TO KNOW
 

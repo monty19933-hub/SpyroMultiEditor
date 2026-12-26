@@ -114,7 +114,7 @@ internal static class Spyro2TabUiCases
             // Spyro the Dragon's Look › Music lists every game's songs under its heading; Spyro 2's are greyed, saying
             // why, until its disc is chosen.
             var music = Get<ComboBox>(window, "_levelMusicTrackBox");
-            music.ItemsSource = (System.Collections.IEnumerable)Invoke(window, "MusicChoices", false, "stonehill")!; Pump();
+            music.ItemsSource = (System.Collections.IEnumerable)Invoke(window, "MusicChoices", false, "stonehill", null!)!; Pump();
             var musicEntries = music.Items.OfType<Spyro.Editor.Core.Music.MusicTrackEntry>().ToList();
             Check(musicEntries.Where(e => e.IsHeading).Select(e => e.DisplayName).SequenceEqual(["Spyro the Dragon", "Spyro 2: Ripto's Rage!", "Spyro: Year of the Dragon", "Other games"]) &&
                 musicEntries.Count(e => Spyro.Editor.Core.Music.MusicTrackCatalog.IsSpyro2(e.TrackId)) == 38 && musicEntries.Count(e => !e.IsHeading && e.CustomSlot == null) == 46
@@ -202,6 +202,17 @@ internal static class Spyro2TabUiCases
             var batched = view.TerrainBatchStatsForTesting;
             Check(view.BatchAuthoredTerrain && batched.BatchedFaces == 16 && batched.Batches == 1 && batched.SeparateFaces == 0 && PixelsOf(view, 40, 150, 50, 60) > 1000,
                 $"Spyro 2's ground is drawn in one batch with its pictures ({batched.BatchedFaces} faces in {batched.Batches} batch, {batched.SeparateFaces} one by one).");
+            // Ground that reaches behind the camera is cut there, not left out: the lowest part of the view shows ground, no sky.
+            {
+                var mode = Get<Spyro.Editor.App.Views.ViewportViewMode>(view, "_viewMode");
+                var ground = view.Geometry!.Polygons;
+                double gx = ground.Average(p => p.Points.Average(q => q.X)), gy = ground.Average(p => p.Points.Average(q => q.Y)), gz = ground.Average(p => p.ZValues.Average());
+                view.SetFlyGameCameraForTesting(gx + 7, gy + 5, gz + 60, 0.4, -0.3);
+                int near = PixelsOf(view, 40, 150, 50, 60);
+                Check(view.NearGroundFacesForTesting > 0 && near > 0.3 * view.Bounds.Width * view.Bounds.Height,
+                    $"The ground under a low camera is drawn, cut at the camera ({view.NearGroundFacesForTesting} faces, {near} pixels of ground in a view of {view.Bounds.Width:0} x {view.Bounds.Height:0}).");
+                view.SetViewMode(mode); view.RefreshFlyCameraForLoadedLevel();
+            }
             Pump();
             // The list is under the Add and Random cards (as Spyro the Dragon's): scrolled into sight, its rows are drawn.
             var panelScroller = list.GetVisualAncestors().OfType<ScrollViewer>().First();
@@ -739,7 +750,7 @@ internal static class Spyro2TabUiCases
                     && sizes.Count == 3 && !sizes[2].IsEnabled && !Find<RadioButton>(groundDialog, "Spyro2GroundPainted").IsEnabled && !Find<RadioButton>(groundDialog, "Spyro2GroundPaintedSky").IsEnabled
                     && !Find<Button>(groundDialog, "Spyro2GroundOwnPictures").IsEnabled && Find<RadioButton>(groundDialog, "Spyro2GroundOwnSky").IsVisible;
                 Check(missing.Count == 0 && greyed && Find<CheckBox>(groundDialog, "Spyro2GroundCaves").IsThreeState
-                    && Find<ComboBox>(groundDialog, "Spyro2GroundMusic").ItemCount == 1 + 3 + Spyro.Editor.Core.Spyro2.Spyro2Look.Songs.Count + 48 + 34,
+                    && Find<ComboBox>(groundDialog, "Spyro2GroundMusic").ItemCount == 2 + 3 + Spyro.Editor.Core.Spyro2.Spyro2Look.Songs.Count + 48 + 34,
                     "The Spyro 2 tab's Random Level Here is Spyro the Dragon's Random Level window in Glimmer's place: every choice by the same name, Spyro 2's songs, what Spyro 2 can't do yet greyed out with why" +
                     (missing.Count > 0 ? " (missing: " + string.Join(", ", missing) + ")" : greyed ? "." : " (not greyed out as it should be)."));
                 // Its Music lists Spyro 2's songs and Spyro the Dragon's 48 tracks under a heading each, Spyro the Dragon's

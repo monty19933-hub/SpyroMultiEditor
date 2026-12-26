@@ -312,6 +312,7 @@ public static class NativeWorldEntrance
         var template = Template(originals, catalog, level.Key);
         var portal = new AuthoredPortal(Destination, spec.Position, spec.Heading) { Shape = shape.Id, Scale = (float)spec.Scale };
         var (record, triggers, place) = NativeHubPortals.PlaceRecord(template, portal);
+        record = NativeHubPortals.SkyAtFarEdge(record, null, portal);
         int points = I(record, 4);
         int skyAt = 0x20 + 12 * points + 20;
         record = [.. record.AsSpan(0, skyAt), .. skyBlock];

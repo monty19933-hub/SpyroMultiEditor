@@ -92,7 +92,11 @@ public sealed record SceneryPicture(string Key, SceneryGame Game, string Level, 
 /// triangle top left, bottom left, bottom right); its picture (an index into <see cref="SceneryLibrary.Pictures"/>); its
 /// corners' colours; whether it is drawn from both sides or from its other side; whether Spyro bumps into it (as in its
 /// own game).</summary>
-public sealed record SceneryFace(Vector3f[] Corners, int Picture, ColorRgba[] Paint, bool TwoSided, bool FrontReversed, bool Solid);
+public sealed record SceneryFace(Vector3f[] Corners, int Picture, ColorRgba[] Paint, bool TwoSided, bool FrontReversed, bool Solid)
+{
+    /// <summary><see cref="AuthoredSurface.Order"/>, as its own level has it (whole places only).</summary>
+    public int Order { get; init; }
+}
 
 /// <summary>A piece of one of the games' levels that stands free on the ground: a tree, a rock, a lamp, a fence, a tower…
 /// <see cref="Radius"/>: half its widest span across; <see cref="Height"/>: foot to top; <see cref="Trunk"/>: half the
@@ -131,7 +135,7 @@ public sealed record SceneryPiece(string Id, SceneryGame Game, string Level, str
 public sealed partial class SceneryLibrary
 {
     /// <summary>Raised whenever the way pieces are cut or sorted changes: a library of an older version is made again.</summary>
-    public const int CurrentVersion = 5;
+    public const int CurrentVersion = 6;
     public const string FileName = "scenery-library.json", PictureFolder = "pictures";
 
     public int Version { get; init; } = CurrentVersion;
@@ -141,7 +145,10 @@ public sealed partial class SceneryLibrary
     /// <summary>The Year of the Dragon levels (names) it was made from (none without that disc).</summary>
     public IReadOnlyList<string> YearOfTheDragonLevels { get; init; } = [];
     public IReadOnlyList<SceneryPicture> Pictures { get; init; } = [];
-    public IReadOnlyList<SceneryPiece> Pieces { get; init; } = [];
+    public IReadOnlyList<SceneryPiece> Pieces { get => _pieces; init => _pieces = value; }
+    private IReadOnlyList<SceneryPiece> _pieces = [];
+    /// <summary>Whole places cut out of the games' levels (<see cref="PlaceStore"/>).</summary>
+    [JsonIgnore] internal IReadOnlyList<RealPlace> Places { get; private init; } = [];
     /// <summary>The folder the library was read from or saved in (its Spyro 2 pictures lie under it).</summary>
     [JsonIgnore] public string? Folder { get; private set; }
 
@@ -198,6 +205,14 @@ public sealed partial class SceneryLibrary
         WriteIndented = false, Converters = { new JsonStringEnumConverter() }, PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
+    /// <summary>The pieces and places that show a picture whose file is not in the library's folder (none in a library as made:
+    /// such a face could only be drawn with another picture).</summary>
+    internal IReadOnlyList<string> WithoutFiles()
+    {
+        var gone = Enumerable.Range(0, Pictures.Count).Where(k => Pictures[k].File != null && (PicturePath(Pictures[k]) is not { } path || !File.Exists(path))).ToHashSet();
+        return gone.Count == 0 ? [] : [.. Pieces.Where(p => p.Pictures.Any(gone.Contains)).Select(p => p.Id), .. Places.Where(p => p.Pictures.Any(gone.Contains)).Select(p => p.Id)];
+    }
+
     /// <summary>Saves the library (and the pictures it was given) in <paramref name="folder"/>.</summary>
     public void Save(string folder, IReadOnlyDictionary<string, Rgba32[]>? pictures = null)
     {
@@ -234,10 +249,21 @@ public sealed partial class SceneryLibrary
             };
             if (library.Pieces.Any(p => p.Faces.Any(f => f.Picture < 0 || f.Picture >= library.Pictures.Count))) return null;
             library.Folder = Path.GetFullPath(folder);
-            return library;
+            var (pictures, places) = PlaceStore.Read(folder, library.Pictures);
+            return places.Count == 0 ? library : library.With(pictures, places);
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or InvalidDataException or FormatException) { return null; }
     }
+
+    /// <summary>The library with places and their pictures (added after its own, which keep their numbers).</summary>
+    internal SceneryLibrary WithPieces(IReadOnlyList<SceneryPiece> pieces)
+    {
+        var to = (SceneryLibrary)MemberwiseClone(); to._pieces = pieces; return to;
+    }
+    internal SceneryLibrary With(IReadOnlyList<SceneryPicture> pictures, IReadOnlyList<RealPlace> places) => new()
+    {
+        Version = Version, Spyro1Levels = Spyro1Levels, Spyro2Levels = Spyro2Levels, YearOfTheDragonLevels = YearOfTheDragonLevels, Pictures = pictures, Pieces = Pieces, Folder = Folder, Places = places,
+    };
 
     private sealed record Stored(int Version, IReadOnlyList<string>? Spyro1Levels, IReadOnlyList<string>? Spyro2Levels, IReadOnlyList<SceneryPicture>? Pictures, IReadOnlyList<StoredPiece>? Pieces)
     {

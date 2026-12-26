@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Grounding;
 using Spyro.Editor.Core.Primitives;
@@ -29,9 +30,88 @@ static class GroundingFree
         return SceneDocument.New("HILLS") with { Surfaces = faces, Spawn = new Vector3f(2150, 2150, Z(2150, 2150) + 25), Heading = 32 };
     }
 
+    /// <summary>A meadow with a pit in it that Spyro can drop into and not climb out of.</summary>
+    static SceneDocument Pit()
+    {
+        List<AuthoredSurface> faces = [];
+        for (int x = 2000; x < 4000; x += 100)
+            for (int y = 2000; y < 4000; y += 100)
+            {
+                float z = x is >= 3000 and < 3600 && y is >= 2600 and < 3200 ? 200 : 500;
+                faces.Add(new AuthoredSurface($"p{x}-{y}", [new(x, y, z), new(x + 100, y, z), new(x + 100, y + 100, z), new(x, y + 100, z)], new ColorRgba(90, 160, 60), new AuthoredMaterial(11, 3)));
+            }
+        return SceneDocument.New("PIT") with { Surfaces = faces, Spawn = new Vector3f(2150, 2150, 525), Heading = 32 };
+    }
+
+    /// <summary>Create BIN refuses a generated level with a gem Spyro can't come back from. Standing the objects on the floor
+    /// must not leave or put one there: Random Game said "made" and Create BIN then stopped (Sunny Villa, seed 18).</summary>
+    static void WayBack(byte[] entry, YearOfTheDragonArea area, YearOfTheDragonAreaData release)
+    {
+        var r = YearOfTheDragonTerrainCompiler.Compile(Villa, entry, Pit(), new YotdTerrainCompileOptions { Seed = 1, Name = "pit" }, null, fallHeight: 100);
+        var written = YearOfTheDragonAreaData.Parse(area, YearOfTheDragonTerrainCompiler.Write(Villa, entry, r.Ground));
+        var floor = GroundFloor.From(written.Collision, written.GroundKinds);
+        r.Ground.CheckCompletion = true;
+        // (The compiler sets the ground down where the level has room.)
+        Vector3f On(float x, float y) => new(x + r.Start.X - 2150, y + r.Start.Y - 2150, floor.Floor(x + r.Start.X - 2150, y + r.Start.Y - 2150, r.Start.Z + 60, 0, 2000)!.Value.Z);
+        float meadow = On(2150, 2150).Z, pit = On(3300, 2900).Z;
+        Check(meadow - pit is > 250 and < 350, $"the pit lies {meadow - pit:0} under the meadow");
+        Vector3f[] Stood(bool wayBack)
+        {
+            var edits = new YotdAreaEdits { Level = Villa.Index, Area = 0, AreaName = area.Name, NewGround = r.Ground };
+            foreach (var o in release.Objects) edits.Remove(o.Index);
+            var gem = edits.AddForeign("spyro1:green-gem", On(3300, 2900), 0);
+            var chest = edits.AddForeign(YearOfTheDragonSupercharge.MetalChestKind, On(3300, 3000), 0);
+            YotdGrounding.Ground(area, release, edits, floor, reach: YotdGrounding.Reach(written, r.Start, wayBack: wayBack));
+            return [gem.Position, chest.Position];
+        }
+        var before = Stood(false); var after = Stood(true);
+        Check(before[0].Z < pit + 60 && after[0].Z > meadow - 20, $"a gem at the bottom of a pit with no way out stands up on the meadow ({before[0].Z - pit:0} over the pit's floor before, {after[0].Z - pit:0} now)");
+        Check(after[1].Z < pit + 60, "a metal chest at a supercharge track's foot stays at its foot (its track is its way)");
+    }
+
+    /// <summary>What a new ground puts on a floor point stands over it as the game has its kind (2026-12-23): a giant snowball, an
+    /// octopus and a chest's key by their middle (they were half in the ground), swimmers on their feet, and the fairies and the
+    /// mosquitoes in the air (Gabrielle knelt on the floor of Frozen Altars' new ground).</summary>
+    static void Middles(byte[] entry, YearOfTheDragonArea area)
+    {
+        (int Class, float Over, string What)[] kinds = [(0x04A, 80, "a giant snowball"), (0x02D, 32, "an octopus"), (0x0D4, 16, "a chest's key"), (0x168, 33.5f, "a rhynoc in flippers"),
+            (0x181, 64, "Gabrielle the ice fairy"), (0x184, 32, "a fairy of Charmed Ridge"), (0x015, 34.6f, "a mosquito"), (0x001, 0, "a gem")];
+        foreach (var k in kinds)
+            Check(Math.Abs(ObjectRest.OverFloor(RestGame.Yotd, k.Class) - k.Over) <= 1.5f, $"{k.What} stands {k.Over} over the floor ({ObjectRest.OverFloor(RestGame.Yotd, k.Class):0.0})");
+        Check(new[] { 0x015, 0x181, 0x184 }.All(c => ObjectRest.Find(RestGame.Yotd, c) is { Hovers: true }) && ObjectRest.Find(RestGame.Yotd, 43) is { Hovers: false },
+            "the fairies and the mosquitoes fly though they are in one or two levels only; a rhynoc on a raft does not");
+        // On new grounds: the level's gems and gem holders made into each of these kinds in turn.
+        var release = YearOfTheDragonAreaData.Parse(area, entry);
+        int records = YearOfTheDragonTalkGround.RecordsAt(entry, area), next = 0;
+        var swapped = release.Objects.Where(o => YearOfTheDragonNewGroundObjects.Role(o) is "gem" or "container").ToList();
+        var stood = new HashSet<int>();
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            byte[] made = [.. entry];
+            var wanted = new Dictionary<int, (int Class, float Over, string What)>();
+            foreach (var o in swapped)
+            {
+                var k = wanted[o.Index] = kinds[next++ % (kinds.Length - 1)];
+                BinaryPrimitives.WriteUInt16LittleEndian(made.AsSpan(records + o.Index * YotdAreaObject.RecordBytes + 0x36), (ushort)k.Class);
+            }
+            var r = YearOfTheDragonTerrainCompiler.Compile(Villa, made, Hills(seed), new YotdTerrainCompileOptions { Seed = seed, Name = "hills" }, null, fallHeight: 300);
+            var written = YearOfTheDragonAreaData.Parse(area, YearOfTheDragonTerrainCompiler.Write(Villa, made, r.Ground));
+            var floor = GroundFloor.From(written.Collision, written.GroundKinds);
+            foreach (var p in r.Placed.Where(p => wanted.ContainsKey(p.Index)))
+            {
+                var k = wanted[p.Index];
+                float over = p.Position.Z - (floor.Floor(p.Position.X, p.Position.Y, p.Position.Z, 8, 400)?.Z ?? float.NaN);
+                Check(p.Class == k.Class && Math.Abs(over - k.Over) <= 3, $"on a new ground {k.What} stands {k.Over} over the floor, not {over:0.0} (seed {seed})");
+                stood.Add(k.Class);
+            }
+        }
+        Check(stood.Count == kinds.Length - 1, $"each of the {kinds.Length - 1} kinds was placed on a new ground ({stood.Count})");
+    }
+
     public static int Run()
     {
         byte[] entry = RandomFree.Level();
+        Middles(entry, new YearOfTheDragonArea(Villa, 0));
         var area = new YearOfTheDragonArea(Villa, 0);
         var release = YearOfTheDragonAreaData.Parse(area, entry);
         var foreign = YearOfTheDragonForeign.Kinds.Where(k => k.Role is YotdForeignRole.Enemy or YotdForeignRole.Fodder or YotdForeignRole.Holder).ToList();
@@ -84,6 +164,13 @@ static class GroundingFree
         Check(after == 0, $"Year of the Dragon grounding: after the pass no object stands outside the tolerance ({after})");
         Console.WriteLine($"Year of the Dragon grounding: out of Spyro's reach {outBefore} before, {outAfter} after");
         Check(outBefore >= levels && outAfter == 0, $"Year of the Dragon grounding: a chest past the ground's edge is brought to floor Spyro reaches ({outBefore} out before, {outAfter} after)");
+        WayBack(entry, area, release);
+        // The floor is read from the ground alone, which is only written with its thief and his egg on their course.
+        var chased = new YotdAreaEdits { NewGround = new YotdNewGround { ThiefChases = [new(3, 4, 1, new(100, 200, 50), new(300, 200, 50), 0, [], [])] } };
+        chased.Move(3, new(100, 200, 50)); chased.Move(4, new(300, 200, 50)); chased.Move(5, new(500, 200, 50)); chased.Remove(6);
+        var alone = YotdGrounding.GroundAlone(chased);
+        Check(alone.NewGround == chased.NewGround && alone.Objects.Select(o => o.Index).Order().SequenceEqual([3, 4]) && alone.Find(4)?.Position == new Vector3f(300, 200, 50) && chased.Objects.Count == 4,
+            "Year of the Dragon grounding: a ground with an egg thief is read with him and his egg on their course, and nothing else that was placed");
         Console.WriteLine($"YOTD_GROUNDING_FREE_OK checks={checks}");
         return 0;
     }

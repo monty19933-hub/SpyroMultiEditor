@@ -9,6 +9,7 @@ using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Logic;
 using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Music.NewSongs;
 using Spyro.Editor.Core.Objectives;
 using Spyro.Editor.Core.Spyro2;
 using Spyro.Editor.Core.Universal;
@@ -42,9 +43,21 @@ public sealed partial class MainWindow
         var previous = RandomGameRecord.Read(root);
         var request = RandomGameChoiceForTesting != null ? RandomGameChoiceForTesting() : await RandomGameWindowAsync(previous);
         if (request == null || _workspace.RootPath != root || _randomGameBusy || _createBinBusy) return;
-        _randomGameBusy = true;
-        try { await MakeRandomGameAsync(request, previous); }
+        await RunRandomGameAsync(() => MakeRandomGameAsync(request, previous));
+    }
+
+    /// <summary>Create BIN was pressed in the window a finished Random Game shows.</summary>
+    private bool _randomGameCreateBin;
+
+    /// <summary><paramref name="make"/> as a Random Game: Create BIN waits while it runs. Create BIN pressed in the window it
+    /// ends with starts once the game counts as finished (pressed inside it, it was turned away without a game: 1.0 to
+    /// 1.0.4).</summary>
+    internal async Task RunRandomGameAsync(Func<Task> make)
+    {
+        _randomGameBusy = true; _randomGameCreateBin = false;
+        try { await make(); }
         finally { _randomGameBusy = false; }
+        if (_randomGameCreateBin) await CreateObjectTestBinAsync();
     }
 
     /// <summary>Why a game can't be made now (null: it can): the levels are made in the original disc's places.</summary>
@@ -102,6 +115,9 @@ public sealed partial class MainWindow
         var scenery = Combo("RandomGameScenery", sceneryChoices.Select(c => (object)c.Label), Math.Max(0, Array.FindIndex(sceneryChoices, c => c.From == previous?.SceneryFrom)));
         ToolTip.SetTip(scenery, SceneryChoiceNote);
         left.Children.Add(Label("Buildings and trees from")); left.Children.Add(scenery);
+        var fromGames = Combo("RandomGamePlaces", PlaceChoices.Select(c => (object)c.Label), PlaceChoiceIndex(PlacesOffered(SceneryGame.SpyroTheDragon) ? previous?.Places ?? UsualPlaces : PlacesMix.None));
+        ToolTip.SetTip(fromGames, PlaceChoiceNote + " No place is used twice in a game, and homeworlds have none.");
+        if (PlacesOffered(SceneryGame.SpyroTheDragon)) { left.Children.Add(Label("Places from the games")); left.Children.Add(fromGames); }
         var objectsFrom = Combo("RandomGameObjectsFrom",
             [new ComboBoxItem { Content = "This game: Spyro the Dragon's objects" },
              new ComboBoxItem { Content = spyro2Disc ? "Both games: Spyro the Dragon's and Spyro 2's" : "Both games (choose your Spyro 2 disc on the Spyro 2 tab first)", IsEnabled = spyro2Disc },
@@ -123,7 +139,7 @@ public sealed partial class MainWindow
         ToolTip.SetTip(swim, "A filled square leaves it to each level's seed; a tick asks every level for lakes Spyro swims in; empty: none. Homeworlds never have them.");
         left.Children.Add(swim);
         var powers = new CheckBox { Name = "RandomGamePowers", Content = "Power-ups in some levels, and a power shrine in your new world", IsChecked = spyro2Disc && previous?.Powers == true, IsEnabled = spyro2Disc };
-        ToolTip.SetTip(powers, spyro2Disc ? "A superflame power-up (lit after a few of the level's enemies and animals are defeated) in about one level in three, with a metal chest beside it that only superflame or a supercharge breaks; and in your new world (the sixth homeworld: File › New World…) a shrine that gives superflame for good once the whole game's dragons, eggs, gems and orbs are found."
+        ToolTip.SetTip(powers, spyro2Disc ? "A superflame power-up (lit after a few of the level's enemies and animals are defeated) in about one level in three, on the way with a metal chest just ahead that only superflame or a supercharge breaks; and in your new world (the sixth homeworld: File › New World…) a shrine that gives superflame for good once the whole game's dragons, eggs, gems and orbs are found."
             : Spyro.Editor.Core.Powers.Spyro1Powers.NoSpyro2);
         ToolTip.SetShowOnDisabled(powers, true);
         left.Children.Add(powers);
@@ -146,6 +162,7 @@ public sealed partial class MainWindow
         // The places, world by world.
         var sources = AddSourcePicker(sourcePanel, "RandomGame", SceneryGame.SpyroTheDragon, previous?.Sources,
             true, spyro2Disc, yotdDisc, terrainControls[0], look, objectsFrom, gemsFrom, followLook, scenery);
+        sources.NewSongsBox.IsChecked = previous?.NewSongs == true;
         void SyncRewards()
         {
             orbs.IsEnabled = spyro2Disc && sources.Value?.Collectibles.HasFlag(SourceGames.Spyro2) != false;
@@ -219,7 +236,7 @@ public sealed partial class MainWindow
                 Seed = seed, Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3),
                 Sources = sources.Value, Kinds = sources.Value != null ? LookGames.AllGames : kinds, Terrain = sources.Value != null && terrainChoices != null ? terrainChoices with { Style = null } : terrainChoices,
                 Looks = sources.Value != null ? LookGames.AllGames : looks[Math.Clamp(look.SelectedIndex, 0, looks.Count - 1)].Games,
-                SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
+                SceneryFrom = sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From, Places = ChosenPlaces(fromGames),
                 BothGamesObjects = sources.Value?.Uses(SceneryGame.Spyro2) ?? objectsFrom.SelectedIndex >= 1 && (spyro2Disc || yotdDisc), AllGamesObjects = sources.Value?.Uses(SceneryGame.YearOfTheDragon) ?? objectsFrom.SelectedIndex == 2 && yotdDisc,
                 GemSource = sources.Value?.GemChoice() ?? (RandomGemSource)Math.Max(0, gemsFrom.SelectedIndex),
                 DragonRescues = (int?)dragonsCount.Value,
@@ -234,7 +251,7 @@ public sealed partial class MainWindow
                 Levels = [.. boxes.Where(b => b.Value.IsChecked == true && b.Value.IsEnabled).Select(b => b.Key).Order()],
                 Orbs = sources.Value?.Count(SceneryGame.Spyro2, (int?)orbs.Value, boxes.Count(b => b.Value.IsChecked == true && b.Value.IsEnabled)) ?? (spyro2Disc ? (int)(orbs.Value ?? 0) : 0),
                 YotdEggs = sources.Value?.Count(SceneryGame.YearOfTheDragon, (int?)eggs.Value, boxes.Count(b => b.Value.IsChecked == true && b.Value.IsEnabled)) ?? (yotdDisc ? (int)(eggs.Value ?? 0) : 0), Powers = spyro2Disc && powers.IsChecked == true,
-                Turns = previous != null && previous.Seed == seed ? previous.Turns : null,
+                Turns = previous != null && previous.Seed == seed ? previous.Turns : null, NewSongs = sources.NewSongs,
             };
         }
         Button cancel = NewButton("Cancel"), make = NewButton("Make Game");
@@ -360,22 +377,29 @@ public sealed partial class MainWindow
         else record = RandomGameRecord.From(options, "spyro1");
         var plan = RandomGamePlanner.Make(options);
         if (plan.TreasureRefusal is { } targetProblem) { _statusText.Text = "Random Game: " + targetProblem; return; }
+        int asked = plan.Levels.Count(l => request.Only == null || l.LevelId == request.Only);
+        if (asked == 0) { _statusText.Text = "Random Game: no level to make (tick at least one)."; return; }
+        // Shown from the press on Make: the first time, the other games' looks are measured before the first level.
+        _randomGameStop = false;
+        using var progress = new CampaignProgress(this, "", "Spyro the Dragon", asked,
+            "Stopping keeps the finished levels. Campaign checks run after all levels are built.",
+            RandomGameChoiceForTesting == null, () => _randomGameStop = true);
+        var progressText = progress.Text;
+        _statusText.Text = RandomGameChoosingWords;
         // Each level's kind and look dealt across the games asked for, none twice (RandomGameDeal); its song from its
         // look's game where a free song place takes it.
-        var dealt = await DealRandomGameAsync(options, [.. plan.Levels.Select(l => (l.LevelId, l.Level))]);
+        var dealt = await DealRandomGameAsync(options, [.. plan.Levels.Select(l => (l.LevelId, l.Level))],
+            m => _statusText.Text = progressText.Text = m + " (from your disc, only the first time)");
+        if (_workspace.RootPath != root) return;
+        // Stopped before any level: the game made before keeps its record.
+        if (_randomGameStop) { _statusText.Text = "Random Game stopped. Nothing was changed."; return; }
         plan = plan with { Levels = [.. plan.Levels.Select(l => dealt.TryGetValue(l.LevelId, out var d) ? l with { Level = d.Options } : l)] };
         var songsGiven = new HashSet<int>();
         var levels = plan.Levels.Where(l => request.Only == null || l.LevelId == request.Only).ToList();
-        if (levels.Count == 0) { _statusText.Text = "Random Game: no level to make (tick at least one)."; return; }
         // The randomizer's logic: the game as planned (everything in its place) must be finishable before anything is made.
         if (request.Only == null && RandomGamePlanLogic(plan, ProjectEndGoalForLogic(root)) is { Finishable: false } planned)
         { _statusText.Text = "Random Game: " + planned.Refusal; return; }
         record.Save(root);
-        _randomGameStop = false;
-        using var progress = new CampaignProgress(this, "", "Spyro the Dragon", levels.Count,
-            "Stopping keeps the finished levels. Campaign checks run after all levels are built.",
-            RandomGameChoiceForTesting == null, () => _randomGameStop = true);
-        var progressText = progress.Text;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         EditorDiagnostics.RecordAction($"Random Game: seed {options.Seed}, {levels.Count} levels");
         int done = 0;
@@ -583,9 +607,12 @@ public sealed partial class MainWindow
     internal const int RandomGamePlayStationMargin = 4096;
     /// <summary>The words of the leave-out (and the record's note) when no level made in a place fits 2 MB.</summary>
     internal const string KeptOwnRoomNote = "keeps the game's own level: no level made there fits a PlayStation's 2 MB";
+    internal const string FewerEdgeWallsNote = "Left out some of the invisible walls at the level's outer edge to fit its memory: Spyro may be able to climb over it somewhere.";
     internal static bool KeptOwnForRoom(RandomGameMade m) => m.Notes.Any(n => n.Contains(KeptOwnRoomNote, StringComparison.Ordinal));
     /// <summary>The composer's words when a level's objects do not fit its game RAM (<see cref="UniversalMobyComposer"/>).</summary>
     internal const string RandomGameNoRoomWords = "does not have enough game RAM";
+    /// <summary>A borrowed level's enemies that none of them stand on the new ground (patrols too long for it).</summary>
+    private const string NoBorrowedEnemies = "none of the selected enemies could be placed";
     /// <summary>The start of the note of a place whose level as made Create BIN may refuse (and Fix It For Me leave out).</summary>
     internal const string MayLeaveOutNote = "Create BIN may leave this level out: ";
 
@@ -600,6 +627,15 @@ public sealed partial class MainWindow
     internal const int RandomGameChestRows = 60;
     /// <summary>The save rows a place leaves for new objects (its own objects' rows stay).</summary>
     internal int RandomGameRoom(RandomGameLevel l) => 256 - (_retailCatalog.FindByKey(l.Slot.Key)?.SourceRecordCount ?? 256);
+
+    /// <summary>The brand-new songs the other levels of a Spyro the Dragon game play so far, and which are in this one's homeworld.</summary>
+    private IReadOnlyCollection<NewSongNeighbour> NewSongsBeside(IEnumerable<RandomGameMade> made, RandomGameSlot slot)
+    {
+        string root = _workspace.RootPath;
+        return [.. made.Where(m => m.Made && m.LevelId != slot.LevelId)
+            .Select(m => (m.LevelId, Song: RandomGameSlots.Find(m.LevelId) is { } place && SceneMusicTrack(SceneDocumentStore.PathForTarget(root, place.Key)) is { } track ? NewSong.Of(track) : null))
+            .Where(m => m.Song != null).Select(m => new NewSongNeighbour(m.Song!, m.LevelId / 10 == slot.LevelId / 10))];
+    }
 
     /// <param name="songGame">The game whose song the level plays (its look's, dealt): another game's where a free song
     /// place takes it, none given twice in the game (<paramref name="songsGiven"/>).</param>
@@ -620,13 +656,18 @@ public sealed partial class MainWindow
         using var playStation = GameRam.Use(GameMemoryMode.PlayStation2MB);
         if (_retailCatalog.FindByKey(slot.Key) is not { } def || !await OpenLevelForRandomGameAsync(def))
             return made with { Notes = [$"{slot.Name} could not be opened: {_statusText.Text}"] };
-        var options = level.Level;
-        if (songGame is { } sg && options.Music == null && Spyro1RandomGameSong(sg, options.Theme, slot.Key, songsGiven ?? new HashSet<int>()) is int song)
+        var soFar = RandomGameRecord.Read(_workspace.RootPath);
+        var options = RandomGameOptions.Without(level.Level, soFar?.Made, slot.LevelId, (soFar?.Levels ?? []).Where(l => RandomGameSlots.Find(l)?.Role != RandomGameRole.Homeworld));
+        // Brand-new songs: the level's own, made from its seed in the mood of what it looks like and unlike the songs of the
+        // game's levels made before it, those of its own homeworld above all.
+        if (game.NewSongSounds(NewSongGames()) is { } newSounds) options = options with { Music = null, NewSongSounds = newSounds, NewSongsBeside = RandomGameMade.ToldBefore(soFar?.Made, slot.LevelId, options.Seed)?.SongsBeside() ?? NewSongsBeside(soFar?.Made ?? [], slot) };
+        else if (songGame is { } sg && options.Music == null && Spyro1RandomGameSong(sg, options.Theme, slot.Key, songsGiven ?? new HashSet<int>()) is int song)
         {
             options = options with { Music = song };
             songsGiven?.Add(song);
         }
-        if (game.Sources != null && options.Music == null)
+        made = made with { Told = RandomGameTold.Of(options) };
+        if (game.Sources != null && options.Music == null && options.NewSongSounds == null)
         {
             if (game.Sources.Music.HasFlag(SourceGames.Spyro1))
             {
@@ -675,35 +716,42 @@ public sealed partial class MainWindow
                     Thieves: level.Thieves > 0, Seed: level.ObjectsSeed, Difficulty: game.Difficulty, Scenery: !lean, BothGames: both && !lean, Orbs: made.OrbsWanted, YotdEggs: made.YotdEggsWanted, Yotd: yotd && !lean, LockedChest: wantsChest)
                 { Sources = sources, GemSource = lean && sources == null ? RandomGemSource.MatchObjects : game.GemSource, DragonCount = level.Dragons, ModelBudget = RandomGameModelSlots };
                 // (Whatever stops one place's objects is said for that place; the game goes on.)
-                LastRandomObjects = new Dictionary<string, int>(); LastRandomObjectsRefusal = null;
-                try { await RandomizeObjectsAsync(choice); refused = LastRandomObjectsRefusal; }
-                catch (Exception e) when (e is ArgumentException or InvalidOperationException or InvalidDataException or IOException)
+                // (A level too big with the invisible walls at its edge gives those up first, then its objects.)
+                while (true)
                 {
-                    _startBlankBusy = false; refused = "Random objects stopped: " + e.Message;
-                    EditorDiagnostics.RecordException($"Random Game: {slot.Name}'s objects", e);
-                }
-                // A level near the 63 model registrations can pass here and still be refused by Create BIN, which adds a
-                // few of its own: such a level is placed again with fewer kinds.
-                // (The composer's own refusal for room, held to 2 MB here, is the 2 MB limit too.)
-                tooBig = refused?.Contains(RandomGameNoRoomWords, StringComparison.Ordinal) == true;
-                // A borrowed cast can consist entirely of fixed patrols that
-                // cannot fit the generated floor. Try the slot's own cast before
-                // accepting a silent stage, respecting the selected games.
-                if (refused == null && kindsFrom != slot.Key && slot.Role == RandomGameRole.Level &&
-                    choice.Enemies > 0 && LastRandomObjects.GetValueOrDefault("enemy") == 0 &&
-                    (game.Sources == null || game.Sources.Enemies.HasFlag(SourceGames.Spyro1)))
-                    refused = "none of the selected enemies could be placed";
-                if (refused == null && await RandomGameModelSlotsAsync() is var (used, slotError, left))
-                {
-                    room = left;
-                    if (slotError != null || used > RandomGameModelSlots)
-                        refused = slotError ?? $"its objects register {used} of a level's 63 models, too near the limit";
-                    // The whole level as Create BIN will load it, against a PlayStation's 2 MB (with room for what Create BIN adds).
-                    else if (left < RandomGamePlayStationMargin)
+                    LastRandomObjects = new Dictionary<string, int>(); LastRandomObjectsRefusal = null;
+                    try { await RandomizeObjectsAsync(choice); refused = LastRandomObjectsRefusal; }
+                    catch (Exception e) when (e is ArgumentException or InvalidOperationException or InvalidDataException or IOException)
                     {
-                        refused = $"{slot.Name}'s level would need {Math.Max(1, (RandomGamePlayStationMargin - left.Value + 1023) / 1024):N0} KB more game RAM than a PlayStation's 2 MB has";
-                        tooBig = true;
+                        _startBlankBusy = false; refused = "Random objects stopped: " + e.Message;
+                        EditorDiagnostics.RecordException($"Random Game: {slot.Name}'s objects", e);
                     }
+                    // A level near the 63 model registrations can pass here and still be refused by Create BIN, which adds a
+                    // few of its own: such a level is placed again with fewer kinds.
+                    // (The composer's own refusal for room, held to 2 MB here, is the 2 MB limit too.)
+                    tooBig = refused?.Contains(RandomGameNoRoomWords, StringComparison.Ordinal) == true;
+                    // A borrowed cast can consist entirely of fixed patrols that
+                    // cannot fit the generated floor. Try the slot's own cast before
+                    // accepting a silent stage, respecting the selected games.
+                    if (refused == null && kindsFrom != slot.Key && slot.Role == RandomGameRole.Level &&
+                        choice.Enemies > 0 && LastRandomObjects.GetValueOrDefault("enemy") == 0 &&
+                        (game.Sources == null || game.Sources.Enemies.HasFlag(SourceGames.Spyro1)))
+                        refused = NoBorrowedEnemies;
+                    if (refused == null && await RandomGameModelSlotsAsync() is var (used, slotError, left))
+                    {
+                        room = left;
+                        if (slotError != null || used > RandomGameModelSlots)
+                            refused = slotError ?? $"its objects register {used} of a level's 63 models, too near the limit";
+                        // The whole level as Create BIN will load it, against a PlayStation's 2 MB (with room for what Create BIN adds).
+                        else if (left < RandomGamePlayStationMargin)
+                        {
+                            refused = $"{slot.Name}'s level would need {Math.Max(1, (RandomGamePlayStationMargin - left.Value + 1023) / 1024):N0} KB more game RAM than a PlayStation's 2 MB has";
+                            tooBig = true;
+                        }
+                    }
+                    if (!tooBig || _freshSceneDocument == null || RimWalls.Fewer(_freshSceneDocument) is not { } fewer) break;
+                    _freshSceneDocument = fewer;
+                    if (!notes.Contains(FewerEdgeWallsNote)) notes.Add(FewerEdgeWallsNote);
                 }
                 if (refused == null)
                 {
@@ -711,7 +759,7 @@ public sealed partial class MainWindow
                     break;
                 }
                 string from = _retailCatalog.FindByKey(kindsFrom)?.DisplayName ?? kindsFrom;
-                notes.Add($"Create BIN would have refused {from}'s objects here ({refused})" +
+                notes.Add((refused == NoBorrowedEnemies ? $"None of {from}'s enemies found a place here" : $"Create BIN would have refused {from}'s objects here ({refused})") +
                     (kindsFrom != slot.Key ? $": {slot.Name}'s own kinds were placed instead." : attempt == 0 ? ": the level was made again small." : "."));
             }
             if (refused == null) break;
@@ -755,7 +803,7 @@ public sealed partial class MainWindow
         if (wantsChest && !locked) notes.Add(level.LockedChest ? "Its locked chest and key could not go in with these objects: they go to the next place of its world with room." : "The locked chest and key it was to take could not go in either.");
         return made with
         {
-            Name = result.Scene.Name, Seed = options.Seed, Size = options.Size, Made = true, Look = RandomLevelLookTitle(result.Report.Theme), Kind = result.Report.Style.ToString(),
+            Name = result.Scene.Name, Seed = options.Seed, Size = options.Size, Made = true, Look = RandomLevelLookTitle(result.Report.Theme), Kind = result.Report.Style.ToString(), Places = PlacesOf(result),
             Faces = result.Scene.Surfaces.Count, Treasure = treasure, Dragons = dragons, Thieves = thieves, Orbs = orbsIn,
             YotdEggs = eggsIn, LockedChest = locked,
             Exit = placed.GetValueOrDefault("Return Home vortex") > 0 || placed.GetValueOrDefault("balloonist") > 0 || standing.Any(m => m.SourceByte36 == Spyro.Editor.Core.Universal.LevelCompletionCheck.ReturnHomeClass && m.SourceByte37 == 0),
@@ -768,10 +816,10 @@ public sealed partial class MainWindow
     private async Task ShowRandomGameMadeAsync(RandomGameRecord record, RandomGamePlan plan, RandomGameLogicOutcome? logic = null)
     {
         string? route = logic == null ? null : logic.Words + " See random-game-route.json in the project.";
-        if (await ReviewRandomGameAsync(SceneryGame.SpyroTheDragon, "Your random game is made",
+        _randomGameCreateBin = await ReviewRandomGameAsync(SceneryGame.SpyroTheDragon, "Your random game is made",
             RandomGameSummary(record, plan), record.Made,
             "Create BIN puts the campaign on one disc. New Game starts in Artisans. If a level won't fit, Fix It For Me can leave it out. Use Random Game to remake an individual level.",
             logic: route, campaignSeed: record.Seed,
-            settings: new(record.Difficulty, record.Size, record.FitEncounters, record.Swimming, record.Sources))) await CreateObjectTestBinAsync();
+            settings: new(record.Difficulty, record.Size, record.FitEncounters, record.Swimming, record.Sources) { NewSongs = record.NewSongs });
     }
 }

@@ -11,6 +11,7 @@
     <InternalsVisibleTo Include="Spyro.Editor.Spyro2LevelSmoke" />
     <InternalsVisibleTo Include="Spyro.Editor.YearOfTheDragonImportSmoke" />
     <InternalsVisibleTo Include="Spyro.Editor.Spyro2CompilerSmoke" />
+    <InternalsVisibleTo Include="Spyro.Editor.Spyro2ScatterSmoke" />
     <InternalsVisibleTo Include="Spyro.Editor.Spyro2FromSpyro1Smoke" />
     <InternalsVisibleTo Include="Spyro.Editor.Spyro2IntoSpyro1Smoke" />
     <InternalsVisibleTo Include="Spyro.Editor.Spyro2ObjectivesSmoke" />

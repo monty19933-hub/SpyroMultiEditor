@@ -8,7 +8,8 @@ using Spyro.Editor.Core.YearOfTheDragon;
 /// <c>--yotd-foreign-choices YOTD.bin S1.bin catalog-folder S2.bin level</c> lists every kind for the level's main area with its
 /// donor or refusal; <c>--yotd-foreign-build YOTD.bin S1.bin catalog-folder S2.bin edits.json out.bin</c> builds a disc image
 /// (the discs are only read) and prints what each kind became; <c>--yotd-foreign-all YOTD.bin S1.bin catalog-folder S2.bin</c>
-/// tries every kind alone in every level's main area and counts what comes in.</summary>
+/// tries every kind alone in every level's main area and counts what comes in; <c>--yotd-foreign-rescue</c> (the same discs)
+/// checks that a dragon's rescue in a full level is never cut for the brought kinds' own sounds.</summary>
 static class ForeignLab
 {
     static YotdForeignSources Sources(string s1, string catalog, string s2) =>
@@ -39,6 +40,7 @@ static class ForeignLab
     public static int Build(string yotd, string s1, string catalog, string s2, string editsPath, string output)
     {
         var edits = YotdEdits.Read(editsPath);
+        edits.Discs = new(s1, s2);
         var sources = Sources(s1, catalog, s2);
         var disc = new YearOfTheDragonDisc(yotd);
         foreach (var level in YearOfTheDragonLevels.All.Where(l => edits.OfLevel(l.Index).Count > 0))
@@ -58,6 +60,33 @@ static class ForeignLab
         if (problems.Count > 0) return 1;
         var built = YearOfTheDragonExport.Build(yotd, edits, output, sources);
         Console.WriteLine($"built {built.BinPath}: WAD {built.WadBytes:N0} (release {built.ReleaseWadBytes:N0}), {built.SectorsWritten} sectors written");
+        return 0;
+    }
+
+    /// <summary>Desert Ruins as released with a dragon to free, five loud kinds and two pieces of scenery that bring its memory to
+    /// where the sounds' settings are what the rescue lacks (measured 2026-12-22).</summary>
+    public static int Rescue(string yotd, string s1, string catalog, string s2)
+    {
+        var disc = new YearOfTheDragonDisc(yotd);
+        var sources = Sources(s1, catalog, s2);
+        var level = YearOfTheDragonLevels.All.Single(l => l.Name == "Desert Ruins");
+        var at = YearOfTheDragonAreaData.Parse(YearOfTheDragonAreas.Of(level)[0], YearOfTheDragonLevels.ReadEntry(disc, level)).Start;
+        int kept = 0;
+        foreach (string[] scenery in new string[][] { [], ["spyro1:lamp-post", "spyro1:tulips"], ["spyro1:torch", "spyro1:skinny-tree"], ["spyro1:torch", "spyro1:wider-tree"] })
+        {
+            var area = new YotdAreaEdits { Level = level.Index, Area = 0 };
+            string[] kinds = [YearOfTheDragonObjectives.Dragon.Key, "spyro1:chest", "spyro1:charge-chest", "spyro2:chest", "spyro1:sheep", "spyro1:bull", .. scenery];
+            for (int i = 0; i < kinds.Length; i++) area.AddForeign(kinds[i], new(at.X + 40 * i, at.Y, at.Z), 0);
+            YotdLevelWriteResult Once(bool own) => YearOfTheDragonExport.WriteLevelOnce(disc, level, [area], null, sources, 1, ownSounds: own);
+            YotdLevelWriteResult loud = Once(true), quiet = Once(false), built = YearOfTheDragonExport.WriteLevel(disc, level, [area], null, sources, 1);
+            bool cut = (loud.RescueDetail, loud.RescueScene) != (quiet.RescueDetail, quiet.RescueScene);
+            Console.WriteLine($"{(scenery.Length == 0 ? "no scenery" : string.Join(" + ", scenery))}: model step/scene with sounds {loud.RescueDetail}/{loud.RescueScene}, without {quiet.RescueDetail}/{quiet.RescueScene}, built {built.RescueDetail}/{built.RescueScene}");
+            if ((built.RescueDetail, built.RescueScene) != (quiet.RescueDetail, quiet.RescueScene)) throw new InvalidOperationException("check failed: the rescue is cut for the brought kinds' sounds");
+            if (!cut && built.Entry.Length != loud.Entry.Length) throw new InvalidOperationException("check failed: sounds that cost the rescue nothing are gone");
+            if (cut) kept++;
+        }
+        if (kept == 0) throw new InvalidOperationException("check failed: no case where the sounds cost the rescue anything (measure the scenery anew)");
+        Console.WriteLine($"YOTD_FOREIGN_RESCUE_OK rescued={kept}");
         return 0;
     }
 

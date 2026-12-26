@@ -38,9 +38,12 @@ public static class Spyro1Music
     /// <summary>Track <paramref name="track"/>'s sectors from the user's Spyro the Dragon (USA) disc image: the data of each
     /// (2,324 bytes, Mode 2 Form 2 without its EDC), checked to be the track's (file 1, its channel, stereo audio) and as
     /// long as the release's.</summary>
-    public static byte[][] Read(string usaImage, int track)
+    public static byte[][] Read(string usaImage, int track) => ReadPart(usaImage, track, 0, Sectors(track));
+
+    /// <summary>Sectors <paramref name="first"/> onwards of a track (as many of <paramref name="wanted"/> as it has).</summary>
+    public static byte[][] ReadPart(string usaImage, int track, int first, int wanted)
     {
-        int count = Sectors(track), channel = track % Channels;
+        int total = Sectors(track), channel = track % Channels, count = Math.Clamp(total - first, 0, wanted);
         DiscLayout layout = DiscImage.DetectLayout(usaImage);
         if (layout.SectorSize != 2352) throw new InvalidDataException("Spyro the Dragon's songs need its disc as a raw MODE2/2352 image (.bin/.cue).");
         using var fs = File.OpenRead(usaImage);
@@ -49,10 +52,10 @@ public static class Spyro1Music
         var result = new byte[count][];
         for (int i = 0; i < count; i++)
         {
-            fs.Position = (long)(file.Lba + channel + Channels * i) * 2352;
+            fs.Position = (long)(file.Lba + channel + Channels * (first + i)) * 2352;
             fs.ReadExactly(raw);
             bool last = (raw[18] & 0x80) != 0;
-            if (raw[16] != 1 || raw[17] != channel || (raw[18] & 0x04) == 0 || raw[19] != 0x01 || last != (i == count - 1))
+            if (raw[16] != 1 || raw[17] != channel || (raw[18] & 0x04) == 0 || raw[19] != 0x01 || last != (first + i == total - 1))
                 throw new InvalidDataException($"{Name(track)} on this Spyro the Dragon disc differs from the USA release's.");
             result[i] = raw.AsSpan(24, XaAudio.SectorDataBytes).ToArray();
         }

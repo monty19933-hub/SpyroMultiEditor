@@ -316,6 +316,16 @@ public sealed class UniversalLevelData
         BinaryPrimitives.WriteUInt16LittleEndian(_data.AsSpan(so + sc.RowsOffset + index * RowStride + 0x36), (ushort)classId);
     }
 
+    /// <summary>The object starts with its first animation's first pose. The original's row may start at any pose of its
+    /// own model, and the game draws that pose before the object's first update: a model with fewer poses has none there,
+    /// and the renderer then reads past the animation (which freezes the game when it meets an odd address).</summary>
+    public void SetRowFirstPose(int index)
+    {
+        var sc = Scene(); var (so, _) = Subfiles()[3];
+        if (index < 0 || index >= sc.RowCount) throw new ArgumentOutOfRangeException(nameof(index));
+        _data.AsSpan(so + sc.RowsOffset + index * RowStride + 0x3C, 4).Clear();
+    }
+
     public byte[] Row(int index)
     {
         var sc = Scene(); var (so, _) = Subfiles()[3];

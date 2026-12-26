@@ -15,7 +15,10 @@ internal static class FixedDragonRescueCamera
     private const int Adult = 100, Bytes = 104;
     private const int HatchKind = Bytes, PendingHatch = Bytes + 4, HatchEntry = Bytes + 8;
     private const int OpeningCut = 44;
-    private const int PoseBytes = 20, AimHeight = 430, Lift = 210, MaximumWalk = 1024, MaximumTurn = 620;
+    private const int PoseBytes = 20, AimHeight = 430, Lift = 210, MaximumTurn = 620;
+    /// <summary>The shot ends when Spyro walks this far from where it began. The scene itself moves him back to his mark
+    /// (<see cref="SceneFacing.DragonMark"/>), and a charge carries him on for a moment.</summary>
+    private const int MaximumWalk = 2048;
     private const int AdultAim = 1660;
     private const int MinimumCameraDistance = 1200, WideOpeningDistance = 2816, MaximumGameplayDistance = 7200;
     internal const int AdultRadius = 56;
@@ -42,8 +45,6 @@ internal static class FixedDragonRescueCamera
     {
         bool shots = voiced && conversationShots;
         int gameplayModes = host.CrystalOpeningGameMode == 0 ? 2 : 3;
-        // The native charge carries Spyro through the contact point while the crystal is still whole.
-        int cameraWalkLimit = host.CrystalOpeningGameMode == 0 ? MaximumWalk : 1792;
         uint cameraPosition = host.Camera + 0x2C, cameraAngles = host.Camera + 0x48, cameraMode = host.Camera + 0x50;
         // Start(a0 statue). An existing native camera or another rescue already owns the view.
         c.Label("RescueCameraStart");
@@ -227,8 +228,8 @@ internal static class FixedDragonRescueCamera
         }
         for (int i = 0; i < 2; i++)
         {
-            c.Lw("t1", 4 * i, "t0").Lw("t2", Player + 4 * i, "t9").Addiu("t1", "t1", cameraWalkLimit);
-            c.Subu("t1", "t1", "t2").Sltiu("t1", "t1", 2 * cameraWalkLimit + 1).Beqz("t1", "RescueRelease").Nop();
+            c.Lw("t1", 4 * i, "t0").Lw("t2", Player + 4 * i, "t9").Addiu("t1", "t1", MaximumWalk);
+            c.Subu("t1", "t1", "t2").Sltiu("t1", "t1", 2 * MaximumWalk + 1).Beqz("t1", "RescueRelease").Nop();
         }
         if (host.Facing is { } facing)
             EmitWatcherFacing(c, host, facing, faceSpyro: !hatch && host.FacingTurnsDragon);

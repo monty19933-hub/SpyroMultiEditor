@@ -21,8 +21,40 @@ static class OrbLook
     {
         Look();
         Update();
-        PickupTrails();
+        PickupComets();
+        JoinedFaces();
         return _checks;
+    }
+
+    /// <summary>Two triangles stored as one four-corner face show from the same side as before: the renderer takes the first three
+    /// corners of a four-corner face the other way round than a triangle's (the orb was drawn inside out, 2026-12-26).</summary>
+    static void JoinedFaces()
+    {
+        (int X, int Y, int Z)[] at = [(0, 0, 0), (100, 0, 0), (0, 100, 0), (100, 100, 0)];
+        foreach (bool textured in new[] { false, true })
+        {
+            byte[] Triangle(int a, int b, int c)
+            {
+                byte[] face = new byte[textured ? 20 : 8];
+                BitConverter.GetBytes((uint)(a << 22 | b << 13 | c << 4 | (textured ? 2 : 0))).CopyTo(face, 0);
+                BitConverter.GetBytes((uint)(a + 1) << 19 | (uint)(b + 1) << 10 | (uint)(c + 1) << 1).CopyTo(face, 4);
+                if (textured)
+                    foreach (var (corner, k) in new[] { a, b, c }.Select((v, k) => (v, k)))
+                        BitConverter.GetBytes((ushort)(corner % 2 * 15 | corner / 2 * 15 << 8)).CopyTo(face, 8 + 4 * k);
+                return face;
+            }
+            byte[] quad = Spyro.Editor.Core.Crash.Spyro1StaticQuads.Pack([.. Triangle(0, 1, 2), .. Triangle(1, 3, 2)], at);
+            Check(quad.Length == (textured ? 24 : 12), "two triangles in one plane become one four-corner face");
+            uint corners = BitConverter.ToUInt32(quad, 0), colours = BitConverter.ToUInt32(quad, 4), last = BitConverter.ToUInt32(quad, 8);
+            int[] v = [(int)(corners >> 22 & 511), (int)(corners >> 13 & 511), (int)(corners >> 4 & 511), (int)(last >> 2 & 511)];
+            int Turn(int a, int b, int c) => Math.Sign((at[b].X - at[a].X) * (at[c].Y - at[a].Y) - (at[b].Y - at[a].Y) * (at[c].X - at[a].X));
+            Check(v.Order().SequenceEqual([0, 1, 2, 3]) && Turn(v[0], v[1], v[2]) == -Turn(0, 1, 2) && Turn(v[1], v[2], v[3]) == Turn(0, 1, 2),
+                "its first three corners run the other way round than the triangles' did");
+            Check((colours >> 19 & 511) == v[0] + 1 && (colours >> 10 & 511) == v[1] + 1 && (colours >> 1 & 511) == v[2] + 1 && (last >> 11 & 511) == v[3] + 1,
+                "each corner keeps its shade");
+            Check(!textured || new[] { 12, 16, 20, 22 }.Select((o, k) => BitConverter.ToUInt16(quad, o) == (v[k] % 2 * 15 | v[k] / 2 * 15 << 8)).All(same => same),
+                "and its place in the picture");
+        }
     }
 
     static void Look()
@@ -217,141 +249,113 @@ static class OrbLook
         }
     }
 
-    static void PickupTrails()
+    /// <summary>The burst when an orb is picked up: Spyro 2's comets, as its own packets were in the middle of one.</summary>
+    static void PickupComets()
     {
-        const uint CameraEye = 0x80076DF8, RotateView = 0x80017110;
-        const uint Arena = 0x80120000, ArenaPtr = 0x80075824, FirstFree = 0x80075738;
-        const uint Allocate = 0x80053570, Release = 0x80053608;
-        const int RowBytes = 32;
-        var (code, _) = UniversalBehaviorBundleBuilder.Assemble([
+        const uint Packets = 0x80130000, Depths = 0x80140000, State = 0x80075000;
+        var (code, labels) = UniversalBehaviorBundleBuilder.Assemble([
             UniversalSpecialBehaviors.ObjectiveUpdate([ObjectiveCollectibles.OrbClass], "orb", orbGlints: true,
-                goldOrbLandings: true, orbStreaks: true)
+                goldOrbLandings: true, orbComets: true)
         ], At);
         Check(code.Length <= ObjectiveCollectibles.CatalogEntries(true, false)[0].Default.BehaviorBytes,
             $"the converted orb fits its editor code estimate ({code.Length})");
+        uint draw = labels[UniversalSpecialBehaviors.OrbCometsDraw("orb")], age = UniversalSpecialBehaviors.OrbPickupHud.State;
+        Check(age != State, "the comets' age is the counter's");
 
-        var cpu = new ObjectivesCpu();
-        cpu.Put(At, code);
-        cpu.SetWord(0x80075828, Array);
-        cpu.SetWord(0x80075890, Array + 0x58);
-        cpu.SetWord(0x80077908, 1); // The pickup just set its saved bit.
-        cpu.SetWord(Array, Props);
-        cpu.SetByte(Array + 0x36, (byte)ObjectiveCollectibles.OrbClass);
-        cpu.SetByte(Array + 0x48, Spyro2OrbLook.FlashState + UniversalSpecialBehaviors.OrbGlowFrames);
-        uint[] position = [50503, 60002, 10001];
-        cpu.Put(Array + 0x0C, position);
-
-        cpu.SetWord(ArenaPtr, Arena);
-        cpu.SetWord(FirstFree, Arena + RowBytes);
-        cpu.SetWord(Arena, 0x01054401); // A native active row ahead of the trails.
-        cpu.SetByte(Arena + RowBytes + 1, 0xFF);
-        cpu.Stubs[0x80052568] = 0;
-        List<(uint Row, int Birth)> rows = [];
-        List<(uint Row, int Tick)> released = [];
-        int tick = 0;
-        cpu.Handlers[Allocate] = m =>
-        {
-            uint row = m.Word(FirstFree);
-            rows.Add((row, tick));
-            m.SetWord(FirstFree, row + RowBytes);
-            m.SetByte(row + RowBytes + 1, 0xFF);
-            return row;
-        };
-        cpu.Handlers[Release] = m =>
-        {
-            uint row = m.Regs[4];
-            released.Add((row, tick));
-            uint end = m.Word(FirstFree);
-            if (row + RowBytes != end)
-                m.SetByte(row + 1, 0xFE);
-            else
-            {
-                // The stock release can move its sentinel backwards across inactive rows.
-                uint sentinel = row;
-                while (sentinel > Arena && m.Byte(sentinel - RowBytes + 1) == 0xFE) sentinel -= RowBytes;
-                m.SetByte(sentinel + 1, 0xFF);
-                m.SetWord(FirstFree, sentinel);
-            }
-            return 0;
-        };
-        uint stale = Arena + 34 * RowBytes;
-        cpu.SetWord(stale, 0x000004FE);
-        cpu.SetByte(stale + 31, 0xB0);
-        // The native routine rotates a relative world point into the camera's across, down, depth axes.
-        cpu.Handlers[RotateView] = m =>
-        {
-            uint point = m.Regs[4];
-            uint[] axes = [0 - m.Word(point + 4), 0 - m.Word(point + 8), m.Word(point)];
-            m.Put(m.Regs[5], axes);
-            return 0;
-        };
-
-        int[] centre = [(int)position[0], (int)position[1], (int)position[2] + Spyro2OrbLook.Centre];
+        int[] orb = [50503, 60002, 10001], eye = [50503 - 1900, 60002 + 130, 10001 + 420];
         byte[] directions = Spyro2OrbLook.PickupVelocities();
-        bool nativeGradients = true, directedMotion = true;
-        for (; tick <= 30; tick++)
+        const int turn = 4096, upright = 2560, across = 256, down = 120, lens = 341;
+        ObjectivesCpu Level(int updates, int room = 0x20000)
         {
-            int[] eye = [centre[0] - 2800 + tick * 18, centre[1] - 150 + tick * 6, centre[2] + 100 - tick * 11];
-            cpu.Put(CameraEye, eye.Select(i => (uint)i));
-            cpu.Call(At);
-            foreach (var (row, birth) in rows.Where(r => tick - r.Birth <= Spyro2OrbLook.PickupTrailLife))
-            {
-                int age = tick - birth;
-                nativeGradients &= (cpu.Word(row) & 0xFFFF) == 0x04FE &&
-                    cpu.Word(row + 16) == (0x50000000 | Spyro2OrbLook.PickupGold) &&
-                    cpu.Byte(row + 31) == (0xA0 | age);
-                int[] velocity = new int[3];
-                for (uint axis = 0; axis < 3; axis++)
-                {
-                    velocity[axis] = (sbyte)directions[4 * cpu.Byte(row + 30) + axis];
-                    int origin = (Half(row + 24 + 2 * axis) << 2) | ((cpu.Byte(row + 2) >> (int)(2 * axis)) & 3);
-                    directedMotion &= origin == centre[axis];
-                }
-                int tail = Math.Max(0, Math.Max(age + 1 - Spyro2OrbLook.PickupTrailSamples,
-                    2 * age - Spyro2OrbLook.PickupTrailLife));
-                directedMotion &= Vertex(row + 4, age) && Vertex(row + 10, tail);
+            var cpu = new ObjectivesCpu();
+            cpu.Put(At, code);
+            cpu.Put(labels["orb_comet_origin"], orb.Select((v, k) => (uint)(k == 2 ? v + Spyro2OrbLook.Centre : v)));
+            // A camera that looks along the first axis; the game keeps heights at five eighths, for its wide pixels.
+            cpu.Put(0x80076DD0, [turn, 0, upright, 0, turn]);
+            cpu.Put(0x80076DF8, eye.Select(v => (uint)v));
+            cpu.SetWord(0x800757B0, Packets); cpu.SetWord(0x80075780, Packets + (uint)room); cpu.SetWord(0x80075820, Depths);
+            cpu.SetWord(age, (uint)updates);
+            cpu.GeometryControl[24] = across << 16; cpu.GeometryControl[25] = down << 16; cpu.GeometryControl[26] = lens;
+            for (int k = 16; k < 24; k++) cpu.Regs[k] = 0xA0u + (uint)k;
+            return cpu;
+        }
+        static short Half(uint v, int high) => (short)(v >> 16 * high);
+        (double X, double Y, int Far) Seen(int comet, int steps)
+        {
+            int[] at = [.. orb.Select((v, k) => v + (k == 2 ? Spyro2OrbLook.Centre : 0) + (sbyte)directions[4 * comet + k] * steps - eye[k])];
+            return (across - (double)lens * at[1] / at[0], down - lens * 5.0 * at[2] / (8 * at[0]), at[0]);
+        }
 
-                bool Vertex(uint address, int sampleAge)
+        bool counts = true, places = true, lights = true, lists = true, kept = true;
+        for (int update = 0; update <= Spyro2OrbLook.CometUpdates + 2; update++)
+        {
+            var cpu = Level(update + 2);
+            cpu.Call(draw);
+            kept &= Enumerable.Range(16, 8).All(k => cpu.Regs[k] == 0xA0u + (uint)k) && cpu.Regs[29] == ObjectivesCpu.Stack;
+            uint at = Packets, end = cpu.Word(0x800757B0);
+            HashSet<uint> packets = [];
+            for (int comet = Spyro2OrbLook.CometCount - 1; comet >= 0; comet--)
+            {
+                int steps = update - comet / 4;
+                if (steps is < 0 or > Spyro2OrbLook.CometLife) continue;
+                var head = Seen(comet, steps);
+                bool Near(uint word, double x, double y) => Math.Abs(Half(word, 0) - x) < 3 && Math.Abs(Half(word, 1) - y) < 3;
+                // The star: four quarters that meet in the comet's place, each with the picture's bright corner there.
+                double wide = 72.0 * lens / head.Far, high = wide * 5 / 8;
+                for (int quarter = 0; quarter < 4; quarter++, at += 40)
                 {
-                    if (age == 0) return Half(address) == 0 && Half(address + 2) == 0 && Half(address + 4) == 0;
-                    int[] delta = [.. centre.Select((v, axis) => v + velocity[axis] * sampleAge - eye[axis])];
-                    return Half(address) == -delta[1] >> 2 &&
-                        Half(address + 2) == -delta[2] >> 2 && Half(address + 4) == delta[0] >> 2;
+                    packets.Add(at);
+                    int x = (quarter & 1) == 0 ? 1 : -1, y = quarter < 2 ? 1 : -1;
+                    lights &= cpu.Word(at + 4) == (0x2E000000 | Spyro2OrbLook.CometStar) && cpu.Word(at + 12) == PickupPictures.Star.Corner &&
+                        cpu.Word(at + 20) >> 16 == (PickupPictures.Star.Page | 0x20) && Half(cpu.Word(at + 36), 0) - Half(cpu.Word(at + 12), 0) == (13 << 8 | 31);
+                    places &= Near(cpu.Word(at + 32), head.X, head.Y) && Near(cpu.Word(at + 8), head.X + x * wide, head.Y + y * high) &&
+                        Near(cpu.Word(at + 16), head.X, head.Y + y * high) && Near(cpu.Word(at + 24), head.X + x * wide, head.Y);
+                }
+                // The tail: up to five pieces back through where it was, each a sixth of the height lower and a step darker.
+                int pieces = Math.Min(steps, Spyro2OrbLook.CometSamples - 1);
+                double half = 1792.0 * 6 / head.Far;
+                for (int piece = 0; piece < pieces; piece++, at += 52)
+                {
+                    packets.Add(at);
+                    var (near, far) = (Seen(comet, steps - piece), Seen(comet, steps - piece - 1));
+                    double thick = half * (6 - piece) / 6, thin = half * (5 - piece) / 6;
+                    places &= Near(cpu.Word(at + 8), near.X, near.Y - thick) && Near(cpu.Word(at + 32), near.X, near.Y + thick) &&
+                        Near(cpu.Word(at + 20), far.X, far.Y - thin) && Near(cpu.Word(at + 44), far.X, far.Y + thin);
+                    uint bright = (uint)(0x3E000000 | Spyro2OrbLook.CometTail / 5 * (5 - piece)), dim = (uint)(0x3E000000 | Spyro2OrbLook.CometTail / 5 * (4 - piece));
+                    lights &= cpu.Word(at + 4) == bright && cpu.Word(at + 28) == bright && cpu.Word(at + 16) == dim && cpu.Word(at + 40) == dim &&
+                        cpu.Word(at + 12) == PickupPictures.Glow.Corner && cpu.Word(at + 24) >> 16 == (PickupPictures.Glow.Page | 0x20) &&
+                        (cpu.Word(at + 36) & 0xFFFF) == (PickupPictures.Glow.Corner & 0xFFFF) + (15 << 8);
                 }
             }
+            counts &= at == end;
+            // Every packet hangs in one of the distance lists, once, and each list ends at its last packet.
+            for (uint list = Depths; list < Depths + 8 * 256; list += 8)
+            {
+                uint last = cpu.Word(list), next = cpu.Word(list + 4);
+                while (last != 0)
+                {
+                    lists &= packets.Remove(next) && cpu.Word(next) >> 24 == (cpu.Word(next + 4) >> 24 == 0x2E ? 9u : 12u);
+                    if (next == last || !lists) break;
+                    next = 0x80000000 | cpu.Word(next) & 0xFFFFFF;
+                }
+            }
+            lists &= packets.Count == 0;
         }
-        Check(nativeGradients && directedMotion,
-            "gold lines begin at the orb's centre and follow the head and tail in the moving camera's view");
-        Check(rows.Count == Spyro2OrbLook.PickupTrailSlots && rows.GroupBy(r => r.Birth).All(g => g.Count() == 4) &&
-            cpu.Calls.Where(c => c.At == Allocate).All(c => c.A0 == 4), "the pickup requests four native lines at a time within the donor's pool limit");
-        Check(released.SequenceEqual(rows.Select(r => (r.Row, r.Birth + Spyro2OrbLook.PickupTrailLife + 1))) &&
-            cpu.Word(Arena) == 0x01054401 && cpu.Byte(stale + 31) == 0xB0,
-            "all pickup lines show their final movement before they retire and leave native and stale records alone");
+        Check(counts, "four more comets every update until there are 32, each for sixteen updates, and nothing before or after");
+        Check(places, "a comet's star and tail follow its way out from the orb, as large as Spyro 2's");
+        Check(lights, "the star and the fading tail are Spyro 2's lights from the strip, added to the picture");
+        Check(lists, "every piece hangs once in the list for its distance");
+        Check(kept, "the drawing gives the game its registers back");
 
-        cpu.SetByte(Array + 0x48, Spyro2OrbLook.FlashState + 2);
-        cpu.SetWord(FirstFree, Arena + 0x2000);
-        cpu.Call(At);
-        Check(rows.Count == Spyro2OrbLook.PickupTrailSlots && cpu.Word(Arena) == 0x01054401,
-            "the pickup leaves a full native particle arena alone");
-
-        // Placing orbs on top of one another still produces a burst with separate trails for each.
-        rows.Clear();
-        cpu.SetWord(FirstFree, Arena + RowBytes);
-        cpu.SetByte(Arena + RowBytes + 1, 0xFF);
-        cpu.SetWord(0x80075890, Array + 3 * 0x58);
-        cpu.SetWord(0x80077908, 7);
-        for (uint i = 0; i < 3; i++)
-        {
-            uint orb = Array + i * 0x58;
-            cpu.SetWord(orb, Props);
-            cpu.SetByte(orb + 0x36, (byte)ObjectiveCollectibles.OrbClass);
-            cpu.SetByte(orb + 0x48, Spyro2OrbLook.FlashState + UniversalSpecialBehaviors.OrbGlowFrames);
-            cpu.Put(orb + 0x0C, position);
-        }
-        cpu.Call(At);
-        Check(rows.Count == 12 && rows.Select(r => cpu.Byte(r.Row + 30)).Distinct().Count() == 12,
-            "three same-frame orbs at one position each produce four different directions");
-
-        short Half(uint address) => (short)(cpu.Byte(address) | cpu.Byte(address + 1) << 8);
+        var tight = Level(16, UniversalSpecialBehaviors.CometSpare + 3 * UniversalSpecialBehaviors.CometBytes + 8);
+        tight.Call(draw);
+        uint used = tight.Word(0x800757B0) - Packets;
+        Check(used > 0 && used <= 4 * UniversalSpecialBehaviors.CometBytes, $"a crowded picture gets the comets that leave it its own room ({used})");
+        var full = Level(16, UniversalSpecialBehaviors.CometSpare);
+        full.Call(draw);
+        Check(full.Word(0x800757B0) == Packets, "a full picture gets none");
+        var idle = Level(0);
+        idle.Call(draw);
+        Check(idle.Word(0x800757B0) == Packets, "no pickup, no comets");
     }
 }

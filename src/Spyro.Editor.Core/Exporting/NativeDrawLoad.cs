@@ -51,12 +51,14 @@ public static class NativeDrawLoad
         internal int Flags;
         internal int Index;
         // Near faces: corners (4 per face; a triangle repeats its last), the authored corner order.
-        internal Vector3[] Near = [];
         internal int[] NearCorners = [];
         internal int[] NearFlags = [];
         internal bool[] NearTextured = [];
         // Far faces.
-        internal Vector3[] Far = [];
+        /// <summary>The tables' vertices, and per face corner (four a face) the vertex it is: what a camera makes of a vertex
+        /// is worked out once, not once for each face that meets there.</summary>
+        internal Vector3[] FarPoints = [], NearPoints = [];
+        internal byte[] FarAt = [], NearAt = [];
         internal int[] FarCorners = [];
         internal int[] FarFlags = [];
         /// <summary>The far table's vertex count (the header's byte 16): never 0 (<see cref="NativeAuthoredMeshRenderer"/> Simplify).</summary>
@@ -115,23 +117,25 @@ public static class NativeDrawLoad
             var farV = new Vector3[lv];
             for (int k = 0; k < lv; k++) farV[k] = Unpack(U(s, 28 + 4 * k));
             int lpf = 28 + 4 * lv + 4 * lc;
-            List<Vector3> far = []; List<int> farCorners = [], farFlags = [];
+            List<int> farCorners = [], farFlags = []; List<byte> farAt = [];
             for (int k = 0; k < lf; k++)
             {
                 uint w = U(s, lpf + 8 * k);
                 int a = (int)(w >> 26) & 63, b = (int)(w >> 20) & 63, cc = (int)(w >> 14) & 63, d = (int)(w >> 8) & 63;
                 if (a >= lv || b >= lv || cc >= lv || d >= lv) continue;
                 // Authored order: quad (bits 14, 8, 20, 26), triangle (14, 20, 26).
-                Vector3[] q = cc == d ? [farV[cc], farV[b], farV[a], farV[a]] : [farV[cc], farV[d], farV[b], farV[a]];
+                byte[] at4 = cc == d ? [(byte)cc, (byte)b, (byte)a, (byte)a] : [(byte)cc, (byte)d, (byte)b, (byte)a];
+                farAt.AddRange(at4);
                 // Word 1 bit 2: a draw-mode packet (0x0C bytes) goes first (semi-transparent faces).
-                far.AddRange(q); farCorners.Add(cc == d ? 3 : 4); farFlags.Add((int)(w & 0xFF) | ((U(s, lpf + 8 * k + 4) & 4) != 0 ? 0x100 : 0));
+                farCorners.Add(cc == d ? 3 : 4); farFlags.Add((int)(w & 0xFF) | ((U(s, lpf + 8 * k + 4) & 4) != 0 ? 0x100 : 0));
             }
-            sector.Far = [.. far]; sector.FarCorners = [.. farCorners]; sector.FarFlags = [.. farFlags];
+            sector.FarPoints = farV; sector.FarAt = [.. farAt];
+            sector.FarCorners = [.. farCorners]; sector.FarFlags = [.. farFlags];
             // Near tables at 0x1C + 4 x the header's word offset: vertices, two colour tables, faces (16 bytes).
             int hpv = 28 + 4 * hpWords, hpf = hpv + 4 * v + 8 * c;
             var nearV = new Vector3[v];
             for (int k = 0; k < v; k++) nearV[k] = Unpack(U(s, hpv + 4 * k));
-            List<Vector3> near = []; List<int> nearCorners = [], nearFlags = []; List<bool> textured = [];
+            List<int> nearCorners = [], nearFlags = []; List<bool> textured = []; List<byte> nearAt = [];
             for (int k = 0; k < f; k++)
             {
                 uint w = U(s, hpf + 16 * k);
@@ -139,11 +143,13 @@ public static class NativeDrawLoad
                 if (b3 >= v || b2 >= v || b1 >= v || b0 >= v) continue;
                 bool tri = b1 == b0;
                 // Authored order: quad bytes 0..3, triangle bytes 1..3; the triangle's depth weights its byte-1 corner twice.
-                Vector3[] q = tri ? [nearV[b1], nearV[b2], nearV[b3], nearV[b3]] : [nearV[b0], nearV[b1], nearV[b2], nearV[b3]];
-                near.AddRange(q); nearCorners.Add(tri ? 3 : 4);
+                byte[] at4 = tri ? [(byte)b1, (byte)b2, (byte)b3, (byte)b3] : [(byte)b0, (byte)b1, (byte)b2, (byte)b3];
+                nearAt.AddRange(at4);
+                nearCorners.Add(tri ? 3 : 4);
                 nearFlags.Add(s[hpf + 16 * k + 12]); textured.Add(s[hpf + 16 * k + 8] != 0xFF);
             }
-            sector.Near = [.. near]; sector.NearCorners = [.. nearCorners]; sector.NearFlags = [.. nearFlags]; sector.NearTextured = [.. textured];
+            sector.NearPoints = nearV; sector.NearAt = [.. nearAt];
+            sector.NearCorners = [.. nearCorners]; sector.NearFlags = [.. nearFlags]; sector.NearTextured = [.. textured];
             sectors.Add(sector);
         }
         return sectors;
@@ -193,16 +199,20 @@ public static class NativeDrawLoad
     {
         int bytes = 0;
         Span<Vector2> xy = stackalloc Vector2[4];
+        Span<int> edgeOf = stackalloc int[s.FarPoints.Length];
+        Span<float> zOf = stackalloc float[s.FarPoints.Length];
+        Span<Vector2> xyOf = stackalloc Vector2[s.FarPoints.Length];
+        for (int i = 0; i < s.FarPoints.Length; i++) edgeOf[i] = Edges(p, s.FarPoints[i], 1, out zOf[i], out _, out xyOf[i]);
         for (int k = 0; k < s.FarFaces; k++)
         {
             int n = s.FarCorners[k], flags = s.FarFlags[k], all = 0xF; float sum = 0, zmax = float.MinValue;
             for (int i = 0; i < n; i++)
             {
-                int e = Edges(p, s.Far[4 * k + i], 1, out float z, out _, out xy[i]);
-                all &= e; float cz = Math.Max(0, z); sum += cz; zmax = Math.Max(zmax, cz);
+                int at = s.FarAt[4 * k + i]; xy[i] = xyOf[at];
+                all &= edgeOf[at]; float cz = Math.Max(0, zOf[at]); sum += cz; zmax = Math.Max(zmax, cz);
             }
             // A triangle's depth weights its first corner twice.
-            if (n == 3) sum += Math.Max(0, Vector3.Dot(s.Far[4 * k] - p.Eye, p.Forward));
+            if (n == 3) sum += Math.Max(0, zOf[s.FarAt[4 * k]]);
             if (clip && all != 0) continue;
             // Front: NCLIP(3,2,0) &gt; 0 or NCLIP(1,2,0) &lt; 0 (a triangle: NCLIP(2,1,0) &gt; 0); flag 0x80 both sides.
             if ((flags & 0x80) == 0 && !(n == 4 ? Nclip(xy[3], xy[2], xy[0]) > 0 || Nclip(xy[1], xy[2], xy[0]) < 0 : Nclip(xy[2], xy[1], xy[0]) > 0)) continue;
@@ -221,6 +231,11 @@ public static class NativeDrawLoad
         int whole = 0, sub = 0, nq = 0, cq = 0;
         Span<float> z = stackalloc float[4];
         Span<Vector2> xy = stackalloc Vector2[4];
+        Span<int> edgeOf = stackalloc int[s.NearPoints.Length];
+        Span<float> zOf = stackalloc float[s.NearPoints.Length];
+        Span<bool> errorOf = stackalloc bool[s.NearPoints.Length];
+        Span<Vector2> xyOf = stackalloc Vector2[s.NearPoints.Length];
+        for (int i = 0; i < s.NearPoints.Length; i++) edgeOf[i] = Edges(p, s.NearPoints[i], 4, out zOf[i], out errorOf[i], out xyOf[i]);
         for (int k = 0; k < s.NearFaces; k++)
         {
             int n = s.NearCorners[k], flags = s.NearFlags[k], all = 0xF; bool atCamera = false;
@@ -228,8 +243,8 @@ public static class NativeDrawLoad
             {
                 // In a sector within 256 units, a corner under 384 deep whose projection the GTE flags as an error
                 // (0x80026A0C..0x80026AD4) lets the face skip its facing test.
-                int e = Edges(p, s.Near[4 * k + i], 4, out z[i], out bool error, out xy[i]);
-                all &= e; if (close && 4 * z[i] < 0x600 && error) atCamera = true;
+                int at = s.NearAt[4 * k + i]; z[i] = zOf[at]; xy[i] = xyOf[at];
+                all &= edgeOf[at]; if (close && 4 * z[i] < 0x600 && errorOf[at]) atCamera = true;
             }
             if (clip && all != 0) continue;
             if (!atCamera && (flags & 0x04) == 0)

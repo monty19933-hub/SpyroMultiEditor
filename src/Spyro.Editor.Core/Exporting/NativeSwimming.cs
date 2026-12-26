@@ -273,7 +273,7 @@ public static partial class NativeSwimming
         SpyroX = 0x80078A58, FloorSearch = 0x8004D5EC, GlideAirTime = 0x80078B80, StateTimer = 0x80078AD8, CameraZ = 0x80076DF8 + 8,
         CameraWorkZ = 0x80076E04 + 8, CameraPitchWanted = 0x80076E34, CameraPitchNow = 0x80076E4C, AnimationNow = 0x80078A70, AnimationNext = 0x80078A71, FrameNow = 0x80078A76, FrameNext = 0x80078A77,
         AnimationSpeed = 0x80078AB0, Heading = 0x80078B74, PlayerPackage = 0x80076378, StateAnimations = 0x8006C470, AnimationRecords = 0x8006C4A0,
-        AnimationPhase = 0x80078A7C;
+        AnimationPhase = 0x80078A7C, PoseChange = 0x80078AAC, PoseShown = 0x80078AB4;
     /// <summary>Spyro 2's swims' ids lie in 39-44 (<see cref="NativeSwimAnimations.Ids"/>).</summary>
     private const int SwimIdsFirst = 39, SwimIdsLast = 44;
     /// <summary>A swim for the late part to play: its id and its speed.</summary>
@@ -361,7 +361,7 @@ public static partial class NativeSwimming
     // Controller features stored with the shimmer slot count.
     private const uint CrossPressFilterFlag = 1u << 16;
     private const uint TrackDiveFloorFlag = 1u << 17;
-    private const uint SwimViewFlag = 1u << 18;
+    private const uint SwimViewFlag = 1u << 18, OwnPoseFlag = 1u << 19;
     private const int DiveFloorStep = 64; // Four editor units per movement update.
     private const int ControllerLayoutAt = 0x40;
     private static int ShimmerKindsAt(int at, int slots) => at + ShimmerTable + slots * 8;
@@ -538,6 +538,8 @@ public static partial class NativeSwimming
     public const int ClearBlend = 0;
     /// <summary>Tests and labs only: swim water drawn solid and nothing tinted, as Create BIN made it before clear water.</summary>
     internal static bool ClearOff;
+    /// <summary>Tests only: clear water far away in its own colour alone, as before 2026-12-22.</summary>
+    internal static bool SolidFar;
 
     /// <summary>A level made for swimming with its swim water see-through (the owner, 2026-11-29: "make the water semi-clear
     /// like the other games"): each water face (swim water, and the water beside it that costs a life) whose material is drawn
@@ -567,12 +569,13 @@ public static partial class NativeSwimming
         foreach (var w in source)
             if (w.Kind == swim && w.Material is { } wm && clear.ContainsKey(wm) && Average(wm) is { } wt)
             { look = new((byte)Math.Min(255, wt.R * w.Color.R / 128), (byte)Math.Min(255, wt.G * w.Color.G / 128), (byte)Math.Min(255, wt.B * w.Color.B / 128), 255); break; }
-        List<AuthoredSurface> result = new(prepared.Count);
+        List<AuthoredSurface> result = new(prepared.Count); var clearedFaces = new List<int>(); double bedR = 0, bedG = 0, bedB = 0, bedOf = 0;
         for (int i = 0; i < prepared.Count; i++)
         {
             var s = prepared[i];
             if (Water(source[i].Kind) && s.Material is { } m && swimMaterials.Contains(m))
             {
+                if (clear.ContainsKey(m)) clearedFaces.Add(result.Count);
                 result.Add(s with { Material = clear.GetValueOrDefault(m, m), LiquidLight = SwimLight });
                 continue;
             }
@@ -589,7 +592,15 @@ public static partial class NativeSwimming
                 // (the untextured distant copy shows its colour alone)
                 DistantColors = s.DistantColors == null ? null : [.. s.DistantColors.Select((c, i) => Tinted(c, depth[i]))],
             });
+            if (texture is { } bed && depth.Min() >= ShoreDepth && result[^1].NearColors is { } seen)
+                foreach (var c in seen) { bedR += c.R * bed.R / 128.0; bedG += c.G * bed.G / 128.0; bedB += c.B * bed.B / 128.0; bedOf++; }
         }
+        // Far away the game draws water solid, without its texture: in what the water up close shows there, half its own colour and half
+        // the bed's. (Since 2026-12-22; it was the water's colour alone, and a lake turned bright cyan along a hard edge.)
+        if (bedOf > 0 && !SolidFar)
+            foreach (int k in clearedFaces)
+                if (result[k].DistantColors is { } far)
+                    result[k] = result[k] with { DistantColors = [.. far.Select(c => new ColorRgba((byte)((c.R + Math.Min(255, bedR / bedOf)) / 2), (byte)((c.G + Math.Min(255, bedG / bedOf)) / 2), (byte)((c.B + Math.Min(255, bedB / bedOf)) / 2), c.A))] };
         return result;
     }
 
@@ -830,7 +841,7 @@ public static partial class NativeSwimming
 
     internal static (byte[] Code, uint Entry, uint Data, uint Late) ControllerParts(uint at, uint levelUpdate, uint particleUpdate,
         bool schedule, Dictionary<string, uint>? symbols = null, int shimmerSlots = MaxShimmer, bool cacheGlobals = false,
-        bool shoreFootprint = true, bool filterCrossPress = true, bool trackDiveFloor = true, bool swimView = true) =>
+        bool shoreFootprint = true, bool filterCrossPress = true, bool trackDiveFloor = true, bool swimView = true, bool ownPose = true) =>
         ControllerParts(at, levelUpdate, particleUpdate, surfaceBob: true, airborneContact: true, matchSwimRelease: true,
             surfacePoseAtWaterline: true, surfaceMotion: particleUpdate != 0, immediateSwimStart: particleUpdate != 0,
             depthBubbles: particleUpdate != 0, breathBubbles: particleUpdate != 0, cameraClearance: particleUpdate != 0,
@@ -838,7 +849,8 @@ public static partial class NativeSwimming
             compactPackets: schedule && particleUpdate != 0, handleInterruptions: schedule && particleUpdate != 0,
             pauseAudio: schedule && particleUpdate != 0, shoreContact: schedule && particleUpdate != 0, cacheGlobals: cacheGlobals,
             shoreFootprint: cacheGlobals && shoreFootprint, filterCrossPress: schedule && filterCrossPress,
-            trackDiveFloor: schedule && trackDiveFloor, swimView: schedule && trackDiveFloor && swimView);
+            trackDiveFloor: schedule && trackDiveFloor, swimView: schedule && trackDiveFloor && swimView,
+            ownPose: schedule && trackDiveFloor && swimView && ownPose);
 
     private static (byte[] Code, uint Entry, uint Data, uint Late) ControllerParts(uint at, uint levelUpdate, uint particleUpdate,
         bool surfaceBob, bool airborneContact, bool matchSwimRelease, bool surfacePoseAtWaterline = false,
@@ -846,7 +858,7 @@ public static partial class NativeSwimming
         bool cameraClearance = false, bool nativeDashAudio = false, bool surfaceButtonLatch = false, bool schedule = false,
         Dictionary<string, uint>? symbols = null, int shimmerSlots = MaxShimmer, bool compactPackets = false, bool handleInterruptions = false,
         bool pauseAudio = false, bool shoreContact = false, bool cacheGlobals = false, bool shoreFootprint = false,
-        bool filterCrossPress = false, bool trackDiveFloor = false, bool swimView = false)
+        bool filterCrossPress = false, bool trackDiveFloor = false, bool swimView = false, bool ownPose = false)
     {
         var a = new Asm { CompactPackets = compactPackets, HandlesInterruptions = handleInterruptions, PauseAudio = pauseAudio };
         int packetBytes = compactPackets ? PrimAreaBytes : LegacyPrimAreaBytes;
@@ -865,7 +877,7 @@ public static partial class NativeSwimming
                 compactPackets ? CompactLayoutMagic : ScheduledLayoutMagic;
             a.Part.Emit(layout);
             a.Part.Emit((uint)shimmerSlots | (filterCrossPress ? CrossPressFilterFlag : 0) |
-                (trackDiveFloor ? TrackDiveFloorFlag : 0) | (swimView ? SwimViewFlag : 0));
+                (trackDiveFloor ? TrackDiveFloorFlag : 0) | (swimView ? SwimViewFlag : 0) | (ownPose ? OwnPoseFlag : 0));
         }
 
         // The controller (s0 the data, s1 the movement state, s2 Spyro's height).
@@ -1543,6 +1555,7 @@ public static partial class NativeSwimming
         a.I(9, T5, T5, 1); a.I(9, T6, T6, -1); a.Bne(T6, Zero, "own_part");
         // and its playing speed (the late part held it at 0 while Spyro 2's swims played)
         a.Sll(T1, T4, 2); a.La(T0, AnimationRecords + 3); a.Addu(T0, T0, T1); a.Lbu(T1, T0, 0); a.SwAbs(T1, AnimationSpeed);
+        if (ownPose) a.Jal("own_shown");
         a.L("done");
         // No swim of Spyro 2's chosen this frame (a jump, a fall, a life lost, out of the water): none may stay in his animation
         // fields, or the game plays it on with its own frame counts (past its last frame: a bad frame, the game stops).
@@ -1573,6 +1586,15 @@ public static partial class NativeSwimming
         a.Beq(T3, Zero, "os_ret");
         a.SbAbs(Zero, AnimationPhase); a.SbAbs(Zero, AnimationPhase + 1); a.SbAbs(Zero, AnimationPhase + 2);
         a.Sll(T1, T4, 2); a.La(T0, AnimationRecords + 3); a.Addu(T0, T0, T1); a.Lbu(T1, T0, 0); a.SwAbs(T1, AnimationSpeed);
+        if (ownPose)
+        {
+            // own_shown: the game keeps which state's pose it shows and how it is changing it (0x80078AB4, 0x80078AAC). With his own
+            // animation (t4) put back they must say so too: a pose shown as the fall's would end with the fall's landing, on another
+            // animation's last frame and the one after it, which isn't there (a bad frame, the game stops).
+            a.L("own_shown");
+            a.La(T5, AnimationNow); a.Lbu(T1, T5, 1); a.Bne(T1, T4, "os_ret");
+            a.LwAbs(T0, MovementState); a.Sw(T0, T5, (int)(PoseShown - AnimationNow)); a.Sw(Zero, T5, (int)(PoseChange - AnimationNow));
+        }
         a.L("os_ret");
         a.Ret();
 
@@ -3654,13 +3676,13 @@ public static partial class NativeSwimming
         uint layoutOptions = schedule ? BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan(profile + 4)) : MaxShimmer;
         bool filterCrossPress = (layoutOptions & CrossPressFilterFlag) != 0;
         bool trackDiveFloor = (layoutOptions & TrackDiveFloorFlag) != 0;
-        bool swimView = (layoutOptions & SwimViewFlag) != 0;
-        int shimmerSlots = (int)(layoutOptions & ~(CrossPressFilterFlag | TrackDiveFloorFlag | SwimViewFlag));
+        bool swimView = (layoutOptions & SwimViewFlag) != 0, ownPose = (layoutOptions & OwnPoseFlag) != 0;
+        int shimmerSlots = (int)(layoutOptions & ~(CrossPressFilterFlag | TrackDiveFloorFlag | SwimViewFlag | OwnPoseFlag));
         if (shimmerSlots is < 0 or > MaxShimmer) return null;
         var (probeA, _, _, _) = ControllerParts(entry, 0x80010000, 0, schedule, shimmerSlots: shimmerSlots,
-            cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView);
+            cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView, ownPose: ownPose);
         var (probeB, _, _, _) = ControllerParts(entry, 0x80010004, 0, schedule, shimmerSlots: shimmerSlots,
-            cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView);
+            cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView, ownPose: ownPose);
         int jump = -1;
         for (int i = 0; i < probeA.Length; i += 4)
             if (BinaryPrimitives.ReadUInt32LittleEndian(probeA.AsSpan(i)) != BinaryPrimitives.ReadUInt32LittleEndian(probeB.AsSpan(i))) { jump = i; break; }
@@ -3686,7 +3708,7 @@ public static partial class NativeSwimming
         if (cacheGlobals)
         {
             var (plain, _, state, _) = ControllerParts(entry, levelUpdate, 0, schedule: true, shimmerSlots: shimmerSlots,
-                cacheGlobals: true, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView);
+                cacheGlobals: true, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView, ownPose: ownPose);
             if (Same(plain, state)) return (state + ModeOffset, state + FloorOffset, false, shimmerSlots, LegacyPrimAreaBytes);
         }
         if (schedule)
@@ -3734,19 +3756,19 @@ public static partial class NativeSwimming
                 matchSwimRelease, surfacePoseAtWaterline, surfaceMotion, immediateSwimStart, depthBubbles, breathBubbles, cameraClearance,
                 nativeDashAudio, surfaceButtonLatch, schedule, shimmerSlots: shimmerSlots, compactPackets: compactPackets,
                 handleInterruptions: handleInterruptions, pauseAudio: pauseAudio, shoreContact: shoreContact,
-                cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView);
+                cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView, ownPose: ownPose);
             if (Same(hooked, hookedData)) return (hookedData + ModeOffset, hookedData + FloorOffset, true, shimmerSlots, packetBytes);
             // With the late part: its own jump on to the level's particle update.
             var (lateA, _, _, _) = ControllerParts(entry, levelUpdate, 0x80010000, surfaceBob, airborneContact, matchSwimRelease,
                 surfacePoseAtWaterline, surfaceMotion, immediateSwimStart, depthBubbles, breathBubbles, cameraClearance,
                 nativeDashAudio, surfaceButtonLatch, schedule, shimmerSlots: shimmerSlots, compactPackets: compactPackets,
                 handleInterruptions: handleInterruptions, pauseAudio: pauseAudio, shoreContact: shoreContact,
-                cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView);
+                cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView, ownPose: ownPose);
             var (lateB, _, _, _) = ControllerParts(entry, levelUpdate, 0x80010004, surfaceBob, airborneContact, matchSwimRelease,
                 surfacePoseAtWaterline, surfaceMotion, immediateSwimStart, depthBubbles, breathBubbles, cameraClearance,
                 nativeDashAudio, surfaceButtonLatch, schedule, shimmerSlots: shimmerSlots, compactPackets: compactPackets,
                 handleInterruptions: handleInterruptions, pauseAudio: pauseAudio, shoreContact: shoreContact,
-                cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView);
+                cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView, ownPose: ownPose);
             if (at + lateA.Length > overlay.Length) return null;
             int chain = -1;
             for (int i = 0; i < lateA.Length; i += 4)
@@ -3759,7 +3781,7 @@ public static partial class NativeSwimming
                 surfacePoseAtWaterline, surfaceMotion, immediateSwimStart, depthBubbles, breathBubbles, cameraClearance,
                 nativeDashAudio, surfaceButtonLatch, schedule, shimmerSlots: shimmerSlots, compactPackets: compactPackets,
                 handleInterruptions: handleInterruptions, pauseAudio: pauseAudio, shoreContact: shoreContact,
-                cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView);
+                cacheGlobals: cacheGlobals, shoreFootprint: shoreFootprint, filterCrossPress: filterCrossPress, trackDiveFloor: trackDiveFloor, swimView: swimView, ownPose: ownPose);
             if (!Same(late, lateData)) return null;
             return (lateData + ModeOffset, lateData + FloorOffset, false, shimmerSlots, packetBytes);
         }
@@ -3881,6 +3903,7 @@ public static partial class NativeSwimming
             NativeSwimSurfaceMotion.PatchExe(exe);
             NativeSwimBubbleDepth.PatchExe(exe);
             NativeSwimPauseAudio.PatchExe(exe);
+            NativeIdlePoses.PatchExe(exe);
         }
         UniversalExeBindings.Patch(exe, bindings[UniversalExeBindings.UpdateGlobal], bound);
         UniversalExeBindings.Patch(exe, bindings[UniversalExeBindings.CopyBufferGlobal], newCopy);

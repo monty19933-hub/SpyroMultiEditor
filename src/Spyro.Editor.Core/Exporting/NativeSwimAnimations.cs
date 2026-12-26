@@ -17,8 +17,8 @@ namespace Spyro.Editor.Core.Exporting;
 /// Spyro the look shows Spyro 2's own swims and these are not added.</summary>
 public static class NativeSwimAnimations
 {
-    /// <summary>His swims' ids (player animation slots no level of the game uses; the game's states never reach them in a level
-    /// that swims) and the Spyro 2 animation each is made from.</summary>
+    /// <summary>His swims' ids (player animation slots no level of the game uses; the game's waiting poses would reach them,
+    /// <see cref="NativeIdlePoses"/>) and the Spyro 2 animation each is made from.</summary>
     public const int SurfaceIdle = 44, SurfaceSwim = 43, Dive = 39, UnderIdle = 41, Dash = 42;
     public static readonly IReadOnlyList<(int Id, int Spyro2Id, string Name)> Swims =
     [

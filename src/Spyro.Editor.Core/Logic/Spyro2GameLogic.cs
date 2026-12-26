@@ -13,6 +13,8 @@ public sealed record Spyro2NewGroundLogic(int Level)
     public int? Gems { get; init; }
     public IReadOnlyList<string> PeopleOff { get; init; } = [];
     public IReadOnlySet<string> Carried { get; init; } = new HashSet<string>();
+    /// <summary>Tasks that would be started and never end (<see cref="Spyro2OldThings.Waiting"/>).</summary>
+    public IReadOnlyList<string> Waiting { get; init; } = [];
     /// <summary>Orbs and talismans whose reward is placed on the new ground as a collectible on Spyro's walk
     /// (<see cref="Spyro2Rewards"/>, an all-new game): got on foot, whatever their task needed.</summary>
     public IReadOnlySet<string> Placed { get; init; } = new HashSet<string>();
@@ -76,9 +78,14 @@ public static class Spyro2GameLogic
     /// level's key in <see cref="Spyro2NewWorldLogic"/>, "newworld", "newworld1", "newworld2").</summary>
     public static string Key(Spyro2Level level) => level.IsExtraPlace ? Spyro2NewWorldLogic.PlaceKey(level.Index) : new([.. level.Name.ToLowerInvariant().Where(char.IsLetter)]);
 
+    /// <summary>Rewards of a game that would work on a new ground, but is only offered once a game that does not has been
+    /// won: Hunter of Fracture Hills stands in golden boots until the Alchemist has been brought to him (his way is a piece
+    /// of the old ground), and asks for the Earthshapers after that.</summary>
+    public static readonly IReadOnlySet<string> AfterALostGame = new HashSet<string>(StringComparer.Ordinal) { "fracturehills.orb1" };
+
     /// <summary>Whether a thing's task was built round the level's own ground (its race course, towers, rink, ladder…):
     /// <c>reliesOn</c> names a piece of ground or a path, and none of the flying levels' courses (those are never made anew).</summary>
-    public static bool NeedsOwnGround(LogicLocation l) =>
+    public static bool NeedsOwnGround(LogicLocation l) => AfterALostGame.Contains(l.Id) || Spyro2OldThings.MissesAPart(l.Id) ||
         l.ReliesOn.Any(r => r.StartsWith("ground:", StringComparison.Ordinal) || r.StartsWith("path:", StringComparison.Ordinal));
 
     /// <summary>The homeworlds whose boss's door works on a new ground: all three. A boss's door is a piece of the
@@ -142,8 +149,14 @@ public static class Spyro2GameLogic
             else if (lost.Contains(l.Id))
             {
                 var ground = l.ReliesOn.Where(r => r.StartsWith("ground:", StringComparison.Ordinal) || r.StartsWith("path:", StringComparison.Ordinal)).Select(r => r[(r.IndexOf(':') + 1)..].Trim());
-                needs = LogicNeed.Never($"its task ({l.Task}) needs {Possessive(level.Name)} own ground ({string.Join("; ", ground)}), which a new ground does not have");
+                needs = LogicNeed.Never(Spyro2OldThings.MissesAPart(l.Id) ? $"its task ({l.Task}) waits for something that went with {Possessive(level.Name)} own ground"
+                    : $"its task ({l.Task}) needs {Possessive(level.Name)} own ground ({string.Join("; ", ground)}), which a new ground does not have");
                 evidence = "Random Game: the ground the task uses is gone";
+            }
+            else if (made.Waiting.Contains(l.Id))
+            {
+                needs = LogicNeed.Never($"its task ({l.Task}) waits for something that is not on the new ground");
+                evidence = "Random Game: the level as Create BIN writes it (Spyro2OldThings.Waiting)";
             }
             else if (made.PeopleOff.Count > 0 && l.ReliesOn.Any(r => r.StartsWith("objects:", StringComparison.Ordinal)) && Names(l, made.PeopleOff))
             {
@@ -375,6 +388,12 @@ public static class Spyro2GameLogic
         return sb.ToString();
     }
 
+    /// <summary>Whether a game was made to keep every orb and talisman within reach (100%): its choice says so, or every new
+    /// ground was made since 1.0.3, whose generator sees to it. An older game made without its displaced rewards may lose some
+    /// orbs and still be finished.</summary>
+    public static bool KeepsEveryReward(Generation.Spyro2RandomGameSettings? settings, IEnumerable<Spyro2NewGround> grounds) =>
+        settings?.KeepRewards == true || grounds.All(g => g.CheckCompletion);
+
     /// <summary>Why Create BIN refuses a Spyro 2 Random Game, or null: the levels that now have a new ground (of those the
     /// game made, and any made since) are checked as the plan checks them.</summary>
     public static string? Refusal(IEnumerable<int> newGrounds, Func<int, IReadOnlySet<string>>? placed = null,
@@ -426,7 +445,7 @@ public static class Spyro2GameLogic
             {
                 float d = (q.X - near.X) * (q.X - near.X) + (q.Y - near.Y) * (q.Y - near.Y);
                 if (d >= bestD || taken.Contains(Spyro2ScatterFloor.CellOf(q.X, q.Y)) || talker && talkerMay is not null && !talkerMay(q)) continue;
-                if (!lanes.Clear(q, talker ? 170 : 132)) continue;
+                if (!lanes.Clear(q, talker ? 170 : 132) || talker && Spyro2TalkGround.Facing(floor, q, 0) is null) continue;
                 best = q; bestD = d;
             }
             if (best is { } b) { Take(b); return b with { Z = b.Z + lift }; }
@@ -439,16 +458,17 @@ public static class Spyro2GameLogic
             bool person = Spyro2Classes.Find(o.Class).Category == Spyro2ClassCategory.Npc && !Spyro2TerrainCompiler.Helpers.Contains(o.Class);
             if (o.Gems > 0) all += o.Gems;
             if (o.Gems <= 0 && !person) continue;
-            if (Reached(o.Position, o.Gems > 0)) { gems += o.Gems; continue; }
+            // A person also needs floor in front of them for Spyro to stand on while they talk (Spyro2TalkGround).
+            if (Reached(o.Position, o.Gems > 0) && (!Spyro2TalkGround.Talks(o) || Spyro2TalkGround.Facing(floor, o.Position, o.Heading) is not null)) { gems += o.Gems; continue; }
             // People who stand at a doorway or the boss's door (they open it, keep it) stay where the new ground put them.
             if (person && stayNear is not null && stayNear.Any(s => (s.X - o.Position.X) * (s.X - o.Position.X) + (s.Y - o.Position.Y) * (s.Y - o.Position.Y) < Spyro2Homeworlds.BossKeeperRadius * Spyro2Homeworlds.BossKeeperRadius))
             { people.Add((o, null)); continue; }
-            // As high over the floor as it stands now (a gem floats a little over it).
-            float lift = floor.Under(o.Position, 64, 400) is { } under ? Math.Clamp(o.Position.Z - floor.Point(under).Z, 0, 64) : 0;
+            // As high over the floor as it stands now (a gem floats a little over it, a checkpoint fairy 96).
+            float lift = floor.Under(o.Position, 64, 400) is { } under ? Math.Clamp(o.Position.Z - floor.Point(under).Z, 0, person ? 128 : 64) : 0;
             var spot = SpotFor(o.Position, lift, person);
             if (person) people.Add((o, spot)); else lostGems.Add((o, spot));
         }
-        return new Spyro2Reach(gems, all, people, lostGems);
+        return new Spyro2Reach(gems, all, people, lostGems) { Waiting = Spyro2OldThings.Waiting(data) };
     }
 }
 
@@ -456,5 +476,7 @@ public static class Spyro2GameLogic
 /// and gems off his walk, each with the nearest free spot on it (null: none, or it stays).</summary>
 public sealed record Spyro2Reach(int Gems, int AllGems, IReadOnlyList<(Spyro2Object Thing, Vector3f? Spot)> PeopleOff, IReadOnlyList<(Spyro2Object Thing, Vector3f? Spot)> GemsOff)
 {
+    /// <summary>Tasks whose giver waits for something that is not there (<see cref="Spyro2OldThings.Waiting"/>).</summary>
+    public IReadOnlyList<string> Waiting { get; init; } = [];
     public int GemsOffValue => GemsOff.Sum(g => g.Thing.Gems);
 }

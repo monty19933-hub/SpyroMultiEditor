@@ -87,6 +87,8 @@ internal static class LookDisc
             }
         }
 
+        DoorwaySkyCases.Disc(Check, disc, levels);
+
         // Every sky into every level: the sky is the other's, everything else stays, the memory rule decides.
         byte[] wad0 = disc.WadEntry(0);
         int fits = 0, refusedPairs = 0;

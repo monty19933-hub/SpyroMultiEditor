@@ -8,9 +8,11 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -72,7 +74,6 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
 
     def test_lit_apart_looks_registration(self):
-        self.assertIn(("RandomLevelSmoke", "RANDOM_LEVEL_SMOKE_OK checks=2195"), RUNNER.CORE_CASES)
         self.assertIn(("RandomLevelSmoke", "LIT_APART_CASES_OK checks=7", ["--lit-apart-cases"]), RUNNER.ADDITIONAL_CORE_CASES)
 
     def test_product_identity_registration(self):
@@ -91,43 +92,45 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertIn((name, "SPYRO2_LEVEL_FREE_OK checks=47"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
-        self.assertIn((name, "SPYRO2_WRITE_FREE_OK checks=384", ["--write-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn((name, "SPYRO2_NEW_WORLD_FREE_OK checks=180", ["--new-world-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn(("YearOfTheDragonImportSmoke", "YOTD_NEW_WORLD_FREE_OK checks=85", ["--new-world-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "SPYRO2_WRITE_FREE_OK checks=453", ["--write-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "SPYRO2_NEW_WORLD_FREE_OK checks=239", ["--new-world-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("YearOfTheDragonImportSmoke", "YOTD_NEW_WORLD_FREE_OK checks=104", ["--new-world-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "EXTRA_HOMEWORLD_UI_OK checks=25", ["--extra-homeworld-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
 
     def test_year_of_the_dragon_tab_registration(self):
         self.assertIn(("UiSmoke", "YOTD_TAB_UI_OK checks=57", ["--yotd-tab-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "UNIFIED_SHELL_UI_OK checks=105", ["--unified-shell-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn(("UiSmoke", "MENUS_UNIFIED_UI_OK checks=48", ["--menus-unified-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "MENUS_UNIFIED_UI_OK checks=49", ["--menus-unified-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "OBJECTS_EVERYWHERE_UI_OK checks=19", ["--objects-everywhere-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "YOTD_EDIT_UI_OK checks=30", ["--yotd-edit-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "YOTD_FOREIGN_UI_OK checks=16", ["--yotd-foreign-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         name = "YearOfTheDragonImportSmoke"
-        self.assertIn((name, "YOTD_FOREIGN_FREE_OK checks=44", ["--foreign-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn((name, "YOTD_OBJECTIVES_FREE_OK checks=334", ["--objectives-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_FOREIGN_FREE_OK checks=110", ["--foreign-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_OBJECTIVES_FREE_OK checks=1208", ["--objectives-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--objectives-free"] for c in RUNNER.SOURCE_QA_CASES))
         self.assertIn(("UiSmoke", "YOTD_OBJECTIVES_UI_OK checks=13", ["--yotd-objectives-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--foreign-free"] for c in RUNNER.SOURCE_QA_CASES))
         self.assertIn((name, "YOTD_AREAS_FREE_OK checks=33", ["--areas-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn((name, "YOTD_WRITE_FREE_OK checks=55", ["--write-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_WRITE_FREE_OK checks=56", ["--write-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn((name, "YOTD_SONGS_SKIES_FREE_OK checks=83", ["--songs-skies-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "SONGS_SKIES_UI_OK checks=25", ["--songs-skies-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "NEW_SONGS_FREE_OK checks=145", ["--new-songs-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "NEW_SONGS_UI_OK checks=39", ["--new-songs-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "SUPERCHARGE_UI_OK checks=5", ["--supercharge-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--write-free"] for c in RUNNER.SOURCE_QA_CASES))
-        self.assertIn(("UiSmoke", "YOTD_RANDOM_UI_OK checks=19", ["--yotd-random-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn((name, "YOTD_RANDOM_FREE_OK checks=124", ["--random-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn((name, "YOTD_RANDOM_GAME_FREE_OK checks=49", ["--random-game-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn(("UiSmoke", "YOTD_RANDOM_GAME_UI_OK checks=32", ["--yotd-random-game-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn((name, "YOTD_HOMEWORLDS_FREE_OK checks=28", ["--homeworlds-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "YOTD_RANDOM_UI_OK checks=23", ["--yotd-random-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_RANDOM_FREE_OK checks=133", ["--random-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_RANDOM_GAME_FREE_OK checks=89", ["--random-game-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "YOTD_RANDOM_GAME_UI_OK checks=42", ["--yotd-random-game-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_HOMEWORLDS_FREE_OK checks=30", ["--homeworlds-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--homeworlds-free"] for c in RUNNER.SOURCE_QA_CASES))
-        self.assertIn((name, "YOTD_ARRIVAL_TALK_FREE_OK checks=77", ["--arrival-talk-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_ARRIVAL_TALK_FREE_OK checks=131", ["--arrival-talk-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--arrival-talk-free"] for c in RUNNER.SOURCE_QA_CASES))
         self.assertIn((name, "YOTD_LOGIC_STAGE2_FREE_OK checks=64", ["--logic-stage2-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--logic-stage2-free"] for c in RUNNER.SOURCE_QA_CASES))
-        self.assertIn((name, "YOTD_ALLNEW_FREE_OK checks=64", ["--allnew-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn((name, "YOTD_GROUNDING_FREE_OK checks=28", ["--grounding-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn(("Spyro2ScatterSmoke", "SPYRO2_GROUNDING_FREE_OK checks=80", ["--grounding-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_ALLNEW_FREE_OK checks=123", ["--allnew-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_GROUNDING_FREE_OK checks=60", ["--grounding-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("Spyro2ScatterSmoke", "SPYRO2_GROUNDING_FREE_OK checks=88", ["--grounding-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[2] == ["--grounding-free"] for c in RUNNER.SOURCE_QA_CASES))
         self.assertFalse(any(c[0] == name and c[2] == ["--allnew-free"] for c in RUNNER.SOURCE_QA_CASES))
         self.assertFalse(any(c[0] == name and c[2] == ["--random-free"] for c in RUNNER.SOURCE_QA_CASES))
@@ -136,7 +139,7 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_spyro2_look_smoke_registration(self):
         name = "Spyro2LookSmoke"
-        self.assertIn((name, "SPYRO2_LOOK_FREE_OK checks=108"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO2_LOOK_FREE_OK checks=133"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 
@@ -148,19 +151,19 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_spyro2_object_smoke_registration(self):
         name = "Spyro2ObjectSmoke"
-        self.assertIn((name, "SPYRO2_OBJECTS_FREE_OK checks=84"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO2_OBJECTS_FREE_OK checks=132"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 
     def test_spyro2_from_spyro1_smoke_registration(self):
         name = "Spyro2FromSpyro1Smoke"
-        self.assertIn((name, "SPYRO2_FROM_SPYRO1_FREE_OK checks=91"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO2_FROM_SPYRO1_FREE_OK checks=137"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 
     def test_spyro2_scatter_smoke_registration(self):
         name = "Spyro2ScatterSmoke"
-        self.assertIn((name, "SPYRO2_SCATTER_FREE_OK checks=191"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO2_SCATTER_FREE_OK checks=284"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 
@@ -172,8 +175,8 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_spyro2_compiler_smoke_registration(self):
         name = "Spyro2CompilerSmoke"
-        self.assertIn((name, "SPYRO2_COMPILER_FREE_OK checks=151"), RUNNER.CORE_CASES)
-        self.assertIn((name, "SPYRO2_HOMEWORLDS_FREE_OK checks=69", ["--homeworlds-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "SPYRO2_COMPILER_FREE_OK checks=187"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO2_HOMEWORLDS_FREE_OK checks=73", ["--homeworlds-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--homeworlds-free"] for c in RUNNER.SOURCE_QA_CASES))
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
@@ -182,18 +185,32 @@ class OwnedCommandTests(unittest.TestCase):
         # 1332: the games' own buildings and Year of the Dragon's pieces in random levels (SceneryBuildingCases), 2026-11-21.
         # 1633: matching textures and levels without paths (TexturePathCases), 2026-11-22.
         # 2059: random levels read as the games' own (TrueSpyroCases: see-over land, the start, clumps), 2026-11-28.
-        self.assertIn(("RandomLevelSmoke", "RANDOM_LEVEL_SMOKE_OK checks=2195"), RUNNER.CORE_CASES)
+        # 2026-12-21: its sections run as parts side by side; together they make every check of the whole run, once.
+        # 2443: whole places of the games in random levels (PlaceCases), a dragon's pedestal on the floor, 2026-12-22.
+        # 2450: no way out of a level over its outer edge (RimCases, with the kinds), 2026-12-22.
+        # 2469: the sea has no end to see (FarSeaCases, with the swimming), 2026-12-22.
+        # 2488: a homeworld's doorways by the level behind them (DoorwayStyleCases, with the branches), 2026-12-22.
+        self.assertEqual(2524, sum(checks for _, checks in RUNNER.RANDOM_LEVEL_PARTS))
+        source = (TOOLS.parent / "src/Spyro.Editor.RandomLevelSmoke/RandomLevelCases.cs").read_text(encoding="utf-8")
+        listed = source.split("string[] Parts = [", 1)[1].split("]", 1)[0].replace('"', "").replace(" ", "").split(",")
+        self.assertEqual(sorted(listed), sorted(name for name, _ in RUNNER.RANDOM_LEVEL_PARTS))
+        self.assertEqual(sorted(listed), sorted(set(re.findall(r'Section\("([a-z-]+)"\)', source))))
+        self.assertIn(("RandomLevelSmoke", "RANDOM_LEVEL_PART_OK part=levels checks=783"), RUNNER.CORE_CASES)
+        self.assertEqual(["--part", "levels"], RUNNER.CASE_ARGUMENTS["RandomLevelSmoke"])
+        for name, checks in RUNNER.RANDOM_LEVEL_PARTS:
+            if name != "levels":
+                self.assertIn(("RandomLevelSmoke", f"RANDOM_LEVEL_PART_OK part={name} checks={checks}", ["--part", name]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == "RandomLevelSmoke" for c in RUNNER.SOURCE_QA_CASES))
 
     def test_spyro2_into_spyro1_smoke_registration(self):
         name = "Spyro2IntoSpyro1Smoke"
-        self.assertIn((name, "SPYRO2_INTO1_FREE_OK checks=143"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO2_INTO1_FREE_OK checks=174"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 
     def test_spyro2_objectives_smoke_registration(self):
         name = "Spyro2ObjectivesSmoke"
-        self.assertIn((name, "SPYRO2_OBJECTIVES_FREE_OK checks=2587"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO2_OBJECTIVES_FREE_OK checks=2619"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
         self.assertIn(("UiSmoke", "SPYRO2_OBJECTIVES_UI_OK checks=13", ["--spyro2-objectives-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
@@ -207,21 +224,21 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_objectives_smoke_registration(self):
         name = "ObjectivesSmoke"
-        self.assertIn((name, "OBJECTIVES_FREE_OK checks=11596"), RUNNER.CORE_CASES)
+        self.assertIn((name, "OBJECTIVES_FREE_OK checks=12091"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
 
     def test_see_through_smoke_registration(self):
         name = "SeeThroughSmoke"
-        self.assertIn((name, "SEE_THROUGH_FREE_OK checks=58"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SEE_THROUGH_FREE_OK checks=61"), RUNNER.CORE_CASES)
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
         self.assertFalse(any(c[0] == name for c in RUNNER.ADDITIONAL_CORE_CASES))
 
     def test_extended_ram_smoke_registration(self):
         name = "ExtendedRamSmoke"
-        self.assertIn((name, "EXTENDED_RAM_FREE_OK checks=87"), RUNNER.CORE_CASES)
-        self.assertIn((name, "EXTENDED_RAM_SOURCE_OK checks=89", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "EXTENDED_RAM_FREE_OK checks=93"), RUNNER.CORE_CASES)
+        self.assertIn((name, "EXTENDED_RAM_SOURCE_OK checks=109", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_REPORT_CASES)
@@ -229,15 +246,15 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_hover_smoke_registration(self):
         name = "HoverSmoke"
-        self.assertIn((name, "HOVER_FREE_OK checks=32"), RUNNER.CORE_CASES)
-        self.assertIn((name, "HOVER_SOURCE_OK checks=27", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "HOVER_FREE_OK checks=55"), RUNNER.CORE_CASES)
+        self.assertIn((name, "HOVER_SOURCE_OK checks=33", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
 
     def test_swimming_smoke_registration(self):
         name = "SwimmingSmoke"
-        self.assertIn((name, "SWIM_FREE_OK checks=638"), RUNNER.CORE_CASES)
-        self.assertIn((name, "SWIM_SOURCE_OK checks=330", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "SWIM_FREE_OK checks=672"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SWIM_SOURCE_OK checks=376", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
 
@@ -279,8 +296,8 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_doorway_smoke_registration(self):
         name = "DoorwaySmoke"
-        self.assertIn((name, "DOORWAY_FREE_OK checks=545"), RUNNER.CORE_CASES)
-        self.assertIn((name, "DOORWAY_SOURCE_OK checks=4403", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "DOORWAY_FREE_OK checks=548"), RUNNER.CORE_CASES)
+        self.assertIn((name, "DOORWAY_SOURCE_OK checks=4405", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
@@ -298,17 +315,17 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_random_game_smoke_registration(self):
         name = "RandomGameSmoke"
-        self.assertIn((name, "RANDOM_GAME_FREE_OK checks=353"), RUNNER.CORE_CASES)
+        self.assertIn((name, "RANDOM_GAME_FREE_OK checks=389"), RUNNER.CORE_CASES)
         self.assertIn(("NativeClearedRetailBindingSmoke", "NATIVE_CLEARED_RETAIL_BINDING_SMOKE_OK 1 source-free checks"), RUNNER.CORE_CASES)
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
-        self.assertIn(("UiSmoke", "RANDOM_GAME_UI_OK checks=46", ["--random-game-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "RANDOM_GAME_UI_OK checks=268", ["--random-game-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
         project = RUNNER.ROOT / "src" / ("Spyro.Editor." + name) / ("Spyro.Editor." + name + ".csproj")
         self.assertIn('ProjectReference Include="../Spyro.Editor.Core/Spyro.Editor.Core.csproj"', project.read_text())
 
     def test_logic_smoke_registration(self):
         name = "LogicSmoke"
-        self.assertIn((name, "LOGIC_FREE_OK checks=258"), RUNNER.CORE_CASES)
+        self.assertIn((name, "LOGIC_FREE_OK checks=300"), RUNNER.CORE_CASES)
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
         project = RUNNER.ROOT / "src" / ("Spyro.Editor." + name) / ("Spyro.Editor." + name + ".csproj")
@@ -318,7 +335,7 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_powers_smoke_registration(self):
         name = "PowersSmoke"
-        self.assertIn((name, "POWERS_FREE_OK checks=160"), RUNNER.CORE_CASES)
+        self.assertIn((name, "POWERS_FREE_OK checks=189"), RUNNER.CORE_CASES)
         self.assertIn(("UiSmoke", "POWERS_UI_OK checks=19", ["--powers-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
@@ -327,7 +344,7 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_world_dragons_smoke_registration(self):
         name = "WorldDragonsSmoke"
-        self.assertIn((name, "WORLD_DRAGONS_FREE_OK checks=490"), RUNNER.CORE_CASES)
+        self.assertIn((name, "WORLD_DRAGONS_FREE_OK checks=494"), RUNNER.CORE_CASES)
         self.assertIn((name, "WORLD_DRAGONS_SOURCE_OK checks=630", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
@@ -337,16 +354,16 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_balloon_travel_smoke_registration(self):
         name = "BalloonTravelSmoke"
-        self.assertIn((name, "BALLOON_TRAVEL_FREE_OK checks=2977"), RUNNER.CORE_CASES)
-        self.assertIn((name, "BALLOON_TRAVEL_SOURCE_OK checks=7134", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "BALLOON_TRAVEL_FREE_OK checks=2981"), RUNNER.CORE_CASES)
+        self.assertIn((name, "BALLOON_TRAVEL_SOURCE_OK checks=7184", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         project = RUNNER.ROOT / "src" / ("Spyro.Editor." + name) / ("Spyro.Editor." + name + ".csproj")
         self.assertIn('ProjectReference Include="../Spyro.Editor.Core/Spyro.Editor.Core.csproj"', project.read_text())
 
     def test_world_entrance_smoke_registration(self):
         name = "WorldEntranceSmoke"
-        self.assertIn((name, "WORLD_ENTRANCE_FREE_OK checks=80"), RUNNER.CORE_CASES)
-        self.assertIn((name, "WORLD_ENTRANCE_SOURCE_OK checks=229", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "WORLD_ENTRANCE_FREE_OK checks=81"), RUNNER.CORE_CASES)
+        self.assertIn((name, "WORLD_ENTRANCE_SOURCE_OK checks=236", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
@@ -1205,6 +1222,64 @@ class RunnerOptionsTests(unittest.TestCase):
                 summary = json.loads((Path(output) / "summary.json").read_text())
                 self.assertEqual(marker_present, summary[-1]["passed"])
 
+    def run_side_by_side(self, outcomes, build_code=0):
+        """Four made-up cases with --jobs 3; outcomes[flag] = what each run of that case returns, in order."""
+        flags = ["--a", "--b", "--c", "--d"]
+        cases = tuple(("UiSmoke", "OK " + flag, [flag]) for flag in flags)
+        calls, lock, printed = [], threading.Lock(), io.StringIO()
+
+        def fake_run(command, **kwargs):
+            with lock:
+                calls.append(command)
+            if command[:2] == ["dotnet", "build"] and command[2].endswith(".slnx"):
+                return subprocess.CompletedProcess(command, build_code)
+            if command[:2] == ["dotnet", "run"]:
+                flag = command[-1]
+                with lock:
+                    good = outcomes.get(flag, [True]).pop(0) if outcomes.get(flag) else True
+                kwargs["stdout"].write("OK " + flag if good else "broken")
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory(prefix="spyro-side-by-side-runner-") as output:
+            with mock.patch.object(RUNNER, "CORE_CASES", ()), \
+                    mock.patch.object(RUNNER, "OBSERVER_PYTHON_CASES", ()), \
+                    mock.patch.object(RUNNER, "ADDITIONAL_CORE_CASES", cases), \
+                    mock.patch.object(RUNNER, "run_owned_command", side_effect=fake_run), \
+                    mock.patch.object(RUNNER.tempfile, "mkdtemp", return_value=output), \
+                    mock.patch.object(sys, "argv", [str(SPEC.origin), "--jobs", "3"]), \
+                    contextlib.redirect_stdout(printed):
+                code = RUNNER.main()
+            summary = json.loads((Path(output) / "summary.json").read_text())
+        return code, calls, summary, printed.getvalue()
+
+    def test_side_by_side_records_every_case_once_and_builds_together(self):
+        code, calls, summary, printed = self.run_side_by_side({})
+        self.assertEqual(0, code)
+        self.assertEqual(1, sum(command[:2] == ["dotnet", "build"] for command in calls))
+        self.assertEqual(4, sum(command[:2] == ["dotnet", "run"] for command in calls))
+        # The runner's own tests, App and UiSmoke built, and the four cases.
+        self.assertEqual(7, len(summary))
+        self.assertTrue(all(row["passed"] for row in summary))
+        self.assertIn("7 checks; 0 failed", printed)
+
+    def test_side_by_side_failure_counts_only_as_it_does_alone(self):
+        code, calls, summary, printed = self.run_side_by_side({"--b": [False, True]})
+        self.assertEqual(0, code)
+        self.assertEqual(5, sum(command[:2] == ["dotnet", "run"] for command in calls))
+        self.assertEqual(7, len(summary))
+        self.assertIn("failed beside other checks and passed alone", printed)
+        code, _, summary, printed = self.run_side_by_side({"--c": [False, False]})
+        self.assertEqual(1, code)
+        self.assertEqual(7, len(summary))
+        self.assertEqual(1, sum(not row["passed"] for row in summary))
+        self.assertIn("7 checks; 1 failed", printed)
+
+    def test_side_by_side_falls_back_to_one_build_per_project(self):
+        code, calls, summary, _ = self.run_side_by_side({}, build_code=1)
+        self.assertEqual(0, code)
+        self.assertEqual(3, sum(command[:2] == ["dotnet", "build"] for command in calls))
+        self.assertEqual(7, len(summary))
+
     def test_aggregate_session_is_a_separate_sourcefree_ui_mode(self):
         name = "UiSmoke"
         marker, flag = "FRESH_LEVEL_DOCUMENT_SESSION_OK", "--fresh-native-level-session-only"
@@ -1219,14 +1294,14 @@ class RunnerOptionsTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(0, RUNNER.main())
         lines = [line for line in output.getvalue().splitlines() if "Spyro.Editor.UiSmoke/" in line]
-        self.assertEqual(42, len(lines))
+        self.assertEqual(44, len(lines))
         self.assertTrue(any(flag + " | " + marker in line for line in lines))
 
     def test_aggregate_ui_is_an_additional_isolated_mode_not_a_source_or_default_alias(self):
         name = "UiSmoke"
         expected = [(name, "DRAGON_COLOUR_UI_OK checks=", ["--dragon-colour-ui"]),
                     (name, "EDITOR_NAVIGATION_UI_OK checks=", ["--editor-navigation-ui-only"]),
-                    (name, "SPYRO2_TAB_UI_OK checks=98", ["--spyro2-tab-ui"]),
+                    (name, "SPYRO2_TAB_UI_OK checks=105", ["--spyro2-tab-ui"]),
                     (name, "SPYRO2_OBJECTIVES_UI_OK checks=13", ["--spyro2-objectives-ui"]),
                     (name, "SPYRO2_FLYIN_UI_OK checks=10", ["--spyro2-flyin-ui"]),
                     (name, "POWERS_UI_OK checks=19", ["--powers-ui"]),
@@ -1234,20 +1309,22 @@ class RunnerOptionsTests(unittest.TestCase):
                     (name, "YOTD_TAB_UI_OK checks=57", ["--yotd-tab-ui"]),
                     (name, "YOTD_EDIT_UI_OK checks=30", ["--yotd-edit-ui"]),
                     (name, "SONGS_SKIES_UI_OK checks=25", ["--songs-skies-ui"]),
+                    (name, "NEW_SONGS_UI_OK checks=39", ["--new-songs-ui"]),
                     (name, "SUPERCHARGE_UI_OK checks=5", ["--supercharge-ui"]),
                     (name, "YOTD_FOREIGN_UI_OK checks=16", ["--yotd-foreign-ui"]),
                     (name, "YOTD_OBJECTIVES_UI_OK checks=13", ["--yotd-objectives-ui"]),
-                    (name, "YOTD_RANDOM_UI_OK checks=19", ["--yotd-random-ui"]),
-                    (name, "YOTD_RANDOM_GAME_UI_OK checks=32", ["--yotd-random-game-ui"]),
+                    (name, "YOTD_RANDOM_UI_OK checks=23", ["--yotd-random-ui"]),
+                    (name, "YOTD_RANDOM_GAME_UI_OK checks=42", ["--yotd-random-game-ui"]),
                     (name, "UNIFIED_SHELL_UI_OK checks=105", ["--unified-shell-ui"]),
-                    (name, "MENUS_UNIFIED_UI_OK checks=48", ["--menus-unified-ui"]),
+                    (name, "MENUS_UNIFIED_UI_OK checks=49", ["--menus-unified-ui"]),
                     (name, "OBJECTS_EVERYWHERE_UI_OK checks=19", ["--objects-everywhere-ui"]),
                     (name, "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
-                    (name, "RELEASE_FIXES_UI_OK checks=41", ["--release-fixes-ui"]),
-                    (name, "FIXEDIT_UI_OK checks=28", ["--fixedit-ui"]),
+                    (name, "RELEASE_FIXES_UI_OK checks=42", ["--release-fixes-ui"]),
+                    (name, "CREATED_GAMES_UI_OK checks=30", ["--created-games-ui"]),
+                    (name, "FIXEDIT_UI_OK checks=31", ["--fixedit-ui"]),
                     (name, "PORTAL_ROUTE_UI_OK checks=18", ["--portal-routes-ui-only"]),
                     (name, "LEVEL_LINKS_UI_OK checks=41", ["--level-links-ui-only"]),
-                    (name, "START_BLANK_UI_OK checks=27", ["--start-blank-ui-only"]),
+                    (name, "START_BLANK_UI_OK checks=28", ["--start-blank-ui-only"]),
                     (name, "FREE_FLIGHT_UI_OK", ["--free-flight-ui-only"]),
                     (name, "PLAY_AS_CRASH_UI_OK checks=", ["--play-as-crash-ui-only"]),
                     (name, "MEMORY_MODE_UI_OK checks=30", ["--memory-mode-ui-only"]),
@@ -1256,7 +1333,7 @@ class RunnerOptionsTests(unittest.TestCase):
                     (name, "WORLD_ENTRANCE_UI_OK checks=51", ["--world-entrance-ui-only"]),
                     (name, "CLEAR_PROJECT_UI_OK checks=23", ["--clear-project-ui-only"]),
                     (name, "COPY_PROJECT_IN_UI_OK checks=24", ["--copy-project-in-ui-only"]),
-                    (name, "RANDOM_GAME_UI_OK checks=46", ["--random-game-ui-only"]),
+                    (name, "RANDOM_GAME_UI_OK checks=268", ["--random-game-ui-only"]),
                     (name, "LEVEL_PICKER_AUTOMATION_OK", ["--level-picker-automation-only"]),
                     (name, "AUTHORED_MESH_CHECKS_OK", ["--authored-mesh-only"]),
                     (name, "FRESH_LEVEL_DOCUMENT_SESSION_OK", ["--fresh-native-level-session-only"]),
@@ -1276,7 +1353,7 @@ class RunnerOptionsTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(0, RUNNER.main())
         lines = [line for line in output.getvalue().splitlines() if "Spyro.Editor.UiSmoke/" in line]
-        self.assertEqual(42, len(lines))
+        self.assertEqual(44, len(lines))
         for _, marker, arguments in expected:
             self.assertTrue(any(arguments[0] + " | " + marker in line for line in lines))
 
@@ -3173,12 +3250,15 @@ class EditorFolderIsolationTests(unittest.TestCase):
 
     def test_guard_fails_only_for_files_this_run_left_in_the_real_log_folder(self):
         stamp = "+" + "a" * 40
+        pinned = "b" * 40
         session = "20261115-233544-646-p9637"
         writes = {
             "checkout": {f"SpyroEditor-session-{session}.log": f"Workspace: {RUNNER.ROOT}; release mode: True\n",
                          "SpyroEditor-active-session.json": json.dumps({"sessionId": session}) + "\n"},
             "commit-stamp": {"SpyroEditor-session-20261115-233335-541-p8631.log":
                              f"Session 20261115-233335-541-p8631; app 1.0.0{stamp}\n"},
+            "pinned-stamp": {"SpyroEditor-session-20261115-233335-542-p8632.log":
+                             f"Session 20261115-233335-542-p8632; app 1.0.0+{pinned}\n"},
             "someone-else": {"SpyroEditor-session-20261115-225614-324-p91397.log":
                              "Session 20261115-225614-324-p91397; app Spyro Editor 2.6 (2.6.0)\n"
                              "  Workspace: /Users/someone/Documents/Spyro Editor/Projects/default-project\n"},
@@ -3202,6 +3282,7 @@ class EditorFolderIsolationTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0)
 
                 with mock.patch.object(RUNNER, "real_editor_folders", return_value=real), \
+                        mock.patch.dict(os.environ, {"SourceRevisionId": pinned}), \
                         mock.patch.object(RUNNER, "commit_stamp", return_value=stamp):
                     status, summary, shown = self.run_main(output, fake_run)
                 if scenario == "someone-else":

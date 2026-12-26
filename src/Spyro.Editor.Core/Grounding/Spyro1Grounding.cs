@@ -116,7 +116,7 @@ public static class Spyro1Grounding
         var others = occupied.ToArray();
         Vector3f? At(float dx, float dy)
         {
-            float low = -96, high = 96;
+            float low = -96, high = 96, least = float.MaxValue, rest = 0;
             foreach (var o in objects.Where(o => !o.Free))
             {
                 var pos = LinkedPosition(o.Position, new(dx, dy, 0));
@@ -126,10 +126,14 @@ public static class Spyro1Grounding
                 float lift = ground.Z + o.Rest - pos.Z;
                 low = MathF.Max(low, lift - tolerance);
                 high = MathF.Min(high, lift + tolerance);
+                // The lowest thing in the group may be off by the least: it says where the group stands.
+                if (tolerance < least || tolerance == least && lift > rest) (least, rest) = (tolerance, lift);
                 if (low > high) return null;
             }
 
-            foreach (float dz in new[] { Math.Clamp(0, low, high), (low + high) / 2, high })
+            // At its resting height first. (The least move that still counts as standing set every dragon's pedestal, 6 units
+            // tall, 1.9 into the floor, which then showed in pieces: the games' 77 dragons stand 7.7 over their floor, ours 5.8.)
+            foreach (float dz in new[] { Math.Clamp(rest, low, high), Math.Clamp(0, low, high), (low + high) / 2, high })
             {
                 var shift = new Vector3f(MathF.Round(dx * 16) / 16, MathF.Round(dy * 16) / 16, MathF.Round(dz * 16) / 16);
                 if (objects.All(o =>

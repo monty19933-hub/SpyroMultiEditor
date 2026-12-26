@@ -81,6 +81,21 @@ internal static class Spyro2CrossGameLab
             window.Spyro2GroundChoiceForTesting = () => new(new RandomLevelOptions { Seed = seed, Style = LevelStyle.Valley, Size = LevelSize.Small, Theme = look == "-" ? null : look, Swimming = swim,
                 SuperchargeTracks = charge ? true : false },
                 null, Spyro2ObjectsOnNewGround.KeepStanding) { FlyIn = Environment.GetEnvironmentVariable("SPYRO2_CROSSGAME_FLYIN") == "1" };
+            // SPYRO2_CROSSGAME_LEAVE=1: another level opened while its objects are arranged. The level keeps its previous layout (none
+            // of it half made: Create BIN takes the project) and says so; then nothing more.
+            if (Environment.GetEnvironmentVariable("SPYRO2_CROSSGAME_LEAVE") == "1")
+            {
+                var choose = window.Spyro2GroundChoiceForTesting;
+                window.Spyro2GroundChoiceForTesting = () => choose!()! with { FillIn = true };
+                var left = window.NewSpyro2GroundAsync(random: true);
+                Wait(() => left.IsCompleted || Status(window).StartsWith("Arranging", StringComparison.Ordinal), 1800);
+                int elsewhere = level.Index == 2 ? 3 : 2;
+                Find<Button>(window, "Spyro2NavigatorLevel_" + elsewhere).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Wait(() => left.IsCompleted, 1800);
+                Say($"left while arranging: made {left.Result}; new ground kept {window.Spyro2EditsForTesting.Find(level.Index)?.NewGround != null}; Create BIN: {window.Spyro2RandomGameRefusal(window.Spyro2EditsForTesting) ?? "takes it"}; {Status(window)}");
+                if (left.Result || window.Spyro2EditsForTesting.Find(level.Index)?.NewGround != null) throw new InvalidOperationException("A half-made new ground was kept.");
+                return;
+            }
             // (SPYRO2_CROSSGAME_FLYIN=1: the random level's fly-in ticked, as the Random Level window's box gives it.)
             var ground = window.NewSpyro2GroundAsync(random: true); Wait(() => ground.IsCompleted, 1800);
             Say("new ground: " + Status(window));

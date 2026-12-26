@@ -119,7 +119,15 @@ public static partial class RandomGameDeal
             }
             result.Add(new(place, options with { Theme = look.Key }, song ?? look.Game));
         }
-        return result;
+        return WithDoorways(result, looks);
+    }
+
+    /// <summary>Each homeworld told the looks the game gives the levels behind its doorways (<see cref="DoorwayStyles"/>).</summary>
+    private static IReadOnlyList<Dealt> WithDoorways(List<Dealt> dealt, RandomLevelLooks? looks)
+    {
+        var made = dealt.ToDictionary(d => d.Place, d => d.Options);
+        string? Look(int place) => !made.TryGetValue(place, out var level) ? null : level.Theme ?? RandomLevelGenerator.KindAndLook(level, looks).Look.Key;
+        return [.. dealt.Select(d => d.Options.DoorwayLooks == null ? d : d with { Options = d.Options with { DoorwayLooks = DoorwayStyles.WithLooks(d.Options.DoorwayLooks, Look) } })];
     }
 
     private static LevelStyle KindOf(RandomLevelOptions options, long seed) =>

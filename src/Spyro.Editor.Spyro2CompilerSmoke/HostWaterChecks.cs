@@ -65,6 +65,22 @@ internal static class HostWaterChecks
         check(block is not null && BitConverter.ToInt32(block, 4) == own + 1 && Enumerable.Range(0, 6).All(k => (block[8 + own * 48 + 8 * k + 7] & 0x80) != 0 && (block[8 + own * 48 + 8 * k + 6] >> 5 & 3) == 1),
             "host water: the brought water is a texture of its own after the level's, see-through and added (its six pictures' flags and blend), as in its own level");
 
+        // ---- A pond that costs a life with nothing drawn under it, in a level whose own water only adds a little light (2026-12-25:
+        // the lower sky, green as the grass, showed through it): found, unless a bed is drawn under it or the level has a solid water.
+        var pondSkin = new AuthoredMaterial(120, 5); var turfSkin = new AuthoredMaterial(120, 6); var grey = new ColorRgba(128, 128, 128);
+        Spyro2TerrainCompiler.Face Flat(int id, float x, float z, AuthoredMaterial skin, AuthoredSurfaceKind? kind)
+        {
+            ColorRgba[] four = [grey, grey, grey, grey];
+            return new(id, [new(x, 0, z), new(x + 200, 0, z), new(x + 200, 200, z), new(x, 200, z)], four, four, skin, grey, kind, false, false, false, null);
+        }
+        var deadly = new AuthoredSurfaceKind(0, 1, 0); string pondKey = Spyro2TerrainCompiler.TextureMatch.Key(pondSkin);
+        List<Spyro2TerrainCompiler.Face> lawn = [Flat(0, 0, 500, turfSkin, null), Flat(1, 200, 490, pondSkin, deadly)];
+        var bareNow = Spyro2TerrainCompiler.BareLiquids(lawn, _ => false);
+        var bedded = Spyro2TerrainCompiler.BareLiquids([.. lawn, Flat(2, 200, 380, turfSkin, null)], _ => false);
+        var harmless = Spyro2TerrainCompiler.BareLiquids([lawn[0], Flat(1, 200, 490, pondSkin, AuthoredSurfaceKind.SwimWater)], _ => false);
+        check(bareNow.SetEquals([pondKey]) && bedded.Count == 0 && harmless.Count == 0 && Spyro2TerrainCompiler.BareLiquids(lawn, k => k == SurfaceRole.Water).Count == 0,
+            "host water: a deadly pond with no bed is found where the level would draw it see-through (it takes its own solid picture); one with a bed, one Spyro swims in and one in a level with solid water are not");
+
         // ---- The splash's spray sprite: placed among the pictures for a level that drowns Spyro and has none of its own.
         var spray = (Pixels: Enumerable.Range(0, 256).Select(i => (ushort)0x1111).ToArray(), Clut: Enumerable.Range(0, 16).Select(i => (ushort)(0x8000 | i)).ToArray());
         var sprayed = Compile(scene, new() { LiquidStandIn = k => k == SurfaceRole.Water ? sea : null, Spray = spray });

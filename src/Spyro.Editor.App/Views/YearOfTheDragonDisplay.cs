@@ -53,6 +53,8 @@ public interface IYotdSource
             ? Task.Run(() => YearOfTheDragonExport.Build(disc.ImagePath, edits, output, foreign).CuePath, token)
             : throw new InvalidDataException("Open your Year of the Dragon disc first: the game is made from it.");
     }
+    /// <summary>The same, with what the player should know about the game that was made.</summary>
+    async Task<(string Cue, IReadOnlyList<string> Notes)> MakeAsync(YotdEdits edits, string output, CancellationToken token) => (await BuildAsync(edits, output, token), []);
     /// <summary>Why a level's edits can't be written (null: they can; the gem balance is the gem line's).</summary>
     string? Refusal(int level, IEnumerable<YotdAreaEdits> edits) => Disc is { } disc ? YearOfTheDragonExport.Refusal(disc, YearOfTheDragonLevels.All[level], edits, Foreign) : null;
     /// <summary>The kinds of Spyro the Dragon and Spyro 2 Add Object offers in an area, each with the level's kind whose job it
@@ -114,6 +116,13 @@ internal sealed class YotdDiscSource : IYotdSource
     private readonly List<string> _order = [];
     private uint[]? _shift;
     private Dictionary<int, (int Level, int Area)>? _modelAreas;
+
+    public async Task<(string Cue, IReadOnlyList<string> Notes)> MakeAsync(YotdEdits edits, string output, CancellationToken token)
+    {
+        var foreign = ((IYotdSource)this).Foreign;
+        var made = await Task.Run(() => YearOfTheDragonExport.Build(_disc.ImagePath, edits, output, foreign), token);
+        return (made.CuePath, made.Notes);
+    }
 
     public YotdDiscSource(YearOfTheDragonDisc disc)
     {

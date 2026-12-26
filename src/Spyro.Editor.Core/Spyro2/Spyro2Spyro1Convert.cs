@@ -28,7 +28,7 @@ internal static class Spyro2Spyro1Convert
 
     public static Spyro2ModelSpec Spec(Spyro1Model m, byte[] sourceVram, Spyro2TextureSpace space, byte[] destVram, Spyro2PaletteStacks fade,
         Spyro2Spyro1Kind kind, byte[]? hostModel, uint[] steps, string what, string dest, out List<int> map, out int texels, out int palettes,
-        int shrink = 1, bool directColour = false)
+        int shrink = 1, bool directColour = false, IReadOnlyList<int>? springColours = null)
     {
         var anim0 = m.Animations[0];
         int vertices = anim0.VertexCount;
@@ -41,6 +41,10 @@ internal static class Spyro2Spyro1Convert
         List<(byte, byte, byte)> farColours = [];
         bool lit = m.Still && anim0.Faces.All(f => !f.Textured && f.Corners.All(c => c.R == 128 && c.G == 128 && c.B == 128));
         var rest = anim0.Frames[0];
+        // The gem on a spring chest's lid: the faces without a picture of their own (ChestGuard.SpringColours).
+        bool spring = kind.Class == ChestGuard.SpringChest;
+        bool OnLid(Spyro1Face f) => spring && !f.Textured && !f.Flattened;
+        var lid = anim0.Faces.Where(OnLid).SelectMany(f => f.Corners).Select(c => rest[c.Vertex]).Distinct().ToArray();
         for (int k = 0; k < anim0.Faces.Count; k++)
         {
             var f = anim0.Faces[k];
@@ -53,7 +57,8 @@ internal static class Spyro2Spyro1Convert
                 var corners = order.Select(i => f.Corners[i]).ToArray();
                 var colours = corners.Select(c => (c.R, c.G, c.B)).ToArray();
                 if (kind.Role == Spyro2Spyro1Role.Gem && !CrossoverBonus.IsEgg(kind.Class) && !f.Textured)
-                    colours = GemFacet(rest, [.. corners.Select(c => c.Vertex)]);
+                    colours = GemFacet(rest, [.. corners.Select(c => c.Vertex)], rest);
+                else if (OnLid(f)) colours = GemFacet(rest, [.. corners.Select(c => c.Vertex)], lid);
                 else if (lit) colours = Shade(rest, [.. corners.Select(c => c.Vertex)]);
                 Spyro2FaceTexture? tex = null;
                 (byte, byte, byte) average = (128, 128, 128);
@@ -64,6 +69,13 @@ internal static class Spyro2Spyro1Convert
                 }
                 faces.Add(new([.. corners.Select(c => c.Vertex)], colours, f.TwoSided, tex) { SkipFar = f.SemiTransparent });
                 foreach (var c in colours) farColours.Add(f.Textured ? Modulate(average, c) : c);
+            }
+            // (Only a gem facet has no blue: Tint.)
+            if (spring && !OnLid(f))
+            {
+                static (byte R, byte G, byte B) Kept((byte R, byte G, byte B) c) => (c.R, c.G, Math.Max((byte)1, c.B));
+                for (int i = faces.Count - parts.Length; i < faces.Count; i++) faces[i] = faces[i] with { Colours = [.. faces[i].Colours.Select(Kept)] };
+                for (int i = farColours.Count - 3 * parts.Length; i < farColours.Count; i++) farColours[i] = Kept(farColours[i]);
             }
         }
         // A Spyro 2 model holds 128 colours.
@@ -81,7 +93,6 @@ internal static class Spyro2Spyro1Convert
         map = [];
         List<Spyro2ModelAnimation> anims = [];
         var still = new Spyro2ModelAnimation([rest], [1], [-1]);
-        (int X, int Y, int Z)[]? gemFrame = null;
         if (CrossoverBonus.IsEgg(kind.Class))
         {
             // The Japanese pickup turns about its centre, while the sequels anchor props
@@ -100,7 +111,6 @@ internal static class Spyro2Spyro1Convert
             {
                 var gem = GemColours[c];
                 var frame = GemFrame(rest, sizes[c]);
-                if (gemFrame is null || Spyro2ToSpyro1.Spyro2ToSpyro1Model.Extent(frame).H > Spyro2ToSpyro1.Spyro2ToSpyro1Model.Extent(gemFrame).H) gemFrame = frame;
                 anims.Add(CrossoverBonus.IsEgg(kind.Class) ? new Spyro2ModelAnimation([frame], [1], [-1]) :
                     new Spyro2ModelAnimation([frame], [1], [-1]) { Recolour = s => GemTint(gem, s.R, s.G) });
                 map.Add(-1);
@@ -143,9 +153,27 @@ internal static class Spyro2Spyro1Convert
                 map.Add(a);
             }
         }
+        if (spring)
+        {
+            // Shut and open (ChestGuard shows it while the gem is up) in each colour of gem the level's spring chests hold; a pose
+            // the host kind has beyond them shows it shut.
+            int lifted = usable.Count > 1 ? usable[1] : -1;
+            IReadOnlyList<(int, int, int)[]> open = lifted < 0 ? [rest] : [m.Animations[lifted].Frames[0]];
+            List<Spyro2ModelAnimation> poses = []; List<int> shows = [];
+            foreach (int colour in springColours is { Count: > 0 } held ? held : [0])
+            {
+                var gem = GemColours[colour];
+                Func<(byte R, byte G, byte B), (byte R, byte G, byte B)> tint = s => s.B == 0 && s.R > 0 ? GemTint(gem, s.R, s.G) : s;
+                poses.Add(anims[0] with { Recolour = tint }); shows.Add(map[0]);
+                poses.Add(new(open, [1], [-1]) { Recolour = tint }); shows.Add(lifted);
+            }
+            for (int a = poses.Count; a < anims.Count; a++) { poses.Add(anims[a] with { Recolour = poses[0].Recolour }); shows.Add(map[a]); }
+            (anims, map) = (poses, shows);
+        }
         // Solid like its own model in Spyro the Dragon (props without a capsule stay walk-through); creatures and
-        // containers always get one (Spyro's flame, charge and touch test it).
-        (int, int, int)? capsule = kind.Role == Spyro2Spyro1Role.Objective || CrossoverBonus.IsEgg(kind.Class) ? null : gemFrame is { } g ? Capsule(g) : m.Capsule ?? (kind.Role == Spyro2Spyro1Role.Prop ? null : Capsule(rest));
+        // containers always get one (Spyro's flame, charge and touch test it). A gem never: the games' own have none, and one
+        // that has it pushes Spyro aside while it flies to him.
+        (int, int, int)? capsule = kind.Role is Spyro2Spyro1Role.Objective or Spyro2Spyro1Role.Gem || CrossoverBonus.IsEgg(kind.Class) ? null : m.Capsule ?? (kind.Role == Spyro2Spyro1Role.Prop ? null : Capsule(rest));
         byte[] slots = new byte[16];
         slots.AsSpan().Fill(0xFF);
         if (hostModel is not null && BinaryPrimitives.ReadInt32LittleEndian(hostModel) > 0) hostModel.AsSpan(4, 16).CopyTo(slots);
@@ -284,6 +312,97 @@ internal static class Spyro2Spyro1Convert
         return [.. rest.Select(v => ((int)Math.Round(v.X * k), (int)Math.Round(v.Y * k), (int)Math.Round(v.Z * k)))];
     }
 
+    /// <summary>Spyro the Dragon's gem as a still model of five parts (one a value), drawn by the host's own gem code: every face
+    /// lit by the game from its slope (mode 3) in the colour of the gem's value, clear with its far side showing through when
+    /// near, as the host's gems are; no collision (a gem with one is solid: Spyro is thrown off it while it flies to him). The
+    /// host's own part headers and sounds are kept; the parts share one face list (the same shape at five sizes). Null when
+    /// <paramref name="host"/> is not the still gem of five parts Spyro 2 and Year of the Dragon share.</summary>
+    internal static byte[]? StillGem(Spyro1Model m, byte[]? host)
+    {
+        int count = GemColours.Length;
+        if (host is not { Length: >= 0x28 } || BinaryPrimitives.ReadInt32LittleEndian(host) != -count) return null;
+        int[] parts = [.. Enumerable.Range(0, count).Select(k => BinaryPrimitives.ReadInt32LittleEndian(host.AsSpan(0x14 + 4 * k)))];
+        if (parts.Any(p => p < 0x28 || p + 16 > host.Length)) return null;
+        var sizes = HostGemSizes(host);
+        var rest = m.Animations[0].Frames[0];
+        if (rest.Length > 127) return null;
+
+        List<byte> faces = [];
+        void Word(List<byte> to, uint w) { to.Add((byte)w); to.Add((byte)(w >> 8)); to.Add((byte)(w >> 16)); to.Add((byte)(w >> 24)); }
+        var middle = (X: rest.Average(v => v.X), Y: rest.Average(v => v.Y), Z: rest.Average(v => v.Z));
+        foreach (var f in m.Animations[0].Faces)
+        {
+            // Around its edge, turned so that it shows outward (a gem is convex).
+            int[] v = [.. (f.Corners.Length == 3 ? new[] { 0, 1, 2 } : [0, 1, 3, 2]).Select(i => f.Corners[i].Vertex)];
+            var (a, b, c) = (rest[v[0]], rest[v[1]], rest[v[2]]);
+            double ux = b.X - a.X, uy = b.Y - a.Y, uz = b.Z - a.Z, wx = c.X - a.X, wy = c.Y - a.Y, wz = c.Z - a.Z;
+            double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (length < 1e-6) continue;
+            if (nx * (v.Average(i => rest[i].X) - middle.X) + ny * (v.Average(i => rest[i].Y) - middle.Y) + nz * (v.Average(i => rest[i].Z) - middle.Z) < 0)
+            {
+                Array.Reverse(v);
+                length = -length;
+            }
+            var shine = GemShine(nx / length, ny / length, nz / length);
+            static uint Part(double n) => (uint)((int)Math.Clamp(Math.Round(n), -128, 127) & 0xFF);
+            // Triangles only, as the host's gem has them (the first corner twice); a four-sided face's halves share its slope.
+            for (int k = 2; k < v.Length; k++)
+            {
+                Word(faces, (uint)(v[0] | v[0] << 7 | v[k - 1] << 14 | v[k] << 21));
+                Word(faces, Part(shine.X) << 23 | Part(shine.Y) << 15 | Part(shine.Z) << 7 | 3);
+            }
+        }
+        if (faces.Count == 0) return null;
+        List<byte> area = [];
+        Word(area, (uint)faces.Count); area.AddRange(faces);
+        int far = area.Count; Word(area, 0);
+        int colours = area.Count; Word(area, 0x7F7F7F);
+
+        List<byte> model = [];
+        int partBytes = 16 + 4 * rest.Length, areaAt = 0x14 + 4 * count + count * partBytes;
+        Word(model, unchecked((uint)-count));
+        model.AddRange(host.AsSpan(4, 4).ToArray());
+        Word(model, 0); Word(model, 0); Word(model, (uint)areaAt);
+        for (int k = 0; k < count; k++) Word(model, (uint)(0x14 + 4 * count + k * partBytes));
+        for (int k = 0; k < count; k++)
+        {
+            byte[] header = host.AsSpan(parts[k], 8).ToArray();
+            header[1] = (byte)rest.Length;
+            model.AddRange(header);
+            foreach (int at in new[] { 0, colours, far, colours }) { model.Add((byte)at); model.Add((byte)(at >> 8)); }
+            foreach (var (x, y, z) in GemFrame(rest, sizes[k]))
+            {
+                // Drawn at twice the stored size. The last bit of x is y's sign and the last of y is z's (Spyro2StaticModels).
+                static int With(double value, bool odd) => 2 * (int)Math.Round((value - (odd ? 1 : 0)) / 2) + (odd ? 1 : 0);
+                int sz = (int)Math.Round(z / 2.0), sy = With(y / 2.0, sz < 0), sx = With(x / 2.0, sy < 0);
+                Word(model, (uint)(sx >> 1 & 0x3FF) << 22 | (sy < 0 ? 1u << 21 : 0) | (uint)(sy >> 1 & 0x1FF) << 12 | (sz < 0 ? 1u << 11 : 0) | (uint)(sz & 0x7FF));
+            }
+        }
+        model.AddRange(area);
+        return [.. model];
+    }
+
+    /// <summary>The direction and strength the host's light meets a facet of Spyro the Dragon's gem with, 128 the full strength,
+    /// from the facet's outward slope (z down). The host lights a facet by the slope kept with it, not by its corners: within
+    /// about fifteen degrees of the light it is white, and turned away from it black. Its own gems are cut for that (a level
+    /// table, bevels at 25 and 72 degrees). Spyro the Dragon's has six wide facets on top, all within 21 degrees of level: with
+    /// their own slopes they turned white together, half the gem at once, and were one dull colour the rest of the time. And
+    /// it narrows below, so facets that face down are seen from the side: near the camera the host draws the front of a gem as
+    /// light added to what is behind it, and a facet without light was not there at all. So the top's facets are turned further
+    /// apart (one glints at a time, as in Spyro the Dragon), and the ones below further up and weaker (never without light).</summary>
+    internal static (double X, double Y, double Z) GemShine(double nx, double ny, double nz)
+    {
+        double tilt = Math.Acos(Math.Clamp(-nz, -1, 1)) * 180 / Math.PI, side = Math.Sqrt(nx * nx + ny * ny);
+        (double Slope, double Light, double Strength)[] cut = [(0, 0, 128), (20, 45, 128), (110, 75, 104), (135, 100, 64), (180, 120, 64)];
+        int k = 1;
+        while (k < cut.Length - 1 && tilt > cut[k].Slope) k++;
+        double t = (tilt - cut[k - 1].Slope) / (cut[k].Slope - cut[k - 1].Slope);
+        double light = (cut[k - 1].Light + t * (cut[k].Light - cut[k - 1].Light)) * Math.PI / 180;
+        double strength = cut[k - 1].Strength + t * (cut[k].Strength - cut[k - 1].Strength);
+        double across = side < 1e-6 ? 0 : strength * Math.Sin(light) / side;
+        return (nx * across, ny * across, -strength * Math.Cos(light));
+    }
+
     /// <summary>The capsule the game's creatures carry, around the model's first pose: the radius its body typically
     /// reaches sideways, from its feet to its top (world units, up from the origin).</summary>
     private static (int Radius, int Low, int High) Capsule((int X, int Y, int Z)[] rest)
@@ -323,13 +442,13 @@ internal static class Spyro2Spyro1Convert
         return (Channel(gem.R), Channel(gem.G), Channel(gem.B));
     }
 
-    private static (byte, byte, byte)[] GemFacet((int X, int Y, int Z)[] frame, int[] v)
+    private static (byte, byte, byte)[] GemFacet((int X, int Y, int Z)[] frame, int[] v, (int X, int Y, int Z)[] gem)
     {
         var (a, b, c) = (frame[v[0]], frame[v[1]], frame[v[2]]);
         double ux = b.X - a.X, uy = b.Y - a.Y, uz = b.Z - a.Z, vx = c.X - a.X, vy = c.Y - a.Y, vz = c.Z - a.Z;
         double x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
         double length = Math.Max(1, Math.Sqrt(x * x + y * y + z * z));
-        if (x * (a.X - frame.Average(p => p.X)) + y * (a.Y - frame.Average(p => p.Y)) + z * (a.Z - frame.Average(p => p.Z)) < 0)
+        if (x * (a.X - gem.Average(p => p.X)) + y * (a.Y - gem.Average(p => p.Y)) + z * (a.Z - gem.Average(p => p.Z)) < 0)
             length = -length;
         x /= length; y /= length; z /= length;
         double key = Math.Max(0, 0.45 * x - 0.35 * y - 0.82 * z);

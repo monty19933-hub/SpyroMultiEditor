@@ -159,6 +159,13 @@ public sealed class RandomLevelLooks
         return LevelThemes.Find(key);
     }
 
+    /// <summary>The looks a level may take when the seed chooses (no mixes).</summary>
+    internal static IReadOnlyList<LevelTheme> Pool(RandomLevelLooks? looks, LookGames? games) => looks == null ? LevelThemes.All : games switch
+    {
+        LookGames.Spyro2 when looks.Spyro2.Count > 0 => looks.Spyro2, LookGames.YearOfTheDragon when looks.Yotd.Count > 0 => looks.Yotd,
+        LookGames.BothGames or LookGames.Mixed => looks.All, LookGames.AllGames or LookGames.MixedAll => looks.AllThree, _ => LevelThemes.All,
+    };
+
     /// <summary>A look for <paramref name="style"/> from <paramref name="games"/>, by the looks' weights for the style; a
     /// mix takes the second look from the other game, likeliest one of the same kind (green, snowy, dark…).</summary>
     /// <param name="kind">A Spyro 2 kind of level: the looks of the Spyro 2 levels it is measured from are the likeliest.</param>
@@ -260,7 +267,7 @@ public sealed class RandomLevelLooks
         return floors with
         {
             Key = MixKey(floors, rock), Name = $"{floors.Name} and {rock.Name}", Title = $"{floors.Title} with {rock.Title}{(rock.Title.EndsWith('s') ? "'" : "'s")} rock",
-            Textures = textures, Colors = colours, Partner = partner,
+            Textures = textures, Colors = colours, Partner = partner, WallTextures = rock.WallTextures,
         };
     }
 
@@ -268,7 +275,9 @@ public sealed class RandomLevelLooks
     /// Spyro the Dragon texture nearest in colour that does the same job, should a level not carry its picture), the usual
     /// stand-ins for the rest, its sky, liquid and colours; made trees, music, name words and the kind of trees and rocks
     /// it takes come from the Spyro the Dragon look nearest it (<see cref="LevelTheme.Partner"/>).</summary>
-    public static LevelTheme Theme(Spyro2LookLevel level, Func<int, string?> picture, byte[]? sky)
+    public static LevelTheme Theme(Spyro2LookLevel level, Func<int, string?> picture, byte[]? sky) => Theme(level, picture, sky, KeyFor(level.Name));
+
+    private static LevelTheme Theme(Spyro2LookLevel level, Func<int, string?> picture, byte[]? sky, string wallKey)
     {
         string key = KeyFor(level.Name);
         var kind = SceneryClassifier.LevelLook(SceneryGame.Spyro2, level.Name);
@@ -279,15 +288,16 @@ public sealed class RandomLevelLooks
         if (candidates.Count == 0) candidates = [.. LevelThemes.All];
         var partner = candidates.MinBy(t => Distance(t.Textures[SurfaceRole.Ground].Average ?? new(128, 128, 128), groundColour))!;
         var map = new Dictionary<SurfaceRole, ThemeTexture>();
-        foreach (var (role, id) in level.Roles)
+        ThemeTexture? Take(SurfaceRole role, int id) => level.Texture(id) is not { } measured || picture(id) is not { } file ? null : new ThemeTexture(key, id)
         {
-            if (level.Texture(id) is not { } measured || picture(id) is not { } file) continue;
-            map[role] = new ThemeTexture(key, id)
-            {
-                Picture = file, Entry = level.Entry, Measured = measured.Ramp, MeasuredAverage = measured.Average,
-                Instead = Nearest(role, measured.Average), Liquid = TextureNature.MeasuredLiquid(measured),
-            };
-        }
+            Picture = file, Entry = level.Entry, Measured = measured.Ramp, MeasuredShades = measured.Shades, MeasuredAverage = measured.Average,
+            Instead = Nearest(role, measured.Average), Liquid = TextureNature.MeasuredLiquid(measured),
+        };
+        foreach (var (role, id) in level.Roles) if (Take(role, id) is { } t) map[role] = t;
+        var walls = new Dictionary<SurfaceRole, ThemeTexture>();
+        foreach (var (role, band) in WallDress.BandsOf(wallKey))
+            if (Take(WallDress.IsBand(role) ? WallDress.BodyOf(role) : role, band.Id) is { } t && (!File.Exists(t.Picture) ? null : t) is { } drawn)
+                walls[role] = drawn with { Turn = band.Turn, BandHeight = band.Height };
         if (!map.ContainsKey(SurfaceRole.Ground)) throw new InvalidDataException($"Spyro 2's {level.Name} has no picture for its ground.");
         // (A level with no rock or wall the roles allow: its ground stands for the rock until a look like it gives rock,
         // TextureRoles.Fix.)
@@ -304,6 +314,7 @@ public sealed class RandomLevelLooks
             Light = partner.Light, SkyTop = level.SkyTop, SkyHorizon = level.SkyHorizon, SkyBelow = level.SkyBelow, SkySun = partner.SkySun,
             SkyClouds = partner.SkyClouds, CloudAmount = partner.CloudAmount, Stars = partner.Stars, Peaks = partner.Peaks, SkyHills = partner.SkyHills,
             Game = SceneryGame.Spyro2, Title = $"Spyro 2's {level.Name}", Partner = partner.Key, Sky = sky, SkyBackground = level.SkyBackground, Spyro2Level = level.Name,
+            WallTextures = walls,
         };
     }
 
@@ -314,8 +325,8 @@ public sealed class RandomLevelLooks
     /// Spyro 2 level.</summary>
     public static LevelTheme YotdTheme(Spyro2LookLevel level, Func<int, string?> picture, byte[]? sky, string? nativeSky = null)
     {
-        var made = Theme(level, picture, sky);
         string key = YotdKeyFor(level.Name);
+        var made = Theme(level, picture, sky, key);
         var partner = LevelThemes.Find(made.Partner) ?? LevelThemes.All[0];
         // The partner by the scenery library's kinds of Year of the Dragon's levels (green, snowy, dark…), nearest in colour.
         var kind = SceneryClassifier.LevelLook(SceneryGame.YearOfTheDragon, level.Name);
@@ -333,6 +344,7 @@ public sealed class RandomLevelLooks
             Styles = partner.Styles, SunAzimuth = partner.SunAzimuth, SunElevation = partner.SunElevation, Ambient = partner.Ambient, Light = partner.Light,
             SkySun = partner.SkySun, SkyClouds = partner.SkyClouds, CloudAmount = partner.CloudAmount, Stars = partner.Stars, Peaks = partner.Peaks, SkyHills = partner.SkyHills,
             Game = SceneryGame.YearOfTheDragon, Title = $"Year of the Dragon's {level.Name}", Partner = partner.Key, Spyro2Level = null, YotdLevel = level.Name, NativeSky = nativeSky,
+            WallTextures = made.WallTextures.ToDictionary(t => t.Key, t => t.Value with { Level = key }),
         };
     }
 

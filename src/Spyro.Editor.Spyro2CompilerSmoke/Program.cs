@@ -30,9 +30,13 @@ if (args.Length >= 3 && args[0] == "--enemies") return Research.Enemies(args[1],
 if (args.Length == 2 && args[0] == "--skies") return Research.Skies(args[1]);
 if (args.Length is 4 or 5 && args[0] == "--build")
 {
-    // --build SPYRO2.bin edits.json out.bin [--any-gems]: a playable image with the edits (for the emulator)
+    // --build SPYRO2.bin edits.json out.bin [--any-gems]: a playable image with the edits (for the emulator); SPYRO1_IMAGE and
+    // YOTD_IMAGE: the discs of the objects brought from the other two games, in a folder with the repository's level list
     var edits = Spyro2Edits.Read(args[2]);
-    var result = Spyro2Export.Build(args[1], edits, args[3], new Spyro2ExportOptions { AllowGemTotalChange = args.Length == 5 && args[4] == "--any-gems" });
+    string? three = Environment.GetEnvironmentVariable("YOTD_IMAGE");
+    var library = Environment.GetEnvironmentVariable("SPYRO1_IMAGE") is { Length: > 0 } one ? new Spyro.Editor.Core.Universal.UniversalSourceLibrary(one, Spyro.Editor.Core.Levels.LevelCatalog.Load(Environment.CurrentDirectory)) : null;
+    if (library != null && three is { Length: > 0 }) Spyro.Editor.Core.Spyro2ToSpyro1.YotdIntoSpyro1.Attach(library, new Spyro.Editor.Core.Music.YearOfTheDragonDisc(three));
+    var result = Spyro2Export.Build(args[1], edits, args[3], new Spyro2ExportOptions { AllowGemTotalChange = args.Length == 5 && args[4] == "--any-gems", Spyro1 = library, YearOfTheDragonDisc = three });
     foreach (var l in result.Levels.Where(l => l.EntryBytes != l.ReleaseEntryBytes || l.AddedObjects > 0 || l.MemoryGrowth != 0))
         Console.WriteLine($"{l.Level.Name}: {l.PlacedObjects} placed, {l.AddedObjects} added, {l.RemovedObjects} removed, gems {l.Gems}/{l.ReleaseGems}, memory +{l.MemoryGrowth} of {l.MemoryRoom}, entry {l.ReleaseEntryBytes} -> {l.EntryBytes}");
     Console.WriteLine($"wrote {result.BinPath} ({result.SectorsWritten} sectors), WAD {result.ReleaseWadBytes} -> {result.WadBytes}, room left {result.WadRoomSectors} sectors");

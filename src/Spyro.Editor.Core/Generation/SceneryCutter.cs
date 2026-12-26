@@ -4,7 +4,11 @@ namespace Spyro.Editor.Core.Generation;
 
 /// <summary>A face of a level as the scenery cutter reads it: corners in a built level's order (in the level's own
 /// coordinates), its picture (an index the caller gives), corner colours, sides, and whether Spyro bumps into it.</summary>
-internal sealed record CutFace(Vector3f[] Corners, int Picture, ColorRgba[] Paint, bool TwoSided, bool FrontReversed, bool Solid);
+internal sealed record CutFace(Vector3f[] Corners, int Picture, ColorRgba[] Paint, bool TwoSided, bool FrontReversed, bool Solid)
+{
+    /// <summary><see cref="AuthoredSurface.Order"/>, as its own level has it.</summary>
+    public int Order { get; init; }
+}
 
 /// <summary>A piece cut out of a level: its faces about its foot (the middle of what stands on the ground across, its
 /// lowest point up), its measures and where its foot stood in its level; <see cref="Signature"/> tells copies apart.</summary>

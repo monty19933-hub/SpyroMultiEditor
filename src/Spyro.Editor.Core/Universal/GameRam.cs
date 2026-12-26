@@ -53,6 +53,10 @@ public static class GameRam
     /// <summary>The scope Create BIN opened, if any (its report collects what the export found).</summary>
     public static Scope? Current => Volatile.Read(ref s_scope);
 
+    /// <summary>Whether the export in progress holds this level to a PlayStation's 2 MB although its own mode has more
+    /// (<see cref="Scope.MustFitPlayStation"/>): what the composer may choose the size of is chosen to fit there.</summary>
+    public static bool HeldToPlayStation(int levelId) => Extended && Current?.MustFitPlayStation.ContainsKey(levelId) == true;
+
     /// <summary>The open project's choice, for checks made outside an export (the editor sets it on every project or
     /// level load and when the setting changes).</summary>
     public static void SetProjectMode(GameMemoryMode mode) => Volatile.Write(ref s_projectMode, (int)mode);
@@ -98,6 +102,12 @@ public static class GameRam
                 _needExtended.Clear();
                 _needExtended.AddRange(levels);
             }
+        }
+        /// <summary>More levels that need the 8 MB mode, found after the game's own were counted: those of the project's new
+        /// world, which goes in last.</summary>
+        internal void RecordAlso(IEnumerable<string> levels)
+        {
+            lock (_needExtended) _needExtended.AddRange(levels.Where(l => !_needExtended.Contains(l)));
         }
         public void Dispose()
         {

@@ -8,6 +8,24 @@ sealed class ObjectivesCpu
     private readonly Dictionary<uint, byte> _memory = [];
     public uint[] Regs { get; } = new uint[32];
     private uint _hi, _lo;
+    /// <summary>The console's geometry registers (data, control): moves, and the one projection the code asks for.</summary>
+    public uint[] Geometry { get; } = new uint[32];
+    public uint[] GeometryControl { get; } = new uint[32];
+    private void Project(uint word, uint pc)
+    {
+        if (word != 0x4A180001) throw new InvalidOperationException($"Unexpected geometry command {word:X8} at {pc:X8}.");
+        static short Half(uint v, int high) => (short)(v >> 16 * high);
+        int Turned(int row)
+        {
+            int[] m = [.. Enumerable.Range(3 * row, 3).Select(k => (int)Half(GeometryControl[k / 2], k & 1))];
+            return (int)GeometryControl[5 + row] + (m[0] * Half(Geometry[0], 0) + m[1] * Half(Geometry[0], 1) + m[2] * Half(Geometry[1], 0) >> 12);
+        }
+        int far = Math.Clamp(Turned(2), 0, 0xFFFF);
+        long scale = far * 2 <= (int)GeometryControl[26] ? 0x1FFFF : (GeometryControl[26] * 0x20000L / far + 1) / 2;
+        int On(int row, int middle) => Math.Clamp((int)((int)GeometryControl[middle] + scale * Math.Clamp(Turned(row), short.MinValue, short.MaxValue) >> 16), -1024, 1023);
+        Geometry[14] = (uint)(On(1, 25) << 16 | On(0, 24) & 0xFFFF);
+        Geometry[19] = (uint)far;
+    }
     /// <summary>Game functions: address -> what they return in v0 (null: leave v0).</summary>
     public Dictionary<uint, uint?> Stubs { get; } = [];
     /// <summary>Game functions worked out in C# (what they return in v0).</summary>
@@ -96,6 +114,10 @@ sealed class ObjectivesCpu
                 case 13: write = (rt, a | (ushort)imm); break;
                 case 14: write = (rt, a ^ (ushort)imm); break;
                 case 15: write = (rt, (uint)(ushort)imm << 16); break;
+                case 18 when rs >= 16: Project(w, pc); break;
+                case 18 when rs == 0: load = (rt, Geometry[rd]); break;
+                case 18 when rs == 4: Geometry[rd] = b; break;
+                case 18 when rs == 6: GeometryControl[rd] = b; break;
                 case 32: load = (rt, (uint)(int)(sbyte)Byte(Ea())); break;
                 case 33: load = (rt, (uint)(int)(short)(Byte(Ea()) | Byte(Ea() + 1) << 8)); break;
                 case 36: load = (rt, Byte(Ea())); break;

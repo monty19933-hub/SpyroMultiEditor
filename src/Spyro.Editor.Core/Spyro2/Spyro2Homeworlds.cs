@@ -126,6 +126,12 @@ public static class Spyro2Homeworlds
     /// <summary>The homeworld's boss (whose door stands in it: Crush's Dungeon, Gulp's Overlook, Ripto's Arena), or null.</summary>
     public static Spyro2Level? BossOf(Spyro2Level home) => home.Kind != Spyro2LevelKind.Homeworld ? null : home.Index switch { 0 => Spyro2Levels.All[8], 9 => Spyro2Levels.All[20], 21 => Spyro2Levels.All[28], _ => null };
 
+    /// <summary>The levels behind a homeworld's doorways, in the doorways' order (the levels after it in the game's, but for
+    /// Winter Tundra, whose fifth doorway leads to its speedway), for
+    /// <see cref="RandomLevelOptions.DoorwayLooks"/>; null for other levels and the extra homeworld, whose levels are the player's.</summary>
+    public static string? Behind(Spyro2Level level) => level.IsExtraPlace || DoorwayCount(level) is not (var n and > 0) ? null
+        : DoorwayStyles.Behind((level.Index == 21 ? [22, 23, 25, 26, 24, 27] : Enumerable.Range(level.Index + 1, n)).Select(i => (i, RandomLevelLooks.KeyFor(Spyro2Levels.All[i].Name))));
+
     /// <summary>The places a homeworld's random level keeps (<see cref="RandomLevelOptions.Doorways"/>): one per doorway (in
     /// their order) and one for the boss's door; 0 for other levels.</summary>
     public static int Places(Spyro2Level level) => DoorwayCount(level) is var n and > 0 ? n + 1 : 0;
@@ -377,11 +383,16 @@ public static class Spyro2Homeworlds
         return (attached, places, notes);
     }
 
+    /// <summary>Ripto's banner beside his generals' doors.</summary>
+    private const int RiptoBanner = 205;
+
     /// <summary>Whether an object at a doorway moves with it: not gems, gem holders, creatures or the unseen helpers.</summary>
     public static bool Attaches(int cls)
     {
         if (cls == DoorwayObject || cls == BossDoor) return true;
-        if (Spyro2TerrainCompiler.Helpers.Contains(cls) || cls == 1 || cls == StarPad) return false;
+        if (Spyro2TerrainCompiler.Helpers.Contains(cls) || Spyro2OldThings.Zones.Contains(cls) || cls == 1 || cls == StarPad) return false;
+        // (Buttons on the walls, water plants and fish near a doorway were the old ground's, not the doorway's.)
+        if (Spyro2OldThings.Built.Contains(cls) && cls != RiptoBanner || Spyro2OldThings.Water.Contains(cls)) return false;
         var role = Spyro2Scatter.Role(cls);
         if (role != Spyro2ScatterRole.Fixed) return false;
         return Spyro2Classes.Find(cls).Category is Spyro2ClassCategory.Npc or Spyro2ClassCategory.Portal or Spyro2ClassCategory.Other && !Spyro2Classes.IsGemHolder(cls);
@@ -437,6 +448,24 @@ public static class Spyro2Homeworlds
     /// <summary>How far the people who talk when Spyro comes near (Moneybags, Elora, Hunter) stand from where he arrives in
     /// a homeworld and comes back out of its doorways (the release's nearest stands 300 from a return place).</summary>
     public const float TalkClear = 360;
+
+    /// <summary>The place where Spyro comes back out of a doorway on a new ground: the first of these with floor he can walk on from,
+    /// and back to: the game's own place carried with the doorway; else straight out in front of it, nearer or farther; else a little
+    /// to one side. (A doorway's steps, a boulder or a pond beside it may lie where the game's own was.) Null: none of them.</summary>
+    /// <param name="front">The point <see cref="FrontDistance"/> out in front of the doorway.</param>
+    /// <param name="way">The way out of the doorway, radians.</param>
+    public static (Vector3f At, bool Own)? Reached(Vector3f own, Vector3f front, double way, Func<Vector3f, bool> walks)
+    {
+        if (walks(own)) return (own, true);
+        var (sin, cos) = Math.SinCos(way);
+        foreach (int aside in new[] { 0, 60, -60, 110, -110 })
+            foreach (int farther in new[] { 0, 40, 80, 120, 160, -40, 220 })
+            {
+                var p = new Vector3f((float)(front.X + farther * cos - aside * sin), (float)(front.Y + farther * sin + aside * cos), front.Z);
+                if (walks(p)) return (p, false);
+            }
+        return null;
+    }
 
     /// <summary>Where Spyro appears in a homeworld (its return and load places, editor units) from a new ground's places.</summary>
     public static IReadOnlyList<Vector3f> Arrivals(IReadOnlyList<int[]>? returns) => [.. (returns ?? []).Select(r => new Vector3f(r[2] / 16f, r[3] / 16f, r[4] / 16f))];
@@ -577,7 +606,8 @@ public static class Spyro2Homeworlds
             taken.Add(at);
             // Spyro walks into it away from the start (its front faces the way he comes).
             int heading = (int)Math.Round(Math.Atan2(at.Y - start.Y, at.X - start.X) * 128 / Math.PI) & 0xFF;
-            added.Add(new DoorwaySpot(at, heading, false) { Shape = template?.Shape, Face = template?.Face, Side = template?.Side, FaceTint = template?.FaceTint, SideTint = template?.SideTint, ClearFront = clear, ClearBehind = clear });
+            var style = spots.Count + added.Count is var number && number < made.DoorwayLooks.Count ? made.DoorwayLooks[number] : null;
+            added.Add(new DoorwaySpot(at, heading, false) { Shape = style?.Shape.Id ?? template?.Shape, Tint = style?.Front, TintSide = style?.Sides, Face = template?.Face, Side = template?.Side, FaceTint = template?.FaceTint, SideTint = template?.SideTint, ClearFront = clear, ClearBehind = clear });
         }
         return [.. spots, .. added, .. last is null ? [] : new[] { last }];
     }

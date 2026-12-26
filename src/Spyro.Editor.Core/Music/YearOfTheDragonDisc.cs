@@ -94,6 +94,10 @@ public sealed class YearOfTheDragonDisc
     /// <summary>The game's executable (SCUS_944.67), as stored.</summary>
     public byte[] Executable() => ReadFile(BootName);
 
+    /// <summary>Whether WAD.WAD has something at entry <paramref name="index"/> (the release leaves some of its places empty).</summary>
+    public bool HasWadEntry(int index) => index is >= 0 and < 0x100
+        && BinaryPrimitives.ReadInt32LittleEndian(ReadFile("WAD.WAD", 0, 0x800).AsSpan(8 * index + 4)) > 0;
+
     /// <summary>Entry <paramref name="index"/> of WAD.WAD (the levels and their sub-files), as stored.</summary>
     public byte[] WadEntry(int index)
     {
@@ -121,6 +125,14 @@ public sealed class YearOfTheDragonDisc
     /// every eighth sector from there, until the channel breaks off or a sector ends the song.</summary>
     public byte[][] Song(int number, string? name = null)
     {
+        byte[][] sectors = SongPart(number, 0, int.MaxValue);
+        if (sectors.Length < 75) throw new InvalidDataException($"{name ?? $"Song {number}"}'s music is not where the game keeps it.");
+        return sectors;
+    }
+
+    /// <summary>Sectors <paramref name="first"/> onwards of a song (as many of <paramref name="wanted"/> as it has).</summary>
+    public byte[][] SongPart(int number, int first, int wanted)
+    {
         if (number is < 0 or >= Songs) throw new ArgumentOutOfRangeException(nameof(number));
         int start = BinaryPrimitives.ReadInt32LittleEndian(_songs.AsSpan(8 * number));
         using var fs = File.OpenRead(ImagePath);
@@ -129,7 +141,7 @@ public sealed class YearOfTheDragonDisc
         fs.ReadExactly(raw);
         int channel = raw[17];
         List<byte[]> sectors = [];
-        for (int k = start; k < _speech.Size / 2048; k += Channels)
+        for (int k = start + Channels * first; k < _speech.Size / 2048 && sectors.Count < wanted; k += Channels)
         {
             fs.Seek((long)(_speech.Lba + k) * 2352, SeekOrigin.Begin);
             fs.ReadExactly(raw);
@@ -137,7 +149,6 @@ public sealed class YearOfTheDragonDisc
             sectors.Add(raw.AsSpan(24, XaAudio.SectorDataBytes).ToArray());
             if ((raw[18] & 0x80) != 0) break;
         }
-        if (sectors.Count < 75) throw new InvalidDataException($"{name ?? $"Song {number}"}'s music is not where the game keeps it.");
         return [.. sectors];
     }
 }

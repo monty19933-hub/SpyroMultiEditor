@@ -7,6 +7,8 @@ using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Scene;
 using Spyro.Editor.Core.Spyro2;
 
+using Spyro.Editor.Core.Music.NewSongs;
+
 namespace Spyro.Editor.App.Views;
 
 /// <summary>Create on the Spyro 2 tab: the open level gets a whole new ground (<see cref="Spyro2TerrainCompiler"/>), a
@@ -31,6 +33,11 @@ public partial class MainWindow
         public bool MixYotdObjects { get; init; }
         public RandomSources? Sources { get; init; }
         public RandomGemSource GemSource { get; init; }
+        /// <summary>Filled with the level's own objects only, arranged over the new ground: they take no memory (a homeworld with
+        /// none left for the other games' kinds, whose own used to stay where they happened to stand).</summary>
+        public bool OwnKinds { get; init; }
+        /// <summary>The level plays a brand-new song made from its seed with these games' sounds (MainWindow.NewSongs.cs).</summary>
+        public NewSongGame? NewSongSounds { get; init; }
     }
     /// <summary>Tests: answers the new-ground window (null: cancel).</summary>
     internal Func<Spyro2GroundChoice?>? Spyro2GroundChoiceForTesting { get; set; }
@@ -67,7 +74,7 @@ public partial class MainWindow
             if (!swim) options = options with { Swimming = false };
         }
         // A homeworld's random level keeps a place for each doorway and for its boss's door (Spyro2Homeworlds).
-        return (options with { ForGame = SceneryGame.Spyro2, HostLevel = level.Name, Doorways = Spyro2Homeworlds.Places(level) }, note);
+        return (options with { ForGame = SceneryGame.Spyro2, HostLevel = level.Name, Doorways = Spyro2Homeworlds.Places(level), DoorwayLooks = options.DoorwayLooks ?? Spyro2Homeworlds.Behind(level) }, note);
     }
 
     /// <summary>Why the open level can't take a new ground (null: it can). A homeworld takes a random level's (each doorway
@@ -148,7 +155,8 @@ public partial class MainWindow
         string spyro1Image = ResolveUniversalSourceDisc();
         _spyro2Status.Text = $"Making {level.Name}'s new ground (this can take a minute)…";
         Spyro2TerrainCompileResult result; string name; string? liquidNote = null, sceneryNote = null, lookNote = null, lookTitle = null, skyFrom = null;
-        _spyro2LastGroundLook = null;
+        _spyro2LastGroundLook = null; _lastGroundPlaces = null; _spyro2LastSongMood = null;
+        NewSongMood? songMood = null;
         bool fillBoth = false, fillYotd = false;
         Spyro.Editor.Core.Sky.OtherGameSky? otherSky = null; // a Year of the Dragon look's own sky (Spyro2OtherSkies)
         string? noSky = null; // why a Spyro the Dragon look's sky could not come (MainWindow.Spyro1Skies.cs)
@@ -165,6 +173,8 @@ public partial class MainWindow
                     if (blank) liquidNote = null;   // (a blank ground has no rivers or pools to speak of)
                     var made = choice.Preview is { } shown && (options.Doorways == 0 || shown.Doorways.Count > 0) ? shown : RandomLevelGenerator.Generate(options, catalog, compile: false, source: lookSource, scenery: scenery, looks: looks);
                     if (Spyro2Homeworlds.Takes(level)) homeMade = made;
+                    _lastGroundPlaces = PlacesOf(made);
+                    songMood = made.Report.SongMood;
                     fillBoth = made.Report.LookGame != SceneryGame.Spyro2 || RandomLevelLooks.IsMixKey(made.Report.Theme);
                     // (In a look of Year of the Dragon, or a mix with one, all three games' objects.)
                     fillYotd = made.Report.LookGame == SceneryGame.YearOfTheDragon || RandomLevelLooks.IsMixKey(made.Report.Theme) && RandomLevelLooks.NeedsYotd(made.Report.Theme, null);
@@ -198,13 +208,13 @@ public partial class MainWindow
                     // It brings its own sky too, turned into Spyro 2's sky layout.
                     if (!choice.OwnSky) (otherSky, noSky) = Spyro1SkyOf(def.Key, spyro1Image);
                 }
-                var compiled = Spyro2TerrainCompiler.Compile(disc, level, scene, new Spyro2TerrainCompileOptions
+                var compiled = RimWalls.Fit(scene, ground => Spyro2TerrainCompiler.Compile(disc, level, ground, new Spyro2TerrainCompileOptions
                 {
                     MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog), Water = water, Objects = choice.Objects, Name = what,
                     MaterialPicture = Spyro2TerrainCompiler.Pictures(File.Exists(spyro1Image) ? spyro1Image : null),
                     // A homeworld: a place for each doorway and its boss's door (more on its open floor when the level kept too few).
                     Doorways = homeMade is { } home ? Spyro2Homeworlds.PlacesFor(home, Spyro2Homeworlds.Places(level)) : null,
-                });
+                }));
                 return (compiled, what);
             });
         }
@@ -233,6 +243,9 @@ public partial class MainWindow
             Directory.CreateDirectory(Path.GetDirectoryName(before)!);
             File.WriteAllText(before, kept.ToJson());
         }
+        Spyro2Supercharge.TakeOutTrackBoxes(levelEdits, SuperchargeGround.Runs(Spyro2Supercharge.Tracks(levelEdits.NewGround, null, level.Name)));
+        // (What an earlier filling brought goes first, or what it stood for would come back after the new ground had put it away.)
+        if (choice.FillIn) Spyro2Scatter.TakeOutBrought(levelEdits);
         result.ApplyTo(levelEdits);
         // The objects the new ground moved, stood on it as the game stands its own (MainWindow.Grounding.cs).
         GroundSpyro2(level);
@@ -275,6 +288,18 @@ public partial class MainWindow
                 songNote = $"It plays {Spyro2SongsFromSpyro1.SongName(track)} (Look › Music changes it).";
             }
             catch (InvalidDataException e) { songNote = e.Message; }
+        _spyro2LastSongMood = songMood;
+        // Or a brand-new one, made from the seed in the mood of what the level looks like.
+        if (choice.NewSongSounds is { } newSounds && choice.Random is { } seeded && songMood is { } mood)
+        {
+            var brandNew = NewSongChooser.For(seeded.Seed, mood, newSounds);
+            try
+            {
+                Spyro2LookEditing.SetSpyro1Song(_spyro2Edits, level, brandNew.TrackId);
+                songNote = $"It plays {brandNew.Name}, a song nobody has heard (Look › Music plays and changes it).";
+            }
+            catch (InvalidDataException e) { songNote = e.Message; }
+        }
         // The fly-in asked for (MainWindow.Spyro2FlyIn.cs).
         if (choice.FlyIn && await GiveSpyro2FlyInAsync([level.Index]) is var (flying, without))
         {
@@ -304,15 +329,18 @@ public partial class MainWindow
                 Spyro1Share = choice.Sources is { } pools && !pools.Objects.HasFlag(SourceGames.Spyro2) ? 1 : 0.35,
                 RequireReturn = true,
             };
-            string words = await PlaceSpyro2RandomObjectsAsync(level, disc, scatter, quiet: true, yotd: choice.MixObjects.HasValue ? choice.MixYotdObjects : fillYotd) ?? "";
+            if (choice.OwnKinds) scatter = new Spyro2ScatterOptions { Seed = scatter.Seed, RequireReturn = true };
+            string words = await PlaceSpyro2RandomObjectsAsync(level, disc, scatter, quiet: true, yotd: !choice.OwnKinds && (choice.MixObjects.HasValue ? choice.MixYotdObjects : fillYotd)) ?? "";
             if (choice.Dragons.HasValue || choice.Eggs.HasValue)
                 words += " " + await SpreadSpyro2ObjectivesAsync(level, disc, scatter.Seed, choice.Dragons ?? 0, choice.Eggs ?? 0);
             _spyro2Status.Text = made + " Random objects: " + words;
         }
-        if (single && CurrentSpyro2Level()?.Index == level.Index)
+        if (single)
         {
             try
             {
+                // (Its people, rewards and routes are still to be seen to: without them Create BIN would refuse the level.)
+                if (CurrentSpyro2Level()?.Index != level.Index) throw new OperationCanceledException("Another level was opened while its new ground was being made. Make it again and stay in the level until it is ready.");
                 var library = Spyro2Spyro1Library();
                 var edits = _spyro2Edits.For(level);
                 Spyro2Rewards.Clear(edits);
@@ -338,14 +366,14 @@ public partial class MainWindow
                 if (CurrentSpyro2Level()?.Index == level.Index) await OpenSpyro2LevelAsync(row);
                 _spyro2Status.Text = status + (placed.Count > 0 ? " " + Spyro2RewardsWords(placed) : "");
             }
-            catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException)
+            catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException or OperationCanceledException)
             {
                 if (_spyro2Source?.Disc != disc) return false;
                 _spyro2Edits.Levels.RemoveAll(l => l.Level == level.Index);
                 if (previousLevel != null) _spyro2Edits.Levels.Add(previousLevel);
                 Spyro2Changed();
                 if (CurrentSpyro2Level()?.Index == level.Index) await OpenSpyro2LevelAsync(row);
-                _spyro2Status.Text = $"{level.Name} kept its previous layout. {ex.Message} Try another seed.";
+                _spyro2Status.Text = $"{level.Name} kept its previous layout. {ex.Message}" + (ex is OperationCanceledException ? "" : " Try another seed.");
                 return false;
             }
         }
@@ -360,6 +388,7 @@ public partial class MainWindow
     internal void PutBackSpyro2Ground()
     {
         if (CurrentSpyro2Edits() is not { NewGround: not null } edits || _spyro2Level is not { } row || CurrentSpyro2Level() is not { } level) { _spyro2Status.Text = "This level has its own ground."; return; }
+        Spyro2Supercharge.TakeOutTrackBoxes(edits, SuperchargeGround.Runs(Spyro2Supercharge.Tracks(edits.NewGround, null, level.Name)));
         edits.NewGround = null;
         // The objects and start as they were before the new ground (the user's own changes); none kept: the game's own.
         string before = Spyro2BeforeNewGroundPath(level);
@@ -409,7 +438,7 @@ public partial class MainWindow
         {
             // Spyro the Dragon's Random Level window, in the Spyro 2 level's place.
             var (asked, preview) = await RandomLevelWindowAsync(false, level);
-            return asked == null ? null : new(asked.Options, null, asked.Spyro2Objects, asked.FillIn, asked.Spyro2OwnSky, asked.Spyro2Song, preview, asked.Spyro1Song) { FlyIn = asked.FlyIn, Dragons = asked.Dragons, Eggs = asked.Eggs, Sources = asked.Sources, GemSource = asked.GemSource, MixObjects = asked.MixObjects, MixYotdObjects = asked.MixYotdObjects };
+            return asked == null ? null : new(asked.Options, null, asked.Spyro2Objects, asked.FillIn, asked.Spyro2OwnSky, asked.Spyro2Song, preview, asked.Spyro1Song) { NewSongSounds = asked.NewSongSounds, FlyIn = asked.FlyIn, Dragons = asked.Dragons, Eggs = asked.Eggs, Sources = asked.Sources, GemSource = asked.GemSource, MixObjects = asked.MixObjects, MixYotdObjects = asked.MixYotdObjects };
         }
         var content = new StackPanel { Margin = new Thickness(22), Spacing = 10 };
         content.Children.Add(new TextBlock { Text = $"A Spyro the Dragon level in {level.Name}'s place", FontSize = 19, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });

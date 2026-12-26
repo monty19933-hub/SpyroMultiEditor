@@ -134,6 +134,16 @@ public sealed class YearOfTheDragonAreaData
 {
     public const int SubfileCount = 18, VramBytes = 0x80000, LogicHeaderBytes = 0x30, ObjectBlockIndex = 12, Registrations = 64,
         RegistrationOffsets = 0xA0, RegistrationClasses = 0x1A0, SubAreaRegistrationBytes = 0x180;
+    /// <summary>Models a level can list. The game reads its 64 entries until one of 0, so three are not an object's: Spyro's own
+    /// pieces, the one that says where the models end, and that 0. (With one model more the last entry was taken: the game read
+    /// on into the class ids and crashed on the way into the level, a new Midday Garden, 2026-12-23. Spyro 2's is the same.)</summary>
+    public const int MaxObjectModels = Registrations - 3;
+
+    internal static void CheckModelRoom(string name, int existing, int added)
+    {
+        if (existing + added <= MaxObjectModels) return;
+        throw new InvalidDataException($"{name} has no room for more kinds of objects: the game lists at most {MaxObjectModels} models in an area and {name} already has {existing} (these need {added} more).");
+    }
     /// <summary>The class of the object marking where Spyro begins a level (one per area where Spyro plays).</summary>
     public const int StartClass = 1002;
 

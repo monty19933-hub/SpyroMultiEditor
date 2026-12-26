@@ -13,7 +13,11 @@ namespace Spyro.Editor.Core.Generation;
 /// the level's floor, walls and ceilings it covers (area / 16, faces Spyro touches; walls he does not touch count half),
 /// how much of its water, burning and sinking ground, and whether the game draws it see-through.</summary>
 public sealed record Spyro2LookTexture(int Id, ColorRgba Average, IReadOnlyList<ColorRgba> Ramp, int Floor, int Wall, int Ceiling,
-    int Water, int Hot, int Sink, bool SeeThrough);
+    int Water, int Hot, int Sink, bool SeeThrough)
+{
+    /// <summary>The same vertex colours by light and hue (<see cref="LevelPaint.Shades"/>).</summary>
+    public IReadOnlyList<ColorRgba>? Shades { get; init; }
+}
 
 /// <summary>A Spyro 2 level's look for random levels (<see cref="Spyro2Looks"/>): which of its textures does each job of a
 /// look (<see cref="Roles"/>: ground, banks, paths, rock walls, rims, ceilings, water, lava, ooze; by texture number), its
@@ -34,8 +38,9 @@ public sealed class Spyro2Looks
 {
     /// <summary>Raised whenever the measuring changes: a library of an older version is made again (2: each job takes only a
     /// texture that is for it, <see cref="TextureRoles"/>; 3: a texture the level lights mostly with a light of its own is
-    /// painted with the level's daylight, <see cref="LitApartDegrees"/>).</summary>
-    public const int CurrentVersion = 3;
+    /// painted with the level's daylight, <see cref="LitApartDegrees"/>; 4: a texture's colours by light and hue,
+    /// <see cref="LevelPaint.Shades"/>, and the pictures of its walls' lips, bands and feet, <see cref="WallDress"/>).</summary>
+    public const int CurrentVersion = 4;
     public const string FileName = "spyro2-looks.json", PictureFolder = "pictures", SkyFolder = "skies";
 
     public int Version { get; init; } = CurrentVersion;
@@ -85,7 +90,7 @@ public sealed class Spyro2Looks
             catch (InvalidDataException) { continue; }
             var look = Measure(level, data, entry, out byte[]? sky);
             if (look == null) continue;
-            foreach (var (role, id) in look.Roles.DistinctBy(r => r.Value))
+            foreach (var (role, id) in look.Roles.Select(r => (r.Key, r.Value)).Concat(WallDress.BandsOf(RandomLevelLooks.KeyFor(level.Name)).Select(b => (b.Key, b.Value.Id))).Where(r => r.Item2 < data.Textures.Count).DistinctBy(r => r.Item2))
             {
                 string path = Path.Combine(folder, PictureFolder, $"s2-{level.Index:00}-{id:000}.png");
                 TerrainTexturePngWriter.WriteRgbaAsync(path, 64, 64, PictureFor(data, id, role), token).GetAwaiter().GetResult();
@@ -129,7 +134,7 @@ public sealed class Spyro2Looks
             // Liquids keep their own light (lava glows).
             bool apart = light.Apart[t] > 0.5 * light.Plain[t] && light.Daylight.Count > 0 && TextureNature.MeasuredLiquid(floor[t], wall[t], ceiling[t], water[t], hot[t], sink[t]) == null;
             textures.Add(new(t, average, Ramp(apart ? light.Daylight : colours[t]), (int)(floor[t] / 16), (int)(wall[t] / 16), (int)(ceiling[t] / 16),
-                (int)(water[t] / 16), (int)(hot[t] / 16), (int)(sink[t] / 16), terrainTextures[t].SeeThrough));
+                (int)(water[t] / 16), (int)(hot[t] / 16), (int)(sink[t] / 16), terrainTextures[t].SeeThrough) { Shades = LevelPaint.Shades(apart ? light.Daylight : colours[t]) });
         }
         return Finish(index, name, entryNumber, textures, floor, water, hot, sink, skyBackground, readSky, out sky, roleOf);
     }
@@ -380,7 +385,7 @@ public sealed class Spyro2Looks
         Directory.CreateDirectory(folder);
         static uint U(ColorRgba c) => (uint)(c.R << 16 | c.G << 8 | c.B);
         var dto = new Stored(Version, [.. Levels.Select(l => new StoredLevel(l.Index, l.Name, l.Entry, l.Roles.ToDictionary(r => r.Key.ToString(), r => r.Value),
-            [.. l.Textures.Select(t => new StoredTexture(t.Id, U(t.Average), [.. t.Ramp.Select(U)], t.Floor, t.Wall, t.Ceiling, t.Water, t.Hot, t.Sink, t.SeeThrough))],
+            [.. l.Textures.Select(t => new StoredTexture(t.Id, U(t.Average), [.. t.Ramp.Select(U)], t.Floor, t.Wall, t.Ceiling, t.Water, t.Hot, t.Sink, t.SeeThrough, [.. (t.Shades ?? []).Select(U)]))],
             U(l.SkyBackground), U(l.SkyTop), U(l.SkyHorizon), U(l.SkyBelow), l.Liquid.ToString()))]);
         string temp = Path.Combine(folder, FileName + ".tmp");
         File.WriteAllText(temp, JsonSerializer.Serialize(dto, Json));
@@ -401,7 +406,7 @@ public sealed class Spyro2Looks
             static ColorRgba C(uint v) => new((byte)(v >> 16), (byte)(v >> 8), (byte)v);
             var levels = dto.Levels.Select(l => new Spyro2LookLevel(l.Index, l.Name, l.Entry,
                 l.Roles.ToDictionary(r => Enum.Parse<SurfaceRole>(r.Key), r => r.Value),
-                [.. l.Textures.Select(t => new Spyro2LookTexture(t.Id, C(t.Average), [.. t.Ramp.Select(C)], t.Floor, t.Wall, t.Ceiling, t.Water, t.Hot, t.Sink, t.SeeThrough))],
+                [.. l.Textures.Select(t => new Spyro2LookTexture(t.Id, C(t.Average), [.. t.Ramp.Select(C)], t.Floor, t.Wall, t.Ceiling, t.Water, t.Hot, t.Sink, t.SeeThrough) { Shades = t.Shades is { Length: > 0 } shades ? [.. shades.Select(C)] : null })],
                 C(l.Background), C(l.Top), C(l.Horizon), C(l.Below), Enum.Parse<SurfaceRole>(l.Liquid))).ToList();
             var library = new Spyro2Looks { Version = dto.Version, Levels = levels, Folder = Path.GetFullPath(folder) };
             if (levels.Any(l => l.Roles.Values.Any(id => library.PicturePath(l, id) is not { } p || !File.Exists(p)))) return null;
@@ -413,5 +418,5 @@ public sealed class Spyro2Looks
     private sealed record Stored(int Version, IReadOnlyList<StoredLevel>? Levels);
     private sealed record StoredLevel(int Index, string Name, int Entry, Dictionary<string, int> Roles, IReadOnlyList<StoredTexture> Textures,
         uint Background, uint Top, uint Horizon, uint Below, string Liquid);
-    private sealed record StoredTexture(int Id, uint Average, uint[] Ramp, int Floor, int Wall, int Ceiling, int Water, int Hot, int Sink, bool SeeThrough);
+    private sealed record StoredTexture(int Id, uint Average, uint[] Ramp, int Floor, int Wall, int Ceiling, int Water, int Hot, int Sink, bool SeeThrough, uint[]? Shades = null);
 }

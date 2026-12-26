@@ -72,6 +72,40 @@ static class RandomFree
             $"people (Moneybags) on a new ground stand on flat spots, not on its slopes ({now} of {people.Length}; {before} before)");
     }
 
+    /// <summary>A ground too small for its eggs' own areas and its creatures keeps both: the creatures stand first, the eggs come
+    /// after them (Sgt. Byrd's Base and Crystal Islands lost their new ground so on 2026-12-23).</summary>
+    private static void RoomForGuards()
+    {
+        const int Side = 1800;
+        var small = new Spyro2ScatterFloor([
+            (new(0, 0, 100), new(Side, Side, 100), new(Side, 0, 100), Spyro2ScatterFloor.Ground.Plain),
+            (new(0, 0, 100), new(0, Side, 100), new(Side, Side, 100), Spyro2ScatterFloor.Ground.Plain)]);
+        var start = new Vector3f(140, 140, 124);
+        // An egg every 320 units: no place is 240 away from all of them, many are 160 away.
+        List<Vector3f> eggs = [.. from x in Enumerable.Range(0, 6) from y in Enumerable.Range(0, 6) select new Vector3f(100 + 320 * x, 100 + 320 * y, 100)];
+        YotdAreaObject[] foes = [.. Enumerable.Range(0, 3).Select(i => new YotdAreaObject(i, 0x0FD, new(4000 + 700 * i, 4000, 0), 0, 0, 0))];
+        float Nearest(IEnumerable<YotdPlacement> all) => all.Min(p => eggs.Min(e => MathF.Sqrt((p.Position.X - e.X) * (p.Position.X - e.X) + (p.Position.Y - e.Y) * (p.Position.Y - e.Y))));
+        List<string> notes = [];
+        int later = 0;
+        var given = YearOfTheDragonNewGroundObjects.Place(foes, small, start, 32, 5, "small", notes, rewards: eggs);
+        Check(given.Count == 3 && Nearest(given) is >= 159 and < 240 && notes.Count == 1, $"eggs that lie already: the creatures of a small ground stand as near as 160, and the level keeps its ground ({Nearest(given):0})");
+        notes.Clear();
+        var free = YearOfTheDragonNewGroundObjects.Place(foes, small, start, 32, 5, "small", notes, rewards: eggs, rewardsLater: () => later++);
+        Check(free.Count == 3 && later == 1 && notes.Count == 1, "eggs that don't lie yet are laid after the creatures");
+        // More creatures than fit 160 apart: they stand as close as other things do, and none by the start.
+        YotdAreaObject[] many = [.. Enumerable.Range(0, 70).Select(i => new YotdAreaObject(i, 0x0FD, new(4000 + 700 * i, 4000, 0), 0, 0, 0))];
+        var crowd = YearOfTheDragonNewGroundObjects.Place(many, small, start, 32, 5, "small", []);
+        Check(crowd.Count == 70 && crowd.All(p => Dist(p.Position, start) >= 300 && crowd.All(q => q.Index == p.Index || Dist(p.Position, q.Position) >= 71)), "a crowded small ground keeps its creatures, closer together");
+        // And its other things (a level's own are never left out): closer to their neighbours before the level would lose its ground.
+        YotdAreaObject[] things = [.. Enumerable.Range(0, 210).Select(i => new YotdAreaObject(i, i < 30 ? 0x0FD : 0x2FF, new(4000 + 700 * i, 4000, 0), 0, 0, 0))];
+        var packed = YearOfTheDragonNewGroundObjects.Place(things, small, start, 32, 5, "small", []);
+        Check(packed.Count == 210 && packed.All(p => Dist(p.Position, start) >= 300 && packed.All(q => q.Index == p.Index || Dist(p.Position, q.Position) >= 43)), "a crowded small ground keeps the level's other things, closer together");
+        notes.Clear();
+        var wide = YearOfTheDragonNewGroundObjects.Place(foes, small, start, 32, 5, "small", notes, rewards: [eggs[^1]], rewardsLater: () => later++);
+        Check(wide.Count == 3 && later == 1 && notes.Count == 0 && wide.All(p => Dist(p.Position, eggs[^1]) >= 239), "a ground with room keeps the eggs' own areas");
+        static float Dist(Vector3f a, Vector3f b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+    }
+
     public static int Run()
     {
         byte[] entry = Level();
@@ -94,6 +128,7 @@ static class RandomFree
         Check(Refused(() => YearOfTheDragonNewGroundObjects.Place([new(0, 1, default, 0, 0, 1)], tiny,
             new(256, 256, 124), 0, 12, "full", [], reserved: tiny.Survey(new(256, 256, 124)).Order.Select(tiny.Point)),
             "safe place"), "full floor never stacks a gem on a reserved site");
+        RoomForGuards();
         Console.WriteLine($"YOTD_RANDOM_FREE_OK checks={checks}");
         return 0;
     }
@@ -275,7 +310,8 @@ static class RandomFree
         Check(Enumerable.Range(0, col.Count).All(i => col.Triangle(i).A.X >= YearOfTheDragonTerrainCompiler.NearOrigin && col.Triangle(i).A.Y >= YearOfTheDragonTerrainCompiler.NearOrigin),
             "and kept clear of the world's origin");
         bool water = Enumerable.Range(0, col.Count).Any(i => col.Triangle(i).Water);
-        Check(!water && r.Report.Notes.Any(n => n.Contains("plain ground")), "a level without swimming water or a (not deadly) sinking ground makes the pool plain ground, never swimming water, and says so");
+        Check(!water && Enumerable.Range(0, col.Count).Count(i => col.KindByte(i) == (0xC0 | 0)) == 2 && !r.Report.Notes.Any(n => n.Contains("plain ground")),
+            "a level without swimming water or a (not deadly) sinking ground makes the pool deadly sinking ground: never ground to walk on (2026-12-24), never swimming water");
         var deadly = Ground() with { Surfaces = [.. Ground().Surfaces.Select(f => f.Kind != null ? f with { Kind = AuthoredSurfaceKind.DeadlyWater } : f)] };
         var d = YearOfTheDragonTerrainCompiler.Compile(Villa, entry, deadly, new YotdTerrainCompileOptions { Seed = 7 }, null, fallHeight: 300);
         var dc = Spyro2Collision.Read(d.Ground.Collision, 0, "test");
@@ -472,9 +508,12 @@ static class RandomFree
         var spots = new List<Spyro.Editor.Core.Generation.DoorwaySpot> { new(new(2400, 2400, 100), 64, true), new(new(3000, 2400, 100), 0, false) };
         var (withDoors, openings) = YearOfTheDragonTerrainCompiler.WithDoorways(Ground(), doors, spots);
         var opening = withDoors.CollisionFaces!.Where(f => f.Kind is { Type: 6 }).ToList();
-        Check(opening.Count == 6 && opening.Count(f => f.Kind!.Param2 == 0) == 3 && opening.Count(f => f.Kind!.Param2 == 1) == 3 && !withDoors.Surfaces.Any(f => f.Kind is { Type: 6 })
+        Check(opening.Count == 12 && opening.Count(f => f.Kind!.Param2 == 0) == 6 && opening.Count(f => f.Kind!.Param2 == 1) == 6 && !withDoors.Surfaces.Any(f => f.Kind is { Type: 6 })
             && withDoors.Surfaces.Count(f => f.Id.StartsWith("yotd-door0-frame", StringComparison.Ordinal)) > 4,
             "each doorway is a frame round an unseen opening that is the doorway, by its number (the game draws the destination's sky there)");
+        static float Way(AuthoredCollisionFace f) => (f.Vertices[1].Z - f.Vertices[0].Z) * (f.Vertices[2].X - f.Vertices[0].X) - (f.Vertices[1].X - f.Vertices[0].X) * (f.Vertices[2].Z - f.Vertices[0].Z);
+        Check(opening.Where(f => f.Kind!.Param2 == 0).Count(f => Way(f) > 0) == 3 && opening.Where(f => f.Kind!.Param2 == 0).Count(f => Way(f) < 0) == 3,
+            "a doorway's opening takes Spyro from either side, before he is through it (each triangle in both turns)");
         var o0 = openings[0].Outline;
         Check(openings[0].Heading == 192 && openings[1].Heading == 128 && openings[0].At.X == 2400 && openings[0].At.Z > 100
             && o0.Count == 5 && MathF.Abs(o0[4].X - o0[0].X - 128) <= 2 && o0[0].Y == 2400 && MathF.Abs(o0[2].Z - 100 - 144) <= 1 && MathF.Abs(o0[1].Z - 100 - 89) <= 1,

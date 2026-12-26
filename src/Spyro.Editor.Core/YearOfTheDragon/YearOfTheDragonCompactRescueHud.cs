@@ -21,11 +21,21 @@ internal static class YearOfTheDragonCompactRescueHud
         return WithPayload(executable, shared, Program(title, art));
     }
 
-    // A pause menu can use the same reserved space in builds that don't need the compact
-    // rescue counter. The loader already reserves it. Never replace the counter or model.
-    internal static uint GuideAddress => Address;
-    internal static byte[]? WithGuide(byte[] executable, byte[] shared) =>
-        WithPayload(executable, shared, GuidebookIcons.Program(GuideAddress, third: true));
+    /// <summary>Where the dragons' stand-off (<see cref="YearOfTheDragonStandOff"/>) goes in the reserved space: its end, after
+    /// whatever else is there.</summary>
+    internal static uint StandOffAddress => Address + Header - (uint)YearOfTheDragonStandOff.Bytes;
+
+    /// <summary>The shared entry (as this class left it, or the release's) with the dragons' stand-off too (null: no room, or
+    /// not the release's).</summary>
+    internal static byte[]? WithStandOff(byte[] executable, byte[] shared)
+    {
+        byte[]? result = shared.Length == SharedLength ? WithPayload(executable, shared, []) : (byte[])shared.Clone();
+        if (result is null || result.Length != SharedLength + Header) return null;
+        int at = Payload + (int)(StandOffAddress - Address);
+        if (result.AsSpan(at, YearOfTheDragonStandOff.Bytes).IndexOfAnyExcept((byte)0) >= 0) return null;
+        YearOfTheDragonStandOff.Write(result, at, StandOffAddress);
+        return result;
+    }
 
     private static byte[]? WithPayload(byte[] executable, byte[] shared, uint[] words)
     {

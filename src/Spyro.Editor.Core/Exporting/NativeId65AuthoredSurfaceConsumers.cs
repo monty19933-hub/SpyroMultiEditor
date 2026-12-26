@@ -95,7 +95,7 @@ internal static class NativeId65AuthoredSurfaceConsumers
         if (image.Length != ImageByteLength)
             throw new InvalidDataException("Authored surface source image length is not the exact original USA disc.");
         image.Position = 0;
-        string hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(image, token));
+        string hash = await WholeDiscHash.OfAsync(image, token);
         if (hash != ImageSha256 || image.Length != ImageByteLength || image.Position != ImageByteLength)
             throw new InvalidDataException("Authored surface source image changed before or during the frozen capture.");
     }

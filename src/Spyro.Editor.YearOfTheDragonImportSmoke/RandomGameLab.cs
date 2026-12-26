@@ -60,7 +60,7 @@ static class RandomGameLab
                 }
                 if (Refusal() is { } own) throw new InvalidDataException("re-laid alone: " + own);
                 var choices = YearOfTheDragonForeignWriter.ForArea(level, entry, disc.WadEntry(level.WadEntry + 1), 0, sources);
-                var (mixed, refused) = YearOfTheDragonRandomObjects.MixWithin(main, data.Objects, choices, seed, Refusal);
+                var (mixed, refused) = YearOfTheDragonRandomObjects.MixWithin(main, data.Objects, choices, seed, Refusal, data: data);
                 var final = YearOfTheDragonExport.Preview(disc, level, [main], sources);
                 Console.WriteLine($"{level.Name}: placed {placed.Placed}, swapped {mixed.Swapped} [{mixed.KindWords}], gems {final.Gems}/{final.ReleaseGems}, memory {final.MemoryGrowth:N0}/{final.MemoryRoom:N0}" +
                     $"{(refused.Count > 0 ? $", {refused.Count} refused tries: " + string.Join(" | ", refused.Select(r => r.Length > 90 ? r[..90] : r)) : "")} ({watch.Elapsed.TotalSeconds:0.0}s)");

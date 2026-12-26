@@ -36,6 +36,9 @@ internal static class WriteChecks
             Limits();
             Wad();
             Memory();
+            DrawListChecks.Run(Check);
+            ContainerChecks.Free(Check);
+            WayHomeChecks.Free(Check);
             Console.WriteLine($"SPYRO2_WRITE_FREE_OK checks={_checks}");
             return 0;
         }
@@ -211,16 +214,29 @@ internal static class WriteChecks
         Check(data.Objects.Count == 5 && data.Objects[3].Class == 496 && data.Objects[4].Class == 201, "reader: five objects, the copies last");
         Check(data.Objects[0].Removed && data.Objects[0].Position == new Vector3f(150, 250, 40) && data.Objects[0].Gems == 0 && data.Objects[0].Record[0x48] == 0xFD, "reader: the removed gem keeps its number and (moved) place, state 0xFD, no gems");
         Check(data.Objects[0].WorldPosition.Z == 40 * 16 - Spyro2LevelWriter.RemovedDrop, "writer: a removed object drops below zero");
-        // A removed creature (anything the game doesn't remember as collected) is not marked removed but sent away to a far
-        // corner cell of the object grid, under the level: marked removed, one that its own code brings back at its home
-        // would be filed twice in its cell and the game would stop there.
+        // A removed creature (anything the game doesn't remember as collected) never runs again: the state the game's object
+        // loop passes over (0x80 and more), and sent away beside everything else, under the level.
         var lizardEdits = new Spyro2LevelEdits { Level = 1 };
         lizardEdits.Remove(2);
         var lizard = Spyro2LevelData.Parse(level, Spyro2LevelWriter.Apply(level, entry, lizardEdits, null).Entry).Objects;
         static (int, int) Cell(Vector3f p) => ((int)(p.X / 512), (int)(p.Y / 512));
-        Check(!lizard[2].Removed && new[] { (256f, 256f), (16128f, 16128f), (256f, 16128f), (16128f, 256f) }.Contains((lizard[2].Position.X, lizard[2].Position.Y))
-            && lizard.Where(o => o.Index != 2).All(o => Cell(o.Position) != Cell(lizard[2].Position)), "writer: a removed creature is sent to a corner cell no other object is in, not marked removed");
+        Check(lizard[2].Record[0x48] >= 0x80 && lizard[2].Class == data0.Objects[2].Class, "writer: a removed creature is passed over by the game's object loop, its class kept");
+        Check(lizard.Where(o => o.Index != 2).All(o => Math.Max(Math.Abs(Cell(o.Position).Item1 - Cell(lizard[2].Position).Item1), Math.Abs(Cell(o.Position).Item2 - Cell(lizard[2].Position).Item2)) >= 2),
+            "writer: a removed creature is sent to a cell away from every other object");
         Check(lizard[2].WorldPosition.Z < 0 && lizard[0].Position == data0.Objects[0].Position, "writer: parked under the level; the others stay put");
+        // One the level's keeper would bring back to life (it links it into the object grid a second time, and the cell's
+        // list loops) takes the class that gets no model and no place in the grid. Not when the keeper is taken out too.
+        byte[] keptEntry = (byte[])entry.Clone();
+        int logicAt = Spyro2LevelData.Subfile(entry, "x")[3].Offset, recordsAt = logicAt + Spyro2LogicFile.Parse(logic, "synthetic").Block(Spyro2LogicFile.ObjectBlock).At + 8;
+        BinaryPrimitives.WriteUInt16LittleEndian(keptEntry.AsSpan(recordsAt + 0x58 + 0x36), Spyro2LevelWriter.KeeperClass);
+        keptEntry[recordsAt + 0x58 + 0x3B] = 127;
+        W32(keptEntry, logicAt + I32(keptEntry, recordsAt + 0x58), data0.Objects[2].Class);
+        var kept = Spyro2LevelData.Parse(level, Spyro2LevelWriter.Apply(level, keptEntry, lizardEdits, null).Entry).Objects;
+        Check(kept[2].Class == Spyro2FlyIn.InertClass && kept[2].Record[0x48] == Spyro2LevelWriter.RemovedState && kept[1].Class == Spyro2LevelWriter.KeeperClass, "writer: a removed animal of a keeper takes the class that is never put in the object grid");
+        var both = new Spyro2LevelEdits { Level = 1 };
+        both.Remove(1); both.Remove(2);
+        kept = Spyro2LevelData.Parse(level, Spyro2LevelWriter.Apply(level, keptEntry, both, null).Entry).Objects;
+        Check(kept[2].Class == data0.Objects[2].Class && kept[1].Removed && kept[2].Removed, "writer: with its keeper taken out too it keeps its class");
         Check(data.Objects[1].Gems == 25 && data.Objects[2].Heading == 99, "reader: gem value and heading");
         Check(data.Objects[3].Position == new Vector3f(300, 301, 32) && data.Objects[3].Heading == 7 && data.Objects[4].Gems == 2 && data.Objects[4].Heading == 8, "reader: the copies' places, headings and gem value");
         Check(data.Objects[3].Record.AsSpan(4, 0x58 - 4).SequenceEqual(MergeRecord(data0.Objects[2].Record, data.Objects[3].Record).AsSpan(4)), "writer: a copy is the source's record but for place and heading");
@@ -371,6 +387,10 @@ internal static class WriteChecks
             var disc = new Spyro2Disc(bin);
             var levels = Spyro2Levels.Read(disc);
             byte[] exe = disc.Executable(), entry0 = disc.WadEntry(0);
+            DrawListChecks.Disc(disc, Check);
+            SuperflyChecks.Disc(disc, Check);
+            ContainerChecks.Disc(disc, Check, (logic, what) => Load(logic, 0x80100000, what).Count);
+            WayHomeChecks.Disc(disc, Check);
             int edited = 0;
             foreach (var level in levels)
             {
@@ -430,7 +450,9 @@ internal static class WriteChecks
         var back = Spyro2LevelData.Parse(level, result.Entry);
         Check(back.Objects.Count == objects.Count + edits.Added.Count, $"{level.Name}: object count after adding {edits.Added.Count}");
         Check(back.Objects[0].Position == objects[0].Position with { X = objects[0].Position.X + 10 } && back.Objects[1].Heading == ((objects[1].Heading + 64) & 255), $"{level.Name}: move and turn read back");
-        if (creature is not null) Check(back.Objects[creature.Index].Removed && back.Objects[creature.Index].Position == creature.Position, $"{level.Name}: the removed creature keeps its number and place");
+        // (It never runs again, and is parked far under the level beside the ground; an animal of the level's keeper also takes the inert class: Spyro2LevelWriter.)
+        if (creature is not null) Check(back.Objects[creature.Index].Class is var now && (now == creature.Class || now == Spyro2FlyIn.InertClass) && back.Objects[creature.Index].Removed && back.Objects[creature.Index].WorldPosition.Z == creature.WorldPosition.Z - Spyro2LevelWriter.RemovedDrop,
+            $"{level.Name}: the removed creature keeps its number, far under the level (#{creature.Index} class {creature.Class} -> {back.Objects[creature.Index].Class}, state {creature.Record[0x48]} -> {back.Objects[creature.Index].Record[0x48]}, height {creature.WorldPosition.Z} -> {back.Objects[creature.Index].WorldPosition.Z})");
         Check(back.PlacedGems == data.PlacedGems, $"{level.Name}: gems unchanged by a like-for-like swap ({back.PlacedGems})");
         Check(back.Start == data.Start with { Z = data.Start.Z + 4 } && back.StartHeading == ((data.StartHeading + 1) & 255), $"{level.Name}: start read back");
         Check(back.Objects.Take(objects.Count).Where(o => !edits.Objects.Any(c => c.Index == o.Index)).All(o => o.Record.AsSpan(4).SequenceEqual(objects[o.Index].Record.AsSpan(4))), $"{level.Name}: untouched records unchanged but for their own-data offset");

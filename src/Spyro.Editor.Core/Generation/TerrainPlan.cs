@@ -138,6 +138,9 @@ internal sealed class TerrainZone
     /// <summary>A part of one of the game's levels stands here (<see cref="LevelCuts"/>): the zone is its floor and the
     /// seam round it, out to <see cref="LevelCuts.Margin"/> past its floor's edge; its height is the edge's.</summary>
     public PlacedCut? Cut;
+    /// <summary>A whole place of one of the games' levels stands here (<see cref="PlacedPlace"/>): the zone is it and the seam
+    /// round it, out to <see cref="PlacedPlace.Margin"/> past its edge.</summary>
+    public PlacedPlace? Place;
     /// <summary>A lake to swim in (<see cref="AuthoredSurfaceKind.SwimWater"/>): how deep its water is at most, over the
     /// ground of its bed (<see cref="TerrainPlan.BedAt"/>); 0: no bed (a pool, a marsh, a river or a moat).</summary>
     public double Depth;
@@ -149,18 +152,20 @@ internal sealed class TerrainZone
     public double Inner;
     public bool IsPath => Spine.Count > 0;
 
-    public (double X, double Y) Centre => Cut != null ? (Cut.X, Cut.Y) : IsPath
+    public (double X, double Y) Centre => Place != null ? (Place.X, Place.Y) : Cut != null ? (Cut.X, Cut.Y) : IsPath
         ? (Spine.Average(p => p.X), Spine.Average(p => p.Y))
         : Hulls.Count > 0 ? (Hulls[0].X, Hulls[0].Y) : Discs.Count > 0 ? (Discs[0].X, Discs[0].Y) : (Boxes[0].X, Boxes[0].Y);
 
     public double Sdf(double x, double y, TerrainNoise noise)
     {
-        if (Cut != null) return Cut.Sdf(x, y) - LevelCuts.Margin;
+        if (Place != null) return Place.Sdf(x, y) - PlacedPlace.Margin;
+        if (Cut != null) return Cut.Sdf(x, y) - Cut.Margin;
         double d;
         if (IsPath)
         {
             d = SpineDistance(x, y, out double along);
             d -= StartHalfWidth > HalfWidth && TaperLength > 0 ? HalfWidthAt(along * Length) : HalfWidth;
+            if (Swell > 0) d -= Swell * TerrainPlan.Smooth((along - RampFrom + 0.04) / 0.2) * TerrainPlan.Smooth((RampTo + 0.04 - along) / 0.2);
         }
         else
         {
@@ -186,6 +191,8 @@ internal sealed class TerrainZone
     /// edge, as wide as the way coming in), narrowing to <see cref="HalfWidth"/> over <see cref="TaperLength"/> units, so
     /// the way does not end at the room's edge in a step of width. 0: as wide all along.</summary>
     public double StartHalfWidth, TaperLength;
+    /// <summary>How much wider the strip is each side between its level ends: open ground beside a way between two of the games' own places.</summary>
+    public double Swell;
 
     /// <summary>The half width <paramref name="run"/> units along the line.</summary>
     public double HalfWidthAt(double run) => StartHalfWidth <= HalfWidth || TaperLength <= 0 ? HalfWidth
@@ -210,7 +217,7 @@ internal sealed class TerrainZone
     }
 
     /// <summary>The radius of the biggest round or square part.</summary>
-    public double Radius => Cut != null ? Cut.Cut.Radius + LevelCuts.Margin : Math.Max(Math.Max(Discs.Count > 0 ? Discs.Max(d => d.R) : 0, Boxes.Count > 0 ? Boxes.Max(b => Math.Max(b.HalfX, b.HalfY)) : 0),
+    public double Radius => Place != null ? Place.Place.Radius + PlacedPlace.Margin : Cut != null ? Cut.Cut.Radius + Cut.Margin : Math.Max(Math.Max(Discs.Count > 0 ? Discs.Max(d => d.R) : 0, Boxes.Count > 0 ? Boxes.Max(b => Math.Max(b.HalfX, b.HalfY)) : 0),
         Hulls.Count > 0 ? Hulls.Max(h => h.Radius) : 0);
 
     public double Length
@@ -230,6 +237,7 @@ internal sealed class TerrainZone
     /// <summary>The floor's height before the level's ripple: a room is level, a path ramps between its ends.</summary>
     public double FloorAt(double x, double y)
     {
+        if (Place != null) return Place.FloorAt(x, y);
         if (Cut != null) return Cut.RimHeight(x, y);
         if (!IsPath || Z == Z1) return Z;
         SpineDistance(x, y, out double t);
@@ -264,6 +272,9 @@ internal sealed class TerrainPlan
     public readonly List<TerrainZone> Zones = [];
     /// <summary>Strips painted over the floors they cross (trodden paths): a surface, not a floor of their own.</summary>
     public readonly List<TerrainZone> Decals = [];
+    /// <summary>Worn or overgrown patches of the look's second ground on the rooms' floors (<see cref="SpyroPlanner"/>, since
+    /// 2026-12-21): a surface only, like <see cref="Decals"/>; trees and gems take no notice of them.</summary>
+    public readonly List<TerrainZone> Patches = [];
     /// <summary>The surface the level's paths are laid in (the look's path as a rule; paving for paved roads): its lone
     /// scraps are mended into the ground round them (<see cref="TerrainMesher"/>).</summary>
     public SurfaceRole RouteFloor = SurfaceRole.Path;
@@ -411,12 +422,14 @@ internal sealed class TerrainPlan
     }
 
     /// <summary>Distance to the land Spyro walks on (negative inside): every solid zone, run together softly.</summary>
-    public double Land(double x, double y)
+    public double Land(double x, double y) => Land(x, y, null);
+
+    private double Land(double x, double y, HashSet<int>? without)
     {
         double d = double.MaxValue;
         foreach (var z in Zones)
         {
-            if (z.Kind == "pond") continue;
+            if (z.Kind == "pond" || without != null && without.Contains(z.Id)) continue;
             d = SMin(d, z.Sdf(x, y, Noise), Fillet);
         }
         return d;
@@ -549,6 +562,7 @@ internal sealed class TerrainPlan
                 double bank = floor + RippleAt(x, y) + Profile(Math.Max(Land(x, y), 0.01), x, y, Kind is EnclosureKind.Sea or EnclosureKind.Sky ? 0 : Lift(x, y, floor));
                 // Between two of the level's parts the land stands only a little over the higher floor: Spyro sees over it.
                 if (Overlooks && TrueSpyro.On) bank = SeeOverAt(x, y, bank);
+                bank = PlaceLand(x, y, bank);
                 // A coast's banks come down to the sea at its line, as a hillside meets the shore.
                 return Coast ? SeaLevel + (bank - SeaLevel) * Smooth(-Seaward(x, y) / 350) : bank;
             }
@@ -559,9 +573,9 @@ internal sealed class TerrainPlan
         // Round a part cut from one of the game's levels the floor comes to the height of the cut's own edge.
         foreach (var cut in Zones)
         {
-            if (cut.Cut == null || z.Kind is "stone" or "bridge") continue;
-            double d = cut.Sdf(x, y, Noise);
-            if (d < CutBlend) h += (cut.FloorAt(x, y) - h) * Smooth(1 - d / CutBlend);
+            if (cut.Cut == null && cut.Place == null || z.Kind is "stone" or "bridge") continue;
+            double d = cut.Sdf(x, y, Noise), blend = cut.Cut?.Blend ?? CutBlend;
+            if (d < blend) h += (cut.FloorAt(x, y) - h) * Smooth(1 - d / blend);
         }
         // A pond's shore: the floor round it dips to the water (a lake's in a wide, gentle beach Spyro walks out on).
         foreach (var pond in Zones)
@@ -578,6 +592,23 @@ internal sealed class TerrainPlan
         }
         // (A coast's paths keep their height across the water, as causeways: a beach would sink them.)
         return z.Kind is "stone" or "bridge" || Coast && z.IsPath ? h : Shore(h, x, y);
+    }
+
+    /// <summary>The land near a place of the games' own: up to the height behind its walls at its edge, down to a way's floor
+    /// beside the way.</summary>
+    private double PlaceLand(double x, double y, double bank)
+    {
+        foreach (var z in Zones)
+        {
+            if (z.Place == null) continue;
+            double d = z.Sdf(x, y, Noise);
+            if (d >= PlacedPlace.Blend) continue;
+            double way = double.MaxValue;
+            foreach (var p in Zones) if (p.IsPath || p.Kind == "room") way = Math.Min(way, p.Sdf(x, y, Noise));
+            double land = z.Place.LandNear(x, y);
+            if (land > bank) bank += (land - bank) * Smooth(1 - d / PlacedPlace.Blend) * Smooth(way / 340);
+        }
+        return bank;
     }
 
     /// <summary>The lake an islet stands in (null: none).</summary>
@@ -651,11 +682,14 @@ internal sealed class TerrainPlan
     /// how deep it is at most over its bed (<see cref="SeaBedAt"/>).</summary>
     public double SeaDepth;
 
+    /// <summary>The bridges the sea runs on under (<see cref="TerrainMesher.UnderBridges"/>): no shore for its bed.</summary>
+    internal readonly HashSet<int> Spanned = [];
+
     /// <summary>The sea's bed: a shelf out from the coast, a slope down, then the deep floor (as a lake's, <see cref="BedAt"/>).</summary>
     public double SeaBedAt(double x, double y)
     {
         // (A coast's sea is shallow too where its banks come down to its line.)
-        double from = Math.Max(0, Land(x, y));
+        double from = Math.Max(0, Land(x, y, Spanned.Count > 0 ? Spanned : null));
         if (Coast) from = Math.Min(from, Math.Max(0, Seaward(x, y)));
         return SeaLevel - BedDepth(from, ShelfWidth, DropWidth, SeaDepth, x, y);
     }
@@ -697,7 +731,7 @@ internal sealed class TerrainPlan
     private static bool TrailsOwnHeight => !TrailsOnOtherFloors;
     public SurfaceRole? Worn(int layer, double x, double y)
     {
-        if (layer < 0 || Decals.Count == 0) return null;
+        if (layer < 0 || Decals.Count + Patches.Count == 0) return null;
         var z = Zones[layer];
         if (z.Liquid != null || z.Kind is not ("room" or "path")) return null;
         if (Kind == EnclosureKind.Sea && Beach > 0 && -Land(x, y) < Beach * 0.45) return null;
@@ -708,6 +742,9 @@ internal sealed class TerrainPlan
             if (TrailsOwnHeight && Zones.FirstOrDefault(r => r.Kind == "room" && r.Area == decal.Area) is { } room && z.Kind == "room" && Math.Abs(z.Z - room.Z) > 1) continue;
             return decal.Floor == z.Floor || Steep(layer, x, y) ? null : decal.Floor;
         }
+        if (z.Kind == "room")
+            foreach (var patch in Patches)
+                if (patch.Area == z.Area && patch.Floor != z.Floor && patch.Sdf(x, y, Noise) < 0) return Steep(layer, x, y) ? null : patch.Floor;
         return null;
     }
 
@@ -831,6 +868,7 @@ internal sealed class TerrainPlan
             if (z.Kind == "room" && !z.Crisp) { var zone = z; yield return ((x, y) => zone.Sdf(x, y, Noise), 2, CurveSet.Both); }
         foreach (var d in KeepClear) { var decal = d; yield return ((x, y) => decal.Sdf(x, y, Noise), 1.6, CurveSet.AsPlanned); }
         foreach (var d in Decals) { var decal = d; yield return ((x, y) => decal.Sdf(x, y, Noise), 1.6, CurveSet.AsLaid); }
+        foreach (var d in Patches) { var patch = d; yield return ((x, y) => patch.Sdf(x, y, Noise), 1.7, CurveSet.AsLaid); }
         if (Kind is EnclosureKind.Bank or EnclosureKind.Peaks)
             yield return ((x, y) => Land(x, y) - BankWidth, 1.8, CurveSet.Both);
         if (Kind is not EnclosureKind.Sky)
@@ -857,6 +895,7 @@ internal sealed class TerrainPlan
             foreach (var h in z.Hulls)
                 foreach (var p in h.Points) { x0 = Math.Min(x0, h.X + p.X); y0 = Math.Min(y0, h.Y + p.Y); x1 = Math.Max(x1, h.X + p.X); y1 = Math.Max(y1, h.Y + p.Y); }
             foreach (var (sx, sy) in z.Spine) { x0 = Math.Min(x0, sx - z.HalfWidth); y0 = Math.Min(y0, sy - z.HalfWidth); x1 = Math.Max(x1, sx + z.HalfWidth); y1 = Math.Max(y1, sy + z.HalfWidth); }
+            if (z.Place != null) foreach (var p in z.Place.PlainEdge) { x0 = Math.Min(x0, p.X - 110); y0 = Math.Min(y0, p.Y - 110); x1 = Math.Max(x1, p.X + 110); y1 = Math.Max(y1, p.Y + 110); }
             if (z.Cut != null) { double r = z.Radius; x0 = Math.Min(x0, z.Cut.X - r); y0 = Math.Min(y0, z.Cut.Y - r); x1 = Math.Max(x1, z.Cut.X + r); y1 = Math.Max(y1, z.Cut.Y + r); }
         }
         double m = Math.Max(TrimDistance, Coast ? SeaWidth : 0) + 160;

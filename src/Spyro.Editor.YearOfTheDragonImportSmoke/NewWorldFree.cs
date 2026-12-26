@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Spyro.Editor.Core.Universal;
 using Spyro.Editor.Core.YearOfTheDragon;
 
 /// <summary>Year of the Dragon's extra homeworld (<see cref="YearOfTheDragonNewWorld"/>) without a disc: the plan and its
@@ -11,6 +12,39 @@ static class NewWorldFree
     static int checks;
     static void Check(bool ok, string what) { if (!ok) throw new InvalidOperationException("check failed: " + what); checks++; }
     static int Off(uint a) => (int)(a - 0x80010000) + 0x800;
+
+    /// <summary>The dragonfly eggs of a source level work in its copy too: each place remembers its own, no other's.</summary>
+    static void DragonflyEggs(YotdNewWorldPlan plan)
+    {
+        const int source = 1, bit = 200, records = 0x400;
+        byte[] overlay = JapanesePickups.Append(new byte[YearOfTheDragonFlyIn.FrameHookOffset + 64], YearOfTheDragonFlyIn.FrameHookOffset, source, records,
+            [new(3, 700, bit, null, 100, 0)]);
+        uint entry = BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan(YearOfTheDragonFlyIn.FrameHookOffset));
+        const uint logic = 0x80120000, egg = logic + records + 3 * 0x58;
+        uint Row(int place) => YearOfTheDragonFlyIn.Bits + (uint)(32 * place + bit / 32 * 4);
+        int[] Taken(int place)
+        {
+            var cpu = new ObjectivesCpu();
+            cpu.Put(YearOfTheDragonObjectiveCode.OverlayBase, overlay);
+            cpu.SetWord(YearOfTheDragonFlyIn.LevelWord, (uint)place);
+            cpu.SetWord(YearOfTheDragonFlyIn.LoadPhase, uint.MaxValue);
+            cpu.SetWord(YearOfTheDragonFlyIn.LogicFile, logic);
+            for (int k = 0; k < 3; k++) { cpu.SetWord(YearOfTheDragonFlyIn.Spyro + (uint)(4 * k), 20000); cpu.SetWord(egg + 0x0C + (uint)(4 * k), 20000); }
+            cpu.SetByte(egg + 0x36, 700 & 255); cpu.SetByte(egg + 0x37, 700 >> 8);
+            cpu.SetWord(0x8006C744, 0x80180000); cpu.SetWord(0x8006C748, 0x80190000);
+            cpu.Stubs[YearOfTheDragonFlyIn.DrawCentred] = 0;
+            cpu.Call(entry);
+            int[] rows = [.. Enumerable.Range(0, 40).Where(p => cpu.Word(Row(p)) == 1u << (bit & 31))];
+            Check(rows.Length == 0 == (cpu.Byte(egg + 0x48) != 0xFD), "an egg goes away exactly when it is remembered");
+            return rows;
+        }
+        Check(Taken(source).SequenceEqual([source]), "a level's dragonfly egg is collected and remembered in the level's bits");
+        foreach (int place in (int[])[YearOfTheDragonNewWorld.HomeIndex, .. YearOfTheDragonNewWorld.LevelIndices])
+            Check(Taken(place).SequenceEqual([place]), $"in place {place} of the extra homeworld it is collected too, and remembered in that place's bits");
+        Check(Taken(5).Length == 0, "another level does not run it");
+        var copied = YearOfTheDragonNewWorld.Copied(plan, [new(plan.Levels[0].Source, bit), new(plan.Home, 7), new(20, 9)]);
+        Check(copied.OrderBy(e => e.Level).SequenceEqual([new HuntEgg(37, 7), new(38, bit)]), "the hunt's list has the copies' eggs");
+    }
 
     public static int Run()
     {
@@ -28,6 +62,8 @@ static class NewWorldFree
             Check(YearOfTheDragonNewWorld.Refusal(new YotdNewWorldPlan { Home = 27, Entrance = 32, WayBack = 28, Levels = [new() { Source = 29, Name = "A" }, new() { Source = 30, Name = "B" }] }) == null, "Midnight Mountain with Harbor Speedway's doorway");
             Check(YearOfTheDragonNewWorld.IdOf(0) == 10 && YearOfTheDragonNewWorld.IdOf(1) == 11 && YearOfTheDragonNewWorld.IdOf(9) == 20 && YearOfTheDragonNewWorld.IdOf(35) == 48 && YearOfTheDragonNewWorld.IdOf(36) == 50, "level ids (the game's id table)");
             Check(YearOfTheDragonNewWorld.Rows(37) == (171, 172) && YearOfTheDragonNewWorld.Rows(39) == (175, 176), "the new places' WAD rows are the release's empty 171-176");
+
+            DragonflyEggs(plan);
 
             // The edits file.
             string dir = Path.Combine(Path.GetTempPath(), "yotd-new-world-" + Guid.NewGuid().ToString("N"));
@@ -93,6 +129,19 @@ static class NewWorldFree
             bool refused = false;
             try { YearOfTheDragonNewWorld.Executable(r, plan); } catch (InvalidDataException) { refused = true; }
             Check(refused, "an executable that already has the new world is refused");
+            // Random levels are called by their own names in the game (the Atlas, "Entering"), the extra homeworld's beside them.
+            var random = new YotdEdits();
+            void Made(int level, string name) => random.For(new YearOfTheDragonArea(YearOfTheDragonLevels.All[level], 0)).NewGround = new YotdNewGround { Name = $"a random level ({name}, seed 7)", Sectors = [1], Collision = [1] };
+            Made(1, "SOGGY FEN"); Made(7, "OLD MINES"); Made(20, "A MUCH TOO LONG NAME"); Made(18, "SILVER COURT");
+            byte[] renamed = YearOfTheDragonNewWorld.WithLevelNames(exe, random), withWorld = YearOfTheDragonNewWorld.Executable(renamed, plan);
+            foreach (byte[] b in (byte[][])[renamed, withWorld])
+                Check(Name(b, Ptr(b, YearOfTheDragonNewWorld.NameTable + 4)) == "Soggy Fen" && Name(b, Ptr(b, YearOfTheDragonNewWorld.OtherNamePointers[0])) == "Old Mines" && Name(b, Ptr(b, YearOfTheDragonNewWorld.NameTable + 4 * 18)) == "Silver Court Home"
+                    && Enumerable.Range(0, 37).Where(i => i is not 1 and not 7 and not 18).All(i => Name(b, Ptr(b, YearOfTheDragonNewWorld.NameTable + 4 * (uint)i)) == names[i]), "random levels carry their own names, the others and one that is too long keep the game's");
+            Check(Name(withWorld, Ptr(withWorld, YearOfTheDragonNewWorld.NameTable + 4 * 38)) == "Glass Grotto", "the extra homeworld's names go after them");
+            Check(ReferenceEquals(YearOfTheDragonNewWorld.WithLevelNames(exe, new YotdEdits()), exe), "without random levels the names are left as they are");
+            for (int i = 0; i < 37; i++) Made(i, $"DISTANT FOREST {(char)('A' + i % 26)}{(i > 25 ? "B" : "")}");
+            byte[] full = YearOfTheDragonNewWorld.WithLevelNames(exe, random);
+            Check(Enumerable.Range(0, 37).Select(i => Name(full, Ptr(full, YearOfTheDragonNewWorld.NameTable + 4 * (uint)i))).Distinct().Count() == 37, "a full list keeps the game's names for the rest, no two alike");
             var longNames = new YotdNewWorldPlan { Name = new string('A', 24), Levels = [new() { Source = 1, Name = new string('B', 24) }, new() { Source = 2, Name = new string('C', 24) }] };
             Check(YearOfTheDragonNewWorld.Refusal(longNames) == null, "24-letter names are allowed by the plan");
             Program_();
@@ -241,7 +290,7 @@ static class NewWorldFree
             && YearOfTheDragonRescueCamera.ReadCaption(movedTrails, movedObjectives) == caption
             && YearOfTheDragonRescueCamera.ReadCounter(movedTrails, movedObjectives)?.SequenceEqual(counterArt) == true
             && YearOfTheDragonRescueCamera.HasActorSight(movedTrails, movedObjectives)
-            && BinaryPrimitives.ReadUInt32LittleEndian(cameraStripped.AsSpan(YearOfTheDragonFlyIn.FrameHookOffset)) == Base + (uint)hudStart + 8
+            && BinaryPrimitives.ReadUInt32LittleEndian(cameraStripped.AsSpan(YearOfTheDragonFlyIn.FrameHookOffset)) == Base + (uint)hudStart + 12
             && BinaryPrimitives.ReadUInt32LittleEndian(hudStripped.AsSpan(YearOfTheDragonFlyIn.FrameHookOffset)) == Base + (uint)trailStart + 8
             && BinaryPrimitives.ReadUInt32LittleEndian(trailsStripped.AsSpan(YearOfTheDragonFlyIn.FrameHookOffset)) == previousFrame,
             "the relocated doorway, orb counter and trails, rescue scene and counter, and Atlas retain their hook chain");
@@ -304,5 +353,23 @@ static class NewWorldFree
             && YearOfTheDragonObjectiveCode.ReadPackedTableAt(movedPacked, movedPacked.Length - YearOfTheDragonObjectiveCode.Sector) == packedTable
             && YearOfTheDragonObjectiveCode.Read(movedPacked).SequenceEqual(dense),
             "relocating an Atlas program keeps the packed campaign table and its one-sector footprint");
+
+        // Spyro's stand-off from a dragon goes along: with a sector of its own, and with the one every level shares.
+        int asked = 0;
+        byte[] ownStand = YearOfTheDragonObjectiveCode.AddToOverlay(overlay, "Test", placed, classes, rescueCamera: true, rescueCaption: caption,
+            standOff: true, standOffSector: true);
+        byte[] movedStand = YearOfTheDragonNewWorld.AddProgram(ownStand, 19, 10, 0, "Test");
+        uint standAt = Base + (uint)(overlay.Length + YearOfTheDragonNewWorld.Sector) + 4;
+        Check(movedStand.Length == ownStand.Length + YearOfTheDragonNewWorld.Sector
+            && YearOfTheDragonObjectiveCode.StandsOff(movedStand, movedStand.Length - block, standAt)
+            && Enumerable.Range(0, YearOfTheDragonStandOff.Bytes / 4).All(i => BinaryPrimitives.ReadUInt32LittleEndian(movedStand.AsSpan((int)(standAt - Base) + 4 * i)) == YearOfTheDragonStandOff.Words(standAt)[i])
+            && YearOfTheDragonObjectiveCode.Read(movedStand).SequenceEqual(placed), "a dragon's stand-off in a sector of its own moves with the level's code");
+        byte[] sharedStand = YearOfTheDragonObjectiveCode.AddToOverlay(overlay, "Test", placed, classes,
+            standOff: true, needResidentStandOff: at => asked = at);
+        Check(asked > 0, "a level without space for the stand-off asks for the shared one");
+        YearOfTheDragonObjectiveCode.StandOffFirst(sharedStand, asked, YearOfTheDragonCompactRescueHud.StandOffAddress);
+        byte[] movedShared = YearOfTheDragonNewWorld.AddProgram(sharedStand, 19, 10, 0, "Test");
+        Check(YearOfTheDragonObjectiveCode.StandsOff(movedShared, movedShared.Length - block, YearOfTheDragonCompactRescueHud.StandOffAddress),
+            "a dragon that uses the shared stand-off still does in the extra homeworld");
     }
 }

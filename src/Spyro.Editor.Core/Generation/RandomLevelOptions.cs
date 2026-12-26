@@ -216,6 +216,10 @@ public enum TextureMix
     AnythingGoes,
 }
 
+/// <summary>How much of a random level is laid out from whole places of the games' own levels
+/// (<see cref="RandomLevelOptions.Places"/>).</summary>
+public enum PlacesMix { None, Some, Many }
+
 /// <summary>Whether a random level has trodden paths or paved roads across its rooms (<see cref="RandomLevelOptions.Paths"/>).</summary>
 public enum LevelPaths
 {
@@ -253,6 +257,9 @@ public enum SurfaceRole
     /// <summary>A natural landform's rock and ground where the look's own textures for the job are built
     /// (<see cref="TextureNature"/>): a natural texture of the Spyro the Dragon look beside it.</summary>
     NaturalRock, NaturalGround,
+    /// <summary>The bands of a cliff and of a built wall (<see cref="WallDress"/>): the lip along its top, a band across it
+    /// and its foot.</summary>
+    CliffLip, CliffBand, CliffFoot, BrickLip, BrickBand, BrickFoot,
 }
 
 /// <summary>Everything the generator is asked for. A null choice is left to the seed ("surprise me").</summary>
@@ -320,6 +327,13 @@ public sealed record RandomLevelOptions
     public bool PaintedSky { get; init; }
     /// <summary>The level's music (a track id from MusicTrackCatalog); null picks one of the look's own songs.</summary>
     public int? Music { get; init; }
+    /// <summary>The level plays a brand-new song (<see cref="Core.Music.NewSongs.NewSong"/>) made from its seed, its mood by what
+    /// the level looks like, with sounds from the music of these games. Null: no brand-new song (<see cref="Music"/>, or the look's own).</summary>
+    public Core.Music.NewSongs.NewSongGame? NewSongSounds { get; init; }
+    /// <summary>What the game's other levels play: the level's brand-new song is the one least like them of some its seed gives
+    /// (null: its seed's first).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyCollection<Core.Music.NewSongs.NewSongNeighbour>? NewSongsBeside { get; init; }
     /// <summary>A part of the look's own level stood in the new one, cut out whole (Stone Hill's keep, Artisans' castle
     /// bowl; <see cref="LevelCuts"/>); needs the look's level to be readable and the game's textures. Null: every level but a homeworld or islands in
     /// the water tries for one (it stands where a room is big enough for one of the look's parts).</summary>
@@ -349,8 +363,26 @@ public sealed record RandomLevelOptions
     /// <summary>Whether the level has paths: as its kind of level usually has (the usual), always (as every level had
     /// before: such a level is the level it always was), or never.</summary>
     public LevelPaths Paths { get; init; } = LevelPaths.Usual;
+    /// <summary>Whole places of the games' own levels (<see cref="RealPlace"/>: a court, a square, a canyon bend) the level is
+    /// laid out from; none (the default, so a level asked for as before is the level it was), some or many.</summary>
+    public PlacesMix Places { get; init; } = PlacesMix.None;
+    /// <summary>Places not to take (a Random Game's: those its other levels have; <see cref="StoodPlace.Id"/>).</summary>
+    public IReadOnlySet<string>? NotPlaces { get; init; }
+    /// <summary>Made-up names not to take (a Random Game's: those its other levels have, so no two doorways of a game lead
+    /// to a level of the same name). A name typed by hand is kept.</summary>
+    public IReadOnlySet<string>? NotNames { get; init; }
+    /// <summary>A Random Game's: how many of its levels, this one with them, still have the places not taken to share
+    /// (0: a level of its own). Each takes no more than its share, so the last levels have as many as the first.</summary>
+    public int PlaceShare { get; init; }
+    /// <summary>The places themselves, chosen by hand (the lab's).</summary>
+    internal PlaceDeal? GivenPlaces { get; init; }
+    /// <summary>The real place the level's look was chosen by (<see cref="PlaceDealer.Main"/>).</summary>
+    internal string? MainPlace { get; init; }
     /// <summary>A homeworld: this many doorways (0: an ordinary level). The level is then a plaza where Spyro arrives
     /// with rooms off it all round, and a place for each doorway at a room's far side with open floor in front of it
     /// (<see cref="RandomLevelResult.Doorways"/>).</summary>
     public int Doorways { get; init; }
+    /// <summary>The levels behind a homeworld's doorways, in the doorways' order: each one's place in its game and the key of
+    /// its look (<see cref="DoorwayStyles.Behind"/>); a Random Game puts in the looks it gives them. Null: not known.</summary>
+    public string? DoorwayLooks { get; init; }
 }

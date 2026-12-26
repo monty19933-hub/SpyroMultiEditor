@@ -53,6 +53,13 @@ public static class YearOfTheDragonRandomObjects
     /// <summary>The share of each role swapped for the other games' kinds (at least one where the level has any).</summary>
     public const double GemShare = 0.3, HolderShare = 0.4, CreatureShare = 0.5;
 
+    /// <summary>How often a level that can take one gets a locked chest with its key, and the most kinds of chest and pot of the
+    /// other games in one level.</summary>
+    public const double LockedShare = 0.5;
+    public const int WideHolderKinds = 5;
+    /// <summary>The most kinds of other games' animals, and of their creatures, a level gets where it has the memory for them (else one).</summary>
+    public const int WideCreatureKinds = 3;
+
     /// <summary>The floors and walls of an area's collision (its kinds' liquids and doorways marked), leaving out every
     /// triangle lying wholly under <paramref name="lowest"/>.</summary>
     public static Spyro2ScatterFloor FloorOf(YearOfTheDragonAreaData data, float lowest = float.MinValue, bool allowTracks = false)
@@ -127,12 +134,13 @@ public static class YearOfTheDragonRandomObjects
         var reserved = data.Objects.Where(o => !moving.Contains(o.Index) && main.Find(o.Index)?.Removed != true
                 && YearOfTheDragonNewGroundObjects.Role(o) is not ("helper" or "start"))
             .Select(o => main.Find(o.Index)?.Position ?? o.Position)
-            .Concat(main.Foreign.Select(f => f.Position)).Concat(main.Added.Select(a => a.Position))
-            .Concat(YearOfTheDragonEverythingNew.TaskEggsOf(data.Level, main.NewGround).Select(e => e.At));
+            .Concat(main.Foreign.Select(f => f.Position)).Concat(main.Added.Select(a => a.Position));
+        var eggs = YearOfTheDragonEverythingNew.TaskEggsOf(data.Level, main.NewGround).Select(e => e.At).ToList();
         var placed = objects.Count == 0 && survey != null ? [] :
             YearOfTheDragonNewGroundObjects.Place(objects, floor, start, heading, seed, data.Level.Name, notes,
-                level: data.Level.Index, landmarks: main.NewGround?.RewardSites, reserved: reserved, survey: survey, subDoors: main.NewGround?.SubDoors, chases: main.NewGround?.ThiefChases, generated: !own, sourceStart: data.Start);
-        foreach (var p in placed)
+                level: data.Level.Index, landmarks: main.NewGround?.RewardSites, reserved: reserved, survey: survey, subDoors: main.NewGround?.SubDoors, chases: main.NewGround?.ThiefChases, generated: !own, sourceStart: data.Start, rewards: eggs,
+                ends: [.. data.Objects.Where(o => o.Class == 0xB6 && !moving.Contains(o.Index)).Select(o => main.Find(o.Index)?.Position ?? o.Position)]);
+        foreach (var p in own ? placed : YearOfTheDragonNewGroundObjects.OverFloor(placed, floor, data.Level.Name, _ => false))
         {
             var change = main.Change(p.Index);
             change.Removed = false;
@@ -167,6 +175,12 @@ public static class YearOfTheDragonRandomObjects
             if (YearOfTheDragonClasses.Gems(o) > 0) Require(o.Position, $"treasure #{o.Index}");
             else if (o.Class == YearOfTheDragonEverythingNew.EggClass) Require(o.Position, $"egg #{o.Index}");
         }
+        // Every chest: how it opens, its gems, its key.
+        if (ground.HolderGems is { } holderGems)
+        {
+            var file = YearOfTheDragonAreaData.Subfiles(result.Entry, result.Level.Name)[3];
+            YearOfTheDragonHolders.Check(result.Level, data, result.Entry.AsSpan(file.Offset, file.Size).ToArray(), main, result.Areas.First(a => a.Area.Main).PlacedObjects, result.OwnHolderGems ?? holderGems, Require);
+        }
         Spyro2ScatterSurvey? track = null;
         foreach (var obj in main.Foreign)
         {
@@ -179,8 +193,9 @@ public static class YearOfTheDragonRandomObjects
                     throw new InvalidDataException($"{result.Level.Name} needs a clear run and a way back from metal chest #{obj.Id}.");
                 continue;
             }
+            // (A locked chest's gems count only with its key in reach.)
             if (YearOfTheDragonForeign.Gems(obj) > 0 || YearOfTheDragonObjectives.IsObjective(obj.Kind) ||
-                YearOfTheDragonForeign.Find(obj.Kind) is { } kind && CrossoverBonus.IsJapanese(kind.SourceClass))
+                YearOfTheDragonForeign.Find(obj.Kind) is { } kind && (CrossoverBonus.IsJapanese(kind.SourceClass) || kind is { Game: YotdForeignGame.SpyroTheDragon, SourceClass: ChestGuard.ChestKey }))
                 Require(obj.Position, $"{obj.Kind} #{obj.Id}");
         }
         foreach (var door in ground.Returns ?? [])
@@ -265,10 +280,23 @@ public static class YearOfTheDragonRandomObjects
         foreach (var (f, c) in pairs) { c.Removed = false; main.Foreign.Remove(f); }
     }
 
+    /// <summary>What leaves a main area with its ground, before another ground or its own takes its place: the other games'
+    /// objects swapped in for its own (<see cref="Unmix"/>) and the metal chests at its supercharge tracks
+    /// (<see cref="YearOfTheDragonSupercharge.TakeOutChests"/>). Left in, their gems count twice and the level is refused.
+    /// The metal chests beside power-ups go too, for the same reason; they are returned, to stand on the next ground.</summary>
+    public static List<YotdForeignObject> GroundGoes(YotdAreaEdits main)
+    {
+        Unmix(main);
+        YearOfTheDragonSupercharge.TakeOutChests(main);
+        var beside = main.Foreign.Where(f => f.Kind == Powers.YotdPowers.Box.Key).ToList();
+        main.Foreign.RemoveAll(beside.Contains);
+        return beside;
+    }
+
     /// <summary>Swaps some of the main area's own objects for kinds of the other games (<paramref name="choices"/>: what the
     /// level can take, <see cref="YearOfTheDragonForeignWriter.ForArea"/>), the roles in <paramref name="roles"/>, by
     /// <paramref name="seed"/>. <paramref name="objects"/> is the area's objects as released (their numbers).</summary>
-    public static YotdObjectsReport Mix(YotdAreaEdits main, IReadOnlyList<YotdAreaObject> objects, IReadOnlyList<YotdForeignChoice> choices, long seed, YotdMixRoles roles = YotdMixRoles.All, RandomGemSource gemSource = RandomGemSource.MatchObjects, double? gemShare = null, RandomSources? sources = null, YearOfTheDragonAreaData? data = null, float fallHeight = 0)
+    public static YotdObjectsReport Mix(YotdAreaEdits main, IReadOnlyList<YotdAreaObject> objects, IReadOnlyList<YotdForeignChoice> choices, long seed, YotdMixRoles roles = YotdMixRoles.All, RandomGemSource gemSource = RandomGemSource.MatchObjects, double? gemShare = null, RandomSources? sources = null, YearOfTheDragonAreaData? data = null, float fallHeight = 0, int holderCount = WideHolderKinds, int creatureCount = WideCreatureKinds)
     {
         if (main.Area != 0) throw new ArgumentException("Objects of other games come into a level's main area.", nameof(main));
         var rnd = new LevelRandom(seed ^ 0x464F_5245);
@@ -394,23 +422,45 @@ public static class YearOfTheDragonRandomObjects
             if (count > 0) kinds.Add($"{count} Spyro the Dragon gem{(count == 1 ? "" : "s")}");
         }
         // (Never the metal chest: only a supercharged Spyro breaks it; it stands only at a supercharge track's foot.)
-        if (roles.HasFlag(YotdMixRoles.Holders) && usable.Where(c => c.Kind.Role == YotdForeignRole.Holder && c.Kind.Key != YearOfTheDragonSupercharge.MetalChestKind).ToList() is { Count: > 0 } holderKinds)
+        static ChestGuard.Need Needs(YotdForeignKind k) => k.Game == YotdForeignGame.SpyroTheDragon ? ChestGuard.Needs(k.SourceClass) : ChestGuard.Need.None;
+        // A chest that needs dry ground takes the place of one that stands on it (unknown ground: it isn't used).
+        Spyro2ScatterFloor? ground = null;
+        bool Fits(YotdForeignKind k, YotdAreaObject o) => (Needs(k) & (ChestGuard.Need.Dry | ChestGuard.Need.RoomAbove)) == 0 || data != null && (ground ??= FloorOf(data)).Meets(Needs(k), At(o));
+        if (roles.HasFlag(YotdMixRoles.Holders) && usable.Where(c => c.Kind.Role == YotdForeignRole.Holder && c.Kind.Key != YearOfTheDragonSupercharge.MetalChestKind && !Needs(c.Kind).HasFlag(ChestGuard.Need.Key)).ToList() is { Count: > 0 } holderKinds)
         {
             var own = objects.Where(o => Kind(o) == "container" && Standing(o) && YotdEdits.GemValues.Contains(Value(o))).ToList();
             int n = Take(own, sources?.Objects.HasFlag(SourceGames.Spyro3) == false ? 1 : HolderShare);
-            // One or two kinds of chest or pot.
-            rnd.Shuffle(holderKinds);
-            var pick = holderKinds.Take(own.Count > 3 ? 2 : 1).Select(c => c.Kind).ToList();
-            var counts = new Dictionary<YotdForeignKind, int>();
-            for (int i = 0; i < own.Count; i++)
+            // Now and then a locked chest, with its key where a loose gem far from it stood (the chest holds that gem too).
+            var locked = usable.FirstOrDefault(c => Needs(c.Kind).HasFlag(ChestGuard.Need.Key))?.Kind;
+            var key = usable.FirstOrDefault(c => c.Kind.Game == YotdForeignGame.SpyroTheDragon && c.Kind.SourceClass == ChestGuard.ChestKey)?.Kind;
+            // The key only where Spyro walks from his start and back: a gem's place may need a gate, or an ability learnt later.
+            Spyro2ScatterSurvey? walked = null;
+            bool Walked(YotdAreaObject o)
             {
-                var k = pick[i % pick.Count];
+                walked ??= FloorOf(data!).Survey(main.Start?.Position ?? data!.Start, requireReturn: true);
+                return walked.Floor.Under(At(o), 24, 96) is { } cell && walked.Reached(cell);
+            }
+            if (holderCount >= 3 && locked != null && key != null && data != null && room > 1 && rnd.Aside("locked-chest").Chance(LockedShare) &&
+                ChestGuard.LockedPair(own.Where(o => Fits(locked, o) && !taken.Contains(At(o))), objects.Where(o => Kind(o) == "gem" && Standing(o) && !taken.Contains(At(o)) && Fits(locked, o) && Walked(o)), At, Value) is { } pair)
+            {
+                Swap(pair.Holder, locked, pair.Value); Swap(pair.Gem, key, null);
+                own.Remove(pair.Holder); kinds.Add("a locked chest and its key (Spyro the Dragon)");
+            }
+            // Several kinds of chest and pot (a level without the room for them: one or two), one of them a chest of Spyro the Dragon's
+            // that opens in its own way (the owner, 2026-12-23: every ordinary level should show one).
+            rnd.Shuffle(holderKinds);
+            if (holderKinds.FirstOrDefault(c => OwnWay(c.Kind) && own.Any(o => Fits(c.Kind, o))) is { } first) { holderKinds.Remove(first); holderKinds.Insert(0, first); }
+            var pick = holderKinds.Take(Math.Clamp(own.Count, 1, holderCount)).Select(c => c.Kind).ToList();
+            var counts = new Dictionary<YotdForeignKind, int>();
+            for (int i = 0; i < own.Count && room > 0; i++)
+            {
+                if (Enumerable.Range(0, pick.Count).Select(j => pick[(i + j) % pick.Count]).FirstOrDefault(x => Fits(x, own[i])) is not { } k) continue;
                 Swap(own[i], k, Value(own[i]));
                 counts[k] = counts.GetValueOrDefault(k) + 1;
             }
             kinds.AddRange(counts.Select(c => Plural(c.Value, c.Key)));
         }
-        // Animals and creatures: one kind each, swapped only for objects of the donor's own kind, each a copy of the very
+        // Animals and creatures: up to three kinds each, both games' where they offer some (a level without the memory: one), swapped only for objects of the donor's own kind, each a copy of the very
         // creature it replaces (its settings, the way it wakes and walks, the gems it gives when defeated), so the level's
         // gems still add up and it behaves as that one did (Sunny Villa's rhynocs alone do seven things).
         void Creatures(YotdForeignRole role, string word)
@@ -418,10 +468,26 @@ public static class YearOfTheDragonRandomObjects
             var options = usable.Where(c => c.Kind.Role == role && c.DonorClass != 0).ToList();
             if (options.Count == 0) return;
             var choice = rnd.Pick(options);
-            var own = objects.Where(o => o.Class == choice.DonorClass && Standing(o) && Kind(o) == word).ToList();
-            int n = Take(own, (role == YotdForeignRole.Enemy ? sources?.Enemies : sources?.Objects)?.HasFlag(SourceGames.Spyro3) == false ? 1 : CreatureShare);
-            foreach (var o in own) Swap(o, choice.Kind, null, copyIt: true);
-            if (n > 0) kinds.Add(Plural(n, choice.Kind));
+            List<YotdForeignChoice> pick = [choice];
+            if (creatureCount > 1)
+            {
+                var more = options.Where(c => c.Kind.Key != choice.Kind.Key).ToList();
+                rnd.Aside("more-" + word).Shuffle(more);
+                while (pick.Count < creatureCount && more.Count > 0)
+                {
+                    var next = more.FirstOrDefault(c => pick.All(p => p.Kind.Game != c.Kind.Game)) ?? more[0];
+                    pick.Add(next); more.Remove(next);
+                }
+            }
+            double share = (role == YotdForeignRole.Enemy ? sources?.Enemies : sources?.Objects)?.HasFlag(SourceGames.Spyro3) == false ? 1 : CreatureShare;
+            foreach (var job in pick.GroupBy(c => c.DonorClass))
+            {
+                var own = objects.Where(o => o.Class == job.Key && Standing(o) && Kind(o) == word).ToList();
+                int n = Take(own, share);
+                var guests = job.Select(c => c.Kind).ToList();
+                for (int i = 0; i < own.Count; i++) Swap(own[i], guests[i % guests.Count], null, copyIt: true);
+                for (int g = 0; g < guests.Count && g < n; g++) kinds.Add(Plural((n - g + guests.Count - 1) / guests.Count, guests[g]));
+            }
         }
         if (roles.HasFlag(YotdMixRoles.Fodder)) Creatures(YotdForeignRole.Fodder, "fodder");
         if (roles.HasFlag(YotdMixRoles.Enemies)) Creatures(YotdForeignRole.Enemy, "enemy");
@@ -437,10 +503,15 @@ public static class YearOfTheDragonRandomObjects
         _ => name + "s",
     };
 
-    /// <summary>The roles to try, most first, when a level can't take all the swaps (memory, texture room, model slots):
-    /// creatures cost the most, then animals, then gem holders.</summary>
-    public static IReadOnlyList<YotdMixRoles> Fallbacks { get; } =
-        [YotdMixRoles.All, YotdMixRoles.Gems | YotdMixRoles.Holders | YotdMixRoles.Fodder, YotdMixRoles.Gems | YotdMixRoles.Holders, YotdMixRoles.Gems, YotdMixRoles.None];
+    /// <summary>Spyro the Dragon's chests that open in their own way (all but the plain one).</summary>
+    internal static bool OwnWay(YotdForeignKind k) => k.Game == YotdForeignGame.SpyroTheDragon && k.SourceClass is 0x0C3 or 0x186 or 0x138 or ChestGuard.SpringChest or ChestGuard.LockedChest;
+
+    /// <summary>The roles to try, most first, when a level can't take all the swaps (memory, texture room, model slots), and the most
+    /// kinds of gem holder and of creature: creatures cost the most, then animals; a chest or two outlast even the gems.</summary>
+    public static IReadOnlyList<(YotdMixRoles Roles, int Holders, int Creatures)> Fallbacks { get; } =
+        [(YotdMixRoles.All, WideHolderKinds, WideCreatureKinds), (YotdMixRoles.All, 3, 1), (YotdMixRoles.Gems | YotdMixRoles.Holders | YotdMixRoles.Fodder, 3, 1),
+         (YotdMixRoles.Gems | YotdMixRoles.Holders, WideHolderKinds, 1), (YotdMixRoles.Gems | YotdMixRoles.Holders, 2, 1), (YotdMixRoles.Gems | YotdMixRoles.Holders, 1, 1),
+         (YotdMixRoles.Holders, 2, 1), (YotdMixRoles.Holders, 1, 1), (YotdMixRoles.Gems, 1, 1), (YotdMixRoles.None, 1, 1)];
 
     /// <summary><see cref="Mix"/> with the most roles the level can take: after each try <paramref name="refusal"/> says why
     /// the level as edited can't be written (null: it can); a refused try is taken back and fewer roles are tried. Returns the
@@ -454,10 +525,12 @@ public static class YearOfTheDragonRandomObjects
         var enabled = mixObjects ? YotdMixRoles.All : YotdMixRoles.None;
         if (gemSource is RandomGemSource.Spyro2 or RandomGemSource.YearOfTheDragon) enabled &= ~YotdMixRoles.Gems;
         if (exclusive || gemSource == RandomGemSource.Mixed) enabled |= YotdMixRoles.Gems;
-        var attempts = Fallbacks.Select(r => r & enabled).Where(r => r != YotdMixRoles.None).Distinct()
-            .Select(r => (Roles: r, Share: (double?)null)).ToList();
-        if (exclusive) attempts.Add((YotdMixRoles.Gems, GemShare));
-        if (attempts.Count == 0 && sources is { Extras: not BonusAssets.None }) attempts.Add((YotdMixRoles.None, null));
+        // (Gems the player asked for are never what gives way.)
+        bool gemsWanted = exclusive || gemSource == RandomGemSource.Mixed;
+        var attempts = Fallbacks.Where(r => !gemsWanted || r.Roles != YotdMixRoles.Holders).Select(r => r with { Roles = r.Roles & enabled }).Where(r => r.Roles != YotdMixRoles.None).Distinct()
+            .Select(r => (r.Roles, r.Holders, r.Creatures, Share: (double?)null)).ToList();
+        if (exclusive) attempts.Add((YotdMixRoles.Gems, 1, 1, GemShare));
+        if (attempts.Count == 0 && sources is { Extras: not BonusAssets.None }) attempts.Add((YotdMixRoles.None, 1, 1, null));
         // If guest models are too expensive, keep the hunt (then just its eggs)
         // before retrying without bonuses. Never mutate the saved recipe.
         IEnumerable<RandomSources?> Recipes()
@@ -472,12 +545,15 @@ public static class YearOfTheDragonRandomObjects
                     yield return sources with { Extras = flags };
                 }
         }
+        // (A try that comes out as one refused already is not asked about again.)
+        HashSet<string> met = [];
+        string Made() => string.Join(";", main.Foreign.Select(f => $"{f.Kind},{f.Position},{f.GemValue},{f.Donor}"));
         foreach (var recipe in Recipes())
-        foreach (var (roles, share) in attempts)
+        foreach (var (roles, holders, creatures, share) in attempts)
         {
             main.Objects = Snapshot(changes); main.Foreign = [.. foreign.Select(Copy)];
-            var report = Mix(main, objects, choices, seed, roles, gemSource, share, recipe, data, fallHeight);
-            if (report.Swapped + report.Placed == 0) continue;
+            var report = Mix(main, objects, choices, seed, roles, gemSource, share, recipe, data, fallHeight, holders, creatures);
+            if (report.Swapped + report.Placed == 0 || !met.Add(Made())) continue;
             if (refusal() is not { } why) return (report, refused);
             refused.Add(why);
         }

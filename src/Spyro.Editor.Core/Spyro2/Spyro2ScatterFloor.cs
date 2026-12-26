@@ -163,6 +163,22 @@ public sealed class Spyro2ScatterFloor
         return false;
     }
 
+    /// <summary>Whether a thing at <paramref name="at"/> stands on dry ground: no water over it in its cell (within
+    /// <see cref="CoverReach"/>), nor at its foot.</summary>
+    public bool Dry(Vector3f at)
+    {
+        var (x, y) = CellOf(at.X, at.Y);
+        return !_floors.TryGetValue((x, y), out var list) || !list.Any(f => f.Ground == Ground.Water && f.Z >= at.Z - 16 && f.Z <= at.Z + CoverReach);
+    }
+
+    /// <summary>Whether nothing level hangs over <paramref name="at"/> for <paramref name="height"/> units (a ceiling, a ledge, a bridge).</summary>
+    public bool OpenAbove(Vector3f at, float height) =>
+        !_floors.TryGetValue(CellOf(at.X, at.Y), out var list) || !list.Any(f => f.Z > at.Z + 32 && f.Z < at.Z + height);
+
+    /// <summary>Whether <paramref name="need"/> is met by the ground at <paramref name="at"/> (dry, room above).</summary>
+    public bool Meets(ChestGuard.Need need, Vector3f at) =>
+        (!need.HasFlag(ChestGuard.Need.Dry) || Dry(at)) && (!need.HasFlag(ChestGuard.Need.RoomAbove) || OpenAbove(at, ChestGuard.SpringRoom));
+
     /// <summary>Pools' bottoms: level plain floor with Spyro 2's swimming water over it at least <paramref name="depth"/>
     /// units (a dive: the game dives only in deep water), with that water's height.</summary>
     public IEnumerable<(Place Bottom, float Water)> PoolBottoms(float depth)
@@ -500,6 +516,25 @@ public sealed class Spyro2ScatterSurvey
         return last ?? (_parents.TryGetValue(here, out var takeoff) ? Floor.Point(takeoff) : Start);
     }
 
+    private Dictionary<(int, int), List<(Vector3f At, int Walk)>>? _blocks;
+    private readonly Dictionary<Spyro2ScatterFloor.Place, bool> _ends = [];
+
+    /// <summary>The end of a way: nowhere in sight of it (some 400 units about, on its own storey) does the walk go on. That is
+    /// where a found reward belongs: at the back of a side room, on top of a climb, in the last corner of a branch.</summary>
+    public bool EndOfWay(Spyro2ScatterFloor.Place c)
+    {
+        if (_ends.TryGetValue(c, out bool known)) return known;
+        if (!_walk.TryGetValue(c, out int here)) return false;
+        _blocks ??= _walk.GroupBy(k => (k.Key.X >> 2, k.Key.Y >> 2)).ToDictionary(g => g.Key, g => g.Select(k => (Floor.Point(k.Key), k.Value)).ToList());
+        var p = Floor.Point(c);
+        for (int dx = -3; dx <= 3; dx++)
+            for (int dy = -3; dy <= 3; dy++)
+                if (_blocks.TryGetValue(((c.X >> 2) + dx, (c.Y >> 2) + dy), out var list))
+                    foreach (var (q, walk) in list)
+                        if (walk > here + 6 && Math.Abs(q.Z - p.Z) < 120 && (q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y) <= 420 * 420) return _ends[c] = false;
+        return _ends[c] = true;
+    }
+
     // Leave a straight run in front of a conversation and enough room behind it
     // for the home portal. Choose by actual route length, not distance across a ravine.
     internal sealed record Finish(Vector3f Gate, Vector3f Speaker, Vector3f Guard, Vector3f Approach);
@@ -664,6 +699,13 @@ public sealed class Spyro2ScatterSurvey
             yield return from;
             here = from;
         }
+    }
+
+    /// <summary>The way back from a place to the start, itself first.</summary>
+    internal IEnumerable<Spyro2ScatterFloor.Place> WayBack(Spyro2ScatterFloor.Place from)
+    {
+        yield return from;
+        while (_parents.TryGetValue(from, out var before)) yield return from = before;
     }
 
     private readonly Dictionary<Spyro2ScatterFloor.Place, int> _walk;

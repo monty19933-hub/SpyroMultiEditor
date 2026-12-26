@@ -61,9 +61,14 @@ internal static partial class SpyroStructures
         int faces = 0, towers = 0, things = 0;
         var placed = new List<(double X, double Y, double R)>();
         // Nothing stands at a doorway, behind it, or on the floor in front of it where Spyro comes back out.
-        foreach (var door in L.Doors)
+        for (int k = 0; k < L.Doors.Count; k++)
+        {
+            var door = L.Doors[k];
+            // (A platform's steps run out wider than a doorway on the bare ground.)
+            double wide = L.Courts.TryGetValue(k, out var court) ? Math.Max(200, court.Cut!.Court!.Half + court.Cut.Court.Out - 20) : 200;
             for (double t = -door.Behind; t <= door.Front; t += 130)
-                placed.Add((door.X - door.Dx * t, door.Y - door.Dy * t, Math.Abs(t) < 200 ? 200 : 130));
+                placed.Add((door.X - door.Dx * t, door.Y - door.Dy * t, Math.Abs(t) < 200 ? wide : 130));
+        }
         // The games' own buildings are named as they stand ("house 2", "tower 3": a group the editor selects whole).
         var named = new Dictionary<string, int>(StringComparer.Ordinal);
         string Name(string what) => $"{what} {(named[what] = named.GetValueOrDefault(what) + 1)}";
@@ -101,6 +106,18 @@ internal static partial class SpyroStructures
             pieces.AddRange(LevelProps.Place(prop, x, y, ground, Range(rnd, 0, 6.2832), sink));
             faces += prop.Faces.Count; textures.UnionWith(prop.Textures); placed.Add((x, y, prop.Radius)); things++;
         }
+        // How far below the wall's top the lowest floor under a piece's foot lies (null: the wall is under all of it).
+        double? Down(SceneryPiece piece, double x, double y)
+        {
+            double top = double.MaxValue, low = double.MaxValue;
+            for (int k = 0; k < 12; k++)
+            {
+                double px = x + SpyroPlanner.Cos(k * 0.5236) * piece.Trunk, py = y + SpyroPlanner.Sin(k * 0.5236) * piece.Trunk; int on = plan.Classify(px, py);
+                top = Math.Min(top, plan.Height(TerrainPlan.Enclosure, px, py));
+                if (on >= 0) low = Math.Min(low, plan.Height(on, px, py)); else if (on == TerrainPlan.Fill) low = Math.Min(low, plan.Base(px, py));
+            }
+            return low == double.MaxValue || low > top - 30 ? null : top - low;
+        }
         void Stand(double x, double y, double height, (double X, double Y) mouth)
         {
             // Do not bury a tower (or the generated substitute) in the mountain enclosing a route.
@@ -117,11 +134,21 @@ internal static partial class SpyroStructures
                 var tower = turns.Chance(0.7) ? real.Towers[0] : real.Towers[turns.Next(real.Towers.Count)];
                 if (real.BuildingFacesUsed + tower.Faces.Count > real.BuildingFaceBudget) tower = real.Towers.MinBy(t => t.Faces.Count)!;
                 double ox = x - mouth.X, oy = y - mouth.Y, ol = Math.Max(1, Math.Sqrt(ox * ox + oy * oy));
+                // (Since 2026-12-22: a wall's top is narrower than a tower's foot, and a tower on it hung half over the yard. As in
+                // the games it stands on the yard's floor and the wall runs into it, where its top still rises over the wall.)
+                bool inWall = LevelPaint.On && plan.Kind == EnclosureKind.Cliff;
+                if (inWall && Down(tower, x, y) is { } first && tower.Height < first + 90)
+                    tower = real.Towers.Where(t => real.BuildingFacesUsed + t.Faces.Count <= real.BuildingFaceBudget && t.Height >= (Down(t, x, y) ?? 0) + 90).OrderBy(t => t.Trunk).ThenBy(t => t.Id, StringComparer.Ordinal).FirstOrDefault() ?? tower;
                 for (int k = 0; k < 3; k++)
                 {
-                    double tx = x + ox / ol * 90 * k, ty = y + oy / ol * 90 * k;
+                    double tx = x + ox / ol * 90 * k, ty = y + oy / ol * 90 * k, sink = 40;
                     if (k > 0 && plan.Land(tx, ty) < 70) break;
-                    if ((why = Real(tower, tx, ty, TerrainPlan.Enclosure, 40, mouth, "tower")) == null) { towers++; return; }
+                    if (inWall && Down(tower, tx, ty) is { } down)
+                    {
+                        if (tower.Height < down + 90) { why = "no building of the look tall enough for the wall"; break; }
+                        sink = down + 20;
+                    }
+                    if ((why = Real(tower, tx, ty, TerrainPlan.Enclosure, sink, mouth, "tower")) == null) { towers++; return; }
                     if (why is not ("too steep" or "no room")) break;
                 }
             }
@@ -155,7 +182,7 @@ internal static partial class SpyroStructures
         // Spyro starts looking at the centrepiece when it stands near the way he faces (within 65 degrees) and in view.
         void Face(double x, double y)
         {
-            if (!TrueSpyro.On || !InView(L, x, y, plan.Height(plan.ZoneAt(x, y) is int z and >= 0 ? z : L.StartZone, x, y) + 320)) return;
+            if (!TrueSpyro.On || L.FacingAt != null || !InView(L, x, y, plan.Height(plan.ZoneAt(x, y) is int z and >= 0 ? z : L.StartZone, x, y) + 320)) return;
             double fx = L.Facing.X - L.Start.X, fy = L.Facing.Y - L.Start.Y, tx = x - L.Start.X, ty = y - L.Start.Y;
             double fl = Math.Sqrt(fx * fx + fy * fy), tl = Math.Sqrt(tx * tx + ty * ty);
             if (fl > 1 && tl > 1 && (fx * tx + fy * ty) / (fl * tl) >= 0.42) L.Facing = (x, y);

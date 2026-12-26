@@ -22,7 +22,7 @@ internal static class YotdRandomGameUiCases
     private sealed class MadeUpGame : IYotdSource
     {
         public IReadOnlyList<YotdAreaRow> Areas { get; } = [new(1, 0, "Sunny Villa", "Sunrise Spring", "level")];
-        public YearOfTheDragonDisc? Disc => null;
+        public YearOfTheDragonDisc? Disc { get; set; }
         public Task<YotdAreaShown> LoadAsync(YotdAreaRow area, string pictureFolder, CancellationToken token)
         {
             var faces = new List<AuthoredSurface> { new(Guid.NewGuid().ToString("N"), [new(0, 0, 500), new(512, 0, 500), new(512, 512, 500), new(0, 512, 500)], new ColorRgba(128, 128, 128), null) };
@@ -70,6 +70,8 @@ internal static class YotdRandomGameUiCases
             Check(Find<ComboBox>(dialog, "YotdRandomGameSize").ItemsSource!.Cast<object>().ElementAtOrDefault(2)?.ToString() == RandomGamePlanner.FitLabel, "Fit encounters is available in YotdRandomGameSize");
             Check(Find<ComboBox>(dialog, "YotdRandomGameSize").SelectedIndex == 1,
                 "A new campaign tries Medium before falling back to Small");
+            Check(!dialog.GetLogicalDescendants().OfType<Control>().Any(c => c.Name == "YotdRandomGamePlaces") && MainWindow.UsualPlaces == PlacesMix.None
+                && !Enum.GetValues<SceneryGame>().Any(MainWindow.PlacesOffered), "No tab offers places from the games yet, and new levels are all new land");
             string[] names = ["Seed", "NewSeed", "Difficulty", "Kinds", "Looks", "Scenery", "ObjectsFrom", "Grounds", "Size", "Swim", "Songs", "Skies", "Levels", "PlanNote", "Note", "Cancel", "Make"];
             var named = dialog.GetLogicalDescendants().OfType<Control>().Where(c => c.Name?.StartsWith("YotdRandomGame", StringComparison.Ordinal) == true).Select(c => c.Name!["YotdRandomGame".Length..]).ToHashSet();
             var missing = names.Where(x => !named.Contains(x)).ToList();
@@ -216,6 +218,44 @@ internal static class YotdRandomGameUiCases
             Wait(() => levelTask.IsCompleted, 60);
             var (choice, _) = ((Task<(MainWindow.RandomLevelChoice? Choice, RandomLevelResult? Preview)>)levelTask).Result;
             Check(choice is { YotdAllGames: true, Place: MainWindow.RandomLevelPlace.YotdGround }, "Choosing all three games' asks for the other games' kinds to be swapped in.");
+
+            // From Make until the first level: the other games' looks are measured (the first time only). It is said at once, a
+            // second game is turned away, Stop changes nothing, and a failure leaves the tab free. (A disc nothing reads.)
+            var madeUp = (MadeUpGame)window.GetType().GetField("_yotdSource", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!;
+            madeUp.Disc = (YearOfTheDragonDisc)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(YearOfTheDragonDisc));
+            string Line() => Find<TextBlock>(window!, "YotdStatus").Text ?? "";
+            bool Free() => Find<Button>(window!, "YotdCreateBinButton").IsEnabled && Find<Button>(window!, "YotdSaveButton").IsEnabled;
+            string recordFile = YotdRandomGameRecord.PathFor(root), before = window.YotdEditsForTesting.ToJson();
+            (Task Game, TaskCompletionSource<RandomLevelLooks> Looks) Make()
+            {
+                var looks = new TaskCompletionSource<RandomLevelLooks>();
+                window!.RandomLevelLooksMeasuringForTesting = told => { told?.Report("Measuring the look of Glimmer…"); return looks.Task; };
+                // (The window's answer, given once: what follows is as the user has it.)
+                window.YotdRandomGameChoiceForTesting = () => { window.YotdRandomGameChoiceForTesting = null; return new(new() { Game = new RandomGameOptions { Seed = 7, Levels = [1], Looks = LookGames.AllGames } }); };
+                var game = window.YotdRandomGameAsync(); Pump(); Pump();
+                return (game, looks);
+            }
+            var (game, looks) = Make();
+            var shown = Dialog(window, "YotdRandomGameProgress");
+            var second = window.YotdRandomGameAsync(); Pump();
+            Check(!game.IsCompleted && Line() == MainWindow.MeasuringLooksWords && Find<TextBlock>(shown, "YotdRandomGameProgressText").Text == MainWindow.MeasuringLooksWords
+                && second.IsCompletedSuccessfully && window.OwnedWindows.Count == 1 && !Free(), "Make says at once that the looks are measured, and a second game is turned away meanwhile: " + Line());
+            Find<Button>(shown, "YotdRandomGameStop").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            looks.SetResult(RandomLevelLooks.Spyro1Only);
+            Wait(() => game.IsCompleted);
+            Check(game.IsCompletedSuccessfully && Line() == "Random Game stopped. Nothing was changed." && window.OwnedWindows.Count == 0 && Free() && !File.Exists(recordFile)
+                && window.YotdEditsForTesting.ToJson() == before, "Stop while the looks are measured: nothing changed, the tab free again: " + Line());
+            (game, looks) = Make();
+            looks.SetException(new InvalidOperationException("The looks could not be read."));
+            Wait(() => game.IsCompleted);
+            Check(game.IsFaulted && window.OwnedWindows.Count == 0 && Free() && !File.Exists(recordFile) && window.YotdEditsForTesting.ToJson() == before,
+                "Looks that can't be measured: nothing changed, the tab free again.");
+            (game, looks) = Make();
+            Check(!game.IsCompleted && Line() == MainWindow.MeasuringLooksWords, "and Make is taken again.");
+            Find<Button>(Dialog(window, "YotdRandomGameProgress"), "YotdRandomGameStop").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            looks.SetResult(RandomLevelLooks.Spyro1Only);
+            Wait(() => game.IsCompleted);
+            window.RandomLevelLooksMeasuringForTesting = null; madeUp.Disc = null;
             Console.WriteLine($"YOTD_RANDOM_GAME_UI_OK checks={checks}");
         }
         finally
@@ -258,13 +298,27 @@ internal static class YotdRandomGameUiCases
                 YearOfTheDragonDiscLocator.Configure(new Spyro.Editor.Core.Workspace.EditorWorkspace(project), yotdDisc);
             if (Environment.GetEnvironmentVariable("YOTD_RG_S1") is { Length: > 0 } s1Disc)
                 ((TextBox)typeof(MainWindow).GetField("_discImagePathBox", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!).Text = s1Disc;
+            // (YOTD_RG_S2=<Spyro 2 disc>: power-ups take their look from it.)
+            if (Environment.GetEnvironmentVariable("YOTD_RG_S2") is { Length: > 0 } s2Disc)
+                Spyro.Editor.Core.Spyro2.Spyro2DiscLocator.Configure(new Spyro.Editor.Core.Workspace.EditorWorkspace(project), s2Disc);
             MainWindow.YotdDiscPickerForTesting = () => Task.CompletedTask;
             MainWindow.YotdNoticeAnswerForTesting = (h, t, b) => { Say("NOTICE " + h + ": " + t); return 0; };
             MainWindow.YotdOutputFolderForTesting = outDir;
             ((MenuFlyout)Find<Button>(window, "YotdMenu").Flyout!).Items.OfType<MenuItem>().Single(i => (i.Header as string) == "Open Game…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Pump();
+            // (A new project reads the disc first; its levels come a moment later.)
+            try { Wait(() => window.GetLogicalDescendants().OfType<Button>().Any(b => b.Name == "YotdNavigatorArea_1_0"), 300); }
+            catch (TimeoutException) { Say("No levels: " + Find<TextBlock>(window, "YotdStatus").Text + " | " + string.Join(", ", window.GetLogicalDescendants().OfType<Button>().Select(b => b.Name).Where(n => n?.StartsWith("Yotd", StringComparison.Ordinal) == true).Take(40))); throw; }
             Find<Button>(window, "YotdNavigatorArea_1_0").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Wait(() => window.YotdAreaForTesting?.Key == "01.0", 300);
+            try { Wait(() => window.YotdAreaForTesting?.Key == "01.0", 300); } catch (TimeoutException) { Say("Not opened: " + Find<TextBlock>(window, "YotdStatus").Text + " | area " + window.YotdAreaForTesting?.Key); throw; }
+            // YOTD_RG_OPEN=1: nothing made; Create BIN for the project as it is, Fix It pressed when the editor offers it.
+            if (Environment.GetEnvironmentVariable("YOTD_RG_OPEN") == "1")
+            {
+                MainWindow.GroundingAnswerForTesting = (text, _) => { Say("FIX IT: " + text); return 0; };
+                try { var made = window.CreateYotdBinAsync(); Wait(() => made.IsCompleted, 3600); made.GetAwaiter().GetResult(); }
+                finally { MainWindow.GroundingAnswerForTesting = null; }
+                Say("Create BIN: " + Find<TextBlock>(window, "YotdStatus").Text);
+                return;
+            }
             // The windows as the user sees them (then cancelled).
             void Picture(Window w, string file) { Pump(); Pump(); w.InvalidateVisual(); Pump(); using var image = w.CaptureRenderedFrame(); image?.Save(Path.Combine(outDir, file)); }
             var shownGame = window.YotdRandomGameAsync();
@@ -327,6 +381,8 @@ internal static class YotdRandomGameUiCases
                     m.Notes.All(note => !note.StartsWith($"{m.Place} can't take that ground:", StringComparison.Ordinal))),
                 "accepted layouts omit errors from discarded attempts");
             Check(YotdRandomGameRecord.Read(project)?.Made.Count == record.Made.Count, "random-game-yotd.json");
+            var stopped = record.Made.Select(m => (string?)Invoke(window, "YotdLevelRefusal", [YearOfTheDragonLevels.All[m.LevelId], null, null])).OfType<string>().ToList();
+            Check(stopped.Count == 0, $"Create BIN takes every level the game says it made ({record.Made.Count - stopped.Count} of {record.Made.Count})" + string.Concat(stopped.Select(s => " · " + s)));
             File.WriteAllText(Path.Combine(outDir, "random-game-yotd.json"), record.ToJson());
             File.Copy(YotdEdits.WorkspacePath(project), Path.Combine(outDir, "yotd-edits.json"), true);
             // One level again the same way: the same edits.
@@ -340,7 +396,8 @@ internal static class YotdRandomGameUiCases
             window.YotdRandomGameChoiceForTesting = () => new(options, first.LevelId, false);
             task = window.YotdRandomGameAsync(); Wait(() => task.IsCompleted, 3600);
             task.GetAwaiter().GetResult();
-            Check(window.YotdEditsForTesting.Find(first.LevelId, 0)?.NewGround?.Name == before, $"{first.Place} made again the same way: the same ground ({before})");
+            string? again = window.YotdEditsForTesting.Find(first.LevelId, 0)?.NewGround?.Name;
+            Check(again == before, $"{first.Place} made again the same way: the same ground ({before})" + (again == before ? "" : $", not {again}"));
             if (first.Dragons + first.Orbs > 0)
             {
                 var area = window.YotdEditsForTesting.Find(first.LevelId, 0)!;
@@ -353,6 +410,57 @@ internal static class YotdRandomGameUiCases
             window.UndoYotdChange();
             Check(window.YotdEditsForTesting.ToJson() == editsBefore && File.ReadAllText(recordPath) == recordBefore && File.ReadAllText(routePath) == routeBefore,
                 "Undo restored the edits, Random Game record and progression route together.");
+            // Every level with a metal chest at a supercharge track, or a power-up's metal chest: made again, made again from
+            // what 1.0.4 left behind when it could not, and given its own ground back. Its gems add up each time.
+            // (YOTD_RG_CHESTS=0: left out, for a quicker run; =12,22: only those levels.)
+            var chestLevels = Environment.GetEnvironmentVariable("YOTD_RG_CHESTS") is { Length: > 0 } only ? only.Split(',').Select(int.Parse).Where(n => n > 0).ToHashSet() : null;
+            foreach (var m in record.Made.Where(m => m.Kind == "a new ground" && chestLevels?.Contains(m.LevelId) != false))
+            {
+                var level = YearOfTheDragonLevels.All[m.LevelId];
+                int Chests(string kind) => window.YotdEditsForTesting.Find(m.LevelId, 0)?.Foreign.Count(f => f.Kind == kind) ?? 0;
+                int chests = Chests(YearOfTheDragonSupercharge.MetalChestKind), boxes = Chests(Spyro.Editor.Core.Powers.YotdPowers.Box.Key);
+                if (chests + boxes == 0) continue;
+                string? Refusal() => (string?)Invoke(window, "YotdLevelRefusal", [level, null, null]);
+                string? ground = window.YotdEditsForTesting.Find(m.LevelId, 0)!.NewGround!.Name;
+                void Again(string what, string? name)
+                {
+                    window.YotdRandomGameChoiceForTesting = () => new(options, m.LevelId, false);
+                    task = window.YotdRandomGameAsync(); Wait(() => task.IsCompleted, 3600);
+                    task.GetAwaiter().GetResult();
+                    var remade = YotdRandomGameRecord.Read(project)!.Made.Single(x => x.LevelId == m.LevelId);
+                    var now = window.YotdEditsForTesting.Find(m.LevelId, 0);
+                    Check(remade.Made && remade.Treasure == remade.TreasureWanted && now?.NewGround?.Name == name && Chests(YearOfTheDragonSupercharge.MetalChestKind) == chests && Chests(Spyro.Editor.Core.Powers.YotdPowers.Box.Key) == boxes && Refusal() is null,
+                        $"{m.Place} (metal chests {chests}, power chests {boxes}) {what}: {now?.NewGround?.Name ?? "no new ground"}, gems {remade.Treasure}/{remade.TreasureWanted}, metal chests {Chests(YearOfTheDragonSupercharge.MetalChestKind)}, power chests {Chests(Spyro.Editor.Core.Powers.YotdPowers.Box.Key)}"
+                        + (remade.Made ? "" : " · " + string.Join(" ", remade.Notes)));
+                }
+                Again("made again", ground);
+                window.UndoYotdChange();
+                var left = window.YotdEditsForTesting.Find(m.LevelId, 0)!;
+                left.NewGround = null; left.Objects.Clear(); left.Start = null;
+                Again("made again after 1.0.4 left its chest behind", ground);
+                window.UndoYotdChange();
+                if (chests > 0)
+                {
+                    left = window.YotdEditsForTesting.Find(m.LevelId, 0)!;
+                    left.NewGround = null; left.Objects.Clear(); left.Start = null;
+                    var relaid = window.RelayYotdLevelAsync(level, 5, allGames: false); Wait(() => relaid.IsCompleted, 600);
+                    Check(relaid.Result != null && Chests(YearOfTheDragonSupercharge.MetalChestKind) == 0 && Refusal() is null, $"{m.Place}: Random Objects on its own ground takes a chest left behind out" + (relaid.Result == null ? ": " + Find<TextBlock>(window, "YotdStatus").Text : ""));
+                    if (relaid.Result != null) window.UndoYotdChange();
+                }
+                // Another way: another ground, the power-up at its start.
+                window.YotdRandomGameChoiceForTesting = () => new(options, m.LevelId, true);
+                task = window.YotdRandomGameAsync(); Wait(() => task.IsCompleted, 3600);
+                task.GetAwaiter().GetResult();
+                Check(Refusal() is null && window.YotdEditsForTesting.Find(m.LevelId, 0)?.NewGround?.Name is { } another && another != ground,
+                    $"{m.Place} made again another way: {window.YotdEditsForTesting.Find(m.LevelId, 0)?.NewGround?.Name ?? "no new ground"}, metal chests {Chests(YearOfTheDragonSupercharge.MetalChestKind)}, power chests {Chests(Spyro.Editor.Core.Powers.YotdPowers.Box.Key)}: {Refusal() ?? "Create BIN takes it"}");
+                window.UndoYotdChange();
+                // (The edits as the game made them.)
+                Again("made again once more", ground);
+                var back = window.PutBackYotdGroundAsync(); Wait(() => back.IsCompleted, 600);
+                Check(window.YotdEditsForTesting.Find(m.LevelId, 0) is not { NewGround: not null } && Chests(YearOfTheDragonSupercharge.MetalChestKind) == 0 && Refusal() is null,
+                    $"{m.Place}'s own ground back: {Refusal() ?? "Create BIN takes it"}");
+                window.UndoYotdChange();
+            }
             if (Environment.GetEnvironmentVariable("RANDOM_GAME_SIGN_TEST") is { Length: > 0 } hint)
             {
                 var signs = window.YotdEditsForTesting.Areas.SelectMany(a => a.Foreign)

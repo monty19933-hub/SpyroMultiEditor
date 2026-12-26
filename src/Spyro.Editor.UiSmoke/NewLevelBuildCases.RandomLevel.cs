@@ -35,6 +35,8 @@ internal static partial class NewLevelBuildCases
             Looks = Enum.TryParse<LookGames>(Environment.GetEnvironmentVariable("RANDOM_LOOK_GAMES"), out var games) ? games : null,
             TextureMix = Environment.GetEnvironmentVariable("RANDOM_TEXTURES") == "anything" ? TextureMix.AnythingGoes : TextureMix.Matching,
             Paths = Environment.GetEnvironmentVariable("RANDOM_PATHS") switch { "always" => LevelPaths.Always, "never" => LevelPaths.Never, _ => LevelPaths.Usual },
+            // RANDOM_PLACES=many|some (unset: none): whole rooms of the three games in it.
+            Places = Enum.TryParse<PlacesMix>(Environment.GetEnvironmentVariable("RANDOM_PLACES"), true, out var places) ? places : PlacesMix.None,
             // RANDOM_SUPERCHARGE=1: a supercharge track down to a metal chest.
             SuperchargeTracks = Environment.GetEnvironmentVariable("RANDOM_SUPERCHARGE") == "1",
         };
@@ -462,6 +464,10 @@ internal static partial class NewLevelBuildCases
         var saved = SceneDocument.Read(SceneDocumentStore.PathForTarget(Workspace(window).RootPath, key));
         if (saved.RandomObjects == null || saved.RandomObjects.Count == 0 || saved.Objects.Count(o => o.Value.UniversalRewardByte != null) == 0)
             throw new InvalidOperationException("The saved level does not remember what Randomize placed.");
+        // What a chest or creature is called says the gem it gives now, not the one its kind came with.
+        foreach (var m in Live().Where(m => m.IsAdded && m.UniversalRewardByte is int && Spyro.Editor.Core.Scene.Moby.IsGeneratedGemLabel(m.Label, rewardCarrier: true)))
+            if (Spyro.Editor.Core.Scene.GemValue.TryFromIdByte((byte)m.UniversalRewardByte!.Value, out var gives) && m.Label != m.SuggestedRewardGemLabel(gives))
+                throw new InvalidOperationException($"{m.Label} gives a {gives.DisplayName}.");
         Console.WriteLine($"saved {key}: {saved.Objects.Count} objects, {saved.RandomObjects.Count} from Randomize");
         Console.WriteLine("NEW_LEVEL_RANDOM_OBJECTS_OK");
     }

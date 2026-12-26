@@ -57,6 +57,7 @@ public sealed partial class MainWindow
         ShellMenuWords.LeftOut => (Func<Task>)ShowLeftOutAsync,
         ShellMenuWords.CrossoverHatchling => (Func<Task>)ChooseCrossoverHatchlingAsync,
         ShellMenuWords.ShowGameFile => (Func<Task>)(() => { ShowExportedGame(); return Task.CompletedTask; }),
+        ShellMenuWords.CreatedGamesFolder => (Func<Task>)ChooseCreatedGamesFolderAsync,
         ShellMenuWords.ClearProject => (Func<Task>)ClearEntireProjectAsync,
         ShellMenuWords.ProjectData => (Func<Task>)ShowProjectDataAsync,
         ShellMenuWords.CheckUpdates => (Func<Task>)ShowUpdatesAsync,

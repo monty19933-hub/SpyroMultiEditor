@@ -99,6 +99,8 @@ if (args.Length == 1 && args[0] == "--write-free") return WriteFree.Run();
 if (args.Length == 1 && args[0] == "--new-world-free") return NewWorldFree.Run();
 // Songs and skies from the other games (YearOfTheDragonSongs, YearOfTheDragonSkies, Spyro 2's skies of the other games).
 if (args.Length == 1 && args[0] == "--songs-skies-free") return SongsSkiesFree.Run();
+// Brand-new songs (Core/Music/NewSongs): the composer, the sound, the song places of the three games.
+if (args.Length == 1 && args[0] == "--new-songs-free") return NewSongsFree.Run();
 if (args.Length >= 5 && args[0] == "--sky-lab") return SkiesLab.Run(args[1], args[2], args[3], args[4], args[5..]);
 if (args.Length >= 5 && args[0] == "--songs-lab") return SongsSkiesLab.Songs(args[1], args[2], args[3], args[4], args[5..]);
 if (args.Length == 1 && args[0] == "--foreign-free") return ForeignFree.Run();
@@ -110,8 +112,10 @@ if (args.Length == 6 && args[0] == "--yotd-objectives-spread") return Objectives
 if (args.Length == 4 && args[0] == "--yotd-objects") return WriteLab.Objects(args[1], args[2], int.Parse(args[3]));
 if (args.Length == 4 && args[0] == "--yotd-build") return WriteLab.Build(args[1], args[2], args[3]);
 if (args.Length == 2 && args[0] == "--yotd-room") return WriteLab.Room(args[1]);
+if (args.Length is >= 2 and <= 4 && args[0] == "--unread-pictures") return UnreadPicturesLab.Run(args[1], args.Length > 2 && args[2] == "spyro2", args.Length > 3 ? args[3] : null);
 if (args.Length == 6 && args[0] == "--yotd-foreign-choices") return ForeignLab.Choices(args[1], args[2], args[3], args[4], args[5]);
 if (args.Length == 7 && args[0] == "--yotd-foreign-build") return ForeignLab.Build(args[1], args[2], args[3], args[4], args[5], args[6]);
+if (args.Length == 5 && args[0] == "--yotd-foreign-rescue") return ForeignLab.Rescue(args[1], args[2], args[3], args[4]);
 if (args.Length == 5 && args[0] == "--yotd-foreign-all") return ForeignLab.All(args[1], args[2], args[3], args[4]);
 if (args.Length == 1 && args[0] == "--random-free") return RandomFree.Run();
 // Objects always stand on the floor (2026-11-28; no disc).

@@ -34,6 +34,10 @@ static class ArrivalTalkFree
         NewGround();
         CreateBin();
         ArrivalWalk();
+        TalkGround();
+        EndOfTheWay();
+        Waits();
+        DryStart();
         Console.WriteLine($"YOTD_ARRIVAL_TALK_FREE_OK checks={checks}");
         return 0;
     }
@@ -153,6 +157,120 @@ static class ArrivalTalkFree
         Check(Built(e).Count == 4, "a removed one is not checked");
     }
 
+    /// <summary>Floor in front of the people who talk (found 2026-12-21: the game stands Spyro 104 units in front of a person, 156
+    /// for some lines, and never looks for a floor; on random grounds a third of them had none): read from their own data,
+    /// turned at Create BIN, and stood where some way has floor.</summary>
+    /// <summary>A level with a new ground ends as the game's do: the arch of the way home in the last room, its speaker beside it,
+    /// and whoever greeted Spyro near the start greets him again.</summary>
+    static void EndOfTheWay()
+    {
+        const int Friend = 0x0DE, Arch = YearOfTheDragonTerrainCompiler.HomeArch;
+        var spires = YearOfTheDragonLevels.All[2];
+        Vector3f start = new(950, 1950, 325);
+        // 0 greets Spyro, 1 stands beside the arch (2), 3 someone on the way, 4 lends his data for a line.
+        byte[] logic = WriteFree.Logic(start, 64, [(Friend, new(1000, 2230, 300), 0, false), (Friend, new(1380, 2300, 300), 0, false), (Arch, new(1200, 2380, 300), 0, false),
+            (Friend, new(3000, 6000, 300), 0, false), (0x07F, new(950, 2350, 300), 0, false), (0x001, new(1050, 2050, 300), 5, false)]);
+        var parsed = YearOfTheDragonLogicFile.Parse(logic, "test");
+        var (objectsAt, _) = parsed.Block(YearOfTheDragonLogicFile.ObjectBlock);
+        int Own(int i) => I32(logic, objectsAt + 8 + 0x58 * i);
+        logic[Own(4)] = 3; logic[Own(4) + 1] = 1;
+        for (int i = 0; i < 12; i++) logic[Own(4) + 3 + i] = (byte)('a' + i);
+        foreach (int i in new[] { 0, 1, 3 }) BinaryPrimitives.WriteInt32LittleEndian(logic.AsSpan(Own(i) + 0x10), Own(4));
+        byte[] entry = RandomFree.Level();
+        entry = YearOfTheDragonLevelWriter.Relayout(entry, YearOfTheDragonAreaData.Subfiles(entry, spires.Name), new Dictionary<int, byte[]> { [3] = logic }, spires.Name);
+        // Two rooms joined by a way.
+        List<AuthoredSurface> faces = [];
+        void Room(int x0, int y0, int x1, int y1)
+        {
+            for (int x = x0; x < x1; x += 200)
+                for (int y = y0; y < y1; y += 200)
+                    faces.Add(new AuthoredSurface($"f{x}-{y}", [new(x, y, 100), new(x + 200, y, 100), new(x + 200, y + 200, 100), new(x, y + 200, 100)], new ColorRgba(90, 160, 60), new AuthoredMaterial(11, 3)));
+        }
+        Room(2000, 2000, 3400, 3400); Room(3400, 2400, 5400, 3000); Room(5400, 1800, 7000, 3600);
+        var scene = SceneDocument.New("END") with { Surfaces = faces, Spawn = new Vector3f(2500, 2700, 125), Heading = 0 };
+        foreach (long seed in new long[] { 3, 8, 21 })
+        {
+            var r = YearOfTheDragonTerrainCompiler.Compile(spires, entry, scene, new YotdTerrainCompileOptions { Seed = seed, Name = "end" }, null, fallHeight: 0);
+            var floor = YearOfTheDragonNewGroundObjects.FloorOf(Spyro2Collision.Read(r.Ground.Collision, 0, "t"), YearOfTheDragonTerrainCompiler.Terrain(spires, entry).Kinds);
+            var survey = floor.Survey(r.Start, requireReturn: true);
+            Vector3f At(int i) => r.Placed.Single(o => o.Index == i).Position;
+            double Depth(int i) => floor.Under(At(i), 24, 48) is { } c && survey.Reached(c) ? survey.Depth(c) : -1;
+            Check(Depth(2) >= 0.55, $"seed {seed}: the arch of the way home stands late on the way ({Depth(2):0.00})");
+            Check(Dist(At(1), At(2)) is >= 90 and <= 310, $"seed {seed}: who stood by the arch stands by it again ({Dist(At(1), At(2)):0})");
+            Check(survey.ClearWalk(survey.Arrival(At(2)), At(2)), $"seed {seed}: the arch is seen from the last stretch of the way");
+            Check(Dist(At(0), r.Start) is >= 170 and <= 480, $"seed {seed}: who greeted Spyro at the start does so again ({Dist(At(0), r.Start):0})");
+            Check(Dist(At(3), r.Start) >= YearOfTheDragonNewGroundObjects.PeopleFromStart, $"seed {seed}: the others stay well away from it");
+        }
+    }
+
+    static void TalkGround()
+    {
+        const int Friend = 0x0F9, Silent = 0x0B6;
+        Vector3f start = new(950, 1950, 325);
+        // The made-up level's floor: 900-1400 across, 1900-2400 up it, at height 300. Objects 7-9 only lend their data for lines.
+        byte[] logic = WriteFree.Logic(start, 64, [(Friend, new(1380, 2150, 300), 0, false), (Friend, new(1100, 2150, 300), 0, false), (Silent, new(1380, 2300, 300), 0, false),
+            (0x110, new(1380, 2050, 300), 0, false), (Friend, new(1250, 2250, 300), 0, false), (Person, new(1390, 2380, 300), 0, false), (Friend, new(1380, 1950, 300), 0, false),
+            (Silent, new(950, 2350, 300), 0, false), (Silent, new(950, 2350, 300), 0, false), (Silent, new(950, 2350, 300), 0, false)]);
+        var parsed = YearOfTheDragonLogicFile.Parse(logic, "test");
+        var (objectsAt, _) = parsed.Block(YearOfTheDragonLogicFile.ObjectBlock);
+        var (ownAt, ownLength) = parsed.Block(YearOfTheDragonLogicFile.OwnDataBlock);
+        int Record(int i) => objectsAt + 8 + 0x58 * i;
+        int Own(int i) => I32(logic, Record(i));
+        void Line(int from, params byte[] head)
+        {
+            logic[Own(from)] = (byte)(head.Length + 1); head.CopyTo(logic, Own(from) + 1);
+            for (int i = 0; i < 12; i++) logic[Own(from) + 1 + head.Length + i] = (byte)('a' + i);
+        }
+        void Says(int i, int from) => BinaryPrimitives.WriteInt32LittleEndian(logic.AsSpan(Own(i) + 0x10), Own(from));
+        Line(7, 1, 0); Line(8, 2, 0, 1, 1); Line(9, 1, 0);
+        Says(0, 7); Says(1, 7); Says(3, 7); Says(4, 8); Says(5, 9);
+        BinaryPrimitives.WriteInt32LittleEndian(logic.AsSpan(Own(5)), 0x01000002);
+        float? Front(int i) => YearOfTheDragonTalkGround.Front(logic, Record(i), ownAt, ownAt + ownLength);
+        Check(Front(0) == Spyro2TalkGround.InFront && Front(4) == YearOfTheDragonTalkGround.FarFront && Front(2) is null && Front(3) is null && Front(6) is null,
+            "who talks is read from their own data: a line, one that asks for more room, none, the flying fairy, none");
+        byte[] entry = RandomFree.Level();
+        entry = YearOfTheDragonLevelWriter.Relayout(entry, YearOfTheDragonAreaData.Subfiles(entry, Villa.Name), new Dictionary<int, byte[]> { [3] = logic }, Villa.Name);
+        var area = new YearOfTheDragonArea(Villa, 0);
+        var before = YearOfTheDragonAreaData.Parse(area, entry);
+        Check(YearOfTheDragonTalkGround.People(before, entry).Select(p => p.Person.Index).SequenceEqual([0, 1, 4, 5]), "the people of an area are those with lines");
+        Check(YearOfTheDragonTalkGround.Blocked(before, entry).Select(p => p.Person.Index).SequenceEqual([0, 4, 5]), "the floor ends in front of three of them (one only for a line that asks for more room)");
+        byte[] written = YearOfTheDragonTalkGround.Apply(Villa, entry);
+        var after = YearOfTheDragonAreaData.Parse(area, written);
+        var floor = YearOfTheDragonRandomObjects.FloorOf(after);
+        Check(new[] { (0, 104f), (4, 156f), (5, 104f) }.All(p => Spyro2TalkGround.Clear(floor, after.Objects[p.Item1].Position, after.Objects[p.Item1].Heading, p.Item2)), "Create BIN turns them to where Spyro can stand");
+        Check(!YearOfTheDragonArrivalTalk.Talks(after.Objects[5].Position, after.Objects[5].Heading, start), "the one who watches for Spyro's arrival stays quiet at it");
+        Check(entry.Zip(written).Count(p => p.First != p.Second) == 3 && ReferenceEquals(YearOfTheDragonTalkGround.Apply(Villa, written), written), "nothing else changes, and nothing at all once they are turned");
+
+        // A new ground: half of it islands with room for the person only, half open floor.
+        var islands = Floor((x, y) => x < 24 && (x % 4 == 3 || y % 4 == 3));
+        Vector3f here = new(2000, 1280, 100 + Spyro2TerrainCompiler.SpyroHeight);
+        var spots = YearOfTheDragonTalkGround.Spots(before, entry, islands, here);
+        List<YotdAreaObject> objects = [before.Objects[0], before.Objects[1], before.Objects[4], before.Objects[2]];
+        int bad = 0, old = 0;
+        for (long seed = 1; seed <= 20; seed++)
+        {
+            bad += YearOfTheDragonNewGroundObjects.Place(objects, islands, here, 64, seed, "test", [], canTalk: spots).Count(p => !spots(before.Objects[p.Index], p.Position));
+            old += YearOfTheDragonNewGroundObjects.Place(objects, islands, here, 64, seed, "test", []).Count(p => !spots(before.Objects[p.Index], p.Position));
+        }
+        Check(bad == 0 && old > 0, $"on 20 seeds everyone who talks stands where some way has floor ({bad} do not; {old} did not before)");
+
+        // A doorway's people come with the height they had over the old doorway's floor: 64 over the new floor, 60 under it, off it.
+        Dictionary<int, (Vector3f At, int Heading)> carried = new() { [1] = (new(1500, 1280, 164), 0), [2] = (new(1700, 1280, 40), 7) };
+        YearOfTheDragonTalkGround.StandAttached(before, entry, islands, here, [1, 2], carried, [(here, 344)]);
+        Check(carried[1].At.Z == 100 && carried[2] == (new Vector3f(1700, 1280, 100), 7) && spots(before.Objects[1], carried[1].At), "a doorway's people stand on the new floor, not over or under it");
+        // What says nothing and lies past the new floor's edge there comes back onto it (one of Enchanted Towers' beasts, 2026-12-23).
+        Dictionary<int, (Vector3f At, int Heading)> over = new() { [2] = (new(2800, 1280, 100), 7) };
+        Check(islands.Under(over[2].At, 200, 400) is null, "(a doorway place over a drop)");
+        YearOfTheDragonTalkGround.StandAttached(before, entry, islands, here, [2], over, [(here, 344)]);
+        Check(islands.Under(over[2].At, 8, 8) is not null && over[2].At.X >= 2320 && over[2].Heading == 7, $"a doorway's thing over a drop goes to the nearest floor beside it ({over[2].At})");
+        Dictionary<int, (Vector3f At, int Heading)> island = new() { [1] = (new(1408, 1408, 100), 0) };
+        var small = Floor((x, y) => x < 24 && (x % 3 == 2 || y % 3 == 2));
+        var smallSpots = YearOfTheDragonTalkGround.Spots(before, entry, small, here);
+        Check(!smallSpots(before.Objects[1], island[1].At), "(a doorway place with room for the person only)");
+        YearOfTheDragonTalkGround.StandAttached(before, entry, small, here, [1], island, [(here, 344)]);
+        Check(smallSpots(before.Objects[1], island[1].At) && MathF.Abs(island[1].At.X - 1408) + MathF.Abs(island[1].At.Y - 1408) <= 480, "whoever talks there goes to the nearest floor with room for Spyro too");
+    }
+
     // ---------------------------------------------------------------------------------------------------------------------
     // Lost Fleet's Crazy Ed walks up to Spyro on his first arrival, and Spyro takes no input until Ed reaches him (found
     // 2026-11-29: a Random Game's Lost Fleet where Spyro "could not move from the start"; Ed stood 2,616 units away).
@@ -264,6 +382,158 @@ static class ArrivalTalkFree
         var nearEdit = Edits(true); nearEdit.Move(0, new(1100, 2400, 374));
         Check(Dist(Built(nearEdit).Objects[0].Position, new(1100, 2400, 0)) < 1, "an Ed within 600 of a new ground's start stays where he was put");
     }
+
+    /// <summary>Seashell Shore's dry start (<see cref="YearOfTheDragonDryStart"/>): its code run word by word for whoever asks for the
+    /// swimming states, delay slots and the wait after a load included.</summary>
+    static void DryStart()
+    {
+        var (first, last) = YearOfTheDragonDryStart.Code();
+        const uint stack = 0x801FF000, state = 0x80070450, step = 0x80070454, medium = 0x80070458, turn = 0x80070560;
+        (uint To, uint S5, Dictionary<uint, uint> Memory) Runs(uint asker, uint area, uint was, uint inside, bool fromEnd = false)
+        {
+            var memory = new Dictionary<uint, uint> { [stack + 0xE4] = asker, [YearOfTheDragonDryStart.SubArea] = area, [state] = was, [step] = 99, [medium] = inside, [turn] = 77 };
+            var r = new uint[32]; r[29] = stack; r[21] = 41; r[2] = 0xBAD0BAD0; r[8] = 0xBAD0BAD0;
+            uint? Word(uint a) => a >= YearOfTheDragonDryStart.Case && a < YearOfTheDragonDryStart.Case + 4 * (uint)first.Length ? first[(a - YearOfTheDragonDryStart.Case) / 4]
+                : a == YearOfTheDragonDryStart.Case + 40 ? 0x3C028007 // (the word after the first piece, which stays: it sets v0)
+                : a >= YearOfTheDragonDryStart.End && a < YearOfTheDragonDryStart.End + 4 * (uint)last.Length ? last[(a - YearOfTheDragonDryStart.End) / 4] : null;
+            uint pc = fromEnd ? YearOfTheDragonDryStart.End : YearOfTheDragonDryStart.Case; uint? next = null; (int Register, uint Value)? loading = null;
+            for (int steps = 0; steps < 60; steps++)
+            {
+                if (Word(pc) is not { } w || next == null && pc == YearOfTheDragonDryStart.Case + 40) return (pc, r[21], memory);
+                uint op = w >> 26, rs = w >> 21 & 31, rt = w >> 16 & 31, rd = w >> 11 & 31; int imm = (short)(w & 0xFFFF); uint? jump = null; (int, uint)? load = null; var before = (uint[])r.Clone();
+                switch (op)
+                {
+                    case 0 when w == 0: break;
+                    case 0: r[rd] = (w & 63) switch { 33 => before[rs] + before[rt], 37 => before[rs] | before[rt], 38 => before[rs] ^ before[rt], _ => throw new InvalidOperationException($"word {w:X8}") }; break;
+                    case 2: jump = pc & 0xF0000000 | (w & 0x03FFFFFF) << 2; break;
+                    case 4: if (before[rs] == before[rt]) jump = (uint)(pc + 4 + 4 * imm); break;
+                    case 5: if (before[rs] != before[rt]) jump = (uint)(pc + 4 + 4 * imm); break;
+                    case 9: r[rt] = (uint)(before[rs] + imm); break;
+                    case 11: r[rt] = before[rs] < (uint)imm ? 1u : 0; break;
+                    case 15: r[rt] = w << 16; break;
+                    case 35: load = ((int)rt, memory[(uint)(before[rs] + imm)]); break;
+                    case 43: memory[(uint)(before[rs] + imm)] = before[rt]; break;
+                    default: throw new InvalidOperationException($"word {w:X8}");
+                }
+                if (loading is { } l) r[l.Register] = l.Value; // a loaded word is there one instruction later
+                loading = load; r[0] = 0;
+                uint go = next ?? pc + 4; next = jump; pc = go;
+            }
+            throw new InvalidOperationException("The code does not end.");
+        }
+        const uint someone = 0x80054B28;
+        var begins = Runs(YearOfTheDragonDryStart.LevelStart, 0, 0, 0);
+        Check(begins.To == YearOfTheDragonDryStart.Standing && begins.S5 == 0 && begins.Memory[medium] == 0, "as the level begins Spyro stands (state 0, not in water)");
+        var part = Runs(YearOfTheDragonDryStart.LevelStart, 2, 0, 0);
+        Check(part.To == YearOfTheDragonDryStart.Case + 40 && part.S5 == 41, "a sub-area that begins under water still does");
+        var dives = Runs(someone, 0, 0, 0);
+        Check(dives.To == YearOfTheDragonDryStart.Case + 40 && dives.S5 == 41 && dives.Memory[medium] == 0, "Spyro who goes into the water splashes and swims as ever");
+        foreach (uint inside in new uint[] { 7, 11, 12 })
+        {
+            var swims = Runs(someone, 0, 40, inside);
+            Check(swims.To == YearOfTheDragonDryStart.Out && swims.S5 == 41 && swims.Memory[medium] == 11 && swims.Memory[step] == 99 && swims.Memory[turn] == 77, $"already in it ({inside}): he swims on, nothing else changes");
+        }
+        var surface = Runs(someone, 0, 42, 11);
+        Check(surface.To == YearOfTheDragonDryStart.Out && surface.Memory[medium] == 11 && surface.Memory[step] == 2 && surface.Memory[turn] == 0, "from the surface he dives as before");
+        var splashed = Runs(someone, 0, 0, 0, fromEnd: true);
+        Check(splashed.To == YearOfTheDragonDryStart.Out && splashed.Memory[medium] == 11 && splashed.Memory[step] == 99 && splashed.Memory[turn] == 0, "after the splash he is in the water");
+        Check(Refused(() => YearOfTheDragonDryStart.Apply(new byte[0x30000]), "differs from the release's") && Refused(() => YearOfTheDragonDryStart.Apply([]), "differs from the release's"), "other code is refused with why");
+    }
+
+    /// <summary>People who wait for what a new ground no longer has (<see cref="YearOfTheDragonWaits"/>).</summary>
+    static void Waits()
+    {
+        // Enchanted Towers' last speaker (own data: kind 2, word 11 the thing he waits for: object 1, a statue).
+        var towers = YearOfTheDragonLevels.All[11];
+        Vector3f start = new(1100, 2100, 400);
+        byte[] logic = WriteFree.Logic(start, 64, [(0x131, new(3700, 2100, 374), 0, false), (0x21E, new(1500, 2500, 374), 0, false), (0x001, new(1200, 2200, 374), 5, false)]);
+        int OwnOf(byte[] l, int k) => I32(l, YearOfTheDragonLogicFile.Parse(l, "t").Block(YearOfTheDragonLogicFile.ObjectBlock).At + 8 + 0x58 * k);
+        void Kind(byte kind, int thing) { logic[OwnOf(logic, 0)] = kind; BinaryPrimitives.WriteInt32LittleEndian(logic.AsSpan(OwnOf(logic, 0) + 44), thing); }
+        byte KindOf(YearOfTheDragonLevel level, bool ground, bool away)
+        {
+            byte[] entry = WriteFree.Level(level, 2);
+            entry = YearOfTheDragonLevelWriter.Relayout(entry, YearOfTheDragonAreaData.Subfiles(entry, level.Name), new Dictionary<int, byte[]> { [3] = logic }, level.Name);
+            var e = new YotdAreaEdits { Level = level.Index, Area = 0 };
+            if (ground) { e.NewGround = new YotdNewGround { Level = level.Index, Sectors = [1] }; e.SetStart(start, 64); }
+            if (away) e.Remove(1); else e.Move(2, new(1210, 2200, 374));
+            byte[] built = YearOfTheDragonLevelWriter.Apply(level, entry, [e], null).Entry;
+            var (o, sz) = YearOfTheDragonAreaData.Subfiles(built, level.Name)[3];
+            byte[] l = built.AsSpan(o, sz).ToArray();
+            return l[OwnOf(l, 0)];
+        }
+        Kind(2, 1);
+        Check(KindOf(towers, true, true) == 0, "a person who fetches Spyro once a thing is done is a plain speaker when the new ground put that thing away");
+        Check(KindOf(towers, true, false) == 2, "with the thing standing on the new ground he waits for it as ever");
+        Check(KindOf(towers, false, true) == 2, "on the level's own ground nothing of his changes");
+        Check(KindOf(YearOfTheDragonLevels.All[10], true, true) == 2, "another level's class 0x131 is left alone");
+        Kind(2, 2); Check(KindOf(towers, true, true) == 2, "he waits for another thing than the one put away: left alone");
+        Kind(3, 1); Check(KindOf(towers, true, true) == 3, "another kind of speaker is left alone");
+        Kind(2, 9999); Check(KindOf(towers, true, true) == 2, "a word that names no object is left alone");
+
+        // The way home: open from the start on a new ground, its light from nothing; put away or on the level's own ground as it was.
+        (byte State, int Light) Arch(bool ground, bool away)
+        {
+            byte[] arch = WriteFree.Logic(start, 64, [(YearOfTheDragonTerrainCompiler.HomeArch, new(3700, 2100, 374), 0, false), (0x001, new(1200, 2200, 374), 5, false)]);
+            BinaryPrimitives.WriteInt32LittleEndian(arch.AsSpan(OwnOf(arch, 0)), 77);
+            byte[] entry = WriteFree.Level(towers, 2);
+            entry = YearOfTheDragonLevelWriter.Relayout(entry, YearOfTheDragonAreaData.Subfiles(entry, towers.Name), new Dictionary<int, byte[]> { [3] = arch }, towers.Name);
+            var e = new YotdAreaEdits { Level = towers.Index, Area = 0 };
+            if (ground) { e.NewGround = new YotdNewGround { Level = towers.Index, Sectors = [1] }; e.SetStart(start, 64); }
+            if (away) e.Remove(0); else e.Move(1, new(1210, 2200, 374));
+            byte[] built = YearOfTheDragonLevelWriter.Apply(towers, entry, [e], null).Entry;
+            var (o, sz) = YearOfTheDragonAreaData.Subfiles(built, towers.Name)[3];
+            byte[] l = built.AsSpan(o, sz).ToArray();
+            int record = YearOfTheDragonLogicFile.Parse(l, "t").Block(YearOfTheDragonLogicFile.ObjectBlock).At + 8;
+            return (l[record + 0x48], I32(l, OwnOf(l, 0)));
+        }
+        Check(Arch(true, false) == (YearOfTheDragonWaits.ArchOpen, 0), "the way home of a new ground stands open from the start, its light beginning from nothing");
+        Check(Arch(true, true).State == YearOfTheDragonLevelWriter.RemovedState, "one put away stays away");
+        Check(Arch(false, false).State == 0 && Arch(false, false).Light == 77, "on the level's own ground it opens as the game has it");
+
+        // A level's code: the question for a moving piece's state (stored XORed with the end word, as the game stores it).
+        const uint ask = 0x0C000000 | (YearOfTheDragonWaits.Question >> 2 & 0x03FFFFFF), test = 0x30420002, keep = 0x00401821, late = 0x30620002, frame = 0x304200FF;
+        uint end = YearOfTheDragonForeignWriter.OverlayBase + 0x8800;
+        byte[] code = new byte[0x9000];
+        BinaryPrimitives.WriteUInt32LittleEndian(code.AsSpan(4), end);
+        for (int at = YearOfTheDragonForeignWriter.XorStart; at < 0x8800; at += 4) BinaryPrimitives.WriteUInt32LittleEndian(code.AsSpan(at), end);
+        void Put(int at, params uint[] words) { for (int k = 0; k < words.Length; k++) BinaryPrimitives.WriteUInt32LittleEndian(code.AsSpan(at + 4 * k), words[k] ^ end); }
+        int first = (int)(YearOfTheDragonWaits.CheckedEnd + 4 - YearOfTheDragonForeignWriter.OverlayBase);
+        Put(first - 16, ask, 0, test);                                    // in the part the game checks
+        Put(first + 0x100, ask, 0, test);                                 // tested straight away
+        Put(first + 0x200, ask, 0, keep, 0, 0, 0, late);                  // kept first, tested later
+        Put(first + 0x300, ask, 0x00442021, test);                        // its delay slot has work to do
+        Put(first + 0x400, ask, 0, frame);                                // asks how far it is, not whether it rests
+        Put(first + 0x500, 0x0C000000, 0, test);                          // another question
+        var slots = YearOfTheDragonWaits.Slots(code);
+        Check(slots.SequenceEqual([first + 0x104, first + 0x204]), $"only waits for a piece to come to rest are found, past the code the game checks ({string.Join(", ", slots)})");
+        byte[] done = YearOfTheDragonWaits.AtRest(code);
+        Check(done.Length == code.Length && slots.All(at => (U32(done, at) ^ end) == 0x24020002) && Enumerable.Range(0, code.Length / 4).Count(k => U32(done, 4 * k) != U32(code, 4 * k)) == 2,
+            "each says \"at rest\" before the question (a piece that exists says its own state over it); nothing else changes");
+        Check(ReferenceEquals(YearOfTheDragonWaits.AtRest(done), done) && YearOfTheDragonWaits.AtRest(new byte[0x100]).Length == 0x100, "done once; a level's code without such a wait stays the same");
+
+        // The same for a Zoe who has not appeared: for each object near by the code asks "Zoe, and not finished?".
+        int zoe = first + 0x600; uint wait = 0x144502D3; // (bne to the end of the frame: keep holding Spyro)
+        Put(zoe, 0x24060110, 0x24050500, 0x84620036, 0, 0x14460006, 0, 0xAEC30034, 0x94620048, 0, wait, 0, 0x8C830000);
+        Put(first + 0x700, 0x24060110, 0x24050500, 0x84620036, 0, 0x14460006, 0, 0xAEC30034, 0x94620048, 0, 0x8C830000, 0); // no wait there
+        byte[] passed = YearOfTheDragonWaits.PassZoe(code); uint P(int k) => U32(passed, zoe + 4 * k) ^ end;
+        Check(YearOfTheDragonWaits.ZoeWaits(code).SequenceEqual([zoe]) && Enumerable.Range(0, code.Length / 4).All(k => U32(passed, 4 * k) == U32(code, 4 * k) || 4 * k >= zoe && 4 * k < zoe + 44),
+            "one wait for Zoe is found, and only its own words change");
+        Check(P(5) == 0x94620048 && P(7) == 0x10450003 && P(8) == 0x2C420200 && P(9) == (0x10400000 | wait & 0xFFFF) && P(1) == 0x24050500 && P(11) == 0x8C830000,
+            "a Zoe who has finished is passed as before, one who has not appeared (stage 0 or 1) as well, and any other is waited for where the game waited");
+        Check(ReferenceEquals(YearOfTheDragonWaits.PassZoe(passed), passed) && YearOfTheDragonWaits.PassZoe(new byte[0x100]).Length == 0x100, "done once; a level's code that waits for no Zoe stays the same");
+
+        // Frozen Altars' snowmen: only the breath an altar of the old ground gave Spyro melted them.
+        int snow = first + 0x800;
+        uint[] melt = [0x8E220018, 0x3C031000, 0x00431024, 0x10400061, 0, 0x9222004F, 0, 0x14400002, 0x24020020, 0xA222004F, 0x9223004F, 0, 0x2C6200A0];
+        Put(snow, melt);
+        melt[5] = 0x92220048;
+        Put(first + 0x900, melt); // another kind's question about that breath
+        byte[] melts = YearOfTheDragonWaits.MeltsByFlame(code);
+        Check((U32(melts, snow + 4) ^ end) == 0x3C030001 && (U32(melts, snow + 48) ^ end) == 0x2C620022 && Enumerable.Range(0, code.Length / 4).Count(k => U32(melts, 4 * k) != U32(code, 4 * k)) == 2,
+            "a snowman melts in one ordinary flame where the altars are put away; nothing else changes");
+        Check(ReferenceEquals(YearOfTheDragonWaits.MeltsByFlame(melts), melts) && YearOfTheDragonWaits.MeltsByFlame(new byte[0x100]).Length == 0x100, "done once; a level's code without snowmen stays the same");
+    }
+    static uint U32(byte[] b, int at) => BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(at));
 
     /// <summary>A synthetic Lost Fleet entry whose main area's object file is <paramref name="logic"/>.</summary>
     static byte[] Relaid(byte[] logic)

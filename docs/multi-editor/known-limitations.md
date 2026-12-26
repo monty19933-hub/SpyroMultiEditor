@@ -1,8 +1,8 @@
-# Spyro Multi-Editor 1.0.4 — supported scope and limitations
+# Spyro Multi-Editor 2.0 — supported scope and limitations
 
 - The route checker uses collision and collectible data to estimate what Spyro can reach. Test scripted missions,
   enemy encounters, save and reload, and optional areas in the game before sharing a randomized campaign.
-- Spyro Multi-Editor 1.0.4 is made from Spyro Editor's code: it has everything of Spyro Editor 2.6, and what
+- Spyro Multi-Editor 2.0 is made from Spyro Editor's code: it has everything of Spyro Editor 2.6, and what
   it adds (the Spyro 2 and Year of the Dragon tabs, crossovers between the three games,
   Random Game on every tab, swimming, Spyro 2's Spyro, the games' own buildings, trees and
   rocks) is newer and less played than the rest. Keep copies of work you care about.
@@ -170,9 +170,9 @@
   upgrade does not fit the level's memory (then it keeps its holes and falls him through).
   About 1 in 100 of Spyro the Dragon's liquid faces lie over other ground (Dark Passage, Dream
   Weavers, Lofty Castle, Haunted Towers, Gnorc Cove) and stay ground Spyro walks on. Lava burns
-  only where the level has burning ground; elsewhere Spyro sinks in it the same way. A random
-  level's ponds that are not deadly, in a level with neither swimming water nor sinking ground,
-  are still ground Spyro walks on.
+  only where the level has burning ground; elsewhere Spyro sinks in it the same way. So he does
+  in the ponds and seas of a random level (Easy and Medium too) whose place has neither
+  swimming water nor sinking ground of its own.
   Played in the emulator: Dark Hollow in Glimmer and Shady Oasis, Artisans in Seashell Shore and
   Toasty (its ooze) in Sunny Villa (each sinks, a life goes, he starts again).
 - Skies of the other games in Spyro 2 and Year of the Dragon levels (Multi-Editor 1.0): looking

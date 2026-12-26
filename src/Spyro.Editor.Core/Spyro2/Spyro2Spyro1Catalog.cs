@@ -45,6 +45,10 @@ public sealed record Spyro2Spyro1Kind(int Class, string Name, Spyro2Spyro1Role R
 public sealed record Spyro2Spyro1Choice(Spyro2Spyro1Kind Kind, string SourceLevel, int HostClass, string HostName, string HostLevel, string? Refusal)
 {
     public bool CanAdd => Refusal is null;
+    /// <summary>It can take the place of one of the level's own gems or gem holders, number and all (a level whose numbers are used up
+    /// takes nothing more, but this).</summary>
+    public bool CanReplace { get => replaces || CanAdd; init => replaces = value; }
+    private readonly bool replaces;
 }
 
 /// <summary>The kinds of Spyro the Dragon that the Spyro 2 tab's Add Object can offer, and what each becomes in Spyro 2
@@ -57,13 +61,18 @@ public static class Spyro2Spyro1Catalog
     private const Spyro2Spyro1Role G = Spyro2Spyro1Role.Gem, B = Spyro2Spyro1Role.Basket, V = Spyro2Spyro1Role.Vase, M = Spyro2Spyro1Role.StrongChest,
         L = Spyro2Spyro1Role.LifeChest, F = Spyro2Spyro1Role.Fodder, E = Spyro2Spyro1Role.Enemy, S = Spyro2Spyro1Role.Statue, P = Spyro2Spyro1Role.Prop, T = Spyro2Spyro1Role.Talker;
 
+    /// <summary>Haunted Towers' class 0x086, offered as a chest until 2026-12-22: its model is a creature. Projects that have one
+    /// still open; it is not offered any more.</summary>
+    public const int MistakenChest = 0x086;
+
     /// <summary>Spyro the Dragon (USA) classes by what they become; names as Spyro the Dragon's own tab calls them.</summary>
     public static IReadOnlyList<Spyro2Spyro1Kind> Kinds { get; } =
     [
         new(0x053, "Red gem (1)", G), new(0x054, "Green gem (2)", G), new(0x055, "Blue gem (5)", G), new(0x056, "Gold gem (10)", G), new(0x057, "Purple gem (25)", G),
         new(0x0C2, "Flame/charge chest", B), new(0x138, "Firework chest", B), new(0x149, "Spring chest", B),
         new(0x0C3, "Charge chest", V),
-        new(0x191, "Metal chest (super flame)", M), new(0x186, "Strong chest (three flames)", M), new(0x086, "Strong chest (three flames, Haunted Towers)", M),
+        new(0x191, "Metal chest (super flame)", M), new(0x186, "Strong chest (three flames)", M), new(MistakenChest, "Haunted Towers creature (stands still, breaks like a vase)", M),
+        new(0x0AE, "Locked chest (needs the chest key)", M), new(0x0AD, "Chest key", P),
         new(0x1A5, "Life chest", L),
         new(0x00A, "Sheep", F), new(0x024, "Goat", F), new(0x0C1, "Rabbit", F), new(0x0D5, "Bat", F), new(0x0EE, "Frilled lizard", F),
         new(0x19D, "Chicken", F), new(0x1C5, "Spotted chicken", F), new(0x1D2, "Spotted chicken (Beast Makers)", F), new(0x0A0, "Mushroom", F), new(0x19C, "Fodder (Dark Hollow)", F),
@@ -84,7 +93,11 @@ public static class Spyro2Spyro1Catalog
     /// <summary>What a talking dragon statue is called and says (Spyro 2's dialogue box: a name, then the words).</summary>
     public const string DragonName = "Crystal Dragon", DragonWords = "Thank you for stopping by, young Spyro! I came all the way from the Dragon Worlds to see you. Good luck!";
 
-    public static Spyro2Spyro1Kind? Find(int spyro1Class) => Kinds.FirstOrDefault(k => k.Class == spyro1Class) ?? CrossoverBonus.Kinds.FirstOrDefault(k => k.Class == spyro1Class);
+    /// <summary>The gem a spring chest springs up (<see cref="ChestGuard"/>): one more object for each such chest, made as the level is
+    /// built and never offered. Its model holds the five gem colours.</summary>
+    internal static readonly Spyro2Spyro1Kind SpringGem = new(0x1053, "Spring chest's gem", P);
+
+    public static Spyro2Spyro1Kind? Find(int spyro1Class) => spyro1Class == SpringGem.Class ? SpringGem : Kinds.FirstOrDefault(k => k.Class == spyro1Class) ?? CrossoverBonus.Kinds.FirstOrDefault(k => k.Class == spyro1Class);
 
     /// <summary>The gem value of Spyro the Dragon's gem classes (0x53 red 1 … 0x57 purple 25), or null.</summary>
     public static int? GemValue(int spyro1Class) => spyro1Class switch { 0x53 => 1, 0x54 => 2, 0x55 => 5, 0x56 => 10, 0x57 => 25, _ => null };
@@ -111,7 +124,9 @@ public static class Spyro2Spyro1Catalog
     public static IReadOnlyList<Spyro2Spyro1Choice> ForLevel(Spyro2Disc disc, Spyro2Level level, UniversalSourceLibrary spyro1)
     {
         List<Spyro2Spyro1Choice> result = [];
-        foreach (var kind in Kinds.Concat(CrossoverBonus.Kinds))
+        int? given = null;
+        int Given() => given ??= Spyro2LevelData.Parse(level, Spyro2Levels.ReadEntry(disc, level)).Objects.FirstOrDefault(o => o.Class is 1 or 200 or 201 && o.Index <= Spyro2LevelWriter.MaxGemObjectIndex)?.Index ?? -1;
+        foreach (var kind in Kinds.Where(k => k.Class != MistakenChest).Concat(CrossoverBonus.Kinds))
         {
             bool bonus = CrossoverBonus.IsBonus(kind.Class);
             string source = bonus ? CrossoverBonus.Key(kind.Class) : Spyro2Spyro1Import.ModelLevel(spyro1, kind.Class) ?? "";
@@ -120,13 +135,20 @@ public static class Spyro2Spyro1Catalog
             if (bonus && !spyro1.BonusDiscs.HasFlag(CrossoverBonus.Flag(kind.Class))) continue;
             var host = refusal is null ? Spyro2Spyro1Import.HostFor(disc, level, kind) : null;
             if (refusal is null && host is null && kind.Role is not (Spyro2Spyro1Role.Prop or Spyro2Spyro1Role.Statue)) refusal = $"{level.Name} has nothing a {kind.Name} could do there: no Spyro 2 level's code fits it.";
+            bool replaces = false;
             if (refusal is null)
             {
                 var edits = new Spyro2LevelEdits { Level = level.Index, LevelName = level.Name, FromSpyro1 = new() };
                 edits.FromSpyro1.Add(kind.Class, source, new(4096, 4096, 64), 0);
                 refusal = Spyro2Spyro1Import.Refusal(disc, level, edits, spyro1);
+                if (refusal != null && !bonus && (HoldsGems(kind.Role) || kind.Class == ChestGuard.ChestKey) && Given() is >= 0 and var own)
+                {
+                    edits.Change(own).Removed = true;
+                    (edits.FromSpyro1.Objects[0].Replaces, edits.FromSpyro1.Objects[0].InPlace) = (own, true);
+                    replaces = Spyro2Spyro1Import.Refusal(disc, level, edits, spyro1) is null;
+                }
             }
-            result.Add(new(kind, source, host?.Class ?? 0, host is { } h ? Spyro2Classes.Find(h.Class).Name : "", host?.Level.Name ?? "", refusal));
+            result.Add(new(kind, source, host?.Class ?? 0, host is { } h ? Spyro2Classes.Find(h.Class).Name : "", host?.Level.Name ?? "", refusal) { CanReplace = replaces });
         }
         return result;
     }

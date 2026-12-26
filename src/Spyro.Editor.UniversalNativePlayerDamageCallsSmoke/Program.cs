@@ -89,6 +89,7 @@ foreach (var proof in allResult.Calls)
 }
 checks += SourceFamilies.Run(lib, Path.Combine(Path.GetDirectoryName(args[2])!, "all-source-families.json"));
 checks += NoCallSources.Run(lib, LevelCatalog.Load(args[1]), Path.Combine(Path.GetDirectoryName(args[2])!, "no-call-sources.json"));
+if (args.Length == 4 && args[3] == "--compose") checks += StateRequestCases.Run(lib, LevelCatalog.Load(args[1]));
 if (args.Length == 4 && args[3] == "--compose") checks += DestinationComposes.Run(lib, Path.Combine(Path.GetDirectoryName(args[2])!, "destination-composes.json"));
 UniversalSourceLibrary.RequireOriginal(args[0]);
 File.WriteAllText(args[2], JsonSerializer.Serialize(new { checks, result.DamageMask, result.Calls, allCalls = allResult.Calls, animations = result.AnimationIds(exe), helperSha256 = UniversalNativePlayerDamageCalls.HelperSha256, sourceSha256 = Convert.ToHexStringLower(SHA256.HashData(s.Overlay.Bytes)) }, new JsonSerializerOptions { WriteIndented = true }));

@@ -1,87 +1,122 @@
-using System.Buffers.Binary;
 using Spyro.Editor.Core.Exporting;
+using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.Universal;
+using Spyro.Editor.Core.YearOfTheDragon;
 
 namespace Spyro.Editor.Core.Objectives;
 
-/// <summary>Small coloured badges beside the imported reward counts. The menu still sets the
-/// text, its position, and its completion colour. Only use verified spare overlay bytes and
-/// the active frame's own primitive pool. A full overlay or a busy frame keeps its text.</summary>
+/// <summary>The other games' collectibles on the pages of Spyro 2's Guidebook and Year of the Dragon's Atlas: each kind's
+/// counter picture from its own game with the count beside it. The pictures are drawn from the player's discs and lie in an
+/// empty corner of the pages' own picture sheets, so they come and go with the book.</summary>
 internal static class GuidebookIcons
 {
-    private const int Tiles = 8, Step = 14;
-    internal const uint SecondLink = 0x8001B390, ThirdLink = 0x8004E77C;
+    /// <summary>A picture's room on the page and on the sheet (31 of its 32 columns are drawn), the row's height, and how far
+    /// apart the two kinds' pictures are.</summary>
+    internal const int Slot = 32, Width = 31, Height = 18, NumberX = 35;
+    /// <summary>The block on the sheet: both pictures side by side and their shared colours in the row below.</summary>
+    internal const int BlockWords = 16, BlockRows = Height + 1;
+    private const int PacketBytes = 40, OrbTurn = 200;
 
-    internal static bool Install(byte[] overlay, uint origin, uint draw, int start, int limit, bool third)
+    /// <summary>Where the block lies in texture memory.</summary>
+    internal readonly record struct Place(int X, int Y)
     {
-        if (start < 0 || start >= limit || limit > overlay.Length || start % 4 != 0) return false;
-        uint at = origin + (uint)start;
-        var code = Program(at, third);
-        if (start + 4 * code.Length > limit || overlay.AsSpan(start, code.Length * 4).IndexOfAnyExcept((byte)0) >= 0) return false;
-        var call = overlay.AsSpan((int)(draw - origin), 4);
-        uint opcode = third ? 0x08000000u : 0x0c000000u;
-        if (BinaryPrimitives.ReadUInt32LittleEndian(call) != (opcode | ((third ? YearOfTheDragon.YearOfTheDragonObjectiveCode.DrawText :
-            Spyro2.Spyro2ObjectiveExe.DrawText) >> 2 & 0x03ffffff))) return false;
-        for (int i = 0; i < code.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(overlay.AsSpan(start + i * 4), code[i]);
-        BinaryPrimitives.WriteUInt32LittleEndian(call, opcode | (at >> 2 & 0x03ffffff));
-        return true;
+        private int U => X % 64 * 4;
+        internal uint Corner => (uint)(Y + Height << 6 | X / 16) << 16 | (uint)(Y % 256 << 8 | U);
+        internal uint Right => (uint)(Y / 256 << 4 | X / 64) << 16 | (uint)(Y % 256 << 8 | U + Width);
     }
 
-    // Same ABI as the native draw. A combined line gets both badges, in the order of the labels.
-    internal static uint[] Program(uint address, bool third)
+    /// <summary>The block's bytes: the dragon, then the other kind, with their colours (null: that kind's place stays empty).</summary>
+    internal static byte[] Block(HudPicture? dragon, HudPicture? other)
     {
-        var c = new NativeCaveAssembler().Code("GuidebookBadges");
-        uint cursor = third ? 0x8006C744 : Spyro2.Spyro2FlyIn.PrimitivePointer;
-        uint draw = third ? YearOfTheDragon.YearOfTheDragonObjectiveCode.DrawText : Spyro2.Spyro2ObjectiveExe.DrawText;
-        c.La("t0", cursor).Lw("t1", 0, "t0").Lw("t2", 4, "t0");
-        c.Beqz("t1", "TextOnly").Addiu("t3", "t1", 48 * Tiles + 512);
-        c.Sltu("t2", "t2", "t3").Bnez("t2", "TextOnly").Lbu("t2", 0, "a0");
-        c.Li("t3", 'D').Li("t4", Tiles).La("t5", "Badges").Addiu("t6", "a1", -2 * Step);
-        c.Bne("t2", "t3", "Position").Addiu("t7", "t5", Tiles * 8);
-        c.Move("t7", "t5").Move("t8", "a0").Li("t3", third ? 'O' : 'E');
-        c.Label("More").Lbu("t2", 0, "t8").Addiu("t8", "t8", 1);
-        c.Beq("t2", "t3", "Both").Nop().Bnez("t2", "More").Nop();
-        c.B("Position").Addiu("t6", "t6", Step);
-        c.Label("Both").Li("t4", 2 * Tiles);
-        c.Label("Position").Sll("t2", "a2", 16).Addu("t6", "t6", "t2");
-        // The Guidebook animates page turns by walking the primitive buffer (0x8004BFC0).
-        // It steps 24 bytes for 5-word primitives and 40 for all others. A batch of tiles
-        // would strand this loop past the end of the buffer. Use separate flat quads.
-        // The two US link functions have the same leaf code. Only at, v1 and a0 change.
-        c.Addiu("sp", "sp", -24).Sw("ra", 20, "sp").Sw("a0", 16, "sp");
-        c.Lui("t5", 0xff).Ori("t5", "t5", 0xff).Lui("t9", 0x0500);
-        c.Label("Quad").Lw("t3", 0, "t7").Lw("t8", 4, "t7").Sw("t3", 4, "t1").Sw("t9", 0, "t1");
-        c.And("t3", "t8", "t5").Addu("t3", "t3", "t6").Sw("t3", 8, "t1");
-        c.Srl("t8", "t8", 8).And("t8", "t8", "t5").Andi("t2", "t8", 255);
-        c.Addu("t8", "t3", "t8").Addu("t3", "t3", "t2").Sw("t3", 12, "t1");
-        c.Subu("t3", "t8", "t2").Sw("t3", 16, "t1").Sw("t8", 20, "t1");
-        c.Jal(third ? ThirdLink : SecondLink).Move("a0", "t1");
-        c.Addiu("t7", "t7", 8).Addiu("t4", "t4", -1).Bnez("t4", "Quad").Addiu("t1", "t1", 24);
-        c.Sw("t1", 0, "t0").Lw("ra", 20, "sp").Lw("a0", 16, "sp").Addiu("sp", "sp", 24);
-        c.Label("TextOnly").J(draw).Nop();
-        c.Label("Badges");
-        int shift = 0;
-        void Tile(int x, int y, int w, int h, uint rgb) =>
-            c.Word(0x28000000u | (rgb & 255) << 16 | (rgb & 0xff00) | rgb >> 16)
-             .Word((uint)(x + shift | w << 8 | y << 16 | h << 24));
-        // Crystal dragon in profile, with raised wing, gold horn and a bright eye.
-        Tile(2, 5, 7, 5, 0x146956); Tile(0, 2, 3, 5, 0x268672); Tile(2, 4, 3, 4, 0x58c5a0);
-        Tile(6, 2, 4, 6, 0x279778); Tile(8, 4, 4, 3, 0x68dbac); Tile(5, 0, 2, 3, 0xf3b636);
-        Tile(8, 3, 1, 1, 0xffffff); Tile(3, 9, 7, 2, 0x734927);
-        shift = Step;
-        if (third)
-        {
-            Tile(3, 0, 6, 11, 0x136241); Tile(1, 2, 10, 7, 0x166946); Tile(2, 1, 8, 8, 0x32ab54);
-            Tile(3, 2, 5, 5, 0x70e667); Tile(1, 5, 10, 2, 0xf4ad31); Tile(6, 0, 2, 11, 0xe39824);
-            Tile(3, 2, 2, 2, 0xffffcd); Tile(6, 5, 2, 1, 0xffed91);
-        }
-        else
-        {
-            Tile(4, 0, 4, 11, 0x9a6696); Tile(2, 3, 8, 7, 0xa775b3); Tile(3, 2, 6, 7, 0xffe9cc);
-            Tile(4, 1, 4, 5, 0xfff9db); Tile(2, 5, 7, 3, 0xffebde); Tile(4, 3, 2, 2, 0xad58b2);
-            Tile(7, 6, 2, 2, 0xbc69be); Tile(3, 7, 2, 2, 0x9b4c9a);
-        }
-        if (c.Length != 4 * c.Labels["Badges"] + 2 * Tiles * 8) throw new InvalidOperationException("Guidebook tile count changed.");
-        c.Address = address;
-        return c.Encode(c.Labels.ToDictionary(e => e.Key, e => address + (uint)(4 * e.Value)));
+        var sheet = new HudPictureSheet();
+        // Against the slot's right edge, so both stand as far from their counts.
+        var pictures = new[] { dragon, other }.Select((p, i) => (Picture: p, Slot: i)).Where(p => p.Picture != null)
+            .Select(p => (p.Picture!, 0, p.Slot * Slot + Width - p.Picture!.Width, Height - p.Picture.Height)).ToArray();
+        if (pictures.Length > 0) sheet.Put(0, Height, pictures);
+        byte[] all = sheet.ToArray(), block = new byte[BlockWords * BlockRows * 2];
+        for (int row = 0; row < BlockRows; row++)
+            all.AsSpan(row * HudPictureSheet.WordsPerRow * 2, BlockWords * 2).CopyTo(block.AsSpan(row * BlockWords * 2));
+        return block;
     }
+
+    /// <summary>Puts the block on a sheet (<paramref name="stride"/> bytes a row) where nothing is.</summary>
+    internal static void Stamp(byte[] sheet, int at, int stride, byte[] block)
+    {
+        for (int row = 0; row < BlockRows; row++)
+        {
+            var to = sheet.AsSpan(at + row * stride, BlockWords * 2);
+            if (to.IndexOfAnyExcept((byte)0) >= 0) throw new InvalidDataException("The book's picture sheet is not empty where the collectibles' pictures go.");
+            block.AsSpan(row * BlockWords * 2, BlockWords * 2).CopyTo(to);
+        }
+    }
+
+    /// <summary>Spyro the Dragon's own dragon counter picture.</summary>
+    internal static HudPicture? Dragon(UniversalSourceLibrary? spyro1) => DragonRescueCounter.Picture(spyro1, 25, Height);
+    /// <summary>Year of the Dragon's egg.</summary>
+    internal static HudPicture? Egg(YearOfTheDragonDisc? yotd) =>
+        yotd == null ? null : PickupPictures.EggPicture(YearOfTheDragonModels.LostFleet(yotd), 0, 22, Height);
+    /// <summary>Spyro 2's orb, turned as its own Guidebook shows it.</summary>
+    internal static HudPicture? Orb(Spyro2Disc? spyro2) =>
+        spyro2 == null ? null : Spyro2OrbPictures.Orb(Spyro2OrbPictures.Read(spyro2), OrbTurn).Shrunk(29, Height);
+
+    /// <summary>The routine Rows(a0 the level or -1 for the whole game, a1 the row's middle, a2 its top, a3 not 0: a1 is its
+    /// left edge): for each kind the level has, its picture and "found/placed". <paramref name="places"/>: the sheet's block
+    /// on a level's page and on the whole game's; <paramref name="number"/> draws the count (found at <see cref="Found"/> of
+    /// the stack, placed at <see cref="Placed"/>, s1 the picture's left edge, s2 the row's top; may use t0-t9, a0-a3, v0, v1
+    /// and the stack's word 16). With <paramref name="small"/>, a3 <see cref="Small"/> asks for pictures of two thirds the size
+    /// (<see cref="Size"/> of the stack is not 0 then).</summary>
+    internal static void Emit(NativeCaveAssembler.Block c, uint cursor, uint link, int step, (Place Level, Place Whole) places,
+        Action<NativeCaveAssembler.Block> number, bool small = false)
+    {
+        int frame = small ? 56 : 48;
+        c.Label("Rows").Addiu("sp", "sp", -frame).Sw("ra", 44, "sp").Sw("s0", 40, "sp").Sw("s1", 36, "sp").Sw("s2", 32, "sp").Sw("s3", 28, "sp");
+        if (small) c.Andi("t0", "a3", Small).Sw("t0", Size, "sp").Andi("a3", "a3", Small - 1);
+        c.Move("s0", "a0").Move("s1", "a1").Bnez("a3", "RowsDraw").Move("s2", "a2");
+        for (int kind = 0; kind < 2; kind++)
+        {
+            c.Move("a0", "s0").Jal("Count").Li("a1", kind).Beqz("v1", $"RowsHalf{kind}").Nop().Addiu("s1", "s1", -step / 2);
+            c.Label($"RowsHalf{kind}");
+        }
+        c.Label("RowsDraw").Move("s3", "zero");
+        c.Label("RowsKind").Move("a0", "s0").Jal("Count").Move("a1", "s3").Beqz("v1", "RowsNext").Sw("v1", Placed, "sp");
+        // The book's page turn walks the frame's drawing commands: it knows plain textured quads (40 bytes), so each picture is
+        // one. A frame without room for it keeps the count.
+        c.La("t0", cursor).Lw("t1", 0, "t0").Lw("t2", 4, "t0").Sw("v0", Found, "sp").Addiu("t3", "t1", PacketBytes);
+        c.Sltu("t2", "t2", "t3").Bnez("t2", "RowsNumber").Lui("t4", 0x0900).Beqz("t1", "RowsNumber").Nop();
+        c.Sw("t3", 0, "t0").Sw("t4", 0, "t1").Lui("t4", 0x2D00).Sw("t4", 4, "t1");
+        c.Sll("t4", "s2", 16).Addu("t4", "t4", "s1").Sw("t4", 8, "t1");
+        if (small)
+        {
+            c.Lw("t0", Size, "sp").Li("t7", Width).Beqz("t0", "RowsSize").Lui("t6", Height);
+            c.Li("t7", SmallWidth).Lui("t6", SmallHeight);
+            c.Label("RowsSize").Addu("t5", "t4", "t7").Sw("t5", 16, "t1");
+        }
+        else c.Addiu("t5", "t4", Width).Sw("t5", 16, "t1").Lui("t6", Height);
+        c.Addu("t4", "t4", "t6").Sw("t4", 24, "t1").Addu("t5", "t5", "t6").Sw("t5", 32, "t1");
+        void Texture(Place place)
+        {
+            PickupSprites.Const(c, "t4", place.Corner);
+            PickupSprites.Const(c, "t5", place.Right);
+        }
+        Texture(places.Level);
+        if (places.Whole != places.Level)
+        {
+            c.Slt("t6", "s0", "zero").Beqz("t6", "RowsPlace").Nop();
+            Texture(places.Whole);
+            c.Label("RowsPlace");
+        }
+        c.Sll("t6", "s3", 5).Addu("t4", "t4", "t6").Addu("t5", "t5", "t6").Sw("t4", 12, "t1").Sw("t5", 20, "t1");
+        c.Addiu("t4", "t4", Height << 8).Addiu("t5", "t5", Height << 8).Sw("t4", 28, "t1").Sw("t5", 36, "t1");
+        c.Jal(link).Move("a0", "t1");
+        c.Label("RowsNumber");
+        number(c);
+        c.Addiu("s1", "s1", step);
+        c.Label("RowsNext").Addiu("s3", "s3", 1).Slti("t0", "s3", 2).Bnez("t0", "RowsKind").Nop();
+        c.Lw("ra", 44, "sp").Lw("s0", 40, "sp").Lw("s1", 36, "sp").Lw("s2", 32, "sp").Lw("s3", 28, "sp").Jr("ra").Addiu("sp", "sp", frame);
+    }
+
+    internal const int Found = 20, Placed = 24, Size = 48;
+    /// <summary>Rows' a3 for the small pictures, and their size and the count's place beside them.</summary>
+    internal const int Small = 2, SmallWidth = Width * 2 / 3 + 1, SmallHeight = Height * 2 / 3, SmallNumberX = 25;
 }

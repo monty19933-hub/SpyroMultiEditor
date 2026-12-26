@@ -125,6 +125,20 @@ static class HomeworldsFree
         Check(file.PortalLevel(0) == 11, "a doorway record names its level's id");
         var outline = file.PortalOutline(0);
         var door = new YotdDoorway(0, 0, new(1620, 3060, 1290), 1225, 1369, 0, outline);
+        // Two doorways one over the other, their middles nearer to the other's marker (Evening Lake's Honey Speedway and Bentley's
+        // Outpost): a marker goes with the doorway to the level it names; without its own word to the nearest.
+        byte[] pair = new byte[8 + 2 * 68];
+        table.CopyTo(pair, 0); table.AsSpan(8).CopyTo(pair.AsSpan(8 + 68));
+        BinaryPrimitives.WriteInt32LittleEndian(pair, pair.Length); BinaryPrimitives.WriteInt32LittleEndian(pair.AsSpan(4), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(pair.AsSpan(8 + 68 + 64), 12 << 16);
+        var two = YearOfTheDragonTerrainFile.Parse([.. villa.TextureBlock, .. villa.SectorBlock, .. villa.KindBlock, .. villa.AnimationBlock, .. villa.Words, .. villa.CollisionBlock, .. villa.Rest.AsSpan(0, sky), .. pair, .. villa.Rest.AsSpan(sky)], "test");
+        YotdDoorway[] stacked = [door, new(1, 0, new(1620, 3060, 2090), 2025, 2169, 1, outline)];
+        int marker = data.Objects.First(o => o.Class == YearOfTheDragonTerrainCompiler.DoorwayMarker).Index;
+        Check(YearOfTheDragonTerrainCompiler.MarkerDoorways(data.Objects, stacked, two, new Dictionary<int, int[]> { [marker] = [12] }) is { Count: 1 } byName && byName[marker] == 1
+            && YearOfTheDragonTerrainCompiler.MarkerDoorways(data.Objects, stacked, two, new Dictionary<int, int[]> { [marker] = [11] })[marker] == 0
+            && YearOfTheDragonTerrainCompiler.MarkerDoorways(data.Objects, stacked, two, new Dictionary<int, int[]> { [marker] = [77] })[marker] == 0
+            && YearOfTheDragonTerrainCompiler.MarkerDoorways(data.Objects, stacked, two, new Dictionary<int, int[]>())[marker] == 0,
+            "a doorway's marker (its level's name, the eggs it needs) goes with the doorway to the level it names, not the nearest");
         // The new opening: 1,000 units over, turned a quarter (its way out 216 + 64).
         IReadOnlyList<Vector3f> moved = [.. outline.Select(p => new Vector3f(2620 + (3059.5f - p.Y), 2000 + (p.X - 1620.5f), p.Z - 200))];
         var openings = new Dictionary<int, (Vector3f At, int Heading, IReadOnlyList<Vector3f> Outline)> { [0] = (new(2620, 2000, 1090), (216 + 64) & 0xFF, moved) };

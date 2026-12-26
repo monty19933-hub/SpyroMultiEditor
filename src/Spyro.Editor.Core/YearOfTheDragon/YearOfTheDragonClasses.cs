@@ -43,8 +43,34 @@ public static class YearOfTheDragonClasses
         [0x06E] = ("Boulder", "other"), [0x080] = ("Log", "other"), [0x009] = ("Reeds", "other"),
     };
 
+    /// <summary>Creatures named later (2026-12-23), so that new ground treats them as what they are: by their models, and only
+    /// where their code agrees: it calls the engine routines that the enemies (or the animals) above call and people and
+    /// things don't. A level that has an enemy or an animal from the list above keeps it as the one whose job another game's
+    /// creature does (<see cref="NamedLater"/>), so games already made stay as they are.</summary>
+    private static readonly Dictionary<int, (string Name, string Kind)> Later = new()
+    {
+        [0x004] = ("Rhynoc with a parasol", "enemy"), [0x011] = ("Rhynoc with a parasol", "enemy"), [0x040] = ("Rhynoc with a parasol", "enemy"),
+        [0x005] = ("Rhynoc in a robe", "enemy"), [0x012] = ("Rhynoc with a lantern", "enemy"), [0x013] = ("Rhynoc with a straw hat", "enemy"),
+        [0x015] = ("Mosquito", "enemy"), [0x01A] = ("Swamp hog", "enemy"), [0x03E] = ("Small mammoth", "enemy"), [0x043] = ("Snowman", "enemy"),
+        [0x049] = ("Boxing rhynoc", "enemy"), [0x085] = ("Yak", "enemy"), [0x229] = ("Water buffalo", "enemy"), [0x088] = ("Rhynoc with a fire stick", "enemy"),
+        [0x08B] = ("Rhynoc in overalls", "enemy"), [0x094] = ("Rhynoc in a helmet", "enemy"), [0x099] = ("Flying rhynoc", "enemy"),
+        [0x0A8] = ("Ladybird", "enemy"), [0x0B7] = ("Rhynoc with a spear", "enemy"), [0x0BC] = ("Winged rhynoc", "enemy"), [0x0BD] = ("Armored imp", "enemy"),
+        [0x0E1] = ("Boar", "enemy"), [0x101] = ("Rhynoc in an undershirt", "enemy"), [0x106] = ("Rhynoc with a hammer", "enemy"), [0x236] = ("Rhynoc with a hammer", "enemy"),
+        [0x127] = ("Rhynoc with a shovel", "enemy"), [0x1AD] = ("Rhynoc with a shovel", "enemy"), [0x168] = ("Rhynoc in flippers", "enemy"), [0x2FA] = ("Rhynoc in flippers", "enemy"),
+        [0x16D] = ("Rhynoc with a jackhammer", "enemy"), [0x1D2] = ("Scorpion", "enemy"), [0x20D] = ("Scorpion", "enemy"), [0x1EA] = ("Jackal", "enemy"),
+        [0x1EC] = ("Stone tortoise", "enemy"), [0x1FB] = ("Mummy with a hook", "enemy"), [0x1DD] = ("Mummy with a hook", "enemy"), [0x222] = ("Crystal crab", "enemy"),
+        [0x225] = ("Gargoyle", "enemy"), [0x22B] = ("Flower creature", "enemy"), [0x27A] = ("Rhynoc with a pickaxe", "enemy"), [0x28C] = ("Stone golem", "enemy"),
+        [0x018] = ("Crayfish", "fodder"), [0x02E] = ("Hermit crab", "fodder"), [0x257] = ("Hermit crab", "fodder"), [0x03C] = ("Kiwi", "fodder"),
+        [0x071] = ("Goose", "fodder"), [0x0C4] = ("Slug", "fodder"), [0x0E4] = ("Bird", "fodder"), [0x10D] = ("Sheep", "fodder"), [0x1AF] = ("Sheep", "fodder"),
+        [0x12E] = ("Duck", "fodder"), [0x187] = ("Frog", "fodder"), [0x1EF] = ("Beetle", "fodder"), [0x232] = ("Turtle", "fodder"),
+    };
+
+    /// <summary>Whether the class got its name only later: where a level's own enemy or animal is chosen, one from the first
+    /// list goes first.</summary>
+    public static bool NamedLater(int cls) => Later.ContainsKey(cls);
+
     /// <summary>The class's entry (an unnamed class: "Object 0x…", kind "other", or "controller" for an unseen helper).</summary>
-    public static YearOfTheDragonClass Find(int cls) => Named.TryGetValue(cls, out var n) ? new(cls, n.Name, n.Kind, true)
+    public static YearOfTheDragonClass Find(int cls) => Named.TryGetValue(cls, out var n) || Later.TryGetValue(cls, out n) ? new(cls, n.Name, n.Kind, true)
         : new(cls, $"Object 0x{cls:X3}", cls >= 0x3E0 ? "controller" : "other", false);
 
     /// <summary>An object's label: its class's name, with a gem's or gem holder's value ("Gem (5)", "Gem vase (10)").</summary>
@@ -58,5 +84,5 @@ public static class YearOfTheDragonClasses
     public static int Gems(YotdAreaObject o) => Find(o.Class).Kind is "gem" or "container" && o.Byte50 is 1 or 2 or 5 or 10 or 25 ? o.Byte50 : 0;
 
     /// <summary>How many classes have a name.</summary>
-    public static int NamedCount => Named.Count;
+    public static int NamedCount => Named.Count + Later.Count;
 }

@@ -94,7 +94,7 @@ public sealed partial class NativeGlobalSoundSource
     {
         if (image.Length != OriginalImageByteLength) throw new InvalidDataException("Native sound source has the wrong image length.");
         image.Position = 0;
-        string hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(image, token));
+        string hash = await WholeDiscHash.OfAsync(image, token);
         if (hash != OriginalImageSha256 || image.Length != OriginalImageByteLength || image.Position != OriginalImageByteLength)
             throw new InvalidDataException("Native sound source is not the unchanged original USA image.");
     }

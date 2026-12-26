@@ -161,6 +161,7 @@ public partial class MainWindow
         ShellMenuWords.LeftOut => (Func<Task>)ShowYotdLeftOutAsync,
         ShellMenuWords.CrossoverHatchling => ShellEntry.Greyed("Year of the Dragon uses the hatchling already assigned to each of its eggs."),
         ShellMenuWords.ShowGameFile => (Func<Task>)(() => { ShowYotdGame(); return Task.CompletedTask; }),
+        ShellMenuWords.CreatedGamesFolder => (Func<Task>)ProjectCommandOn(_yotdStatus, ChooseCreatedGamesFolderAsync),
         ShellMenuWords.ClearProject => (Func<Task>)ProjectCommandOn(_yotdStatus, ClearEntireProjectAsync),
         ShellMenuWords.ProjectData => (Func<Task>)ProjectCommandOn(_yotdStatus, ShowProjectDataAsync),
         ShellMenuWords.CheckUpdates => (Func<Task>)ShowUpdatesAsync,
@@ -280,6 +281,7 @@ public partial class MainWindow
             _yotdNavigatorRows.Children.Add(open);
             return;
         }
+        var gameNames = YearOfTheDragonNewWorld.GameNames(_yotdEdits);
         var worlds = _yotdSource.Areas.GroupBy(a => a.Homeworld).Select((world, i) => new ShellWorld(i.ToString(), world.Key, [.. world.Select(area =>
         {
             bool current = _yotdArea?.Key == area.Key;
@@ -287,7 +289,7 @@ public partial class MainWindow
             bool look = area.Main && _yotdEdits.LookOf(area.Level) is { IsEmpty: false };
             string tag = string.Join(" · ", new[]
             {
-                edits is { NewGround: not null } ? "new ground" : edits != null || look ? "edited" : null,
+                edits is { NewGround: not null } ? NewGroundTag(area.Main ? gameNames[area.Level] : area.Name, area.Name) : edits != null || look ? "edited" : null,
                 area.Main && area.Kind != "level" ? area.Kind : null,
             }.Where(t => t != null));
             string tip = area.Main ? $"{area.Name}: {area.Kind} of {area.Homeworld}, played as {area.Player}."

@@ -24,8 +24,9 @@ internal static class UniversalPlayerAnimationImporter
             if (record == null)
                 throw new InvalidDataException($"{sourceKey} requires Spyro animation {id}, which its original level does not supply.");
             // These source-owned records use the existing shared Spyro geometry and texture header.
-            // A non-FF frame selector needs a separately imported global sound dependency.
-            if (record.Frames.Any(f => f.UpperByte != 0xFF))
+            // A frame can play one of Spyro's sounds, by its number (0x8004A668). A number that an animation
+            // every level has plays too is a sound every level has; any other needs a sound imported with it.
+            if (record.Frames.Any(f => f.UpperByte != 0xFF && !source.SharedSounds.Contains(f.UpperByte)))
                 throw new InvalidDataException($"Spyro animation {id} from {sourceKey} needs a global sound dependency that is not supported yet.");
             if (!record.CopyRecord().AsSpan(0x0A, 0x22).SequenceEqual(textureOwner.AsSpan(0x0A, 0x22)))
             {

@@ -241,13 +241,20 @@ public static class Spyro2CreatureColours
         int vram = VramAt(entry, name);
         byte[] result = (byte[])entry.Clone();
         byte[] memory = entry.AsSpan(vram, Spyro2LevelData.VramBytes).ToArray();
-        var space = new Spyro2TextureSpace(memory);
+        var space = new Spyro2TextureSpace(memory) { ScreenPicturesLast = true };
+        var parts = Spyro2LevelData.Subfile(entry, name);
+        var (objects, objectsSize) = parts[3];
+        space.MarkHeaderPictures(entry.AsSpan(objects, objectsSize));
+        space.MarkScreenPictures(Spyro2Levels.All.FirstOrDefault(l => l.Name == name)?.Index ?? -1, entry.AsSpan(parts[1].Offset, parts[1].Size));
         // Whatever the level's models read stays where it is (the ground's pictures are not empty, so they are never taken).
         foreach (var m in models)
         {
             try { space.MarkModel(entry.AsSpan(m.Offset, m.Length)); }
             catch (InvalidDataException) { }
         }
+        try { foreach (var t in Spyro2LevelData.Parse(Spyro2Levels.All.First(l => l.Name == name), entry).Textures) space.MarkTerrain(t); }
+        catch (Exception e) when (e is InvalidDataException or InvalidOperationException) { }
+        space.KeepUnknown();
         foreach (var (cls, target) in colours.OrderBy(c => c.Key))
         {
             var kind = Spyro2Classes.Find(cls);

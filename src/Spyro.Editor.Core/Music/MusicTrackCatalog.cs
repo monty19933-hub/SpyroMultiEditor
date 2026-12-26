@@ -1,4 +1,5 @@
 using Spyro.Editor.Core.Levels;
+using Spyro.Editor.Core.Music.NewSongs;
 
 namespace Spyro.Editor.Core.Music;
 
@@ -116,7 +117,7 @@ public static class MusicTrackCatalog
     };
 
     public const string SpyroTheDragon = "Spyro the Dragon", Spyro2Game = "Spyro 2: Ripto's Rage!", CrashGame = "Crash Bandicoot: Warped",
-        YearOfTheDragonGame = "Spyro: Year of the Dragon", OtherGames = "Other games";
+        YearOfTheDragonGame = "Spyro: Year of the Dragon", OtherGames = "Other games", NewSongs = "Brand-new songs";
 
     /// <summary>Spyro 2: Ripto's Rage!'s songs are tracks <see cref="Spyro2TrackBase"/> + the song's number (0-37).</summary>
     public const int Spyro2TrackBase = 200;
@@ -165,11 +166,42 @@ public static class MusicTrackCatalog
 
     private static MusicTrackEntry Heading(int id, string game) => new(id, game, false) { IsHeading = true, Game = game };
 
-    /// <summary>A built-in track or a song from another game.</summary>
+    /// <summary>A built-in track, a song from another game or a brand-new song.</summary>
     public static MusicTrackEntry? FindAny(int trackId) =>
-        Find(trackId) ?? CustomTracks.FirstOrDefault(track => track.TrackId == trackId);
+        Find(trackId) ?? CustomTracks.FirstOrDefault(track => track.TrackId == trackId) ?? (NewSong.Of(trackId) is { } song ? New(song) : null);
 
-    public static bool IsCustom(int trackId) => CustomTracks.Any(track => track.TrackId == trackId);
+    /// <summary>True for a song written into a free song place: one from another game or a brand-new one.</summary>
+    public static bool IsCustom(int trackId) => NewSong.IsNew(trackId) || CustomTracks.Any(track => track.TrackId == trackId);
+
+    /// <summary>A brand-new song as a level is given it (any free song place takes it; there are too many to list).</summary>
+    public static MusicTrackEntry New(NewSong song) =>
+        new(song.TrackId, song.Name, true) { CustomSlot = UnusedSlotA, AnySlot = true, Game = NewSongs, SlotSectors = NewSongMaker.Sectors(song) };
+
+    /// <summary>True when the song needs the user's disc of <paramref name="game"/>: it is copied from it, or it is a brand-new
+    /// one with sounds from it.</summary>
+    public static bool NeedsDisc(int trackId, NewSongGame game) =>
+        NewSong.Of(trackId) is { } song ? song.Sounds.HasFlag(game) : game switch
+        {
+            NewSongGame.Spyro1 => trackId is >= 0 and < Spyro1Music.Tracks,
+            NewSongGame.Spyro2 => IsSpyro2(trackId),
+            NewSongGame.YearOfTheDragon => IsYearOfTheDragon(trackId),
+            _ => false,
+        };
+
+    /// <summary>The first of the three tracks level <paramref name="levelIndex"/>'s late music picks from after 8-12 minutes on the
+    /// USA disc (entries of the level-to-track table: 36, 39, 42 or 45), or null for a level that keeps its own.</summary>
+    internal static int? LateMusic(int levelIndex) => levelIndex switch
+    {
+        1 or 8 or 15 or 22 or 28 => 36,
+        2 or 9 or 19 or 25 or 31 => 39,
+        3 or 13 or 20 or 26 or 32 => 42,
+        7 or 14 or 21 or 27 => 45,
+        _ => null,
+    };
+
+    /// <summary>The track entry <paramref name="index"/> of the level-to-track table names on the USA disc (a level's own; 36-47
+    /// name themselves).</summary>
+    internal static int NativeTrack(int index) => index < NativeTrackIds.Length ? NativeTrackIds[index] : index;
 
     public static int GetLevelIndex(LevelDefinition level)
     {

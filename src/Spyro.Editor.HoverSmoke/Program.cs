@@ -8,7 +8,8 @@ using Spyro.Editor.Core.Universal;
 // source-free (the saved choice, the new state-16 entry and input step, Create BIN's scope, refusals). --source <USA.bin>:
 // installed into the USA executable it changes exactly its two places, again changes nothing, refuses tampered code, and
 // leaves the other executable features' places and the state -> animation table alone; the flap goes into every level
-// that lacks it and has room (Tree Tops, Haunted Towers and Twilight Harbor have none with 2 MB), once.
+// that lacks it and has room (Tree Tops, Haunted Towers and Twilight Harbor have none with 2 MB), once. Also two small rules for
+// games with levels made anew: gliding in a new Gnasty's Loot (NativeLootGlide), and health after a rescue (NativeStandingHealth).
 int checks = 0;
 void Check(bool condition, string message) { checks++; if (!condition) throw new Exception(message); }
 void Refuse(Action action, string message) { try { action(); } catch (InvalidDataException) { checks++; return; } throw new Exception(message); }
@@ -83,6 +84,38 @@ if (args.Length == 0)
     }
     Check(!NativeHover.Enabled && NativeHover.CurrentLevelsWithoutFlap.Count == 0, "the scope ends with the export");
     Refuse(() => NativeHover.Install(new byte[0x1000]), "a truncated executable is refused");
+    // Gnasty's Loot made anew and the health after a rescue, on an executable that holds only the words they look at.
+    byte[] bare = new byte[0x66000];
+    void Put(byte[] b, uint address, uint word) => BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan((int)(address - 0x8000F800)), word);
+    foreach (uint site in NativeLootGlide.Sites) { Put(bare, site - 4, 0x8C63596C); Put(bare, site, 0x24020040); Put(bare, site + 4, 0x14620003); }
+    foreach (var (address, word) in NativeStandingHealth.Around) Put(bare, address, word);
+    foreach (var (address, _) in NativeStandingHealth.Words) Put(bare, address, 0x3C018008);
+    byte[] loot = bare.ToArray();
+    Check(!NativeLootGlide.ApplyForExport(loot, [10, 63, 65]) && loot.AsSpan().SequenceEqual(bare), "without a new Gnasty's Loot the flying stays the game's own");
+    Check(NativeLootGlide.ApplyForExport(loot, [10, 64]) && NativeLootGlide.Sites.All(a => Word(loot, a) == 0x24020000), "with one, the six places ask for a level that is never played");
+    Check(Enumerable.Range(0, loot.Length / 4).Count(i => !loot.AsSpan(4 * i, 4).SequenceEqual(bare.AsSpan(4 * i, 4))) == 6, "and nothing else changes");
+    foreach (uint site in NativeLootGlide.Sites)
+    {
+        byte[] odd = bare.ToArray(); Put(odd, site, 0x24020041); byte[] oddCopy = odd.ToArray();
+        Refuse(() => NativeLootGlide.ApplyForExport(odd, [64]), "changed flying code is refused");
+        Check(odd.AsSpan().SequenceEqual(oddCopy), "untouched");
+    }
+    byte[] standing = bare.ToArray();
+    Check(NativeStandingHealth.ApplyForExport(standing) && !NativeStandingHealth.ApplyForExport(standing), "the health's words go in once");
+    // A scene's end: srl t1, s1, 31 / addu s1, s1, t1. A level's start: lw t0, health(at) / srl t1, t0, 31 / addu t0, t0, t1 / sw t0, health(at).
+    uint[] six = NativeStandingHealth.Words.Select(w => w.Word).ToArray();
+    static (uint Rs, uint Rt, uint Rd, uint Shift, uint Function) Fields(uint w) => (w >> 21 & 31, w >> 16 & 31, w >> 11 & 31, w >> 6 & 31, w & 63);
+    Check(Fields(six[0]) == (0, 17, 9, 31, 2) && Fields(six[1]) == (17, 9, 17, 0, 0x21), "after a scene the kept health takes its own sign bit");
+    Check(Fields(six[3]) == (0, 8, 9, 31, 2) && Fields(six[4]) == (8, 9, 8, 0, 0x21), "at a level's start the health in memory does");
+    Check(UniversalMips.Op(six[2]) == 35 && UniversalMips.Op(six[5]) == 43 && (six[2] & 0x3FFFFFF) == (six[5] & 0x3FFFFFF) && (uint)(0x80080000 + Imm(six[2])) == 0x80078BBC,
+        "which is read and written back");
+    static int Kept(int health) => (int)((uint)health + ((uint)health >> 31));
+    Check(Kept(-1) == 0 && Enumerable.Range(0, 4).All(h => Kept(h) == h), "less than none becomes none, anything else stays");
+    Check(Enumerable.Range(0, standing.Length / 4).All(i => standing.AsSpan(4 * i, 4).SequenceEqual(bare.AsSpan(4 * i, 4)) || NativeStandingHealth.Words.Any(w => w.Address == 0x8000F800 + 4 * (uint)i)),
+        "the zeros the reset writes stay");
+    byte[] otherReset = bare.ToArray(); Put(otherReset, 0x8004ADD0, 0xAC228A80); byte[] otherResetCopy = otherReset.ToArray();
+    Refuse(() => NativeStandingHealth.ApplyForExport(otherReset), "another reset is refused");
+    Check(otherReset.AsSpan().SequenceEqual(otherResetCopy), "untouched");
     Console.WriteLine($"HOVER_FREE_OK checks={checks}");
     return 0;
 }
@@ -168,6 +201,27 @@ if (args.Length >= 2 && args[0] == "--source")
         Check(withFlap != null && flap.Carries(withFlap), "a level already past 2 MB takes the flap with 8 MB");
         using (GameRam.Use(GameMemoryMode.PlayStation2MB)) Check(flap.Merge(grown.Bytes, copy) == null, "and has no room for it with 2 MB");
     }
+    // Gnasty's Loot made anew: only its original (and the flights) bring the flight's animations; and the health after a rescue.
+    byte[] made = original.ToArray();
+    Check(NativeLootGlide.ApplyForExport(made, [64]) && NativeStandingHealth.ApplyForExport(made), "the USA executable takes both");
+    var places = NativeLootGlide.Sites.Concat(NativeStandingHealth.Words.Select(w => w.Address)).ToHashSet();
+    Check(Enumerable.Range(0, made.Length / 4).All(i => made.AsSpan(4 * i, 4).SequenceEqual(original.AsSpan(4 * i, 4)) == !places.Contains(0x8000F800 + 4 * (uint)i)), "twelve words change, no other");
+    byte[] first = original.ToArray(), last = original.ToArray();
+    foreach (bool before in new[] { true, false })
+    {
+        byte[] b = before ? first : last;
+        void Both() { NativeLootGlide.ApplyForExport(b, [64]); NativeStandingHealth.ApplyForExport(b); }
+        if (before) Both();
+        NativeHover.Install(b); NativeExtendedRam.PatchExe(b); NativeMobySaveMap.PatchExe(b);
+        Spyro.Editor.Core.Powers.Spyro1Powers.InstallForGood(b);
+        Check(Spyro.Editor.Core.Powers.Spyro1Powers.ForGoodInstalled(b), "superflame for good goes beside them");
+        if (!before) Both();
+    }
+    Check(first.AsSpan().SequenceEqual(last), "with Hover, 8 MB and superflame for good, in either order, the same game");
+    var moves = await NativePlayerAnimationSource.CaptureAsync(args[1]);
+    int[] FlightMoves(int level) => moves.Levels.Single(l => l.LevelId == level).Stream.Records.Select(r => r.AnimationId).Where(id => id is >= 33 and <= 35).Order().ToArray();
+    Check(FlightMoves(64).SequenceEqual([33, 34, 35]) && FlightMoves(13).Length == 0 && !moves.SharedAnimationIds.Any(id => id is >= 33 and <= 35),
+        "Gnasty's Loot brings the flight's three animations; Town Square, whose moves a level made anew has, does not");
     Console.WriteLine($"HOVER_SOURCE_OK checks={checks}");
     return 0;
 }

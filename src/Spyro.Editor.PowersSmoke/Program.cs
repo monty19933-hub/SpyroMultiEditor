@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 using System.Text.Json.Nodes;
 using Spyro.Editor.Core.Logic;
 using Spyro.Editor.Core.Powers;
+using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.Universal;
 
 // Power-ups and power shrines (Spyro.Editor.Core/Powers), no disc: what each game can do, requirement sets in words and
 // for the checker, Spyro 2's gate settings, Create BIN's numbering of shrine sets, the refusals, the shrine program run
@@ -192,6 +194,20 @@ c6.SetWord(Own + 0x58, 7); c6.SetWord(Spyro2Powers.OrbCount, 99);
 Run(c6);
 Check(Bits(c6) == 0 && c6.Byte(Base + 0x58 + 0x48) == 0, "unknown set: dark");
 
+// A level whose code can't fly Spyro (Spyro2Superfly): the shrine still gives superfly, but nothing starts it there.
+var (still, stillLabels) = Spyro2Powers.Program(setList, objectives, At, superfly: false);
+var c7 = Fresh();
+c7.Put(At, still);
+c7.SetWord(Spyro2Powers.OrbCount, 3);
+for (int k = 0; k < 2; k++) { c7.Regs[4] = 3; c7.Call(stillLabels["Pass"]); }
+Check(Bits(c7) == 1 << (int)PowerKind.Superfly, "no flying in the level: its shrine still gives superfly for the others");
+Check(c7.Word(Spyro2Powers.SuperflyOn) == 0 && c7.Word(Spyro2Powers.SuperflyTime) == 0 && c7.Word(Spyro2Powers.SuperflyCeiling) == 0, "no flying in the level: superfly never on there");
+c7.SetByte(Spyro2Powers.PowerBits, 7); c7.Regs[4] = 3; c7.Call(stillLabels["Pass"]);
+Check(c7.Byte(Spyro2Powers.InvincibleFlag) == 1 && c7.Byte(Spyro2Powers.SuperflameFlag) == 1 && c7.Word(Spyro2Powers.SuperflyOn) == 0, "no flying in the level: the other two powers are kept");
+Check(Spyro2Powers.OverlayBytes(setList, objectives) >= 4 * Math.Max(program.Length, still.Length), "the room measured holds either program");
+Check(Spyro2Superfly.Native.Count == 10 && Spyro2Superfly.CanFly(Spyro2Levels.All[1], []) && !Spyro2Superfly.CanFly(Spyro2Levels.All[25], new byte[2048]) && !Spyro2Superfly.CanFly(Spyro2Levels.All[21], new byte[2048]),
+    "ten levels fly by themselves; Robotica Farms and Winter Tundra do not");
+
 // ---- The overlay routine.
 const uint Ret = Spyro2Overlay.Base + 0x100;
 byte[] overlay = new byte[0x1800];
@@ -330,5 +346,96 @@ var kB = Keep(0xC0, 0, 1);
 Check(kB.Byte(YotdPowers.InvincibleFlag) == 1 && kB.Byte(YotdPowers.SuperflameFlag) == 0, "keeper: superflame for good rests where the area has no fireball model");
 Check(Keep(0, 0x80150000).Byte(YotdPowers.InvincibleFlag) == 0, "keeper: nothing without the shrines' saved bits");
 
+GuestRoomChecks();
+PlacesChecks();
 Console.WriteLine(failed == 0 ? $"POWERS_FREE_OK checks={checks}" : $"POWERS_FREE_FAILED {failed} of {checks}");
 return failed == 0 ? 0 : 1;
+
+// Where a Random Game's power-ups go: a corridor of 120 squares by 9 with three creatures on it.
+// A full Spyro 2 level gives up brought things for its power-up, never what counts.
+void GuestRoomChecks()
+{
+    static Spyro2LevelEdits Full(bool plain)
+    {
+        var edits = new Spyro2LevelEdits { FromSpyro1 = new Spyro2Spyro1Edits() };
+        var from = edits.FromSpyro1;
+        int own = 40;
+        void Put(int cls, string home, int n, int? gem, bool random = true, bool replaces = false, bool objective = false)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                var o = from.Add(cls, home, new(100 * k, cls, 0), 0, gem);
+                o.Random = random ? true : null; o.Replaces = replaces ? own++ : null; o.Objective = objective ? true : null;
+            }
+        }
+        Put(0x053, "", 9, 1, replaces: true); Put(0x149, "townsquare", 5, 5, replaces: true); Put(0x186, "townsquare", 2, 10, replaces: true); Put(0x138, "drycanyon", 3, 2, replaces: true);
+        if (plain) Put(0x0C2, "yotd:basket", 1, 5, replaces: true);
+        Put(0x0AE, "townsquare", 1, 25, replaces: true); Put(0x0AD, "townsquare", 1, null, replaces: true);
+        Put(0x19C, "darkhollow", 3, null); Put(0x0C1, "stonehill", 1, null); Put(0x0D5, "darkhollow", 2, null);
+        Put(0x00A, "artisans", 1, null, random: false); Put(CrossoverBonus.Sign, "", 1, null); Put(Spyro2Objectives.EggId, "", 2, null, objective: true);
+        return edits;
+    }
+    foreach (bool plain in new[] { true, false })
+    {
+        var edits = Full(plain);
+        var before = edits.FromSpyro1!.Objects.Select(o => (o.Id, o.Class, o.GemValue, o.Replaces)).ToList();
+        var steps = Spyro2GuestRoom.Steps(edits);
+        int creatures = before.Where(o => o.Class is 0x19C or 0x0C1 or 0x0D5 && Spyro2Spyro1Catalog.Find(o.Class)?.Role is Spyro2Spyro1Role.Enemy or Spyro2Spyro1Role.Fodder).Select(o => o.Class).Distinct().Count();
+        Check(steps.Take(2).All(s => s.ChestFrom is not null) && steps[0].Ids.Count == 2 && steps[1].Ids.Count == 3 && steps[^1].ChestFrom is not null && steps[^1].Ids.Count == 5
+            && steps.Count(s => s.ChestFrom is null) == creatures / 2, "a full level gives up the rarest kinds of chest first, then creatures, the most frequent chest last");
+        int gone = steps.Sum(s => Spyro2GuestRoom.Give(edits, s));
+        var after = edits.FromSpyro1.Objects;
+        Check(after.Sum(o => o.GemValue ?? 0) == before.Sum(o => o.GemValue ?? 0) && before.Where(o => o.Replaces is not null).All(o => after.Any(a => a.Id == o.Id && a.GemValue == o.GemValue && a.Replaces == o.Replaces)), "every gem it had is still there");
+        Check(after.Count == before.Count - gone && new[] { 0x0AE, 0x0AD, 0x00A, CrossoverBonus.Sign, Spyro2Objectives.EggId }.All(c => after.Any(o => o.Class == c)), "a locked chest and its key, signs, eggs and what the player put there stay");
+        Check(after.Where(o => o.Class == Spyro2GuestRoom.PlainChest).All(o => o.SourceLevel == (plain ? "yotd:basket" : "artisans")) && !after.Any(o => o.Class is 0x149 or 0x186 or 0x138), "the chests become the level's own plain kind");
+    }
+    var few = new Spyro2LevelEdits { FromSpyro1 = new Spyro2Spyro1Edits() };
+    few.FromSpyro1.Add(0x186, "townsquare", default, 0, 5).Random = true;
+    Check(Spyro2GuestRoom.Steps(few).Count == 0 && Spyro2GuestRoom.Steps(new Spyro2LevelEdits()).Count == 0, "one kind of chest alone would free nothing");
+}
+
+void PlacesChecks()
+{
+    const float c = 32;
+    List<PowerPlaces.Cell> way = [];
+    for (int x = 0; x < 120; x++)
+        for (int y = 0; y < 9; y++)
+            way.Add(new(new((x + 0.5f) * c, (y + 0.5f) * c, 100), x / 119.0, y is > 1 and < 7));
+    Vector3f start = way[4].At;
+    Vector3f[] foes = [new(900, 144, 100), new(1500, 144, 100), new(3600, 144, 100)];
+    bool all = true, past = true, ahead = true, clear = true, seeds = false;
+    Vector3f? before = null;
+    for (int seed = 0; seed < 40; seed++)
+    {
+        if (PowerPlaces.Find(way, foes, [start, .. foes], 2, new Random(seed)) is not var (gate, chest)) { all = false; continue; }
+        double depth = gate.X / (120 * c);
+        past &= gate.X > 1500 && depth is >= PowerPlaces.First and <= PowerPlaces.Last + 0.02;
+        float apart = MathF.Sqrt((gate.X - chest.X) * (gate.X - chest.X) + (gate.Y - chest.Y) * (gate.Y - chest.Y));
+        ahead &= chest.X > gate.X && apart is >= PowerPlaces.ChestNearest and <= PowerPlaces.ChestFarthest;
+        clear &= foes.All(f => MathF.Abs(f.X - gate.X) + MathF.Abs(f.Y - gate.Y) >= PowerPlaces.Room && MathF.Abs(f.X - chest.X) + MathF.Abs(f.Y - chest.Y) >= PowerPlaces.Room);
+        seeds |= before is { } b && b != gate; before = gate;
+    }
+    Check(all && past, "a power-up stands in the middle of the way, past as many creatures as it waits for");
+    Check(ahead, "its chest stands farther along, in reach and in sight");
+    Check(clear && seeds, "both keep clear of what stands there, and each seed has a place of its own");
+    Check(PowerPlaces.Find([.. way.Where(w => w.At.X is < 1600 or > 1700 && w.At.X < 1860)], foes, [start], 2, new Random(1)) is null, "a level with no room past the creatures has no power-up");
+    var gap = way.Where(w => (int)(w.At.X / c) % 6 != 0).ToList();
+    Check(PowerPlaces.Find(gap, [], [start], 0, new Random(1)) is null, "no chest across a gap");
+    Check(PowerPlaces.Find(way, foes, [start, .. foes], 2, new Random(1), p => true) is null, "a doorway's approach is kept clear");
+    Check(PowerPlaces.Facing(new(0, 0, 0), new(300, 0, 0)) == 0 && PowerPlaces.Facing(new(0, 0, 0), new(0, 300, 0)) == 64 && PowerPlaces.Facing(new(100, 100, 0), new(-200, 100, 0)) == 128 && PowerPlaces.Facing(new(0, 300, 0), new(0, 0, 0)) == 192, "a power-up faces the chest it is for");
+    Check(PowerPlaces.BoxGem([(new(0, 0, 0), 25), (new(900, 0, 0), 10), (new(300, 0, 0), 10), (new(10, 0, 0), 2)], new(0, 0, 0)) == 2 &&
+        PowerPlaces.BoxGem([(new(0, 0, 0), 25), (new(9, 0, 0), 1), (new(90, 0, 0), 2)], new(0, 0, 0)) == 2 && PowerPlaces.BoxGem([(new(0, 0, 0), 25)], new(0, 0, 0)) is null,
+        "a chest holds the nearest of the level's own loose gems worth 10, 5, 2 or 1");
+    string sources = AppContext.BaseDirectory;
+    while (!Directory.Exists(Path.Combine(sources, "src", "Spyro.Editor.App"))) sources = Path.GetDirectoryName(sources)!;
+    string spyro1Loop = File.ReadAllText(Path.Combine(sources, "src", "Spyro.Editor.App", "Views", "MainWindow.Spyro1Powers.cs"));
+    Check(spyro1Loop.Contains("chest.Count == 0 || given == null || error != null") && spyro1Loop.Contains("if (given != null) given.IsRemoved = false;"),
+        "Spyro the Dragon's chest takes its gem from the level, or there is no power-up");
+    Check(PowerPlaces.Wanted(0) == 0 && PowerPlaces.Wanted(1) == 1 && PowerPlaces.Wanted(11) == 4 && PowerPlaces.Wanted(21) == 7, "one level in three has a power-up");
+    // A shelf a step too high all along the middle of the way: a power-up on its edge has no run-up, one farther in has.
+    List<PowerPlaces.Cell> shelf = [.. way.Select(w => w.At.X < 1700 ? w with { At = w.At with { Z = w.At.Z - 60 } } : w)];
+    Check(Enumerable.Range(1, 12).All(s => PowerPlaces.Find(shelf, foes, [start, .. foes], 2, new Random(s)) is not var (g, c) || g.X < 1700 || g.X - PowerPlaces.RunUp * (c.X - g.X) / MathF.Sqrt((c.X - g.X) * (c.X - g.X) + (c.Y - g.Y) * (c.Y - g.Y)) >= 1690), "Spyro runs up to a power-up on level floor");
+    foreach (var game in Enum.GetValues<PowerGame>())
+        Check(!PowerPlaces.HasUse(game, PowerKind.Superfly) && PowerPlaces.HasUse(game, PowerKind.Superflame), $"{game}: superflame has something to break, superfly nothing to reach");
+    Check(!PowerPlaces.HasUse(PowerGame.Spyro2, PowerKind.Invincibility) && PowerPlaces.HasUse(PowerGame.Yotd, PowerKind.Invincibility) && PowerPlaces.HasUse(PowerGame.Spyro2, PowerKind.Supercharge), "invincibility breaks Year of the Dragon's chest only, a supercharge Spyro 2's box");
+}

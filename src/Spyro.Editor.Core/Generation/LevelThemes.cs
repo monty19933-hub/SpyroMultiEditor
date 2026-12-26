@@ -13,6 +13,9 @@ public sealed record ThemeTexture(string Level, int Id, byte Shade = 128)
     /// (<see cref="LevelDnaTable"/>, or for a Spyro 2 level's texture <see cref="Measured"/>); the generator's faces take
     /// their colours from it.</summary>
     public IReadOnlyList<ColorRgba>? Ramp => Tint == null ? Measured ?? LevelDna.Ramp(Level, Id) : null;
+    /// <summary>The same colours by light and by hue (<see cref="LevelPaint.Shades"/>), when measured.</summary>
+    public IReadOnlyList<ColorRgba>? Shades => Tint == null ? MeasuredShades ?? LevelDna.Shades(Level, Id) : null;
+    public IReadOnlyList<ColorRgba>? MeasuredShades { get; init; }
     /// <summary>The texture's own colour (what it looks like far away), when measured.</summary>
     public ColorRgba? Average => MeasuredAverage ?? LevelDna.Average(Level, Id);
 
@@ -33,6 +36,10 @@ public sealed record ThemeTexture(string Level, int Id, byte Shade = 128)
     /// <see cref="TextureNature.MeasuredLiquid(Spyro2LookTexture)"/>; null: not a liquid, or a Spyro the Dragon texture,
     /// which <see cref="TextureNature"/> reviews by key).</summary>
     public SurfaceRole? Liquid { get; init; }
+    /// <summary>For a wall's band (<see cref="WallDress"/>): how high it is and how many quarter turns its level draws it
+    /// round (null: as its game usually draws its walls).</summary>
+    public int BandHeight { get; init; }
+    public int? Turn { get; init; }
 }
 
 /// <summary>What was measured from the original levels (<see cref="LevelDnaTable"/>), by level key and texture id.</summary>
@@ -49,7 +56,22 @@ public static class LevelDna
         return map;
     }
 
-    public static IReadOnlyList<ColorRgba>? Ramp(string level, int id) => Entries.TryGetValue((level, id), out var e) ? e.Ramp : null;
+    /// <summary>Six steps of light. The old table's were read from the levels' colours for the near distance, which hold the
+    /// texture's own colour already (grass lit bright green, and green twice over); with <see cref="LevelPaint"/> they are the
+    /// middle hues of <see cref="Shades"/>, read from the colours up close.</summary>
+    public static IReadOnlyList<ColorRgba>? Ramp(string level, int id) => LevelPaint.On && Shades(level, id) is { Count: LevelPaint.LightSteps * LevelPaint.HueSteps } shades
+        ? [.. Enumerable.Range(0, LevelPaint.LightSteps).Select(l => shades[l * LevelPaint.HueSteps + LevelPaint.HueSteps / 2])] : Measured(level, id);
+    internal static IReadOnlyList<ColorRgba>? Measured(string level, int id) => Entries.TryGetValue((level, id), out var e) ? e.Ramp : null;
+    /// <summary>The level's colours for the texture by light and hue (<see cref="LevelPaint.Shades"/>); null: not measured.</summary>
+    public static IReadOnlyList<ColorRgba>? Shades(string level, int id) => Painted.Value.GetValueOrDefault((level, id));
+    private static readonly Lazy<Dictionary<(string, int), ColorRgba[]>> Painted = new(() =>
+    {
+        var map = new Dictionary<(string, int), ColorRgba[]>();
+        foreach (var (level, textures) in LevelShadesTable.Levels)
+            foreach (var (id, shades) in textures)
+                map[(level, id)] = [.. Enumerable.Range(0, shades.Length / 6).Select(k => new ColorRgba(Convert.ToByte(shades.Substring(6 * k, 2), 16), Convert.ToByte(shades.Substring(6 * k + 2, 2), 16), Convert.ToByte(shades.Substring(6 * k + 4, 2), 16)))];
+        return map;
+    });
     public static ColorRgba? Average(string level, int id) => Entries.TryGetValue((level, id), out var e) ? e.Average : null;
     /// <summary>Whether a built level can carry the level's texture (a still picture in the game's usual layout).</summary>
     public static bool Static(string level, int id) => LevelDnaTable.Static.TryGetValue(level, out var ids) && Array.IndexOf(ids, id) >= 0;
@@ -100,6 +122,8 @@ public sealed record LevelTheme(string Key, string Name, IReadOnlyDictionary<Sur
     /// format) and its background colour; null: <see cref="SkyLevel"/>'s sky.</summary>
     public byte[]? Sky { get; init; }
     public ColorRgba? SkyBackground { get; init; }
+    /// <summary>A sky without blue, low or high (Misty Bog, Tree Tops): what lies under it holds none either.</summary>
+    public bool MurkySky => SkyHorizon.B < SkyHorizon.G && SkyHorizon.R < 1.15 * SkyHorizon.G && SkyTop.B < 1.15 * SkyTop.G;
     /// <summary>A Spyro 2 look's level (its name): on the Spyro 2 tab the level takes that level's sky.</summary>
     public string? Spyro2Level { get; init; }
     /// <summary>A Year of the Dragon look's level (its name).</summary>
@@ -115,6 +139,9 @@ public sealed record LevelTheme(string Key, string Name, IReadOnlyDictionary<Sur
     /// what its level drew there (<see cref="RandomLevelLooks.From(Spyro2Looks?, YearOfTheDragonLooks?)"/>;
     /// <see cref="TextureNature.WithLiquids"/>). Null: none needed.</summary>
     public IReadOnlyDictionary<SurfaceRole, ThemeTexture>? LiquidStandIns { get; init; }
+    /// <summary>What the look's own level builds its walls of (<see cref="WallDress"/>): the bodies, lips, bands and feet of
+    /// its cliffs and of its built walls.</summary>
+    public IReadOnlyDictionary<SurfaceRole, ThemeTexture> WallTextures { get; init; } = new Dictionary<SurfaceRole, ThemeTexture>();
 }
 
 public static class LevelThemes
@@ -122,11 +149,28 @@ public static class LevelThemes
     private static readonly ThemeTexture Lava = new("gnastygnorc", 14) { Tint = new ColorRgba(200, 92, 52) };
     private static readonly ThemeTexture Water = new("alpineridge", 36);
     private static readonly ThemeTexture Goo = new("drycanyon", 24);
+    /// <summary>The liquids the looks' own levels have, by the ground under them (2026-12-21, <c>--paint-liquids</c>): Dark Hollow's
+    /// is a deep blue, Twilight Harbor's (whose sea is see-through) its neighbour Gnorc Cove's indigo, Cliff Town's ooze is tar.
+    /// Every look had Alpine Ridge's cyan and Dry Canyon's purple before; Misty Bog's swamp was that look's ground, though Spyro
+    /// loses a life on it.</summary>
+    private static readonly Dictionary<string, (ThemeTexture? Water, ThemeTexture? Goo)> OwnLiquids = new()
+    {
+        // (A look with no ooze of its own takes its neighbours', tar by the harbour, else Dry Canyon's purple. Not Misty Bog's swamp:
+        // in the Artisans' paved yards that was asphalt, and painted green a lawn, and Spyro is hurt by it.)
+        ["artisans"] = (null, null), ["stonehill"] = (null, null), ["toasty"] = (null, null),
+        ["icecavern"] = (null, new("icecavern", 13)), ["doctorshemp"] = (null, new("clifftown", 33)), ["beastmakers"] = (null, new("beastmakers", 41)),
+        ["terracevillage"] = (null, new("terracevillage", 53)), ["metalhead"] = (null, new("metalhead", 67)), ["gnorccove"] = (new("gnorccove", 10), new("clifftown", 33)),
+        ["darkhollow"] = (new("darkhollow", 16), null), ["townsquare"] = (new("townsquare", 0), null), ["peacekeepers"] = (new("peacekeepers", 2), new("peacekeepers", 26)),
+        ["magiccrafters"] = (new("magiccrafters", 52), null), ["highcaves"] = (new("highcaves", 67), null), ["wizardpeak"] = (new("wizardpeak", 67), null),
+        ["loftycastle"] = (new("loftycastle", 78), null), ["darkpassage"] = (new("darkpassage", 30), null), ["dreamweavers"] = (new("dreamweavers", 13), null),
+        ["hauntedtowers"] = (new("hauntedtowers", 79), null), ["twilightharbor"] = (new("gnorccove", 10), new("clifftown", 33)),
+        ["clifftown"] = (null, new("clifftown", 33)), ["mistybog"] = (null, new("mistybog", 38)), ["treetops"] = (null, null),
+    };
     private static readonly ThemeTexture Chevrons = new("loftycastle", 22);
     // Leaves are lit brighter than the levels they come from paint them (Artisans' hedges stand in shade): a tree's top
     // a little over the picture's own brightness, its underside in shadow.
     private static readonly ThemeTexture HedgeLeaves = new("artisans", 32) { Tint = new ColorRgba(150, 160, 144) },
-        MossyLeaves = new("mistybog", 38) { Tint = new ColorRgba(146, 156, 132) },
+        MossyLeaves = new("mistybog", 27) { Tint = new ColorRgba(93, 109, 129) },
         PineNeedles = new("artisans", 30) { Tint = new ColorRgba(144, 156, 144) }, Bark = new("mistybog", 7);
 
     /// <summary>Roles a look does not name take another role's texture, in this order.</summary>
@@ -150,8 +194,9 @@ public static class LevelThemes
         var map = textures.ToDictionary(t => t.Role, t => new ThemeTexture(level, t.Id));
         foreach (var (role, from) in Fallbacks) if (!map.ContainsKey(role)) map[role] = map[from];
         // A look's own water where the level has still water; else the game's plainest.
-        map.TryAdd(SurfaceRole.Water, Water);
-        map[SurfaceRole.Lava] = Lava; map[SurfaceRole.Goo] = Goo; map[SurfaceRole.Charge] = Chevrons;
+        var (water, goo) = OwnLiquids.GetValueOrDefault(level);
+        map.TryAdd(SurfaceRole.Water, water ?? Water);
+        map[SurfaceRole.Lava] = Lava; map[SurfaceRole.Goo] = goo ?? Goo; map[SurfaceRole.Charge] = Chevrons;
         // Made trees take the game's leafiest pictures: Artisans' hedge for crowns (Misty Bog's dark leaves in bogs and
         // at dusk), Artisans' dark grass for pines' needles, Misty Bog's wood grain for trunks. Snowy looks keep their
         // own frost on crowns and needles.
@@ -159,7 +204,23 @@ public static class LevelThemes
         map[SurfaceRole.Leaves] = snowy ? map[SurfaceRole.GroundAlt] : dusk ? MossyLeaves : HedgeLeaves;
         map[SurfaceRole.Needles] = snowy ? map[SurfaceRole.GroundAlt] : PineNeedles;
         map[SurfaceRole.Bark] = Bark;
-        return new LevelTheme(level, name, map, PaintColours(map), level, music, adjectives, nouns) { Styles = styles.ToDictionary(x => x.Style, x => x.Weight) };
+        return new LevelTheme(level, name, map, PaintColours(map), level, music, adjectives, nouns) { Styles = styles.ToDictionary(x => x.Style, x => x.Weight), WallTextures = WallDress.Spyro1(level) };
+    }
+
+    /// <summary>For the tests: a look as it was before the looks had liquids of their own (Alpine Ridge's water and Dry Canyon's ooze
+    /// everywhere, Misty Bog's swamp as that look's ground).</summary>
+    internal static LevelTheme Before(LevelTheme theme)
+    {
+        if (!OwnLiquids.TryGetValue(theme.Key, out var own)) return theme;
+        var map = new Dictionary<SurfaceRole, ThemeTexture>(theme.Textures);
+        if (theme.Key == "mistybog")
+        {
+            foreach (var (role, id) in new[] { (SurfaceRole.Ground, 38), (SurfaceRole.GroundAlt, 27), (SurfaceRole.Cliff, 7), (SurfaceRole.CliffTop, 37), (SurfaceRole.CaveWall, 7) }) map[role] = new(theme.Key, id);
+        }
+        if (own.Water != null && map[SurfaceRole.Water] == own.Water) map[SurfaceRole.Water] = Water; // (Artisans' look names its lake itself)
+        map[SurfaceRole.Goo] = Goo;
+        if (map[SurfaceRole.Leaves] == MossyLeaves) map[SurfaceRole.Leaves] = new("mistybog", 38) { Tint = new ColorRgba(146, 156, 132) };
+        return theme with { Textures = map, Colors = PaintColours(map) };
     }
 
     /// <summary>The colours a painted picture of each surface is made in: the texture's own colour under the level's paint
@@ -170,7 +231,7 @@ public static class LevelThemes
         foreach (var (role, t) in map)
         {
             var average = t.Average ?? new ColorRgba(128, 128, 128);
-            var ramp = t.Ramp ?? [new(72, 72, 72), new(128, 128, 128), new(160, 160, 160)];
+            var ramp = (t.Tint == null && t.Measured == null ? LevelDna.Measured(t.Level, t.Id) : t.Ramp) ?? [new(72, 72, 72), new(128, 128, 128), new(160, 160, 160)];
             ColorRgba Lit(ColorRgba paint) => new((byte)Math.Min(255, average.R * paint.R / 128), (byte)Math.Min(255, average.G * paint.G / 128), (byte)Math.Min(255, average.B * paint.B / 128));
             colours[role] = new(Lit(ramp[ramp.Count / 2]), Lit(ramp[ramp.Count / 5]), Lit(ramp[ramp.Count - 2]));
         }
@@ -198,6 +259,18 @@ public static class LevelThemes
     private static readonly string[] SkyAdjectives = ["LOFTY", "CLOUDY", "SKY", "AIRY", "HIGH", "DREAMY"], SkyNouns = ["SPIRES", "HEIGHTS", "ISLES", "REACH", "TOWERS", "HAVEN"];
     private static readonly string[] CastleAdjectives = ["ROYAL", "GRAND", "KINGS", "NOBLE", "SILVER", "HAUNTED"], CastleNouns = ["KEEP", "CITADEL", "BASTION", "RAMPARTS", "COURT", "TOWERS"];
     private static readonly string[] HarbourAdjectives = ["RUSTY", "IRON", "TWILIGHT", "SALTY", "GNORC", "SMOKY"], HarbourNouns = ["HARBOR", "DOCKS", "COVE", "WHARF", "QUAY", "YARD"];
+
+    /// <summary>Which of these lists a level's name was made from (0 meadow, 1 stone, 2 dusk, 3 desert, 4 ice, 5 magic, 6 swamp, 7 sky, 8
+    /// castle, 9 harbour), by its first word; one two lists share is told by its last; -1: none.</summary>
+    internal static int NameKind(string name)
+    {
+        string[] words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return -1;
+        string[][] first = [MeadowAdjectives, StoneAdjectives, DuskAdjectives, DesertAdjectives, IceAdjectives, MagicAdjectives, SwampAdjectives, SkyAdjectives, CastleAdjectives, HarbourAdjectives],
+            last = [MeadowNouns, StoneNouns, DuskNouns, DesertNouns, IceNouns, MagicNouns, SwampNouns, SkyNouns, CastleNouns, HarbourNouns];
+        var kinds = Enumerable.Range(0, first.Length).Where(k => first[k].Contains(words[0], StringComparer.OrdinalIgnoreCase)).ToList();
+        return kinds.Count == 0 ? -1 : kinds.Where(k => last[k].Contains(words[^1], StringComparer.OrdinalIgnoreCase)).DefaultIfEmpty(kinds[0]).First();
+    }
 
     public static LevelTheme Artisans { get; } = Look("artisans", "Artisans", [0, 2, 26], MeadowAdjectives, MeadowNouns,
         [(LevelStyle.Valley, 4), (LevelStyle.Castle, 2), (LevelStyle.Islands, 2), (LevelStyle.Canyon, 1), (LevelStyle.SkyIslands, 1), (LevelStyle.Caverns, 1)],
@@ -264,7 +337,7 @@ public static class LevelThemes
 
     public static LevelTheme MistyBog { get; } = Look("mistybog", "Misty Bog", [21, 15], SwampAdjectives, SwampNouns,
         [(LevelStyle.Islands, 3), (LevelStyle.Valley, 3), (LevelStyle.Canyon, 1)],
-        (SurfaceRole.Ground, 38), (SurfaceRole.GroundAlt, 27), (SurfaceRole.Path, 52), (SurfaceRole.Cliff, 7), (SurfaceRole.CliffTop, 37),
+        (SurfaceRole.Ground, 27), (SurfaceRole.GroundAlt, 35), (SurfaceRole.Path, 52), (SurfaceRole.Cliff, 12), (SurfaceRole.CliffTop, 64),
         (SurfaceRole.Rock, 35), (SurfaceRole.Brick, 25), (SurfaceRole.Paving, 23), (SurfaceRole.Wood, 56), (SurfaceRole.Ceiling, 12),
         (SurfaceRole.Underside, 12), (SurfaceRole.Sand, 16)) with
     {

@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Music.NewSongs;
 using Spyro.Editor.Core.Analysis;
 using Spyro.Editor.Core.Cache;
 using Spyro.Editor.Core.Editing;
@@ -129,7 +131,7 @@ public sealed partial class MainWindow
         _viewport.SetViewMode(ViewportViewMode.Fly3D);_viewport.RefreshFlyCameraForLoadedLevel();
         _viewport.EmptyMessage="Create › New Level creates an authored floor in this viewport.";
         ApplyEditorExperienceForCurrentLevel();RefreshMobyList();RefreshCurrentLevelDetails();
-        RefreshContextualViewportAction();RefreshFreshDocumentPanels();RefreshFreeFlightSettingsEditor(_currentLevel);
+        RefreshContextualViewportAction();RefreshFreshDocumentPanels();RefreshFreeFlightSettingsEditor(_currentLevel);RefreshLevelMusicEditor(_currentLevel);
         if (_modernWorkspaceTabs != null)
             foreach (var tab in _modernWorkspaceTabs.Items.OfType<TabItem>())
                 if (tab.Content is ScrollViewer scroll) scroll.Offset = default;
@@ -379,10 +381,10 @@ public sealed partial class MainWindow
             var stagedHome=worldScenes.FirstOrDefault(s=>s.WorldLevelId==NewWorldDocument.Homeworld);
             _stageWorldEntrance=world!=null&&worldEntrance!=null&&stagedHome!=null&&string.Equals(worldEntrance.HomeworldKey,world.EntryHomeworldKey,StringComparison.OrdinalIgnoreCase)
                 ?new(worldEntrance.Spec(),NativeWorldEntrance.SceneSky(original,stagedHome),GameRam.Mode):null;
-            // Songs from other games: the retail stage gives each the place the rebuilt levels' songs leave it.
-            _stageProjectSongs=ForeignSongsOfBuild(targets.Where(t=>t.HasLevelMusicEdit).Select(t=>t.Level),saved);
+            // Songs from other games and brand-new ones: the retail stage gives each the place the rebuilt levels' songs leave it.
+            _stageGameMusic=MusicOfBuild(targets.Where(t=>t.HasLevelMusicEdit).Select(t=>t.Level),saved.Concat(worldScenes));
             try{retail=await CreateSavedEditsStageAsync(original,DiscImageLocator.FindCueForImage(original),retailStage,targets,true);}
-            finally{_stageWorldEntrance=null;_stageProjectSongs=null;}
+            finally{_stageWorldEntrance=null;_stageGameMusic=null;}
             // Saved changes the game cannot take stop Create BIN, until Fix It For Me is told to make the game without them.
             // (The stage's list ends with the importer's notes, which are not skipped changes: the skipped ones come first.)
             string[] skipped=[..retail.SkippedEditDetails.Take(retail.SkippedEdits)];
@@ -395,9 +397,9 @@ public sealed partial class MainWindow
         string output=CreatedGameFiles.Prefix(outputFolder,CreatedGameFiles.Kind.AuthoredLevel)+".bin";
         var crash=ResolveUniversalCrashDisc();
         var yotd=ResolveYearOfTheDragonDisc();
-        // Songs from other games in the whole game (the retail levels' saved music too), and Spyro 2's disc for its songs.
-        var projectSongs=ForeignSongsOfBuild(ExportTargets().Where(t=>t.HasLevelMusicEdit).Select(t=>t.Level),saved);
-        var spyro2Songs=projectSongs.Any(Spyro.Editor.Core.Music.MusicTrackCatalog.IsSpyro2)?ResolveSpyro2MusicDisc():null;
+        // The whole game's music (the retail levels' saved music too), and Spyro 2's disc for its songs and brand-new songs with its sounds.
+        var gameMusic=MusicOfBuild(ExportTargets().Where(t=>t.HasLevelMusicEdit).Select(t=>t.Level),saved.Concat(worldScenes));
+        var spyro2Songs=gameMusic.Songs.Any(t=>MusicTrackCatalog.NeedsDisc(t,NewSongGame.Spyro2))?ResolveSpyro2MusicDisc():null;
         string hash=await Task.Run(async()=>
         {
             // A level you built is always rebuilt from the original disc, so "off" needs no flight plan.
@@ -413,13 +415,12 @@ public sealed partial class MainWindow
                 stagedRetailImage:retail?.WroteImage==true?retail.OutputImagePath:null,retailEggs:retail?.ActiveDragonflyEggs,
                 retailSignLevels:retail?.SignLevelKeys,retailNames:retail?.DeferredLevelNames,flight:flight,portalRoutes:portalSnapshot.Document,
                 retailReturnClasses:retail?.ReturnClasses,crash:crash,yotd:yotd,world:world,worldLevels:worldLevels,worldEntrance:worldEntrance,
-                allowNoBuiltLevels:builtLeftOut,spyro2:spyro2Songs,projectSongs:projectSongs);
+                allowNoBuiltLevels:builtLeftOut,spyro2:spyro2Songs,gameMusic:gameMusic);
         });
         RequireOwner();
         string startName=saved.Concat(worldScenes).FirstOrDefault(s=>s.ResolveTarget(_retailCatalog).LevelId==startLevelId)?.Name??"Artisans";
         string flightNote=!flightIntent.RequiresRebuild?"":!flightIntent.Enabled?" Fly Anywhere is off in this game."
             :flightIntent.WholeGame?" Fly Anywhere is on in this game.":" Fly Anywhere is on in "+DescribeFlightLevels(flightIntent.EnabledLevelIds)+".";
-        RememberExportedGame(Path.ChangeExtension(output,".cue"));
         string entryName=world==null?"":_retailCatalog.FindByKey(world.EntryHomeworldKey)?.DisplayName??world.EntryHomeworldKey;
         // The world's place on the balloonists' route as Create BIN built it (not chosen: by whether its homeworld has a balloonist).
         var worldPlace=world?.BalloonPlaceWith(worldScenes.FirstOrDefault(s=>s.WorldLevelId==NewWorldDocument.Homeworld) is {} worldHome&&WorldAccess.HasBalloonist(worldHome));
@@ -429,9 +430,14 @@ public sealed partial class MainWindow
         string included=LeftOutItems().Count==0?"All saved level replacements and other saved edits are included.":"Your other saved levels and changes are included.";
         // The end goal (Game tab) goes in last, into the finished game.
         string objectivesNote=await ApplyProjectEndGoalAsync(output);
-        _statusText.Text=$"Created {Path.ChangeExtension(output,".cue")}. New Game starts in {startName}. {included}"+NewLevelWayInNote(saved,portalSnapshot.Document,startLevelId)+worldNote+flightNote+placedEntrance+NativeEggTotals.DescribeGame(output)+NativeDragonTotals.DescribeGame(output)+objectivesNote+PreservedResearchExportNote()+MemoryModeExportNote(memory)+HoverFlapNote()+SpyroLookExportNote()+SwimAnimationsExportNote()+skippedNote+LeftOutNote()+_createBinLogicLine;
-        _createdGameCue=Path.ChangeExtension(output,".cue");
+        string totals=NativeEggTotals.DescribeGame(output)+NativeDragonTotals.DescribeGame(output);
+        // Finished: it goes where the player wants created games.
         CreatedGameFiles.RemoveOlderNamed(outputFolder,CreatedGameFiles.Kind.AuthoredLevel);
+        var (cue,where)=await PutCreatedGameAwayAsync(Path.ChangeExtension(output,".cue"));
+        RememberExportedGame(cue);
+        _statusText.Text=$"Created {cue}. New Game starts in {startName}. {included}"+NewLevelWayInNote(saved,portalSnapshot.Document,startLevelId)+worldNote+flightNote+placedEntrance+totals+objectivesNote+PreservedResearchExportNote()+MemoryModeExportNote(memory)+HoverFlapNote()+SpyroLookExportNote()+SwimAnimationsExportNote()+skippedNote+LeftOutNote()+_createBinLogicLine+where;
+        _createdGameCue=cue;
+        if(!_quietCreate)RevealCreatedGame(cue);
         }
         // The merged retail image is a working copy for this export only.
         finally{if(retailStage!=null)ExportScratchSpace.Delete(retailStage);}
@@ -547,13 +553,17 @@ public sealed partial class MainWindow
     {
         if(_freshSceneDocument==null||_currentGeometry==null)return;
         var document=_freshSceneDocument;var geometry=_currentGeometry;
-        string sourceImage=ResolveUniversalSourceDisc();
+        string? sourceImage=null;
         var materials=document.Surfaces.Where(s=>s.Material!=null).Select(s=>s.Material!).Distinct().ToArray();
         Dictionary<AuthoredMaterial,string> paths=[];
         try
         {
             foreach(var material in materials)
             {
+                // A picture of the level's own (another game's grass, a painted one) is what Create BIN writes; the retail texture
+                // it names only lends its place (2026-12-24: a level in Year of the Dragon's look was shown in Artisans' tiles).
+                if(material.Image is { Length: >0 } own&&File.Exists(own)){paths[material]=own;continue;}
+                sourceImage??=ResolveUniversalSourceDisc();
                 var sourceLevel=_retailCatalog.Levels.Single(l=>l.SourceWadEntry==material.SourceWadEntry);
                 string path=Path.Combine(_workspace.RootPath,"_local","authored-materials",$"wad-{material.SourceWadEntry}-t-{material.TextureId}.png");
                 if(!File.Exists(path))

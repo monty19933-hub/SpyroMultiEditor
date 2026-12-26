@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Music.NewSongs;
 using Spyro.Editor.Core.Spyro2;
 using Spyro.Editor.Core.Universal;
 
@@ -10,6 +11,9 @@ namespace Spyro.Editor.Core.YearOfTheDragon;
 /// it has there) and the levels that play it.</summary>
 public sealed record YotdNewSong(int Track, int Entry, int Position, int Channel, int Lba, int Sectors, IReadOnlyList<int> Levels)
 {
+    /// <summary>A brand-new song written over its entry's own song in SPEECH.STR (<see cref="NewSongInPlace"/>), not after the
+    /// disc's end.</summary>
+    public bool Over { get; init; }
     /// <summary>The song table's first sector, from SPEECH.STR's start.</summary>
     public int StartSector => Lba - YearOfTheDragonSongs.SpeechLba;
     /// <summary>The song table's length: the song's sectors of the interleaved stretch and enough after its last for the game
@@ -21,7 +25,8 @@ public sealed record YotdNewSong(int Track, int Entry, int Position, int Channel
 /// image's end (<see cref="RegionLba"/>, <see cref="RegionSectors"/> long, then a 150-sector gap).</summary>
 public sealed record YotdNewSongPlan(int RegionLba, int RegionSectors, IReadOnlyList<YotdNewSong> Songs)
 {
-    public int ImageSectors => RegionLba + RegionSectors + YearOfTheDragonSongs.PostgapSectors;
+    /// <summary>(No stretch: every song is written over one of the game's own.)</summary>
+    public int ImageSectors => RegionSectors == 0 ? RegionLba : RegionLba + RegionSectors + YearOfTheDragonSongs.PostgapSectors;
 }
 
 /// <summary>The user's other discs a Year of the Dragon game copies from at Create BIN (songs of Spyro the Dragon from its
@@ -39,7 +44,8 @@ public sealed record YotdOtherDiscs(string? Spyro1Image, string? Spyro2Image);
 /// image, which grows (eight interleave positions, songs back to back in each, every song with its own channel), and play
 /// from table entries no level and no code plays any more. The game's code starts 7 songs itself (the characters' themes in
 /// the levels' sub-areas: 2, 9, 29, 35, and the jingles 0, 3 and 12), whose entries are always kept. The image stays within
-/// a 74-minute CD-R.</summary>
+/// a 74-minute CD-R. Brand-new songs (<see cref="NewSong"/>) are given the same way; being shorter than the game's, each is
+/// written over the song whose entry it takes, so they never lengthen the disc and a game holds up to 30 different ones.</summary>
 public static class YearOfTheDragonSongs
 {
     public const uint SongTableAddress = 0x80065348, LevelSongsAddress = 0x8006580C, ChecksummedCodeEnd = 0x80065034;
@@ -58,6 +64,18 @@ public static class YearOfTheDragonSongs
     public static readonly IReadOnlyList<int> ReleaseLevelSongs =
         [4, 17, 26, 23, 8, 6, 9, 16, 24, 11, 30, 13, 28, 1, 14, 2, 7, 24, 31, 32, 36, 10, 22, 19, 35, 15, 24, 18, 20, 33, 21, 25, 34, 29, 5, 24, 27];
 
+    /// <summary>Where each song of the table lies on the USA Rev 1 disc: its first sector from SPEECH.STR's start, its length in
+    /// sectors of its channel, and the channel (measured; <see cref="Executable"/> checks the disc's table against it before a
+    /// song is written over one of these).</summary>
+    internal static readonly (int Start, int Sectors, int Channel)[] ReleaseSongPlaces =
+    [
+        (120778, 383, 8), (41592, 3691, 1), (64570, 3569, 7), (120583, 495, 7), (93122, 3457, 5), (120428, 2405, 4), (34571, 3735, 6), (99224, 3217, 3),
+        (4, 4306, 4), (38809, 3705, 2), (1, 4851, 1), (93135, 3431, 9), (120454, 1312, 6), (64796, 3555, 6), (33069, 3909, 9), (119493, 3129, 2),
+        (68449, 3553, 3), (34452, 3793, 5), (64451, 3574, 10), (64174, 3637, 4), (7, 4019, 7), (3, 4321, 3), (2, 4362, 2), (64341, 3622, 8),
+        (6, 4100, 6), (5, 4133, 5), (34898, 3709, 3), (0, 5199, 0), (93317, 3272, 13), (32159, 3948, 8), (32806, 3921, 7), (96873, 3271, 0),
+        (93236, 3399, 11), (93043, 3509, 1), (71120, 3513, 2), (93270, 3398, 12), (63743, 3674, 0),
+    ];
+
     /// <summary>Songs the game's code starts itself (measured in the executable and all 37 level code overlays: the sub-area
     /// themes of Sheila (9), Sgt. Byrd (2), Bentley (35) and Agent 9 (29), and three short jingles (0, 3, 12)): their table
     /// entries are always kept as they are.</summary>
@@ -68,13 +86,13 @@ public static class YearOfTheDragonSongs
 
     /// <summary>A song of another game a Year of the Dragon level can play: one of Spyro the Dragon's tracks (0-47) or one of
     /// Spyro 2's songs (<see cref="MusicTrackCatalog.Spyro2TrackBase"/> + its number).</summary>
-    public static bool IsOtherSong(int track) => track is >= 0 and < Spyro1Music.Tracks || MusicTrackCatalog.IsSpyro2(track);
+    public static bool IsOtherSong(int track) => track is >= 0 and < Spyro1Music.Tracks || MusicTrackCatalog.IsSpyro2(track) || NewSong.IsNew(track);
 
     /// <summary>A song's length in sectors of its channel (the release's: no disc needed).</summary>
-    public static int SongSectors(int track) => MusicTrackCatalog.Spyro2SongOf(track) is { } s2 ? Spyro2Music.SlotSectors(s2) : Spyro1Music.Sectors(track);
+    public static int SongSectors(int track) => NewSong.Of(track) is { } made ? NewSongMaker.Sectors(made) : MusicTrackCatalog.Spyro2SongOf(track) is { } s2 ? Spyro2Music.SlotSectors(s2) : Spyro1Music.Sectors(track);
 
     /// <summary>A song's name with its game ("Stone Hill (Spyro the Dragon)", "Glimmer (Spyro 2)").</summary>
-    public static string SongName(int track) => MusicTrackCatalog.Spyro2SongOf(track) is { } s2 ? $"{s2.Name} (Spyro 2)" : $"{Spyro1Music.Name(track)} (Spyro the Dragon)";
+    public static string SongName(int track) => NewSong.Of(track) is { } made ? made.Name : MusicTrackCatalog.Spyro2SongOf(track) is { } s2 ? $"{s2.Name} (Spyro 2)" : $"{Spyro1Music.Name(track)} (Spyro the Dragon)";
 
     /// <summary>"m:ss".</summary>
     public static string SongLength(int track) => CustomMusicSlots.Length(SongSectors(track));
@@ -102,18 +120,33 @@ public static class YearOfTheDragonSongs
         var free = Enumerable.Range(0, Songs).Where(n => !PlayedByCode.Contains(n) && !stillPlayed.Contains(n)).ToList();
         if (tracks.Count > free.Count)
             return (null, $"Year of the Dragon's song list has room for {free.Count} song{(free.Count == 1 ? "" : "s")} from the other games in this game (one for each of its songs no level plays any more: the songs of the levels you gave other music, except Sheila's, Sgt. Byrd's, Bentley's and Agent 9's themes, which their sub-areas still play, and the Sparx levels' song until all four play something else), and you chose {tracks.Count}: {string.Join(", ", tracks.Select(t => SongName(t.Key)))}. Let some levels share a song.");
+        // Brand-new songs go over the songs whose places they take; the others after the disc's end.
+        Dictionary<int, int> entry = [];
+        int k = 0;
+        foreach (var t in tracks.Where(t => !NewSong.IsNew(t.Key))) entry[t.Key] = free[k++];
+        var left = free[k..];
+        var over = NewSongInPlace.Entries(tracks.Select(t => t.Key).Where(NewSong.IsNew), left, e => ReleaseSongPlaces[e].Sectors, SongSectors);
+        foreach (var t in tracks.Where(t => NewSong.IsNew(t.Key)))
+        {
+            if (over.TryGetValue(t.Key, out int taken)) { entry[t.Key] = taken; continue; }
+            entry[t.Key] = left[0];
+            left.RemoveAt(0);
+        }
         // Interleave positions: the longest song first, each into the emptiest position.
         int[] fill = new int[Positions], count = new int[Positions];
         Dictionary<int, (int Position, int Offset, int Channel)> place = [];
-        foreach (var t in tracks.OrderByDescending(t => SongSectors(t.Key)).ThenBy(t => t.Key))
+        foreach (var t in tracks.Where(t => !over.ContainsKey(t.Key)).OrderByDescending(t => SongSectors(t.Key)).ThenBy(t => t.Key))
         {
             int p = Enumerable.Range(0, Positions).MinBy(i => fill[i]);
             place[t.Key] = (p, fill[p], p + Positions * (count[p] % 4));
             fill[p] += SongSectors(t.Key); count[p]++;
         }
-        var songs = tracks.Select((t, i) => new YotdNewSong(t.Key, free[i], place[t.Key].Position, place[t.Key].Channel,
-            imageSectors + place[t.Key].Position + Positions * place[t.Key].Offset, SongSectors(t.Key), [.. t.Select(p => p.Level.Index)])).ToList();
-        var plan = new YotdNewSongPlan(imageSectors, Positions * fill.Max() + TailSectors, songs);
+        var songs = tracks.Select(t => over.TryGetValue(t.Key, out int e)
+            ? new YotdNewSong(t.Key, e, ReleaseSongPlaces[e].Start % Positions, ReleaseSongPlaces[e].Channel, SpeechLba + ReleaseSongPlaces[e].Start,
+                NewSongMaker.Sectors(NewSong.Of(t.Key)!, ReleaseSongPlaces[e].Sectors), [.. t.Select(p => p.Level.Index)]) { Over = true }
+            : new YotdNewSong(t.Key, entry[t.Key], place[t.Key].Position, place[t.Key].Channel,
+                imageSectors + place[t.Key].Position + Positions * place[t.Key].Offset, SongSectors(t.Key), [.. t.Select(p => p.Level.Index)])).ToList();
+        var plan = new YotdNewSongPlan(imageSectors, place.Count == 0 ? 0 : Positions * fill.Max() + TailSectors, songs);
         if (plan.ImageSectors > MaxImageSectors)
             return (null, $"The songs from the other games would make the disc {Minutes(plan.ImageSectors)} long, more than a 74-minute CD-R holds ({Minutes(MaxImageSectors)}; Year of the Dragon itself is {Minutes(imageSectors)}, so about {Minutes(MaxImageSectors - imageSectors)} of songs fit, less when they are of very different lengths): choose fewer or shorter ones.");
         return (plan, null);
@@ -169,6 +202,10 @@ public static class YearOfTheDragonSongs
             if (edits.LookOf(level.Index)?.Song is { } s) result[levels + level.Index] = (byte)s;
         foreach (var song in plan?.Songs ?? [])
         {
+            // (A brand-new song goes over the entry's own song: that must be where it was measured.)
+            if (song.Over && (BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(table + 8 * song.Entry)) != ReleaseSongPlaces[song.Entry].Start
+                || BinaryPrimitives.ReadUInt16LittleEndian(exe.AsSpan(table + 8 * song.Entry + 6)) != ReleaseSongPlaces[song.Entry].Channel))
+                throw new InvalidDataException("This Year of the Dragon executable's songs are not where the USA Rev 1 release keeps them.");
             if (song.Entry is < 0 or >= Songs || PlayedByCode.Contains(song.Entry) || song.TableSectors > ushort.MaxValue)
                 throw new InvalidDataException("A song from another game does not fit Year of the Dragon's song table.");
             BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(table + 8 * song.Entry), song.StartSector);
@@ -188,13 +225,20 @@ public static class YearOfTheDragonSongs
         catch (InvalidDataException e) { problems.Add(e.Message); }
         if (Plan(edits, image).Plan is { } plan)
         {
-            if (plan.Songs.FirstOrDefault(s => !MusicTrackCatalog.IsSpyro2(s.Track)) is { } s1 && !Usable(edits.Discs?.Spyro1Image))
+            var games = NewSongGame.YearOfTheDragon | (Usable(edits.Discs?.Spyro1Image) ? NewSongGame.Spyro1 : 0) | (Usable(edits.Discs?.Spyro2Image) ? NewSongGame.Spyro2 : 0);
+            foreach (var made in plan.Songs)
+                if (NewSong.Of(made.Track) is { } song && NewSongDiscs.Missing(song, games) is { } missing)
+                    problems.Add($"{YearOfTheDragonLevels.All[made.Levels[0]].Name}: {missing}");
+            if (plan.Songs.FirstOrDefault(s => IsSpyro1(s.Track)) is { } s1 && !Usable(edits.Discs?.Spyro1Image))
                 problems.Add($"{YearOfTheDragonLevels.All[s1.Levels[0]].Name} plays {SongName(s1.Track)}, copied from your Spyro the Dragon (USA) disc: open it on Spyro the Dragon's tab first.");
             if (plan.Songs.FirstOrDefault(s => MusicTrackCatalog.IsSpyro2(s.Track)) is { } s2 && !Usable(edits.Discs?.Spyro2Image))
                 problems.Add($"{YearOfTheDragonLevels.All[s2.Levels[0]].Name} plays {SongName(s2.Track)}, copied from your Spyro 2: Ripto's Rage! (USA) disc: open it on the Spyro 2 tab first.");
         }
         return problems;
     }
+
+    /// <summary>True for one of Spyro the Dragon's tracks.</summary>
+    public static bool IsSpyro1(int track) => track is >= 0 and < Spyro1Music.Tracks;
 
     private static bool Usable(string? path) => !string.IsNullOrEmpty(path) && File.Exists(path);
 
@@ -220,15 +264,18 @@ public static class YearOfTheDragonSongs
                 exe[at] = level.DrawingKiB;
             }
         // (The extra homeworld's places in the tables last: they copy their sources' entries as written; YearOfTheDragonNewWorld.)
+        // (The random levels' names before: the new places' names go after them.)
+        exe = YearOfTheDragonNewWorld.WithLevelNames(exe, edits);
         if (edits.NewWorld is { IsEmpty: false } world) exe = YearOfTheDragonNewWorld.Executable(exe, world);
         int written = ReferenceEquals(exe, release) ? 0 : WriteExecutable(image, disc, release, exe);
         if (Plan(edits, sectors).Plan is { } plan)
         {
-            if (plan.Songs.Any(s => !MusicTrackCatalog.IsSpyro2(s.Track)) && !Usable(edits.Discs?.Spyro1Image))
+            if (plan.Songs.Any(s => IsSpyro1(s.Track)) && !Usable(edits.Discs?.Spyro1Image))
                 throw new InvalidDataException("Songs of Spyro the Dragon are copied from your Spyro the Dragon (USA) disc: open it on Spyro the Dragon's tab first.");
             if (plan.Songs.Any(s => MusicTrackCatalog.IsSpyro2(s.Track)) && !Usable(edits.Discs?.Spyro2Image))
                 throw new InvalidDataException("Songs of Spyro 2 are copied from your Spyro 2: Ripto's Rage! (USA) disc: open it on the Spyro 2 tab first.");
-            written += Append(image, plan, edits.Discs?.Spyro1Image, edits.Discs?.Spyro2Image);
+            written += Append(image, plan, edits.Discs?.Spyro1Image, edits.Discs?.Spyro2Image, plan.Songs.Any(s => NewSong.IsNew(s.Track))
+                ? new NewSongDiscs(edits.Discs?.Spyro1Image, edits.Discs?.Spyro2Image, disc.ImagePath) : null);
         }
         return written;
     }
@@ -263,9 +310,13 @@ public static class YearOfTheDragonSongs
         return written;
     }
 
-    /// <summary>A song's sectors as they are copied (2,324 bytes each, Form 2 data without its EDC), from its own game's disc.</summary>
-    public static byte[][] ReadSong(int track, string? spyro1Image, string? spyro2Image)
+    /// <summary>A song's sectors as they are copied (2,324 bytes each, Form 2 data without its EDC), from its own game's disc; a
+    /// brand-new song as long as fits <paramref name="room"/> sectors (0: once through).</summary>
+    public static byte[][] ReadSong(int track, string? spyro1Image, string? spyro2Image, NewSongDiscs? newSongs = null, int room = 0)
     {
+        if (NewSong.Of(track) is { } made)
+            return newSongs == null ? throw new InvalidDataException($"{made.Name} is made from the music on your own discs, and none was given.")
+                : newSongs.Missing(made) is { } missing ? throw new InvalidDataException(missing) : NewSongMaker.Xa(made, newSongs, room);
         if (MusicTrackCatalog.Spyro2SongOf(track) is { } s2)
         {
             var disc = new Spyro2Disc(spyro2Image ?? throw new InvalidDataException($"{SongName(track)} is copied from your Spyro 2 disc: open it on the Spyro 2 tab first."));
@@ -275,18 +326,22 @@ public static class YearOfTheDragonSongs
     }
 
     /// <summary>Writes the songs after the end of the image being built (its length must be the plan's start), copied from the
-    /// user's discs, then the gap, and gives the ISO volume its new size. Returns the sectors written.</summary>
-    public static int Append(FileStream image, YotdNewSongPlan plan, string? spyro1Image, string? spyro2Image)
+    /// user's discs, then the gap, and gives the ISO volume its new size. Brand-new songs are made with
+    /// <paramref name="newSongs"/>'s discs; those written over the game's own songs go first. Returns the sectors written.</summary>
+    public static int Append(FileStream image, YotdNewSongPlan plan, string? spyro1Image, string? spyro2Image, NewSongDiscs? newSongs = null)
     {
         if (image.Length != (long)plan.RegionLba * Raw) throw new InvalidDataException("The Year of the Dragon image is not the size its songs from the other games were planned for.");
-        var sectors = plan.Songs.ToDictionary(s => s.Track, s =>
+        int written = 0;
+        foreach (var song in plan.Songs.Where(s => s.Over)) written += NewSongInPlace.Write(image, song.Lba, song.Channel, ReadSong(song.Track, spyro1Image, spyro2Image, newSongs, song.Sectors), SongName(song.Track));
+        if (plan.RegionSectors == 0) return written;
+        var sectors = plan.Songs.Where(s => !s.Over).ToDictionary(s => s.Track, s =>
         {
-            var read = ReadSong(s.Track, spyro1Image, spyro2Image);
+            var read = ReadSong(s.Track, spyro1Image, spyro2Image, newSongs);
             if (read.Length != s.Sectors) throw new InvalidDataException($"{SongName(s.Track)} on your disc differs from the release's.");
             return read;
         });
         var owner = new (YotdNewSong? Song, int Index)[plan.RegionSectors];
-        foreach (var song in plan.Songs)
+        foreach (var song in plan.Songs.Where(s => !s.Over))
             for (int i = 0; i < song.Sectors; i++) owner[song.Lba - plan.RegionLba + Positions * i] = (song, i);
         byte[] raw = new byte[Raw];
         image.Position = (long)plan.RegionLba * Raw;
@@ -310,7 +365,7 @@ public static class YearOfTheDragonSongs
         UniversalDiscImage.Mode2Form1.Finish(raw);
         image.Position = 16L * Raw;
         image.Write(raw);
-        return plan.RegionSectors + PostgapSectors + 1;
+        return written + plan.RegionSectors + PostgapSectors + 1;
     }
 
     /// <summary>A raw Mode 2 Form 2 sector: sync, its address, the subheader twice, the data (silence when null), EDC.</summary>

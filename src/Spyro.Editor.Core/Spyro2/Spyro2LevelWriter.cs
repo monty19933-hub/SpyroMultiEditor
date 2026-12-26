@@ -14,6 +14,14 @@ public sealed record Spyro2LevelWriteResult(
     public Spyro2ImportReport? Imported { get; init; }
     /// <summary>The dragons and eggs the level holds (<see cref="Spyro2Objectives"/>), with their object numbers.</summary>
     public IReadOnlyList<Spyro2ObjectivePlaced> Objectives { get; init; } = [];
+    /// <summary>The bytes of the simpler models the level's crystal dragon and egg stand in for its memory (none: they are whole), and
+    /// what the objects from Spyro the Dragon had to give up there (<see cref="Spyro2Spyro1Import"/>).</summary>
+    internal IReadOnlyDictionary<int, int> StandingBytes { get; init; } = new Dictionary<int, int>();
+    /// <summary>The level's talisman in the look of its new land, for the Guidebook (null: the game's own stays).</summary>
+    internal ushort[]? Talisman { get; init; }
+    /// <summary>What the level gave up for its dragons and eggs, so that it can be written again without looking for it.</summary>
+    internal Spyro2Spyro1Import.Savings? Savings { get; init; }
+    internal IReadOnlyList<string> ForeignWarnings { get; init; } = [];
     /// <summary>The classes Spyro the Dragon's gems were given in the level (<see cref="Spyro2Spyro1Import"/>).</summary>
     public IReadOnlyList<int> Spyro1GemClasses { get; init; } = [];
 }
@@ -46,6 +54,11 @@ public static class Spyro2LevelWriter
 {
     public const byte RemovedState = 0xFD;
     public const int RemovedDrop = 0x100000;
+    /// <summary>The game's keeper of a level's animals (USA, every ordinary level's code, e.g. Hurricos 0x800706C0), the same
+    /// as Year of the Dragon's (<see cref="YearOfTheDragon.YearOfTheDragonLevelWriter.KeeperClass"/>): every few seconds it
+    /// takes an object of the class its own data's first word names whose state is 0x80 or more and whose home is far from
+    /// the camera, puts it back at that home, sets it running and links it into the object grid once more.</summary>
+    public const int KeeperClass = 3;
     /// <summary>Objects numbered at or above this cannot be gems or hold them (see the class summary).</summary>
     public const int MaxGemObjectIndex = 254;
     /// <summary>Add Object's words for a level that already numbers <paramref name="objects"/> objects: past the 256 the
@@ -86,12 +99,13 @@ public static class Spyro2LevelWriter
     /// <summary>The level's data entry with the edits written (the entry unchanged, byte for byte, when there are
     /// none). <paramref name="memoryRoom"/>: bytes the level may grow by in memory (from <see cref="Spyro2Memory.Room"/>;
     /// null skips that check, for tests on synthetic levels).</summary>
-    public static Spyro2LevelWriteResult Apply(Spyro2Level level, byte[] entry, Spyro2LevelEdits? edits, int? memoryRoom)
+    public static Spyro2LevelWriteResult Apply(Spyro2Level level, byte[] entry, Spyro2LevelEdits? edits, int? memoryRoom, bool? openAnywhere = null)
     {
         string name = level.Name;
         if (edits is not null && edits.Level != level.Index) throw new InvalidDataException($"These edits belong to {Spyro2Levels.All[Math.Clamp(edits.Level, 0, Spyro2Levels.Count - 1)].Name}, not {name}.");
         // The ground first (sub-file 1; sub-files 2 and 3 follow it): what it grows by comes off the memory room.
         var ground = edits?.NewGround is { IsEmpty: false } fresh ? Spyro2TerrainCompiler.Write(level, entry, fresh, memoryRoom) : Spyro2TerrainWriter.Apply(level, entry, edits?.Terrain, memoryRoom);
+        byte[] oldGround = entry;
         entry = ground.Entry;
         // The result reports the room before the ground (with the growth of ground and objects beside it), as the brought
         // objects' writer takes room minus growth.
@@ -115,7 +129,15 @@ public static class Spyro2LevelWriter
             // Repair detached exits from older projects in preview and Create BIN as well as in new random games.
             placed = FitExit(Spyro2LevelData.Parse(level, entry), newStart.Position, placed);
         }
-        if (edits is null || edits.IsEmpty || (edits.Start is null && edits.Added.Count == 0 && placed.All(o => o.IsEmpty)))
+        if (edits?.NewGround is { IsEmpty: false })
+            placed = Spyro2OldThings.WithoutEarlySpeakers(level, [.. records.Select(Class)], placed);
+        if (edits?.NewGround is { IsEmpty: false })
+            placed = Spyro2OldThings.Beside(level, [.. records.Select(r => (Class(r), new Vector3f(I32(r, 0x0C) / 16f, I32(r, 0x10) / 16f, I32(r, 0x14) / 16f)))], placed);
+        // A made level's rockets go with the strong chests they were for (Spyro2Containers).
+        bool containers = openAnywhere ?? Spyro2Containers.Changes(edits);
+        if (containers && Spyro2Containers.Rockets(records) is { Count: > 0 } rockets)
+            placed = [.. placed.Where(c => !rockets.Contains(c.Index)), .. rockets.Select(i => new Spyro2ObjectChange { Index = i, Removed = true })];
+        if (edits is null || !containers && (edits.IsEmpty || edits.Start is null && edits.Added.Count == 0 && placed.All(o => o.IsEmpty)))
             return new(level, entry, count, 0, 0, releaseGems, releaseGems, file.DynamicSlots, ground.MemoryGrowth, roomBefore ?? 0);
 
         int RecordAt(int i) => objectsAt + 8 + i * Spyro2Object.RecordBytes;
@@ -124,25 +146,27 @@ public static class Spyro2LevelWriter
             throw new InvalidDataException($"The edits list object {twice.Key} in {name} twice.");
         int removed = 0;
         // Removing: gems, gem holders and whatever else the game remembers as collected are marked collected (state 0xFD) and
-        // dropped under the level, as the game leaves them. Anything else (creatures, people, things) is not marked: the game
-        // brings such objects back to life at their home when the level loads (Glimmer's ladybird: state back to 0, at the
-        // place its own data keeps), and one marked removed is then filed twice in its cell of the object grid, whose list
-        // loops: the game stops when Spyro comes near. Such an object is sent away whole instead, record and home: to a
-        // corner cell of the object grid away from every object of the level, far under the ground, where it lives out of
-        // reach and that cell is never walked.
+        // dropped under the level, as the game leaves them. Anything else (creatures, people, things) gets the same state, for
+        // the game's object loop (Hurricos 0x8006F834) passes over every object whose state is 0x80 or more: left running, one
+        // sent away still turned towards Spyro, looked for its neighbours or was woken by the group it belongs to (+0x43),
+        // and the game stopped (Hurricos' lightning orbs, Aquaria Towers' submarine). It is also sent away whole, record and
+        // home: beside everything else in the level and far under the ground (Spyro2TerrainCompiler.Park), should anything
+        // set it running again. The animals a keeper brings back to life (KeeperClass) need more: the game links every
+        // object with a model into the object grid as the level loads, whatever its state, so one brought back is linked
+        // twice, the cell's list loops, and the game stops when it is walked. They take the class the game's setup gives
+        // neither a model nor a place in the grid (Spyro2FlyIn.InertClass), which no keeper looks for.
         List<(int Index, (int X, int Y, int Z) Home)> exiled = [];
         List<(int Index, (int X, int Y, int Z) From, (int X, int Y, int Z) To)> followed = [];
+        var kept = Kept(records, logic, placed.Where(c => !c.IsEmpty && c.Removed).Select(c => c.Index).ToHashSet());
         Vector3f? park = null;
         Vector3f Park()
         {
             if (park is { } known) return known;
-            float lx = float.MaxValue, ly = float.MaxValue, hx = float.MinValue, hy = float.MinValue;
-            foreach (var r in records)
-            {
-                float x = I32(r, 0x0C) / 16f, y = I32(r, 0x10) / 16f;
-                lx = Math.Min(lx, x); ly = Math.Min(ly, y); hx = Math.Max(hx, x); hy = Math.Max(hy, y);
-            }
-            return (park = Spyro2TerrainCompiler.Park(new(lx, ly, 0), new(hx, hy, 0))).Value;
+            // (Where everything that stays will stand: what is taken out says nothing about the ground.)
+            var changes = placed.Where(c => !c.IsEmpty).ToDictionary(c => c.Index);
+            var (lo, hi) = Spyro2TerrainCompiler.Box(records.Select((r, i) => (r, Change: changes.GetValueOrDefault(i))).Where(x => x.Change?.Removed != true)
+                .Select(x => x.Change?.Position ?? new Vector3f(I32(x.r, 0x0C) / 16f, I32(x.r, 0x10) / 16f, I32(x.r, 0x14) / 16f)));
+            return (park = Spyro2TerrainCompiler.Park(lo, hi)).Value;
         }
         foreach (var change in placed.Where(c => !c.IsEmpty))
         {
@@ -167,9 +191,20 @@ public static class Spyro2LevelWriter
                     exiled.Add((change.Index, (I32(release, 0x0C), I32(release, 0x10), I32(release, 0x14))));
                     var at = Park();
                     W32(r, 0x0C, (int)(at.X * 16)); W32(r, 0x10, (int)(at.Y * 16)); W32(r, 0x14, I32(release, 0x14) - RemovedDrop);
+                    r[0x48] = RemovedState;
+                    if (kept.Contains(Class(r))) BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(0x36), Spyro2FlyIn.InertClass);
                 }
                 removed++;
             }
+        }
+
+        // Containers that need the level's own ground become ones that open anywhere.
+        IReadOnlyList<Spyro2Containers.Swap> swaps = [];
+        if (containers)
+        {
+            var release = Enumerable.Range(0, count).Select(i => logic.AsSpan(RecordAt(i), Spyro2Object.RecordBytes).ToArray()).ToList();
+            swaps = Spyro2Containers.Swaps(records, release, file.Fixups.ToHashSet());
+            foreach (var swap in swaps) records[swap.Index] = Spyro2Containers.Record(records[swap.Index], release[swap.Like]);
         }
 
         // Added objects: copies of placed records and their own data.
@@ -247,11 +282,36 @@ public static class Spyro2LevelWriter
                 }
         }
         // An object moved with its places (Spyro2ObjectChange.PlacesFollow): its home and path move with it.
+        // People, and the parts of tasks that work on any ground, are sent to those places by their scripts: on a new ground
+        // they are fitted to its floor (Spyro2ScatterPlaces.Fit).
         var lamps = Spyro2LampChase.Active(level, edits);
+        var people = new Lazy<(IReadOnlySet<int> Who, Spyro2ScatterFloor Before, Spyro2ScatterFloor Now, Dictionary<Spyro2ScatterFloor.Place, int> Walk)?>(() =>
+        {
+            if (edits.NewGround is not { IsEmpty: false }) return null;
+            var was = Spyro2LevelData.Parse(level, oldGround);
+            var speakers = Spyro2OldThings.Speakers(was, oldGround);
+            var home = Spyro2Levels.All[level.TemplateIndex];
+            var who = was.Objects.Where(o => Spyro2OldThings.IsPerson(o, speakers) || Spyro2OldThings.Kept(home, o.Class)).Select(o => o.Index).ToHashSet();
+            if (!followed.Any(f => who.Contains(f.Index))) return null;
+            var now = Spyro2ScatterFloor.From(Spyro2LevelData.Parse(level, entry));
+            return (who, Spyro2ScatterFloor.From(was), now, now.Walk(edits.Start?.Position ?? was.Start, requireReturn: true));
+        });
+        HashSet<int> pointersGone = [];
+        List<(int At, int Target)> pointersNew = [];
+        foreach (var swap in swaps)
+        {
+            int own = I32(records[swap.Index], 0);
+            var (gone, made) = Spyro2Containers.OwnData(swap, block9, ownAt, own, starts.First(o => o > own), I32(logic, I32(logic, RecordAt(swap.Like)) + Spyro2Containers.Table), fixups);
+            pointersGone.UnionWith(gone);
+            if (made is { } pointer) pointersNew.Add(pointer);
+        }
         foreach (var (i, from, to) in followed)
         {
+            if (swaps.Any(s => s.Index == i)) continue;   // (a hopping vase's places went with it)
             if (lamps?.Thieves.FirstOrDefault(t => t.Index == i) is { } thief)
                 Spyro2LampChase.Write(thief, block9, ownAt, I32(records[i], 0), starts, fixups);
+            else if (people.Value is { } p && p.Who.Contains(i))
+                Spyro2ScatterPlaces.Fit(level, Class(records[i]), block9, ownAt, starts, fixups, I32(records[i], 0), from, to, p.Before, p.Now, p.Walk);
             else Spyro2ScatterPlaces.Shift(level, Class(records[i]), block9, ownAt, starts, fixups, I32(records[i], 0), from, to);
         }
         if (Spyro2GlimmerHunt.Active(level, edits) is { } hunt)
@@ -272,9 +332,15 @@ public static class Spyro2LevelWriter
         List<int> newFixups = new(file.Fixups.Count + 2 * added.Count);
         foreach (int f in file.Fixups)
         {
+            if (pointersGone.Contains(f)) continue;
             int moved = Relocate(f);
             Put(moved, Relocate(I32(logic, f)));
             newFixups.Add(moved);
+        }
+        foreach (var (at, target) in pointersNew)
+        {
+            Put(Relocate(at), Relocate(target));
+            newFixups.Add(Relocate(at));
         }
         for (int k = 0; k < added.Count; k++)
         {
@@ -366,6 +432,20 @@ public static class Spyro2LevelWriter
     {
         if (!Spyro2Classes.IsGemHolder(Class(r))) throw new InvalidDataException($"{what} is not a gem and holds no gems, so it has no gem value.");
         r[0x50] = (byte)Spyro2Edits.CheckGemValue(value);
+    }
+
+    /// <summary>The classes the level's keepers (<see cref="KeeperClass"/>) bring back to life: the first word of each keeper's
+    /// own data (a keeper taken out, <paramref name="removing"/>, brings none back).</summary>
+    internal static HashSet<int> Kept(IReadOnlyList<byte[]> records, byte[] logic, IReadOnlySet<int> removing)
+    {
+        HashSet<int> result = [];
+        for (int i = 0; i < records.Count; i++)
+        {
+            if (Class(records[i]) != KeeperClass || removing.Contains(i) || records[i][0x48] >= 0x80) continue;
+            int own = I32(records[i], 0);
+            if (own > 0 && own + 4 <= logic.Length && I32(logic, own) is > 0 and < Spyro2FlyIn.InertClass and var cls) result.Add(cls);
+        }
+        return result;
     }
 
     /// <summary>Whether the game remembers the object as collected (gems, gem holders, orbs and the like keep a removed

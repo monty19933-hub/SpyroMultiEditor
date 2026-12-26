@@ -14,7 +14,7 @@ internal static class OpeningRoute
     {
         var (sx, sy) = level.Start;
         int original = (int)Math.Round(Math.Atan2(level.Facing.Y - sy, level.Facing.X - sx) / Math.Tau * 256) & 255;
-        if (!LevelFeel.On) return new(original, original, 0, 0, 0, 0);
+        if (!LevelFeel.On || level.FacingAt != null) return new(original, original, 0, 0, 0, 0);
         var origin = new Vector3f((float)Math.Round(sx), (float)Math.Round(sy),
             (float)Math.Round(level.Plan.Height(level.StartZone, sx, sy)));
         var floors = mesh.Floors.Where(f => f.Layer >= 0 && f.Piece.Collides &&

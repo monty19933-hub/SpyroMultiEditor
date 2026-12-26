@@ -85,10 +85,11 @@ public static class Spyro2LookWriter
         // The dragons and eggs' trampolines (Spyro2Objectives) first: they check the release's words where they hook in.
         if (objectives is { Count: > 0 }) exe = Spyro2ObjectiveExe.Patch(exe, objectives);
         var looks = Spyro2Levels.All.Select(l => edits.Levels.FirstOrDefault(e => e.Level == l.Index)?.Look).ToList();
-        byte[] result = Spyro2Names.Write(exe, [.. looks.Select(l => l?.Name)]);
+        byte[] result = Spyro2Names.Write(exe, [.. Spyro2LookEditing.GameNames(edits)]);
         result = Spyro2Music.Write(result, [.. looks.Select(l => l?.Spyro1Song == null ? l?.Song : null)]);
         result = Spyro2FallHeights.Write(result, edits);
         result = Spyro2Homeworlds.Executable(result, edits);
+        result = Spyro2TalkGround.SafeLanding(result, edits);
         var (plan, problem) = Spyro2SongsFromSpyro1.Plan(edits, imageSectors);
         if (problem != null) throw new InvalidDataException(problem);
         result = plan == null ? result : Spyro2SongsFromSpyro1.WriteTable(result, plan);

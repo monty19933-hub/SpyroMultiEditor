@@ -205,7 +205,7 @@ public static class UniversalMobyComposer
         int? persistentNativePrefixRows = null,
         UniversalOverlay? nativeDestinationOwner = null, int magicPairBundlePaddingBytes = 0, byte[]? nativeOriginalExecutable = null, byte[]? nativeSharedEntry8 = null,
         IReadOnlyList<(int Class, string SourceKey)>? dependencyClasses = null, IReadOnlySet<int>? releasedNativeClasses = null,
-        string? releasedSourceKey = null, bool allowHatchView = true)
+        string? releasedSourceKey = null, bool allowHatchView = true, bool ownSoundsGrow = true)
     {
         if (placements.Count == 0 && removedRows is not { Count: > 0 } && dependencyClasses is not { Count: > 0 }) throw new ArgumentException("No placements or permanent removals were supplied.");
         if(UniversalAlpineArmInstaller.Requested(placements))return UniversalAlpineArmInstaller.Compose(destination,destinationData,destinationOverlay,executable,source,shared,protectedVram,placements,removedRows,playerAnimationSource,nativeSharedEntry8,persistentNativePrefixRows,magicPairBundlePaddingBytes,protectedVramAfterDrop,removedTreasureAlreadyApplied);
@@ -222,6 +222,10 @@ public static class UniversalMobyComposer
         { var donor=source("magiccrafters"); magicPair=UniversalMagicPairCertificate.Capture(destination.Key,destinationData,destinationOverlay,executable,donor.Data,donor.Overlay,placements,removedRows,removedTreasureAlreadyApplied); }
         if(magicPairBundlePaddingBytes!=0&&magicPair==null&&magicChain==null&&magicOriginal==null)throw new InvalidDataException("Magic bundle padding requires the scoped original pair owner.");
         if(magicPairBundlePaddingBytes<0||magicPairBundlePaddingBytes%8!=0)throw new InvalidDataException("Magic bundle padding must be a nonnegative aligned allocation.");
+        // As asked for, removed objects and all: a composition started over (a smaller model, no framed view, fewer sounds) starts from
+        // these, so the rows it gives back are for the objects asked for. (Started from the ones that are left, every row after a
+        // removed object was wrong: no doorway of a rebuilt Peace Keepers took Spyro anywhere, 2026-12-23.)
+        var asked = placements;
         int incomingCount = placements.Count;
         int[] incomingOrder = Enumerable.Range(0, placements.Count).ToArray();
         if (placements.Any(p => p.PersistentSlot != null))
@@ -392,6 +396,7 @@ public static class UniversalMobyComposer
                 t = UniversalDragonRows.Capture(s.Data, t);
             // Dream Weavers fools take the cannon in their linked group, or never call one.
             t = UniversalDreamWeaversCannonRows.Bind(t, p, placements, destination.Key, dest, permanentlyRemoved, s.Data);
+            t = UniversalPartnerRows.Bind(t, p, placements, s.Data, destination.Key, dest, persistentNativePrefixRows == null, permanentlyRemoved);
             if(destination.Key=="alpineridge"&&UniversalGreenDruidWorldRows.Applies(t))t=UniversalGreenDruidNativeReferences.Capture(dest,s.Data,s.Overlay,t,permanentlyRemoved);
             if(string.Equals(p.SourceLevelKey,"darkpassage",StringComparison.OrdinalIgnoreCase)&&string.Equals(destination.Key,"darkpassage",StringComparison.OrdinalIgnoreCase)&&t.ClassId==0x35&&t.SourceRowIndices.Count==1&&
                 destinationData.AsSpan().SequenceEqual(originalDestination.Data.Bytes)&&destinationOverlay.AsSpan().SequenceEqual(originalDestination.Overlay.Bytes))
@@ -706,6 +711,7 @@ public static class UniversalMobyComposer
                     Detail = "Missing source texture record/pixels/palette imported; per-ID spawn/update semantics remain unverified." };
             }
         List<(int, byte[])> pendingModels = [];
+        var modelSounds = new UniversalModelSounds(dest, exe);
         foreach (var (c, asset) in specialClasses.OrderBy(k => k.Key))
         {
             var job = modelJobs.FirstOrDefault(j => j.Class == c);
@@ -713,7 +719,7 @@ public static class UniversalMobyComposer
             if (job.Pkg != null)
             {
                 int ti = textured.FindIndex(j => j.Class == c);
-                if (ti >= 0) { tex = texReports[ti]; snd = UniversalAssetImport.ImportSounds(job.Pkg, asset.SourceData, dest, exe); }
+                if (ti >= 0) { tex = texReports[ti]; snd = modelSounds.Required(c, job.Pkg, asset.SourceData); }
                 pendingModels.Add((c, job.Pkg)); destRegistered.Add(c);
             }
             imports.Add(new(c, asset.SourceKey, job.Pkg != null, true, job.Pkg?.Length ?? 0, tex, snd, false));
@@ -732,7 +738,11 @@ public static class UniversalMobyComposer
             {
                 byte[] pkg = job.Pkg!;
                 int ti = textured.FindIndex(j => j.Class == mapped);
-                if (ti >= 0) { tex = texReports[ti]; snd = UniversalAssetImport.ImportSounds(pkg, s.Data, dest, exe); }
+                // The sequels' containers and creatures bring their own sounds, which wait for the room everything else leaves.
+                var brought = BroughtFrom(sk);
+                if (ti >= 0) tex = texReports[ti];
+                if (ti >= 0 && brought.Count > 0) modelSounds.Wait(imports.Count, pkg, s.Data, c, (brought.FirstOrDefault(k => k.DonorClass == c) ?? brought[0]).Category);
+                else if (ti >= 0) snd = modelSounds.Required(mapped, pkg, s.Data);
                 size = pkg.Length;
                 pendingModels.Add((mapped, pkg));
                 destRegistered.Add(mapped);
@@ -747,6 +757,18 @@ public static class UniversalMobyComposer
             whirlwindSounds.Add(imported.SourceLevelKey, UniversalWhirlwindSoundDependency.Import(
                 imported.SourceLevelKey, donor.Data, donor.Overlay, dest, exe));
         }
+        var (ownSoundReports, ownSoundsGrew) = modelSounds.Finish(ownSoundsGrow);
+        foreach (var (at, report) in ownSoundReports)
+        {
+            var import = imports[at] = imports[at] with { Sounds = report };
+            string name = BroughtFrom(import.SourceLevelKey).FirstOrDefault(k => k.DonorClass == import.ClassId)?.Name ?? $"class 0x{import.ClassId:X3}", where = destination.DisplayName;
+            if (report.SlotsBorrowed > 0) warnings.Add($"The {name} sounds like {where}'s own kinds: the level has no sound memory left for its own sound.");
+            else if (report.SlotsSilenced > 0)
+                warnings.Add(report.SlotsBound == 0 ? $"The {name} makes no sound in {where}: the level has no sound memory left for its own."
+                    : $"The {name} makes only some of its own sounds in {where}: the level has no sound memory left for the rest.");
+        }
+        IReadOnlyList<Spyro2ToSpyro1.Spyro2IntoSpyro1Kind> BroughtFrom(string key) =>
+            Spyro2ToSpyro1.Spyro2IntoSpyro1.InSource(key) is { Count: > 0 } spyro2 ? spyro2 : Spyro2ToSpyro1.YotdIntoSpyro1.InSource(key);
 
         if (pendingModels.Count > 0)
         {
@@ -1031,8 +1053,9 @@ public static class UniversalMobyComposer
             NativeMobySaveMap.PatchExe(exe);
         }
 
-        // Enemy collision masks can select level-local Spyro hurt animations. They are
-        // separate from the enemy model and must travel with the dependency closure.
+        // Enemy collision masks can select level-local Spyro hurt animations, and object code can put him
+        // in a state of its own (pushing a cannon). They are separate from the object's model and must
+        // travel with the dependency closure: playing one the level does not have stops the game.
         List<UniversalPlayerAnimationImport> playerAnimationImports = [];
         foreach (var donorGroup in ordered.Where(o => nativeDestinationOwner != null || !string.Equals(o.Source, destination.Key, StringComparison.OrdinalIgnoreCase))
             .GroupBy(o => o.Source))
@@ -1042,6 +1065,7 @@ public static class UniversalMobyComposer
             int[] required = donorGroup.Where(o => registered.Contains(o.Class))
                 .SelectMany(o => UniversalPlayerDamageDependencies.Analyze(donor.Data.Package(o.Class), exe).AnimationIds)
                 .Concat(UniversalPlayerDamageDependencies.MapDamageMask(behavior.Where(b => b.SourceLevelKey == donorGroup.Key).Aggregate(0u, (mask, b) => mask | b.PlayerDamageMask), exe))
+                .Concat(UniversalPlayerStateRequests.AnimationIds(behavior.Where(b => b.SourceLevelKey == donorGroup.Key).SelectMany(b => b.PlayerStateRequests).Select(r => r.State), exe))
                 .Distinct().Order().ToArray();
             if (required.Length == 0) continue;
             var animations = playerAnimationSource?.Invoke() ?? throw new InvalidDataException(
@@ -1155,6 +1179,11 @@ public static class UniversalMobyComposer
         if (guestDragons) UniversalNativeDragonRescuePrefix.RequireSafeGuests(destination.DisplayName, dest, exe);
         else UniversalNativeDragonRescuePrefix.RequireSafe(destination.Key,destination.DisplayName,originalDestination.Data,dest,exe);
         uint limit = NormalBufferFloor - RamSafetyMargin;
+        // A level this export holds to a PlayStation's 2 MB (one Random Game made: GameRam.Scope.MustFitPlayStation) takes the
+        // sizes that fit there in the 8 MB mode too, as it did when it was made: with the 8 MB layout's room an egg took its
+        // largest hatch, and the finished level was refused as too big (2026-12-23, Peace Keepers and Dream Weavers).
+        bool held = GameRam.HeldToPlayStation(destination.LevelId);
+        bool TooBig(UniversalLevelData d) => !GameRam.Fits(d, copyBuffer) || held && !GameRam.FitsPlayStation(d, copyBuffer);
         // Objects added to a retail level take their rows out of its spare object slots, which every gem or butterfly
         // an enemy or crate drops and every projectile needs while it exists (the allocator checks no end). Grow the
         // arena back to the level's own retail reserve where game RAM allows. Built levels prepare their arena before
@@ -1169,19 +1198,14 @@ public static class UniversalMobyComposer
                 dest.Registrations().FirstOrDefault(r => r.ClassId == asset.ClassId) is not { } model ||
                 dest.Bytes[model.Root + 4 + cue.Slot] != 0xFF)
                 continue;
-            if (Objectives.ObjectiveCollectibles.BindOptionalSound(asset, cue.Slot, cue.Source, dest, exe, copyBuffer) is { } bound)
+            if (Objectives.ObjectiveCollectibles.BindOptionalSound(asset, cue.Slot, cue.Source, dest, exe, copyBuffer) is { } bound &&
+                !(held && !GameRam.FitsPlayStation(bound.Data, copyBuffer)))
             {
                 dest = bound.Data;
                 int index = imports.FindIndex(i => i.ClassId == asset.ClassId);
                 var earlier = imports[index].Sounds;
                 var sounds = bound.Report;
-                if (earlier != null)
-                    sounds = new(earlier.SlotsBound + sounds.SlotsBound, earlier.SlotsReused + sounds.SlotsReused,
-                        earlier.DescriptorsAppended + sounds.DescriptorsAppended, earlier.SampleBytesAppended + sounds.SampleBytesAppended,
-                        earlier.SlotsSilenced + sounds.SlotsSilenced)
-                    {
-                        BankBytesReclaimed = earlier.BankBytesReclaimed + sounds.BankBytesReclaimed,
-                    };
+                if (earlier != null) sounds = earlier.Plus(sounds);
                 imports[index] = imports[index] with { Sounds = sounds };
             }
             else
@@ -1209,17 +1233,24 @@ public static class UniversalMobyComposer
             var preferred = specialClasses[Objectives.ObjectiveCollectibles.EggClass].PreferredModel;
             var assets = preferred == null ? special : id => id == preferred.Id ? preferred : special?.Invoke(id);
             var result = Compose(destination, destinationData, destinationOverlay, executable, source, shared,
-                protectedVram, placements, assets, removedRows, protectedVramAfterDrop, sharedModelPackage,
+                protectedVram, asked, assets, removedRows, protectedVramAfterDrop, sharedModelPackage,
                 playerAnimationSource, removedTreasureAlreadyApplied, persistentNativePrefixRows, nativeDestinationOwner,
                 magicPairBundlePaddingBytes, nativeOriginalExecutable, nativeSharedEntry8, dependencyClasses,
-                releasedNativeClasses, releasedSourceKey, allowHatchView: false);
+                releasedNativeClasses, releasedSourceKey, allowHatchView: false, ownSoundsGrow);
             return result with
             {
                 Warnings = [.. result.Warnings, $"{destination.DisplayName} uses the gameplay camera for egg hatches to fit the level in memory."],
                 HatchViewOmittedForSpace = true,
             };
         }
-        if (!GameRam.Fits(dest, copyBuffer) && !nativeRemovalBudget &&
+        // The sequels' things go without some of their sounds before anything is refused, left out of sight or kept short of
+        // spare object slots for them.
+        if (ownSoundsGrew && !nativeRemovalBudget && (TooBig(dest) || ArenaSlots(dest) < Math.Max(MinimumDynamicSlots, retailSlots)))
+            return Compose(destination, destinationData, destinationOverlay, executable, source, shared, protectedVram, asked, special, removedRows,
+                protectedVramAfterDrop, sharedModelPackage, playerAnimationSource, removedTreasureAlreadyApplied, persistentNativePrefixRows,
+                nativeDestinationOwner, magicPairBundlePaddingBytes, nativeOriginalExecutable, nativeSharedEntry8, dependencyClasses,
+                releasedNativeClasses, releasedSourceKey, allowHatchView, ownSoundsGrow: false);
+        if (TooBig(dest) && !nativeRemovalBudget &&
             specialClasses.Values.FirstOrDefault(asset => asset.Alternatives.Count > 0) is { } larger)
         {
             // Model placement, rescue storage and arena sizing depend on the whole set. Recompose from the
@@ -1237,15 +1268,15 @@ public static class UniversalMobyComposer
                 PreferredModel = original.PreferredModel ?? original,
             };
             var result = Compose(destination, destinationData, destinationOverlay, executable, source, shared,
-                protectedVram, placements, id => id == asset.Id ? asset : special?.Invoke(id), removedRows,
+                protectedVram, asked, id => id == asset.Id ? asset : special?.Invoke(id), removedRows,
                 protectedVramAfterDrop, sharedModelPackage, playerAnimationSource, removedTreasureAlreadyApplied,
                 persistentNativePrefixRows, nativeDestinationOwner, magicPairBundlePaddingBytes, nativeOriginalExecutable,
-                nativeSharedEntry8, dependencyClasses, releasedNativeClasses, releasedSourceKey, allowHatchView);
+                nativeSharedEntry8, dependencyClasses, releasedNativeClasses, releasedSourceKey, allowHatchView, ownSoundsGrow);
             // A fallback recomposes from the preferred model, with its own report of which alternatives fit.
             return result.HatchViewOmittedForSpace || result.Warnings.Contains(warning)
                 ? result : result with { Warnings = [.. result.Warnings, warning] };
         }
-        if (!GameRam.Fits(dest, copyBuffer) && !nativeRemovalBudget && hatchView)
+        if (TooBig(dest) && !nativeRemovalBudget && hatchView)
             return WithoutHatchView();
         if (!GameRam.Fits(dest, copyBuffer) && !nativeRemovalBudget)
             throw new UniversalBudgetException(
@@ -1253,7 +1284,7 @@ public static class UniversalMobyComposer
                 $"but the level has {Math.Max(0, (int)(limit - usedBefore)) / 1024.0:0.0} KB available." +
                 (extended ? " This is the memory below the game's draw buffers, for models and behavior; only the objects' layout moves to the extra memory with 8 MB RAM." : "") +
                 (playerAnimationImports.Sum(p => p.ModelGrowthBytes) > 0
-                    ? $" This includes {playerAnimationImports.Sum(p => p.ModelGrowthBytes) / 1024.0:0.0} KB for Spyro's reactions to these enemies." : "") +
+                    ? $" This includes {playerAnimationImports.Sum(p => p.ModelGrowthBytes) / 1024.0:0.0} KB for Spyro's own moves with these objects." : "") +
                 (specialClasses.Values.Any(a => a.Behavior == UniversalSpecialBehavior.CrashPlayer)
                     ? $" Playing it as Crash takes about {specialClasses.Values.Where(a => a.Behavior == UniversalSpecialBehavior.CrashPlayer).Sum(a => UniversalLevelData.Align(a.Package.Length, 0x800)) / 1024.0:0} KB of that: untick it under Play as Crash, or clear the level with Start Blank to make room." : ""), ram);
         int arena = ArenaSlots(dest);

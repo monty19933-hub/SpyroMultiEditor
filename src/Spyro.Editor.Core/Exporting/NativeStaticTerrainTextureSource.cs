@@ -139,7 +139,7 @@ public sealed class NativeStaticTerrainTextureSource
         if (image.Length != NativeMobySourceInventory.OriginalImageByteLength)
             throw new InvalidDataException("Native texture source length changed.");
         image.Position = 0;
-        if (Convert.ToHexStringLower(SHA256.HashData(image)) != NativeMobySourceInventory.OriginalImageSha256 ||
+        if (WholeDiscHash.Of(image) != NativeMobySourceInventory.OriginalImageSha256 ||
             image.Length != NativeMobySourceInventory.OriginalImageByteLength || image.Position != image.Length)
             throw new InvalidDataException("Native textures require the complete unchanged original source image.");
     }

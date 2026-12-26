@@ -7,7 +7,7 @@ namespace Spyro.Editor.Core.Generation;
 /// groves, rocks and crystals for its rock places; and, for what the level's plan builds (<see cref="WithBuildings"/>),
 /// buildings: houses and huts where it puts houses, towers where paths leave rooms and at castle walls' ends, a tall
 /// landmark on its hilltops and at the back of its deepest room, arches and pillars by its rooms' edges.</summary>
-internal sealed class SceneryPalette
+internal sealed partial class SceneryPalette
 {
     public required SceneryLibrary Library { get; init; }
     public List<SceneryPiece> Trees { get; } = [];
@@ -21,6 +21,9 @@ internal sealed class SceneryPalette
     /// <summary>The games' own arch round each of a homeworld's doorways, with the doorway opening it holds
     /// (<see cref="RealArches"/>; null: the doorways have their made frames).</summary>
     public RealArches.Fit? Doorway { get; set; }
+    /// <summary>All the arches chosen for a homeworld's doorways, each with the look of its own level (since 2026-12-22; before,
+    /// <see cref="Doorway"/> stood at every one).</summary>
+    public List<(RealArches.Fit Fit, SceneryLook Look)> Doorways { get; } = [];
     /// <summary>The games' own bridges for the plan's bridges (<see cref="RealBridges"/>; since 2026-11-30): one model and
     /// the others painted with its pictures, any of which fits a gap.</summary>
     public List<SceneryPiece> Bridges { get; } = [];
@@ -72,11 +75,13 @@ internal sealed class SceneryPalette
         public required List<(double L, double A, double B)> Colours { get; init; }
         public required Dictionary<SurfaceRole, ColorRgba> Roles { get; init; }
         public required SceneryGame Game { get; init; }
+        /// <summary>The look has planks of its own (else its Wood is some paving's picture).</summary>
+        public bool Timber { get; init; }
         public HashSet<string> Sources { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, double> Share { get; } = new(StringComparer.Ordinal);
         public Family Copy()
         {
-            var copy = new Family { Own = Own, Colours = Colours, Roles = Roles, Game = Game };
+            var copy = new Family { Own = Own, Colours = Colours, Roles = Roles, Game = Game, Timber = Timber };
             copy.Sources.UnionWith(Sources);
             foreach (var (id, share) in Share) copy.Share[id] = share;
             return copy;
@@ -135,10 +140,16 @@ internal sealed class SceneryPalette
         _ => [(SceneryKind.House, 2), (SceneryKind.Hut, 2), (SceneryKind.Temple, 0.7)],
     };
 
+    /// <summary>Pieces cut without some of their sides, seen through from half the ways round (since 2026-12-21, with
+    /// <see cref="LevelPaint"/>): a Fracture Hills hut whose middle storey has two of its six walls. Its neighbour s2:18:23 is whole.</summary>
+    internal static readonly HashSet<string> SeenThrough = new(StringComparer.Ordinal) { "s2:18:22" };
+
     /// <summary>A Spyro 2 or Year of the Dragon piece's pictures come from files in the library: the game it is cut from
     /// may give them to this level (the options' choice), and the files are there.</summary>
-    private bool Allowed(SceneryPiece p)
+    private bool Allowed(SceneryPiece p) => Allowed(p, false);
+    private bool Allowed(SceneryPiece p, bool anyLook)
     {
+        if (LevelPaint.On && SeenThrough.Contains(p.Id)) return false;
         var home = _options.ForGame;
         var from = _options.SceneryFrom;
         var ownGame = _options.SceneryHome ?? home;
@@ -151,7 +162,9 @@ internal sealed class SceneryPalette
             SceneryFrom.BothGames => p.Game != SceneryGame.YearOfTheDragon,
             _ => true,
         };
-        return p.Reviewed && p.Look.HasFlag(_look) && game && (p.Game == SceneryGame.SpyroTheDragon || home == SceneryGame.Spyro2 || _carried) && files;
+        // (A rock or crystal with a side missing; buildings are looked at once their own missing sides are put back.)
+        if (!p.Building && !SceneryStanding.Free(SceneryStanding.Mended(p))) return false;
+        return p.Reviewed && (anyLook || p.Look.HasFlag(_look)) && game && (p.Game == SceneryGame.SpyroTheDragon || home == SceneryGame.Spyro2 || _carried) && files;
     }
 
     /// <summary>A Spyro 2 level's own pieces need no pictures of their own (they are its textures).</summary>
@@ -181,7 +194,9 @@ internal sealed class SceneryPalette
         // level's pieces twice as likely as the rest of their game's.
         bool fair = !TextureNature.RuleOff && from != SceneryFrom.ThisGame;
         double Weight(SceneryPiece p) => (fair || p.Game == ownGame ? 1 : mix ? 1 : 0.5) * palette.Home(p)
-            * (mix && !palette.Trees.Concat(palette.Rocks).Any(q => q.Game == p.Game) ? 4 : 1);
+            * (mix && !palette.Trees.Concat(palette.Rocks).Any(q => q.Game == p.Game) ? 4 : 1)
+            // (An island has room for a slim tree, seldom for a wide one: a bog's islands stood bare.)
+            * (LevelPaint.On && kind is LevelStyle.Islands or LevelStyle.SkyIslands && p.Radius <= 165 ? 4 : 1);
         void Fill(List<SceneryPiece> into, IEnumerable<SceneryPiece> candidates, int most, int budget)
         {
             // In a weighted random order (the seed's), each piece whose pictures still fit; a piece sharing the pictures of
@@ -202,12 +217,14 @@ internal sealed class SceneryPalette
                 if (palette._family is { } fam && fam.Sources.Count >= MaxSources) left.RemoveAll(p => !fam.Sources.Contains(SourceOf(p)));
             }
         }
-        var trees = palette.Matching(library.Pieces.Where(p => palette.Allowed(p) && p.Faces.Count <= MaxPieceFaces && TreeKinds(look).Contains(p.Kind) && p.Radius <= MaxTreeRadius && p.Height <= MaxTreeHeight), 3);
-        var rocks = palette.Matching(library.Pieces.Where(p => palette.Allowed(p) && p.Faces.Count <= MaxPieceFaces && RockKinds(look).Contains(p.Kind) && p.Radius <= MaxRockRadius), 2);
+        var standing = library.Pieces.Where(p => palette.Allowed(p) && p.Faces.Count <= MaxPieceFaces && TreeKinds(look).Contains(p.Kind) && p.Radius <= MaxTreeRadius && p.Height <= MaxTreeHeight).ToList();
+        var trees = palette.TreesOf(palette.Matching(standing, 3), kind is LevelStyle.Islands or LevelStyle.SkyIslands, standing);
+        var rocks = palette.RocksOf([.. library.Pieces.Where(p => palette.Allowed(p) && p.Faces.Count <= MaxPieceFaces && RockKinds(look).Contains(p.Kind) && p.Radius <= MaxRockRadius)]);
         // A grove looks best of one level's trees: the first tree's level's trees first. (A few pictures are kept for the
         // rocks, so a look with both has both.)
-        Fill(palette.Trees, trees, MaxTrees, rocks.Count > 0 ? Math.Max(budget - 3, budget / 2) : budget);
-        Fill(palette.Rocks, rocks, MaxRocks, budget);
+        Fill(palette.Trees, trees, MaxTrees, rocks.Count > 0 ? Math.Max(budget - 3, budget / 2) : LevelPaint.On ? Math.Max(0, budget - 1) : budget);
+        Fill(palette.Rocks, rocks, MaxRocks, LevelPaint.On ? Math.Max(0, budget - 1) : budget);
+        palette.AddBoulders(matching, budget);
         palette._treePictures = palette.Pictures.Count;
         if (home == SceneryGame.SpyroTheDragon && !spyro2Pictures && from != SceneryFrom.ThisGame
             && library.Pieces.Any(p => p.Reviewed && p.Game != SceneryGame.SpyroTheDragon && p.Look.HasFlag(look)))
@@ -229,8 +246,8 @@ internal sealed class SceneryPalette
         var weights = HouseKinds(kind);
         // (A made house's block is 240 to 390 long and 190 to 280 deep: buildings much bigger find room only in big rooms.)
         return Matching(Library.Pieces.Where(p => p.Reviewed && weights.Any(w => w.Kind == p.Kind) && p.Faces.Count <= MaxBuildingFaces && Allowed(p)
-            && p.Height is >= 150 and <= 900).Select(TowerGeometry.Freestanding)
-            .Where(p => p.HalfWidth is > 60 and <= 340 && p.HalfDepth is > 60 and <= 300).OrderBy(p => p.Id, StringComparer.Ordinal), 4);
+            && p.Height is >= 150 and <= 900).Select(TowerGeometry.Freestanding).Select(SceneryStanding.Mended).Where(SceneryStanding.Free).Select(SceneryStanding.Grounded)
+            .Where(p => p.HalfWidth is > 60 and <= 340 && (LevelPaint.On ? p.HalfDepth is > 50 and <= 310 : p.HalfDepth is > 60 and <= 300)).OrderBy(p => p.Id, StringComparer.Ordinal), 4);
     }
 
     /// <summary>The level's house models: one (a village repeats its house, as the games' do), and a second of the same
@@ -287,7 +304,7 @@ internal sealed class SceneryPalette
         foreach (var (id, made) in _made) palette._made[id] = made;
         int budget = Pictures.Count + BuildingPictureBudget(textureBudget, _options.ForGame);
         var all = Library.Pieces.Where(p => p.Reviewed && (p.Building || p.Kind == SceneryKind.Statue) && p.Faces.Count <= MaxBuildingFaces && palette.Allowed(p))
-            .Select(TowerGeometry.Freestanding).OrderBy(p => p.Id, StringComparer.Ordinal).ToList();
+            .Select(TowerGeometry.Freestanding).Select(SceneryStanding.Mended).Where(p => p.Kind == SceneryKind.Arch || SceneryStanding.Free(p)).Select(SceneryStanding.Grounded).OrderBy(p => p.Id, StringComparer.Ordinal).ToList();
         if (all.Count == 0) return palette;
         // (Matching textures: each kind of building from the family's levels where it has one, else painted with the level's
         // own textures; the same by kind below.)
@@ -326,7 +343,33 @@ internal sealed class SceneryPalette
         int share = BuildingPictureBudget(textureBudget, _options.ForGame);
         // A homeworld's doorways first (Spyro the Dragon's, whose doorways the editor builds): one of the games' own arches
         // round each, the biggest doorway opening that fits inside it (made frames where none fits).
-        if (L.Doors.Count > 0 && _options.ForGame == SceneryGame.SpyroTheDragon &&
+        if (L.Doors.Count > 0 && DoorwayStyles.On)
+        {
+            // Two for each look behind the doorways, whatever the homeworld's own look: with their own pictures while a third of
+            // the buildings' share lasts, the others in the level's own stone under the colour of their look (a sequel's
+            // doorway holds an opening of five points).
+            bool five = _options.ForGame != SceneryGame.SpyroTheDragon;
+            var arches = Library.Pieces.Where(p => p.Reviewed && p.Kind == SceneryKind.Arch && p.Faces.Count <= MaxBuildingFaces && palette.Allowed(p, anyLook: true))
+                .Select(TowerGeometry.Freestanding).Select(SceneryStanding.Mended).Select(SceneryStanding.Grounded).Select(RealArches.Footed).OfType<SceneryPiece>().Where(p => RealArches.Measure(p, five) != null)
+                .OrderBy(p => p.Id, StringComparer.Ordinal).Select(p => (Piece: p, Look: DoorwayStyles.LookOf(p))).ToList();
+            int most = palette.Pictures.Count + Math.Max(3, share / 3);
+            var wanted = DoorwayStyles.Looks(_options.DoorwayLooks).Take(L.Doors.Count).Where(l => l != SceneryLook.None).Distinct().ToList();
+            if (wanted.Count == 0) wanted = [.. arches.Select(a => a.Look).Distinct()];
+            var behind = DoorwayStyles.Looks(_options.DoorwayLooks); bool Stands(SceneryPiece p, SceneryLook look) => !five || Enumerable.Range(0, L.Doors.Count).Any(k => (behind[k] == look || behind[k] == SceneryLook.None)
+                && RealArches.Sized(RealArches.Measure(p, true)!, DoorwayStyles.SizeOf(_options.DoorwayLooks, k, _options.SceneryHome == SceneryGame.YearOfTheDragon)) != null);
+            for (int turn = 0; turn < 2; turn++)
+                foreach (var look in wanted)
+                {
+                    var suit = arches.Where(a => a.Look == look && Stands(a.Piece, look) && !palette.Doorways.Any(d => d.Fit.Piece.Id.Split('~')[0] == a.Piece.Id.Split('~')[0])).Select(a => a.Piece).ToList();
+                    if (suit.Count == 0) continue;
+                    var own = suit.Where(p => palette.Pictures.Count + palette.Cost(p) <= Math.Min(most, budget)).ToList();
+                    var arch = own.Count > 0 ? rnd.Pick(own) : palette._family != null ? palette.Repaint(rnd.Pick(suit)) : null;
+                    if (arch == null || RealArches.Measure(arch, five) is not { } fit) continue;
+                    if (own.Count > 0 && !palette.Own(arch)) palette.Pictures.UnionWith(arch.Pictures);
+                    palette.Doorways.Add((fit, look));
+                }
+        }
+        else if (L.Doors.Count > 0 && _options.ForGame == SceneryGame.SpyroTheDragon &&
             Pick(all.Where(p => p.Kind == SceneryKind.Arch && RealArches.Measure(p) != null), W, Math.Max(3, share / 3)) is { } arch)
             palette.Doorway = RealArches.Measure(arch);
         // (Since 2026-11-30 the plan's bridges are the games' own: one chosen, the others of its pictures free.)
@@ -351,8 +394,13 @@ internal sealed class SceneryPalette
             if (Pick(towers, W, Math.Max(3, share / 3)) is { } tower) palette.Towers.Add(tower);
         }
         // Small things where pictures are left (or free: sharing the chosen pieces' pictures).
-        var small = all.Where(p => p.Kind is SceneryKind.Arch or SceneryKind.Statue && p.Radius <= 260 && p.Height is >= 120 and < 520 && p.Faces.Count <= 120);
-        if (Pick(small, W, Math.Max(2, share / 4)) is { } thing) palette.Small.Add(thing);
+        var small = all.Where(p => p.Kind is SceneryKind.Arch or SceneryKind.Statue && SceneryStanding.Free(p) && p.Radius <= 260 && p.Height is >= 120 and < 520 && p.Faces.Count <= 120);
+        // (An arch that leads nowhere (RealArches.Leads) is not stood in a room: another is chosen in its place, so every other level stays
+        // as its seed had it.)
+        var pictures = palette.Pictures.ToHashSet();
+        var thing = Pick(small, W, Math.Max(2, share / 4));
+        if (thing != null && !RealArches.Leads(thing)) { palette.Pictures.IntersectWith(pictures); thing = Pick(small.Where(RealArches.Leads), W, Math.Max(2, share / 4)); }
+        if (thing != null) palette.Small.Add(thing);
         // Every other building of the same kinds painted only with pictures already chosen comes free (a level's other
         // huts and towers of the same set), for the places the chosen ones are too big for.
         void Free(List<SceneryPiece> into, IEnumerable<SceneryPiece> kinds)
@@ -399,7 +447,8 @@ internal sealed class SceneryPalette
         var colours = roles.Values.Select(TextureCoherence.Lab).ToList();
         foreach (var p in library.Pieces.Where(p => p.Reviewed && own.Contains(SourceOf(p))))
             foreach (var f in p.Faces) colours.Add(TextureCoherence.Lab(TextureCoherence.Drawn(library.Pictures[f.Picture].Average, TextureCoherence.Mean(f.Paint))));
-        var family = new Family { Own = own, Colours = [.. colours.Distinct()], Roles = roles, Game = look.Game };
+        var family = new Family { Own = own, Colours = [.. colours.Distinct()], Roles = roles, Game = look.Game,
+            Timber = look.Textures.TryGetValue(SurfaceRole.Wood, out var planks) && TextureRoles.RoleOf(planks) == TextureRole.Wood };
         family.Sources.UnionWith(own);
         return family;
     }
@@ -451,17 +500,34 @@ internal sealed class SceneryPalette
     {
         string id = p.Id + RepaintMark;
         if (_made.TryGetValue(id, out var known)) return known;
-        var roles = _family!.Roles;
+        var faces = PaintedWith(p, _family!.Roles, k => Library.Pictures[k].Average, _family.Timber);
+        // (A new piece, not a copy: a copy would keep the pictures the first one worked out it needs.)
+        return _made[id] = new SceneryPiece(id, p.Game, p.Level, p.LevelName, p.Kind, p.Look, faces, p.Radius, p.Height, p.Trunk, p.Copies, p.At)
+        { Front = p.Front, HalfWidth = p.HalfWidth, HalfDepth = p.HalfDepth, Reviewed = p.Reviewed };
+    }
+
+    /// <summary><see cref="Repaint"/>'s faces: each with the surface it takes, among those the look has a texture for (<paramref
+    /// name="roles"/>, with their colours). A doorway's arch is looked at from the front, both its halves at once: each of its
+    /// pictures takes one surface, whatever light falls on it where. (Sunrise Spring's arch, its left half in the shade, stood
+    /// round a doorway with planks and cobbles on the left and bare plaster on the right.)</summary>
+    internal static List<SceneryFace> PaintedWith(SceneryPiece p, IReadOnlyDictionary<SurfaceRole, ColorRgba> roles, Func<int, ColorRgba> average, bool timber)
+    {
+        var whole = DoorwayStyles.On && p.Kind == SceneryKind.Arch
+            ? p.Faces.GroupBy(f => f.Picture).ToDictionary(g => g.Key, g => TextureCoherence.Mean(g.SelectMany(f => f.Paint))) : null;
         static double Y(ColorRgba c) => 0.3 * c.R + 0.59 * c.G + 0.11 * c.B;
         var lights = p.Faces.SelectMany(f => f.Paint.Select(Y)).Order().ToList();
         double lo = lights.Count == 0 ? 0 : lights[lights.Count / 20], hi = lights.Count == 0 ? 255 : lights[Math.Min(lights.Count - 1, lights.Count * 19 / 20)];
         SurfaceRole Nearest(ColorRgba colour, params SurfaceRole[] options) =>
             options.Where(roles.ContainsKey).OrderBy(r => TextureCoherence.DeltaE(roles[r], colour)).ThenBy(r => r).DefaultIfEmpty(options[0]).First();
         bool tree = p.Kind is SceneryKind.Tree or SceneryKind.Pine or SceneryKind.Palm or SceneryKind.Bush or SceneryKind.DeadTree;
+        // (A building keeps its parts apart, with LevelPaint: a steep spire is roof too, its walls are the look's brick and not
+        // the cliff's stone behind it, and its timber brick where the look has no planks. A house of Town Square's cobbles and
+        // cliff was a stump with scraps floating over it.)
+        bool building = LevelPaint.On && p.Kind is SceneryKind.House or SceneryKind.Hut or SceneryKind.Tower or SceneryKind.Castle or SceneryKind.Temple or SceneryKind.Windmill;
         var faces = p.Faces.Select(f =>
         {
-            var colour = TextureCoherence.Drawn(Library.Pictures[f.Picture].Average, TextureCoherence.Mean(f.Paint));
-            var (hue, chroma, lightness) = TextureCoherence.Hcl(Library.Pictures[f.Picture].Average);
+            var colour = TextureCoherence.Drawn(average(f.Picture), whole?[f.Picture] ?? TextureCoherence.Mean(f.Paint));
+            var (hue, chroma, lightness) = TextureCoherence.Hcl(average(f.Picture));
             double z = f.Corners.Average(c => c.Z), up = Math.Abs(SceneryCutter.Up(f.Corners, f.FrontReversed));
             bool green = hue is > 95 and < 175 && chroma > 12, wood = hue is > 35 and < 95 && chroma > 9 && lightness < 62;
             SurfaceRole role = p.Kind switch
@@ -469,6 +535,7 @@ internal sealed class SceneryPalette
                 SceneryKind.Rock or SceneryKind.Crystal => Nearest(colour, SurfaceRole.Rock, SurfaceRole.Cliff, SurfaceRole.CliffTop),
                 _ when tree => green || p.Kind != SceneryKind.DeadTree && z > 0.45 * p.Height ? (p.Kind == SceneryKind.Pine ? SurfaceRole.Needles : SurfaceRole.Leaves) : SurfaceRole.Bark,
                 _ when up > 0.45 && z > 0.5 * p.Height && !green => Nearest(colour, SurfaceRole.Roof, SurfaceRole.Brick),
+                _ when building && PartOf(up, z / Math.Max(1, p.Height), green, wood, roles.ContainsKey(SurfaceRole.Roof), timber) is { } part => part,
                 _ when up > 0.8 && z < 0.2 * p.Height => Nearest(colour, SurfaceRole.Paving, SurfaceRole.Path, SurfaceRole.Rock),
                 _ when green => Nearest(colour, SurfaceRole.Leaves, SurfaceRole.GroundAlt, SurfaceRole.Ground),
                 _ when wood => Nearest(colour, SurfaceRole.Wood, SurfaceRole.Bark),
@@ -478,10 +545,34 @@ internal sealed class SceneryPalette
                 .Select(g => new ColorRgba(g, g, g)).ToArray();
             return f with { Picture = -1 - (int)role, Paint = light };
         }).ToList();
-        // (A new piece, not a copy: a copy would keep the pictures the first one worked out it needs.)
-        return _made[id] = new SceneryPiece(id, p.Game, p.Level, p.LevelName, p.Kind, p.Look, faces, p.Radius, p.Height, p.Trunk, p.Copies, p.At)
-        { Front = p.Front, HalfWidth = p.HalfWidth, HalfDepth = p.HalfDepth, Reviewed = p.Reviewed };
+        if (building) Trim(faces, roles.ContainsKey(SurfaceRole.BrickFoot), roles.ContainsKey(SurfaceRole.BrickLip));
+        return faces;
     }
+
+    /// <summary>A repainted building's walls get the look's own trim as the level's walls have it: their foot at the ground, and
+    /// the lip under the roof where they are more than one face high. A hut of Fracture Hills stood in a castle as a plain
+    /// pink stump.</summary>
+    internal static void Trim(List<SceneryFace> faces, bool foot, bool lip)
+    {
+        bool Upright(SceneryFace f) => f.Picture == -1 - (int)SurfaceRole.Brick && f.Corners.Length == 4 && Math.Abs(SceneryCutter.Up(f.Corners, f.FrontReversed)) < 0.5;
+        var walls = Enumerable.Range(0, faces.Count).Where(k => Upright(faces[k])).Select(k => (k, Low: faces[k].Corners.Min(c => c.Z), High: faces[k].Corners.Max(c => c.Z))).Where(w => w.High - w.Low >= 48).ToList();
+        if (walls.Count == 0) return;
+        double ground = walls.Min(w => w.Low), eaves = walls.Max(w => w.High);
+        foreach (var (k, low, high) in walls)
+        {
+            SurfaceRole? part = foot && low <= ground + 40 && high <= ground + 260 ? SurfaceRole.BrickFoot : lip && high >= eaves - 24 && low > ground + 40 && high - low <= 200 ? SurfaceRole.BrickLip : null;
+            if (part is not { } role) continue;
+            // (Upright: the picture's top edge is a face's first two corners.)
+            var f = faces[k]; int first = Enumerable.Range(0, 4).MaxBy(i => f.Corners[i].Z + f.Corners[(i + 1) % 4].Z);
+            faces[k] = f with { Picture = -1 - (int)role, Corners = [.. Enumerable.Range(0, 4).Select(i => f.Corners[(first + i) % 4])], Paint = [.. Enumerable.Range(0, 4).Select(i => f.Paint[(first + i) % 4])] };
+        }
+    }
+
+    /// <summary>What a building's face is painted as in the look's own textures: a sloping one (<paramref name="up"/>) in its
+    /// upper half (<paramref name="height"/>, 0-1) roof, however steep; a wall brick; timber brick where the look has no
+    /// planks. Null: as any other piece's (its floor, its greenery, its timber).</summary>
+    internal static SurfaceRole? PartOf(double up, double height, bool green, bool wood, bool roof, bool timber) =>
+        green ? null : roof && up > 0.12 && height > 0.5 ? SurfaceRole.Roof : wood ? timber ? null : SurfaceRole.Brick : up <= 0.8 ? SurfaceRole.Brick : null;
 
     /// <summary>The piece painted with at most <paramref name="keep"/> new pictures: those the palette has, then the ones
     /// with most of its faces' area; the rest of its faces take the kept picture nearest theirs in colour. Null when the
@@ -509,7 +600,8 @@ internal sealed class SceneryPalette
 
     /// <summary>A piece by its id (one of the library's, or one painted with fewer pictures).</summary>
     public SceneryPiece? Piece(string id) => _made.TryGetValue(id, out var made) ? made : Library.Pieces.FirstOrDefault(p => p.Id == id)
-        ?? Houses.Concat(Towers).Concat(Landmarks).Concat(Small).FirstOrDefault(p => p.Id == id) ?? (Doorway?.Piece.Id == id ? Doorway.Piece : null);
+        ?? Houses.Concat(Towers).Concat(Landmarks).Concat(Small).FirstOrDefault(p => p.Id == id) ?? (Doorway?.Piece.Id == id ? Doorway.Piece : null)
+        ?? Doorways.FirstOrDefault(d => d.Fit.Piece.Id == id).Fit?.Piece;
 
     /// <summary>The games' own pieces standing in the level, by what they are and their game ("house (Spyro 2)").</summary>
     public Dictionary<string, int> RealCounts() => Used.Select(u => (Piece: Piece(u.Key), Count: u.Value)).Where(x => x.Piece != null)
@@ -553,10 +645,10 @@ internal static partial class SpyroStructures
     /// <paramref name="sink"/> into it), turned by <paramref name="angle"/>: its faces as its level has them, its pictures named
     /// by the library (<see cref="TerrainPiece.Scenery"/>), solid where Spyro bumps into it in its own game.</summary>
     public static IEnumerable<TerrainPiece> PlaceReal(SceneryPiece piece, double x, double y, double ground, double angle, double sink, string group,
-        LevelRandom? variation = null)
+        LevelRandom? variation = null, Func<double, double, double>? land = null)
     {
         double c = SpyroPlanner.Cos(angle), s = SpyroPlanner.Sin(angle);
-        bool rock = piece.Kind == SceneryKind.Rock;
+        bool rock = piece.Kind == SceneryKind.Rock, boulder = piece.Id.Contains(SceneryPalette.BoulderMark, StringComparison.Ordinal);
         // A repeated tall stack reads like a row of towers. Give each a shoulder and
         // an uneven, narrower summit. Keep the footprint, topology and collision mesh
         // together. Never enlarge a piece beyond the space already tested for it.
@@ -578,19 +670,23 @@ internal static partial class SpyroStructures
         foreach (var f in piece.Faces)
         {
             var corners = f.Corners.Select(Position).ToArray();
+            // (A boulder's lowest corners go well into the ground where each of them is, on a slope too: the land as laid is a little lower here and there than as planned.)
+            if (boulder && land != null)
+                for (int k = 0; k < corners.Length; k++)
+                    if (f.Corners[k].Z <= 0.12 * piece.Height) corners[k] = corners[k] with { Z = (float)Math.Round(Math.Min(corners[k].Z, land(corners[k].X, corners[k].Y) - sink - 16)) };
             if (corners.Distinct().Count() != corners.Length) continue;
             if (Degenerate(corners)) continue;
             // (A face painted with one of the level's own textures (SceneryPalette.Repaint): that surface, lit as it was.)
             if (f.Picture < 0)
                 yield return new TerrainPiece(corners, (SurfaceRole)(-1 - f.Picture), [.. f.Paint.Select(p => p.R / 255.0)], null, TerrainPlan.None, true)
-                { TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock, Tower = piece.Kind == SceneryKind.Tower };
+                { TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock, Tower = piece.Kind == SceneryKind.Tower, Boulder = boulder };
             else
                 yield return new TerrainPiece(corners, SurfaceRole.Brick, [.. corners.Select(_ => 0.5)], null, TerrainPlan.None, true)
-                { Scenery = f.Picture, Paint = f.Paint, TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock, Tower = piece.Kind == SceneryKind.Tower };
+                { Scenery = f.Picture, Paint = f.Paint, TwoSided = f.TwoSided, FrontReversed = f.FrontReversed, Collides = f.Solid, Group = group, Natural = rock, Tower = piece.Kind == SceneryKind.Tower, Boulder = boulder };
         }
     }
 
-    private static bool Degenerate(Vector3f[] c)
+    internal static bool Degenerate(Vector3f[] c)
     {
         static bool Flat(Vector3f a, Vector3f b, Vector3f d)
         {

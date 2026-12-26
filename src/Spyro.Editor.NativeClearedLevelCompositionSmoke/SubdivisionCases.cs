@@ -110,8 +110,9 @@ internal static class SubdivisionCases
         int ts=4+Word(tex,8),tf=ts+28+4*tex[ts+23]+4*tex[ts+20]+8*tex[ts+21];
         check(tex[ts+22]==1&&Word(tex,tf+8)==0&&Word(tex,tf+12)==0,"genuine textured quad descriptor enables native near clipping");
         // Colour tables of a textured sector: far tier (LP), first near table (up close, subdivided or whole), second (at
-        // the near distance). A face whose far colours were never chosen keeps its near colours in both near tables; only
-        // the untextured far tier takes the texture's average times them. Chosen far colours fill the first and LP.
+        // the near distance, where the game has faded the texture to plain grey). A face whose far colours were never chosen
+        // keeps its near colours in the first; the second and the untextured far tier take the texture's average times them,
+        // as the game's own levels do. Chosen far colours fill the first and LP.
         (uint[] Lp,uint[] First,uint[] Second) Tables(byte[] mesh)
         {
             int s=4+Word(mesh,8),lc=mesh[s+17],c=mesh[s+21],first=s+28+4*mesh[s+23]+4*mesh[s+20];
@@ -124,7 +125,7 @@ internal static class SubdivisionCases
         var derived=NativeAuthoredFarColors.Derive(plain,_=>new ColorRgba(64,128,255));
         check(derived.Surfaces[0].FarColors==shade&&derived.Surfaces[0].DistantColors!.All(c=>c==new ColorRgba(50,120,255)),"unchosen far colours: distant = texture average x near, far colours kept");
         var (farTier,nearFirst,nearSecond)=Tables(Compile(derived));
-        check(farTier.SequenceEqual([0xFF7832u])&&nearFirst.SequenceEqual([0x8C7864u])&&nearSecond.SequenceEqual([0x8C7864u]),"derived distant colours fill only the far tier, both near tables keep the near colours");
+        check(farTier.SequenceEqual([0xFF7832u])&&nearFirst.SequenceEqual([0x8C7864u])&&nearSecond.SequenceEqual([0xFF7832u]),"derived distant colours fill the far tier and the second near table, the first keeps the near colours");
         var chosen=seed with{Surfaces=[plain.Surfaces[0] with{FarColors=[..Enumerable.Repeat(new ColorRgba(30,40,50),4)]}]};
         check(NativeAuthoredFarColors.Derive(chosen,_=>new ColorRgba(64,128,255)).Surfaces[0].DistantColors==null,"chosen far colours get no derived distant colours");
         (farTier,nearFirst,nearSecond)=Tables(Compile(chosen));

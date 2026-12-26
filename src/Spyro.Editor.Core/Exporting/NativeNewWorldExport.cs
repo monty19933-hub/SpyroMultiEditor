@@ -270,9 +270,9 @@ public static class NativeNewWorldExport
         List<NativeBalloonTravel.Applied> balloonists = [];
         var arrival = NativeBalloonTravel.Arrival((int)MathF.Round(homeDocument.Spawn.X * 16), (int)MathF.Round(homeDocument.Spawn.Y * 16),
             (int)MathF.Round(homeDocument.Spawn.Z * 16), homeDocument.Heading & 0xFF);
+        int homeAt = FirstEntry + 2 * levels.OrderBy(l => l.Document.WorldLevelId).ToList().FindIndex(l => l.Document.WorldLevelId == NewWorldDocument.Homeworld);
         if (route != null)
         {
-            int homeAt = FirstEntry + 2 * levels.OrderBy(l => l.Document.WorldLevelId).ToList().FindIndex(l => l.Document.WorldLevelId == NewWorldDocument.Homeworld);
             foreach (int id in NativeBalloonTravel.Order(route))
             {
                 if (id == NewWorldDocument.Homeworld)
@@ -303,7 +303,6 @@ public static class NativeNewWorldExport
         else
         {
             // Off the route: a balloonist placed in the world's homeworld still shows the game's menu, under his own name.
-            int homeAt = FirstEntry + 2 * levels.OrderBy(l => l.Document.WorldLevelId).ToList().FindIndex(l => l.Document.WorldLevelId == NewWorldDocument.Homeworld);
             var bindings = built.First(b => b.Level.Document.WorldLevelId == NewWorldDocument.Homeworld).Bindings;
             if (bindings.TryGetValue(NativeBalloonTravel.TickGlobal, out uint tick) && bindings.TryGetValue(NativeBalloonTravel.RenderGlobal, out uint render))
                 NativeBalloonTravel.ApplyOffRoute(entries[homeAt], tick, render, place.Balloonist);
@@ -319,6 +318,9 @@ public static class NativeNewWorldExport
             NativeDragonTotals.ApplyForExport(final, original, all, image.EntryBytes, donors.Disc.EntryBytes, [.. worldEntries.Select(w => w.Data)]);
             foreach (var (e, bytes) in all) { if (e >= FirstEntry) entries[e] = bytes; else rebuilt[e] = bytes; }
         }
+        // A balloon's model waits where no homeworld loads, however large the one it flies to is (the new world's own too).
+        NativeBalloonModelRoom.Patch(entries[homeAt], homeDocument.Name);
+        NativeBalloonModelRoom.ApplyForExport(rebuilt, image.EntryBytes, donors.Disc.EntryBytes, catalog.Levels, route != null);
         if (rebuilt.Count > 0) wad = image.RebuildWad(rebuilt);
         // Spyro's and the creatures' colours (Game Settings) in the world's levels; the rest of the game has them already.
         // The world's entries follow its levels in the order of their numbers, overlay then data.
@@ -330,6 +332,7 @@ public static class NativeNewWorldExport
         {
             NativeSwimSurfaceMotion.PatchExe(final);
             NativeSwimBubbleDepth.PatchExe(final);
+            NativeIdlePoses.PatchExe(final);
         }
         // A level whose objects keep their saved identities in other rows carries a save map: its game-wide hooks.
         if (saveMap) NativeMobySaveMap.PatchExe(final);
@@ -343,6 +346,7 @@ public static class NativeNewWorldExport
             return g;
         }).ToArray();
         NativeLevelWindow.Install(final, placement.Table, guests, world.Name);
+        NativeExtendedRam.RecordWorldLevels(built.Select((b, i) => (b.Level.Document.Name, entries[guests[i].DataEntry], b.Bindings[UniversalExeBindings.CopyBufferGlobal])));
         // The route's part of the executable (the window has named world 7 from its own pool by now).
         if (route != null)
             NativeBalloonTravel.PatchExecutable(final, arrival.Landing, balloonists.FirstOrDefault(b => b.LevelId == route.AfterLevelId)?.KeptPages ?? -1);

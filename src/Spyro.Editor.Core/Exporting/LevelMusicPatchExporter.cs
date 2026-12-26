@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Music.NewSongs;
 
 namespace Spyro.Editor.Core.Exporting;
 
@@ -37,14 +38,15 @@ public static class LevelMusicPatchExporter
             .OfType<MusicTrackEntry>()
             .Where(track => track.CustomSlot != null)
             .ToArray();
-        IReadOnlyDictionary<int, int> places = ForeignSongPlaces(request.SourceImagePath, custom, request.ProjectSongs);
+        IReadOnlyDictionary<int, int> places = ForeignSongPlaces(request.SourceImagePath, custom, request.Game);
         LevelMusicBatchPatchPlan plan = await Task.Run(
             () => BuildBatchPlan(
                 request.SourceImagePath,
                 outputImagePath,
                 outputCuePath,
                 request.Edits,
-                places),
+                places,
+                request.Game),
             cancellationToken);
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPlanPath) ?? ".");
@@ -65,25 +67,26 @@ public static class LevelMusicPatchExporter
                 request.ConsumeDisposableSourceImage,
                 cancellationToken);
             if (custom.Length > 0)
-                await Task.Run(() => CustomMusicSlots.Install(outputImagePath, custom, request.Crash, request.Yotd, request.Spyro2, places), cancellationToken);
+                await Task.Run(() => CustomMusicSlots.Install(outputImagePath, custom, request.Crash, request.Yotd, request.Spyro2, places, request.NewSongs), cancellationToken);
         }
 
         return new LevelMusicBatchPatchResult(outputImagePath, outputCuePath, outputPlanPath, plan, wroteImage);
     }
 
     /// <summary>The free song place of every song from another game in the game being made: over
-    /// <paramref name="songs"/> and <paramref name="projectSongs"/> (track numbers of the whole game's songs, when
-    /// known), with the places' sizes on the image.</summary>
-    public static IReadOnlyDictionary<int, int> ForeignSongPlaces(string imagePath, IEnumerable<MusicTrackEntry> songs, IEnumerable<int>? projectSongs = null) =>
-        CustomMusicSlots.Assign([.. songs, .. (projectSongs ?? []).Select(MusicTrackCatalog.FindAny).OfType<MusicTrackEntry>()],
-            slot => CustomMusicSlots.Capacity(imagePath, slot));
+    /// <paramref name="songs"/> and those of <paramref name="game"/> (the whole game's music, when known: Spyro's own tracks
+    /// nobody hears any more are then places too), with the places' sizes on the image.</summary>
+    public static IReadOnlyDictionary<int, int> ForeignSongPlaces(string imagePath, IEnumerable<MusicTrackEntry> songs, SpyroGameMusic? game = null) =>
+        CustomMusicSlots.Assign([.. songs, .. (game?.Songs ?? []).Select(MusicTrackCatalog.FindAny).OfType<MusicTrackEntry>()],
+            slot => CustomMusicSlots.Capacity(imagePath, slot), CustomMusicSlots.Freed(game));
 
     public static LevelMusicBatchPatchPlan BuildBatchPlan(
         string sourceImagePath,
         string outputImagePath,
         string outputCuePath,
         IReadOnlyList<LevelMusicReplacement> edits,
-        IReadOnlyDictionary<int, int>? places = null)
+        IReadOnlyDictionary<int, int>? places = null,
+        SpyroGameMusic? game = null)
     {
         places ??= ForeignSongPlaces(sourceImagePath, edits.Select(edit => MusicTrackCatalog.FindAny(edit.TrackId)).OfType<MusicTrackEntry>().Where(t => t.CustomSlot != null));
         DiscLayout discLayout = DiscImage.DetectLayout(sourceImagePath);
@@ -108,6 +111,7 @@ public static class LevelMusicPatchExporter
         // sound as its twin on this disc, and a level given that built-in track plays its twin instead.
         int[] twins = places.Values.Where(MusicTrackCatalog.IsTwinSlot).Distinct().Order().ToArray();
         foreach (int slot in twins) CustomMusicSlots.RequireTwin(sourceImagePath, slot);
+        RequireUnheard(exeBytes, tableLayout, places, game, normalizedEdits);
         foreach (LevelMusicReplacement edit in normalizedEdits)
         {
             MusicTrackEntry track = MusicTrackCatalog.FindAny(edit.TrackId)
@@ -188,6 +192,31 @@ public static class LevelMusicPatchExporter
                 "Each selected level keeps its chosen XA track when the native 8-12 minute alternate-music timer fires.",
                 "No music audio sectors are copied into the plan; built-in selection patches executable table values only."
             ]);
+    }
+
+    /// <summary>Checks on this disc's own tables that none of Spyro's tracks a song is written over is still played: by a level
+    /// that keeps its music, by the late music it changes to, or by a level given that track.</summary>
+    private static void RequireUnheard(byte[] exe, MusicTableLayout tables, IReadOnlyDictionary<int, int> places, SpyroGameMusic? game, IReadOnlyList<LevelMusicReplacement> edits)
+    {
+        HashSet<int> over = [.. places.Values.Where(p => !MusicTrackCatalog.FreeSlots.Contains(p))];
+        if (over.Count == 0) return;
+        Dictionary<int, int> given = new(game?.Levels ?? new Dictionary<int, int>());
+        foreach (var edit in edits) given[MusicTrackCatalog.GetLevelIndex(edit.Level)] = edit.TrackId;
+        int Word(int at) => BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(at));
+        for (int level = 0; level < MappedLevelCount; level++)
+        {
+            List<int> heard = [];
+            if (given.TryGetValue(level, out int track)) heard.Add(track);
+            else
+            {
+                heard.Add(Word(tables.MappingTableOffset + 4 * level));
+                if (level < LateAlternateLevelCount)
+                    for (int k = 0; k < LateAlternateCountPerLevel; k++)
+                        heard.Add(Word(tables.MappingTableOffset + 4 * Word(tables.LateAlternateTableOffset + 4 * (LateAlternateCountPerLevel * level + k))));
+            }
+            if (heard.FirstOrDefault(over.Contains, -1) is >= 0 and int still)
+                throw new InvalidDataException($"Track {still} of this disc is still played by a level of the game, so no song can be written over it: give fewer levels songs from other games or brand-new ones (eight always fit).");
+        }
     }
 
     /// <summary>Where the level-to-track table is in an executable (found next to the PETEXA LBA table).</summary>
@@ -351,7 +380,8 @@ public sealed record LevelMusicBatchPatchRequest(
     Spyro.Editor.Core.Crash.CrashWarpedDisc? Crash = null,
     Spyro.Editor.Core.Music.YearOfTheDragonDisc? Yotd = null,
     Spyro.Editor.Core.Spyro2.Spyro2Disc? Spyro2 = null,
-    IReadOnlyCollection<int>? ProjectSongs = null);
+    SpyroGameMusic? Game = null,
+    NewSongDiscs? NewSongs = null);
 
 public sealed record LevelMusicBatchPatchResult(
     string OutputImagePath,

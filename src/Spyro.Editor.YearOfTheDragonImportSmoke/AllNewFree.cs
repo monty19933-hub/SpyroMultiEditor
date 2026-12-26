@@ -28,6 +28,7 @@ static class AllNewFree
     {
         Egg();
         Plans();
+        OldThings();
         Writer();
         Places();
         DoorPeople();
@@ -37,6 +38,26 @@ static class AllNewFree
         Options();
         Console.WriteLine($"YOTD_ALLNEW_FREE_OK checks={checks}");
         return 0;
+    }
+
+    /// <summary>What only the old ground gave a reason is put away, by its kind; what holds gems, people and plain scenery stay.</summary>
+    static void OldThings()
+    {
+        static YotdAreaObject O(int i, int cls, int gems = 255, float z = 500) => new(i, cls, new(1000, 1000, z), 0, 0, gems);
+        YotdAreaObject[] all = [O(0, 0x07B), O(1, 0x15A), O(2, 0x283), O(3, 0x162), O(4, 0x0FC), O(5, 0x048), O(6, 0x02D, 1), O(7, 0x0D0, 10), O(8, 0x037, 5), O(9, 0x210, 255, -4000), O(10, 0x001, 1), O(11, 0x084)];
+        var gone = YearOfTheDragonOldThings.On(L(2), all);
+        Check(gone.Select(g => g.Index).SequenceEqual([0, 1, 2, 3]), "old things: a wall's button, a gate, a task's cannon and seaweed are put away: " + string.Join(",", gone.Select(g => g.Index)));
+        Check(gone.Select(g => g.Why).Distinct().Count() == 4, "old things: each with its own reason");
+        Check(YearOfTheDragonOldThings.Why(O(8, 0x037, 5)) == null && YearOfTheDragonOldThings.Why(O(8, 0x037)) != null, "old things: whatever holds gems stays, they are part of the level's total");
+        Check(YearOfTheDragonOldThings.On(L(0), all).Count == 0, "old things: a homeworld's machines and doorways move whole");
+        // What takes hold of Spyro (a cannon and its seat, a current, a stretch that holds him, a whirlwind) goes in every level
+        // and homeworld; a ride that only something else starts stays.
+        YotdAreaObject[] holds = [O(0, 0x043), O(1, 0x3F5), O(2, 0x3FA), O(3, 0x3E5), O(4, 0x3FF), O(5, 0x3F4), O(6, 0x07B)];
+        Check(YearOfTheDragonOldThings.On(L(19), holds).Select(g => g.Index).SequenceEqual([0, 1, 2, 3, 4, 6]), "old things: what takes hold of Spyro is put away");
+        Check(YearOfTheDragonOldThings.On(L(0), holds).Select(g => g.Index).SequenceEqual([0, 1, 2, 3, 4]), "old things: in a homeworld what takes hold of Spyro goes too, and only that");
+        IReadOnlySet<int>[] kinds = [YearOfTheDragonOldThings.Hung, YearOfTheDragonOldThings.Shut, YearOfTheDragonOldThings.Worked, YearOfTheDragonOldThings.Wet, YearOfTheDragonOldThings.TakesHold];
+        Check(kinds.Sum(k => k.Count) == kinds.SelectMany(k => k).Distinct().Count(), "old things: no kind has two reasons");
+        Check(kinds.SelectMany(k => k).All(c => YearOfTheDragonClasses.Find(c).Kind is not ("gem" or "container" or "egg" or "character")), "old things: never a gem, a gem holder, an egg or a person");
     }
 
     /// <summary>An object file (the shape WriteFree.Logic makes) whose objects carry the own-data words given.</summary>

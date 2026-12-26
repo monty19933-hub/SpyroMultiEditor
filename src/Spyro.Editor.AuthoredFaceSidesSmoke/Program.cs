@@ -148,7 +148,8 @@ static List<Sector> Sectors(byte[] bundle)
             uint w = U(bundle, hpf + 16 * k);
             int[] i4 = [(int)(w >> 24 & 255), (int)(w >> 16 & 255), (int)(w >> 8 & 255), (int)(w & 255)];
             int[] ring = i4[2] == i4[3] ? [i4[2], i4[1], i4[0]] : [i4[3], i4[2], i4[1], i4[0]];
-            hp.Add(([.. ring.Select(r => hpVertices[r])], U(bundle, hpf + 16 * k + 12)));
+            // (The flags are the word's low byte; the rest names the faces across its edges, see NativeFaceNeighbours.)
+            hp.Add(([.. ring.Select(r => hpVertices[r])], U(bundle, hpf + 16 * k + 12) & 0xFF));
         }
         result.Add(new(lpVertices, lc, lp, hp));
     }

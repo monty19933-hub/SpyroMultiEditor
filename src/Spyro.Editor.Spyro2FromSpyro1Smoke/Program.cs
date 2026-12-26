@@ -68,8 +68,9 @@ if (args.Length == 5 && args[0] == "--plan")
 if (args.Length >= 6 && args[0] == "--build")
 {
     var edits = Spyro2Edits.Read(args[4]);
-    var result = Spyro2Export.Build(args[1], edits, args[5], new Spyro2ExportOptions { AllowGemTotalChange = args.Length == 7 && args[6] == "--any-gems", Spyro1 = Library(args[2], args[3]) });
-    foreach (var l in result.Levels) Console.WriteLine($"{l.Level.Name}: {l.PlacedObjects} placed, {l.AddedObjects} added, gems {l.Gems}/{l.ReleaseGems}, memory +{l.MemoryGrowth} of {l.MemoryRoom}, entry {l.ReleaseEntryBytes} -> {l.EntryBytes}");
+    var result = Spyro2Export.Build(args[1], edits, args[5], new Spyro2ExportOptions { AllowGemTotalChange = args.Length == 7 && args[6] == "--any-gems", Spyro1 = Library(args[2], args[3]),
+        YearOfTheDragonDisc = Environment.GetEnvironmentVariable("YOTD_DISC") is { Length: > 0 } yotdDisc ? yotdDisc : null });
+    foreach (var l in result.Levels) Console.WriteLine($"{l.Level.Name}: {l.PlacedObjects} placed, {l.AddedObjects} added, gems {l.Gems}/{l.ReleaseGems}, memory +{l.MemoryGrowth} of {l.MemoryRoom}, drawing lists {l.DrawingKiB} KB, entry {l.ReleaseEntryBytes} -> {l.EntryBytes}");
     Console.WriteLine($"wrote {result.BinPath} ({result.SectorsWritten} sectors), WAD {result.ReleaseWadBytes} -> {result.WadBytes}");
     return 0;
 }

@@ -95,6 +95,7 @@ public partial class MainWindow
     internal sealed record ReviewSettings(LevelDifficulty Difficulty, LevelSize? Size, bool FitEncounters,
         bool? Swimming, RandomSources? Sources)
     {
+        public bool NewSongs { get; init; }
         public string Describe(SceneryGame host)
         {
             string size = FitEncounters ? RandomGamePlanner.FitLabel :
@@ -104,7 +105,7 @@ public partial class MainWindow
             var lines = new List<string> { $"Difficulty · {Difficulty}     Size · {size}     Swimming · {water}" };
             if (Sources is not { } mix)
             {
-                lines.Add("Individual game settings · No custom source mix");
+                lines.Add("Individual game settings · No custom source mix" + (NewSongs ? " · Brand-new songs" : ""));
                 return string.Join(Environment.NewLine, lines);
             }
             lines.Add((mix.Chaos ? "Chaos" : "Custom mix") + " · Each level uses what fits from these sources.");
@@ -123,6 +124,7 @@ public partial class MainWindow
             if (mix.HuntSize > 0) extras.Add($"{Count(mix.HuntSize, "dragonfly egg")} per level");
             if (mix.Extras.HasFlag(BonusAssets.Signs)) extras.Add("Japanese signs");
             if (mix.Extras.HasFlag(BonusAssets.Crash)) extras.Add("Crash assets");
+            if (NewSongs || mix.NewSongs) extras.Add("Brand-new songs");
             lines.Add("Requested extras · " + (extras.Count == 0 ? "None" : string.Join(", ", extras)));
             return string.Join(Environment.NewLine, lines);
         }

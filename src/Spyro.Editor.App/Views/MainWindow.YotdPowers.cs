@@ -91,38 +91,42 @@ public partial class MainWindow
         List<string> notes = [];
         List<PowerPlacement> placements = [];
         Dictionary<int, int> gemsTaken = [];
-        foreach (var level in made.Where(l => l.Kind is YearOfTheDragonLevelKind.Level or YearOfTheDragonLevelKind.Homeworld).ToList())
+        // One level in three, taken in a chance order: a level with no place for one hands its turn on to the next.
+        var levels = made.Where(l => l.Kind is YearOfTheDragonLevelKind.Level or YearOfTheDragonLevelKind.Homeworld && l.Index != PowerShrineHomes.For(PowerGame.Yotd).Level).ToList();
+        int wanted = PowerPlaces.Wanted(levels.Count), gates = 0;
+        List<string> full = [];
+        foreach (var level in levels.Select(l => (Level: l, Order: rng.Next())).OrderBy(x => x.Order).Select(x => x.Level).ToList())
         {
-            if (rng.Next(3) != 0 || level.Index == PowerShrineHomes.For(PowerGame.Yotd).Level) continue;
+            if (gates >= wanted) break;
             var main = _yotdEdits.For(new YearOfTheDragonArea(level, 0));
             main.Foreign.RemoveAll(f => YotdPowers.IsPower(f.Kind));
-            var kinds = new[] { PowerKind.Superflame, PowerKind.Invincibility, PowerKind.Superfly }.Where(k => YotdPowers.PlaceRefusal(k, level.Index) is null).ToList();
+            var kinds = PowerSupport.Kinds.Where(k => PowerPlaces.HasUse(PowerGame.Yotd, k) && YotdPowers.PlaceRefusal(k, level.Index) is null).ToList();
+            if (kinds.Count == 0) continue;
             var kind = kinds[rng.Next(kinds.Count)];
             var row = source.Areas.FirstOrDefault(a => a.Level == level.Index && a.Main) ?? YotdDiscSource.Row(new YearOfTheDragonArea(level, 0));
-            if (source.PowerChoices(row).FirstOrDefault(c => c.Kind.Key == YotdPowers.Gate.Key)?.Refusal is { } why) { notes.Add($"{level.Name}: no power-up ({why})"); continue; }
-            var start = main.Start?.Position ?? YearOfTheDragonAreaData.Read(disc, new YearOfTheDragonArea(level, 0)).Start;
-            double a = rng.NextDouble() * Math.PI * 2;
-            var at = new Vector3f(start.X + (float)(Math.Cos(a) * 160), start.Y + (float)(Math.Sin(a) * 160), start.Z);
-            int creatures = YotdCreaturesIn(disc, level);
-            int enemies = Math.Min(creatures, rng.Next(1, 4));
+            if (source.PowerChoices(row).FirstOrDefault(c => c.Kind.Key == YotdPowers.Gate.Key)?.Refusal is { } why) { full.Add(level.Name); EditorDiagnostics.RecordAction($"{level.Name}: no power-up", why); continue; }
+            // The chest it is for holds the gems of one of the level's own (taken out, so they still add up to its total).
+            var gem = YotdBoxGem(disc, level, main);
+            int asked = rng.Next(1, 4);
+            var places = gem is null ? null : await Task.Run(() => YotdPowerPlace(disc, level, main, asked, rng));
+            if (places is not var (at, chestAt, enemies)) { full.Add(level.Name); EditorDiagnostics.RecordAction($"{level.Name}: no power-up", "no place on its way for one and the chest it is for"); continue; }
+            gates++;
             YotdPowers.Add(main, new YotdPowerSettings(kind, false, YotdPowers.DefaultSeconds(kind), enemies), at);
             placements.Add(new($"powerup.{YotdLogicKey(level)}", YotdLogicKey(level), kind, false, Enemies: enemies));
-            // Beside a superflame or invincibility power-up, the metal chest only a power breaks, holding the gems of one of
-            // the area's own gems (taken out, so the level's gems still add up to its total).
-            if (kind is PowerKind.Superflame or PowerKind.Invincibility && YotdBoxGem(disc, level, main) is { } gem)
-            {
-                main.Remove(gem.Index);
-                gemsTaken[level.Index] = gem.Index;
-                var box = main.AddForeign(YotdPowers.Box.Key, new Vector3f(at.X + (float)(Math.Cos(a + 0.9) * 130), at.Y + (float)(Math.Sin(a + 0.9) * 130), at.Z), 0);
-                box.GemValue = gem.Value;
-                placements.Add(new($"box.{YotdLogicKey(level)}", YotdLogicKey(level), kind, false) { Lock = true, Gives = new Dictionary<string, int> { ["gem"] = gem.Value } });
-            }
+            // Straight ahead of it, the metal chest only a power breaks.
+            var (gemIndex, gemValue) = gem!.Value;
+            main.Remove(gemIndex);
+            gemsTaken[level.Index] = gemIndex;
+            main.AddForeign(YotdPowers.Box.Key, chestAt, 0).GemValue = gemValue;
+            placements.Add(new($"box.{YotdLogicKey(level)}", YotdLogicKey(level), kind, false) { Lock = true, Gives = new Dictionary<string, int> { ["gem"] = gemValue } });
         }
+        if (gates < wanted && full.Count > 0) notes.Add($"No room for one in {string.Join(", ", full)}");
         // Shrines in the last homeworld (Midnight Mountain); one with no room for them (Midnight Mountain's own ground leaves
         // about 5 KB, less than the program and the shrine's model) passes them back to the homeworld before it, in words.
         var home = PowerShrineHomes.For(PowerGame.Yotd);
         var homes = new Queue<YearOfTheDragonLevel>(new[] { home.Level, 18, 0, 9 }.Distinct().Select(i => YearOfTheDragonLevels.All[i]));
         YearOfTheDragonLevel? shrineHome = null;
+        bool noFlameForGood = false;
         void PlaceShrines()
         {
             while (homes.Count > 0)
@@ -137,6 +141,7 @@ public partial class MainWindow
                 int k = 0;
                 foreach (var (kind, share) in PowerShrineHomes.Plan(PowerGame.Yotd))
                 {
+                    if (noFlameForGood && kind == PowerKind.Superflame) continue;
                     var needs = PowerRequirementKinds.Derive(PowerGame.Yotd, totals, share);
                     YotdPowers.Add(homeMain, new YotdPowerSettings(kind, true, 0, 0, needs), new Vector3f(start.X - 150 + 300 * k++, start.Y + 220, start.Z));
                     placements.Add(new($"shrine.{PowerSupport.Id(kind)}", YotdLogicKey(at), kind, true, needs));
@@ -146,12 +151,23 @@ public partial class MainWindow
             }
         }
         PlaceShrines();
-        // Measured as Create BIN measures it: what does not fit comes out again (the level the refusal names; a level that
-        // can't carry the program every level then carries: the shrines first, then every power-up).
+        // Measured as Create BIN measures it: what does not fit comes out again (the level the refusal names). One full level
+        // doesn't cost the others their power-ups: it goes without the program, and only the superflame for good, which needs the
+        // program in every level, is then left out (YotdPowersBuild.MayGoWithout).
+        List<string> without = [];
         for (int tries = 0; tries < 16; tries++)
         {
-            var problems = await Task.Run(() => YearOfTheDragonExport.Check(disc, _yotdEdits, source.Foreign));
+            without.Clear();
+            var problems = await Task.Run(() => YearOfTheDragonExport.Check(disc, _yotdEdits, source.Foreign, without));
             if (problems.Count == 0) break;
+            if (!noFlameForGood && problems[0].Contains(YotdPowersBuild.ForGoodEverywhere, StringComparison.Ordinal))
+            {
+                noFlameForGood = true;
+                foreach (var e in _yotdEdits.Areas) e.Foreign.RemoveAll(f => YotdPowers.SettingsOf(f) is { Shrine: true, Kind: PowerKind.Superflame });
+                placements.RemoveAll(p => p.Permanent && p.Kind == PowerKind.Superflame);
+                notes.Add($"No shrine for superflame ({problems[0].TrimEnd('.')})");
+                continue;
+            }
             var levelOf = YearOfTheDragonLevels.All.FirstOrDefault(l => problems[0].Contains(l.Name.Replace(" Home", ""), StringComparison.Ordinal)
                 && _yotdEdits.OfLevel(l.Index).Any(e => e.Foreign.Any(f => YotdPowers.IsPowerKind(f.Kind))));
             IEnumerable<YearOfTheDragonLevel> drop;
@@ -170,6 +186,7 @@ public partial class MainWindow
             }
             if (shrineHome != null && dropped.Contains(shrineHome)) { var left = shrineHome; shrineHome = null; PlaceShrines(); if (shrineHome is { } next) notes.Add($"the shrines went to {next.Name} instead of {left.Name}"); }
         }
+        notes.AddRange(without);
         SaveYotdEdits();
         // The progression checker: every power-up can be had (its level reached, its enemies there).
         var checker = PowerLogic.Problems(LogicMap.Load("yotd"), [.. placements.Where(p => !p.Permanent)]);
@@ -188,21 +205,99 @@ public partial class MainWindow
         try
         {
             var data = YearOfTheDragonAreaData.Read(disc, new YearOfTheDragonArea(level, 0));
-            foreach (var o in data.Objects.Where(o => o.Class == 1 && YearOfTheDragonClasses.Gems(o) > 0))
+            // (Not one whose place a brought thing has: taking it out changes nothing.)
+            var given = main.Foreign.Select(f => f.Replaces).OfType<int>().ToHashSet();
+            foreach (var o in data.Objects.Where(o => o.Class == 1 && YearOfTheDragonClasses.Gems(o) > 0 && !given.Contains(o.Index)))
                 if (main.Find(o.Index) is not { } change || !change.Removed && change.GemValue is null) return (o.Index, YearOfTheDragonClasses.Gems(o));
         }
         catch (Exception e) when (e is IOException or InvalidDataException) { }
         return null;
     }
 
+    /// <summary>A metal chest beside its power-up holds the gems of one of the level's own gems, taken out for it. Where that gem lies
+    /// in the level again (an older version put the level's own things back and left the chest), one is taken out for it anew, or its
+    /// gems would count twice.</summary>
+    private void PayYotdPowerChests(Spyro.Editor.Core.Music.YearOfTheDragonDisc disc, YearOfTheDragonLevel level, YotdEdits all, YotdAreaEdits main)
+    {
+        foreach (var chest in main.Foreign.Where(f => f.Kind == YotdPowers.Box.Key))
+        {
+            if (_yotdSource?.LevelGems(level.Index, all.OfLevel(level.Index)) is not { } gems || gems.Now <= gems.Release) return;
+            if (YotdBoxGem(disc, level, main) is not { } gem) return;
+            main.Remove(gem.Index);
+            chest.GemValue = gem.Value;
+        }
+    }
+
+    /// <summary>What leaves a level's main area with its ground (<see cref="YearOfTheDragonRandomObjects.GroundGoes"/>), with
+    /// the start it had: <see cref="YotdPowersFollow"/> brings the power-ups to the next ground.</summary>
+    private (List<YotdForeignObject> Chests, Vector3f Start) YotdGroundGoes(YearOfTheDragonLevel level, YotdAreaEdits main)
+    {
+        var start = YotdStart(level, main);
+        return (YearOfTheDragonRandomObjects.GroundGoes(main), start);
+    }
+
+    private Vector3f YotdStart(YearOfTheDragonLevel level, YotdAreaEdits main) => main.Start?.Position
+        ?? (_yotdSource?.Disc is { } disc ? YearOfTheDragonAreaData.Read(disc, new YearOfTheDragonArea(level, 0)).Start : default);
+
+    /// <summary>Power-ups, chests and shrines this near the start keep their places about it.</summary>
+    private const float YotdPowersNearStart = 520;
+
+    /// <summary>The power-ups and shrines of the ground that went, at the start of the one that came (one that stood farther
+    /// along the old way: beside the new start, for its old place may be nowhere now).</summary>
+    private void YotdPowersFollow(YearOfTheDragonLevel level, YotdAreaEdits main, Vector3f from)
+    {
+        var to = YotdStart(level, main);
+        foreach (var f in main.Foreign.Where(f => YotdPowers.IsPower(f.Kind)).ToList()) main.MoveForeign(f.Id, AtYotdStart(f.Position, from, to));
+    }
+
+    private static Vector3f AtYotdStart(Vector3f p, Vector3f from, Vector3f to)
+    {
+        float x = p.X - from.X, y = p.Y - from.Y, far = MathF.Max(MathF.Abs(x), MathF.Abs(y));
+        return far <= YotdPowersNearStart ? new(p.X + to.X - from.X, p.Y + to.Y - from.Y, p.Z + to.Z - from.Z) : new(to.X + x / far * 160, to.Y + y / far * 160, to.Z);
+    }
+
+    /// <summary>The metal chests of <paramref name="left"/> beside their power-ups again, each with the gems of one of the
+    /// level's own gems (taken out, so its gems still add up); one the level can't take stays out, in words (null: none).</summary>
+    private string? YotdPowerChestsFollow(YearOfTheDragonLevel level, YotdAreaEdits main, (List<YotdForeignObject> Chests, Vector3f Start) left)
+    {
+        if (left.Chests.Count == 0 || _yotdSource?.Disc is not { } disc) return null;
+        var to = YotdStart(level, main);
+        int without = 0;
+        foreach (var chest in left.Chests)
+        {
+            if (YotdBoxGem(disc, level, main) is not { } gem) { without++; continue; }
+            main.Remove(gem.Index);
+            var again = main.AddForeign(chest.Kind, AtYotdStart(chest.Position, left.Start, to), chest.Heading, gem.Value);
+            if (YotdLevelRefusal(level) is null) continue;
+            main.Foreign.Remove(again);
+            main.Change(gem.Index).Removed = false;
+            without++;
+        }
+        return without == 0 ? null : "The metal chest beside its power-up had no place here and was taken out.";
+    }
+
     /// <summary>The level's key as the logic map names levels ("sunnyvilla").</summary>
     private static string YotdLogicKey(YearOfTheDragonLevel level) =>
         new([.. level.Name.Replace(" Home", "", StringComparison.Ordinal).ToLowerInvariant().Where(char.IsAsciiLetterOrDigit)]);
 
-    /// <summary>The enemies and animals the level's main area places (Year of the Dragon's own kinds).</summary>
-    private static int YotdCreaturesIn(Spyro.Editor.Core.Music.YearOfTheDragonDisc disc, YearOfTheDragonLevel level)
+    /// <summary>Where a Random Game's power-up and the metal chest it is for stand in a level's main area
+    /// (<see cref="PowerPlaces"/>), and how many defeated creatures it waits for (<paramref name="asked"/>, or as many as the
+    /// area still has); null: it has no such places.</summary>
+    private static (Vector3f Gate, Vector3f Chest, int Creatures)? YotdPowerPlace(Spyro.Editor.Core.Music.YearOfTheDragonDisc disc, YearOfTheDragonLevel level, YotdAreaEdits main, int asked, Random rng)
     {
-        try { return YearOfTheDragonLevelData.Read(disc, level).Objects.Count(o => YearOfTheDragonClasses.Find(o.Class).Kind is "enemy" or "fodder"); }
-        catch (Exception e) when (e is IOException or InvalidDataException) { return 0; }
+        try
+        {
+            var data = YearOfTheDragonRandomObjects.MainArea(level, YearOfTheDragonLevels.ReadEntry(disc, level), main);
+            float fall = YearOfTheDragonTerrainCompiler.FallHeight(disc.Executable(), level);
+            var floor = YearOfTheDragonRandomObjects.FloorOf(data, fall > 0 ? fall + YearOfTheDragonRandomObjects.FallClearance : float.MinValue);
+            var start = main.Start?.Position ?? data.Start;
+            var standing = data.Objects.Where(o => main.Find(o.Index)?.Removed != true).Select(o => (o.Class, At: main.Find(o.Index)?.Position ?? o.Position)).ToList();
+            var foes = standing.Where(o => YearOfTheDragonClasses.Find(o.Class).Kind is "enemy" or "fodder").Select(o => o.At).ToList();
+            int creatures = Math.Min(foes.Count, asked);
+            List<Vector3f> taken = [start, .. standing.Select(o => o.At), .. main.Added.Select(o => o.Position), .. main.Foreign.Select(f => f.Position)];
+            return PowerPlaces.Find(PowerPlaces.Cells(floor, start), foes, taken, creatures, rng, p => YearOfTheDragonSubDoorways.InApproach(main.NewGround?.SubDoors, p, 96)) is var (gate, chest)
+                ? (gate, chest, creatures) : null;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException) { return null; }
     }
 }

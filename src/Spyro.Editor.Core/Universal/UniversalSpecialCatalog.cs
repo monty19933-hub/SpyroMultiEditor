@@ -33,7 +33,7 @@ public static class UniversalSpecialCatalog
     public static int ColumnColour(string id) => Objectives.ObjectiveCollectibles.InColumn(id) ? Objectives.ObjectiveCollectibles.ColumnMark(id) : UniversalDragonflyEggs.VariantIndex(id);
 
     public static bool NeedsRenderHook(string? id) => id == UniversalDragonflyEggs.SignId ||
-        UniversalDragonflyEggs.VariantIndex(id ?? "") >= 0;
+        UniversalDragonflyEggs.VariantIndex(id ?? "") >= 0 || id == Objectives.ObjectiveCollectibles.OrbId;
 
     public static string? SpecialIdForClass(int classId) =>
         classId == UniversalHighValueGems.TealClass ? UniversalHighValueGems.TealId

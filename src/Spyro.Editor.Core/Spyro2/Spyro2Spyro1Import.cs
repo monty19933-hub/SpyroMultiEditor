@@ -11,6 +11,8 @@ public sealed record Spyro2Spyro1Report(Spyro2Level Level, int Objects, IReadOnl
     internal int[] DragonflyBits { get; init; } = [];
     /// <summary>The dragons and eggs written (<see cref="Spyro2Objectives"/>), with their object numbers.</summary>
     public IReadOnlyList<Spyro2ObjectivePlaced> Objectives { get; init; } = [];
+    /// <summary>The bytes of the simpler models the level's crystal dragon and egg stand in, by their kind's class.</summary>
+    internal IReadOnlyDictionary<int, int> StandingBytes { get; init; } = new Dictionary<int, int>();
 }
 
 /// <summary>One Spyro the Dragon kind as written into a Spyro 2 level: the class it was given there, the Spyro 2 kind it
@@ -47,6 +49,9 @@ public static class Spyro2Spyro1Import
     /// <see cref="Spyro2Objectives"/>; 248 the placed talisman).</summary>
     public const int FirstClass = 223, LastClass = 247;
     private const int PersistCollected = 125, GemClass = 1, BasketClass = 200, VaseClass = 201;
+    /// <summary>Spyro the Dragon's flame/charge chest, whose breaking all its wooden chests sound like.</summary>
+    private const int WoodenChest = 0x0C2;
+    private const string WoodenChestLevel = "artisans";
     /// <summary>Spyro 2's life jar (class 563, one in 16 levels): broken, it lets out the blue butterfly (211) whose
     /// catching adds a life (the butterflies' shared case: class 16 heals Sparx, 211 adds one to the lives, 0x8006712C).</summary>
     public const int LifeJarClass = 563;
@@ -85,6 +90,13 @@ public static class Spyro2Spyro1Import
         "dreamweavers", "darkpassage", "loftycastle", "hauntedtowers", "jacques", "gnastysworld", "gnorccove", "twilightharbor", "gnastygnorc", "gnastysloot",
     ];
 
+    /// <summary>The crash all of Spyro the Dragon's wooden chests break with.</summary>
+    internal static BroughtSounds.Sound? WoodenBreak(UniversalSourceLibrary spyro1) =>
+        WoodenBreak(Model(spyro1, WoodenChest, WoodenChestLevel).Package, (slots, level) => BroughtSounds.Of(spyro1, slots, level));
+
+    private static BroughtSounds.Sound? WoodenBreak(byte[] package, Func<byte[], string, IReadOnlyList<BroughtSounds.Sound?>> sounds) =>
+        sounds(Spyro1Models.Read(package).SoundSlots, WoodenChestLevel)[0];
+
     /// <summary>The Spyro the Dragon model package of a kind (a level's registered one, or a shared one) and the source
     /// level's texture memory.</summary>
     public static (byte[] Package, byte[] Vram) Model(UniversalSourceLibrary spyro1, int cls, string sourceLevel)
@@ -109,6 +121,12 @@ public static class Spyro2Spyro1Import
     /// statues need none; also null when nothing fits).</summary>
     public static Spyro2Spyro1Host? HostFor(Spyro2Disc disc, Spyro2Level level, Spyro2Spyro1Kind kind) =>
         HostFor(level, kind.Role, l => Spyro2SourceLevel.From(l, Spyro2Levels.ReadEntry(disc, l), Spyro2Levels.ReadOverlay(disc, l)));
+
+    /// <summary>Whether a creature brought as an enemy fights in <paramref name="level"/> and counts among the defeated ones (a
+    /// power-up gate waits for them); false where it is an animal (<see cref="HostFor(Spyro2Level, Spyro2Spyro1Role, Func{Spyro2Level, Spyro2SourceLevel})"/>).</summary>
+    public static bool BroughtEnemiesFight(Spyro2Disc disc, Spyro2Level level) =>
+        HostFor(level, Spyro2Spyro1Role.Enemy, l => Spyro2SourceLevel.From(l, Spyro2Levels.ReadEntry(disc, l), Spyro2Levels.ReadOverlay(disc, l))) is { } host && Fights(host.Class);
+    internal static bool Fights(int hostClass) => Spyro2Classes.Find(hostClass).Category == Spyro2ClassCategory.Enemy;
 
     internal static Spyro2Spyro1Host? HostFor(Spyro2Level level, Spyro2Spyro1Role role, Func<Spyro2Level, Spyro2SourceLevel> load)
     {
@@ -142,19 +160,25 @@ public static class Spyro2Spyro1Import
             case Spyro2Spyro1Role.Vase or Spyro2Spyro1Role.StrongChest: return Here(VaseClass);
             case Spyro2Spyro1Role.Fodder or Spyro2Spyro1Role.Enemy:
             {
-                var want = role == Spyro2Spyro1Role.Fodder ? Spyro2ClassCategory.Fodder : Spyro2ClassCategory.Enemy;
                 var own = load(level);
                 // The level's own kind of that sort (most placed first); else the proven one.
                 // Creatures that stand in their first animation first (one that waits hidden in lava or underground would
                 // hide Spyro the Dragon's creature too), then the most placed.
                 // Fodder is what turns into the butterfly (its code makes class 16), whatever the catalog calls it.
-                bool Fits(int c) => role == Spyro2Spyro1Role.Fodder
+                bool Fits(int c, bool animal) => animal
                     ? MakesButterfly(own.Overlay, c)
-                    : Spyro2Classes.Find(c).Category == want && !Bosses.Contains(c) && !MakesButterfly(own.Overlay, c);
-                foreach (var g in own.Records.Select(Class).Where(c => own.Overlay.Update.Handles(c) && own.Registers(c) && Fits(c))
-                    .GroupBy(c => c).OrderByDescending(g => Stands(own.Model(g.Key)!.Value.Bytes)).ThenByDescending(g => g.Count()).ThenBy(g => g.Key))
-                    if (Placed(level, g.Key) is { } h && Usable(own, h)) return h;
-                return role == Spyro2Spyro1Role.Fodder ? Placed(Spyro2Levels.All[0], 300) : Placed(Spyro2Levels.All[15], 279) ?? Placed(Spyro2Levels.All[3], 279);
+                    : Spyro2Classes.Find(c).Category == Spyro2ClassCategory.Enemy && !Bosses.Contains(c) && !Burrowers.Contains(c) && !MakesButterfly(own.Overlay, c);
+                Spyro2Spyro1Host? Own(bool animal)
+                {
+                    foreach (var g in own.Records.Select(Class).Where(c => own.Overlay.Update.Handles(c) && own.Registers(c) && Fits(c, animal))
+                        .GroupBy(c => c).OrderByDescending(g => Stands(own.Model(g.Key)!.Value.Bytes)).ThenByDescending(g => g.Count()).ThenBy(g => g.Key))
+                        if (Placed(level, g.Key) is { } h && Usable(own, h)) return h;
+                    return null;
+                }
+                // A creature brought where the game has no enemies (the homeworlds) is an animal there: one hit and it is gone.
+                // (Until 2026-12-23 it was one of Colossus's two swordsmen, class 279, who act only with each other: alone it
+                // stood still, and neither flame nor charge defeated it.)
+                return (role == Spyro2Spyro1Role.Enemy ? Own(animal: false) : null) ?? Own(animal: true) ?? Placed(Spyro2Levels.All[0], 300);
             }
             default: return null;
         }
@@ -212,6 +236,11 @@ public static class Spyro2Spyro1Import
 
     private static readonly HashSet<int> Bosses = [143, 401, 687, 688];
 
+    /// <summary>Enemies that go about under the ground (Crystal Glacier's green bug, the most placed there, waits 138 to 158 units
+    /// below the floor): a brought enemy with its behaviour was not to be seen there (2026-12-24). There
+    /// the ice creature (class 79) lends its own: it runs at Spyro, hits him and is beaten by flame.</summary>
+    private static readonly HashSet<int> Burrowers = [80];
+
     /// <summary>How deep <see cref="Apply"/> follows what a host's code makes and turns into (a few classes in the game's
     /// own levels; each class is followed once).</summary>
     internal const int MaxDependencyDepth = 64;
@@ -237,20 +266,35 @@ public static class Spyro2Spyro1Import
     /// <summary>The level's write result with its Spyro the Dragon objects added (unchanged when there are none). The one
     /// call <see cref="Spyro2Export"/> makes.</summary>
     public static Spyro2LevelWriteResult Write(Spyro2Disc disc, Spyro2LevelWriteResult result, Spyro2LevelEdits edits,
-        UniversalSourceLibrary? spyro1, int objectiveCount = 0)
+        UniversalSourceLibrary? spyro1, int objectiveCount = 0) => Write(disc, result, edits, spyro1, objectiveCount, shapes: null);
+
+    /// <summary>The same, for a level written before: <paramref name="savings"/> is what its first write gave up
+    /// (<see cref="Spyro2LevelWriteResult.Savings"/>; null: look for it again).</summary>
+    internal static Spyro2LevelWriteResult Write(Spyro2Disc disc, Spyro2LevelWriteResult result, Spyro2LevelEdits edits,
+        UniversalSourceLibrary? spyro1, int objectiveCount, Shapes? shapes, bool fullDialogue = false, Savings? savings = null)
     {
         if (edits.FromSpyro1 is not { IsEmpty: false }) return result;
-        return WriteWithReport(disc, result, edits, spyro1, objectiveCount).Result;
+        return WriteWithReport(disc, result, edits, spyro1, objectiveCount, fullDialogue, shapes, savings).Result;
     }
 
-    internal static Spyro2LevelWriteResult WriteFullRescue(Spyro2Disc disc, Spyro2LevelWriteResult result,
-        Spyro2LevelEdits edits, UniversalSourceLibrary? spyro1, int objectiveCount) =>
-        WriteWithReport(disc, result, edits, spyro1, objectiveCount, fullDialogue: true).Result;
+    /// <summary>What a level gives up so that its dragons and eggs fit: how simple they stand (<see cref="LeanTriangles"/>; 0: whole),
+    /// the hatching's length, models packed as tightly as the format allows, and a smaller crystal burst.</summary>
+    internal sealed record Savings(int Lean, int? HatchBodyTicks, bool Compact, bool SmallCrystalBurst);
 
     internal static int ObjectiveCount(Spyro2LevelEdits edits) => edits.FromSpyro1?.Objects.Count(o => o.Objective == true) ?? 0;
 
+    /// <summary>(A level refused with the gems its spring chests throw up is written without them: a hit opens those chests.)</summary>
     private static (Spyro2LevelWriteResult Result, Spyro2Spyro1Report Report) WriteWithReport(Spyro2Disc disc, Spyro2LevelWriteResult result,
-        Spyro2LevelEdits edits, UniversalSourceLibrary? spyro1, int objectiveCount = 0, bool fullDialogue = false)
+        Spyro2LevelEdits edits, UniversalSourceLibrary? spyro1, int objectiveCount = 0, bool fullDialogue = false,
+        Shapes? shapes = null, Savings? savings = null) =>
+        YearOfTheDragon.YearOfTheDragonExport.SpringsLast(edits.FromSpyro1?.Objects.Any(IsSpringChest) == true,
+            gems => WriteOnce(disc, result, edits, spyro1, objectiveCount, fullDialogue, shapes, savings, gems));
+
+    internal static bool IsSpringChest(Spyro2Spyro1Object o) => o.Class == ChestGuard.SpringChest && o.Objective != true;
+
+    private static (Spyro2LevelWriteResult Result, Spyro2Spyro1Report Report) WriteOnce(Spyro2Disc disc, Spyro2LevelWriteResult result,
+        Spyro2LevelEdits edits, UniversalSourceLibrary? spyro1, int objectiveCount, bool fullDialogue,
+        Shapes? shapes, Savings? savings, bool springGems)
     {
         var level = result.Level;
         if (edits.FromSpyro1 is not { IsEmpty: false } mine) return (result, Empty(level));
@@ -265,17 +309,17 @@ public static class Spyro2Spyro1Import
         int totalObjectives = Math.Max(localObjectives, objectiveCount);
         var eggDisc = spyro1 == null ? null : Spyro2ToSpyro1.YotdIntoSpyro1.DiscOf(spyro1);
         uint[] steps = Spyro2Models.ShiftTable(disc.Executable());
-        (byte[] Entry, byte[] Overlay, Spyro2Spyro1Report Report) Run(int lean, int? hatchBodyTicks, bool compact,
-            bool smallCrystalBurst, bool keepAllPoses = false) =>
+        (byte[] Entry, byte[] Overlay, Spyro2Spyro1Report Report) Run(Savings s, bool keepAllPoses = false, Shapes? standing = null) =>
             Apply(level, result.Entry, result.Overlay ?? release, release, result.Imported, mine,
             (c, l) => Model(spyro1 ?? throw new InvalidDataException($"{level.Name} holds objects from Spyro the Dragon: open your Spyro the Dragon (USA) disc on its tab first."), c, l),
             l => Spyro2SourceLevel.From(l, Spyro2Levels.ReadEntry(disc, l), Spyro2Levels.ReadOverlay(disc, l)), steps, result.MemoryRoom - result.MemoryGrowth,
-            l => Spyro2TalismanModel.Picture(disc, l), reserve, lean, spyro1 == null ? null : () => Spyro2Objectives.EggSounds(spyro1),
+            l => Spyro2ThemedTalisman.Picture(disc, l, edits.NewGround, result.Entry, card: true), reserve, s.Lean, spyro1 == null ? null : () => Spyro2Objectives.EggSounds(spyro1),
             spyro1 == null ? null : () => Objectives.DragonRescueAppearance.Model(spyro1),
             eggDisc == null ? null : () => Objectives.EggHatchAppearance.Model(eggDisc),
-            spyro1 == null ? null : () => Objectives.DragonRescueAppearance.BreakSound(spyro1), hatchBodyTicks, totalObjectives, shareNearFaces: lean > 0,
+            spyro1 == null ? null : () => Objectives.DragonRescueAppearance.BreakSound(spyro1), s.HatchBodyTicks, totalObjectives, shareNearFaces: s.Lean > 0,
             dragonDepartureSound: () => Objectives.DragonRescueDialogue.ForSource(spyro1)?.DepartureSound, fullDialogue: keepAllPoses,
-            compactPacking: compact, smallCrystalBurst: smallCrystalBurst);
+            compactPacking: s.Compact, smallCrystalBurst: s.SmallCrystalBurst, shapes: standing,
+            ownSounds: spyro1 == null ? null : (slots, l) => BroughtSounds.Of(spyro1, slots, l), springGems: springGems);
         int budget = result.MemoryRoom - result.MemoryGrowth - Spyro2LevelWriter.MemoryMargin;
         bool hasDragon = mine.Objects.Any(o => o.Objective == true && o.Class == Spyro2Objectives.DragonModelClass);
         bool hasDialogue = hasDragon && Objectives.DragonRescueDialogue.ForSource(spyro1) != null;
@@ -290,49 +334,126 @@ public static class Spyro2Spyro1Import
                 talisman, hatchAudio, departure) <= budget;
         }
 
-        bool leanable = reserve > 0 && mine.Objects.Any(o => o.Objective == true && o.Class != Spyro2Objectives.TalismanId);
-        List<(int Lean, int? HatchBodyTicks, bool Compact, bool SmallCrystalBurst)> attempts = [(0, null, false, false)];
-        bool hatchesEgg = eggDisc != null && mine.Objects.Any(o => o.Objective == true && o.Class == Spyro2Objectives.EggId);
-        if (hatchesEgg) attempts.Add((0, Objectives.EggHatchAppearance.MediumTicks, false, false));
-        if (leanable)
-        {
-            for (int lean = 1; lean <= LeanSteps; lean++)
-            {
-                attempts.Add((lean, null, false, false));
-                attempts.Add((lean, null, true, false));
-            }
-            int? smallestHatch = hatchesEgg && Objectives.EggHatchAppearance.HasSmallestSpyro2Variant
-                ? Objectives.EggHatchAppearance.SmallestBodyTicks : null;
-            if (smallestHatch.HasValue)
-                attempts.Add((LeanSteps, smallestHatch, true, false));
-            // Make room for both rescue tracks by reducing the crystal burst on the tightest levels.
-            if (hasDragon) attempts.Add((LeanSteps, smallestHatch, true, true));
-        }
-        (byte[] Entry, byte[] Overlay, Spyro2Spyro1Report Report, int Lean, int? HatchBodyTicks, bool Compact, bool SmallCrystalBurst)? chosen = null;
-        for (int i = 0; i < attempts.Count; i++)
-        {
-            var (lean, hatchBodyTicks, compact, smallCrystalBurst) = attempts[i];
-            bool last = i + 1 == attempts.Count;
-            try
-            {
-                var candidate = Run(lean, hatchBodyTicks, compact, smallCrystalBurst);
-                var fit = (candidate.Entry, candidate.Overlay, candidate.Report, lean, hatchBodyTicks, compact, smallCrystalBurst);
-                chosen ??= fit;
-                if (!hasDialogue || FitsDialogue(candidate.Entry, candidate.Overlay, candidate.Report))
-                {
-                    chosen = fit;
-                    break;
-                }
-                // Keep the larger mesh available if even the smallest one cannot carry the voice.
-            }
-            catch (InvalidDataException e) when ((!last || chosen.HasValue) && e.Message.Contains(NoMemoryWords, StringComparison.Ordinal)) { }
-        }
-        var selected = chosen!.Value;
-        var (entry, overlay, report) = fullDialogue
-            ? Run(selected.Lean, selected.HatchBodyTicks, selected.Compact, selected.SmallCrystalBurst, keepAllPoses: true)
-            : (selected.Entry, selected.Overlay, selected.Report);
+        (byte[] Entry, byte[] Overlay, Spyro2Spyro1Report Report)? found = null;
+        if (savings is null) (savings, found) = Search();
+        var (entry, overlay, report) = found is { } first && !fullDialogue && shapes is null ? first : Run(savings, fullDialogue, shapes);
         return (result with { Entry = entry, Overlay = overlay, Gems = result.Gems + report.Gems, MemoryGrowth = result.MemoryGrowth + report.MemoryGrowth, Objectives = report.Objectives, DragonflyBits = report.DragonflyBits,
+            Savings = savings, StandingBytes = report.StandingBytes, ForeignWarnings = report.Warnings,
             Spyro1GemClasses = [.. report.Kinds.Where(k => k.Role == Spyro2Spyro1Role.Gem).Select(k => k.Class).Distinct()] }, report);
+
+        // The least the level has to give up, tried from nothing on.
+        (Savings, (byte[] Entry, byte[] Overlay, Spyro2Spyro1Report Report)) Search()
+        {
+            bool leanable = reserve > 0 && mine.Objects.Any(o => o.Objective == true && o.Class != Spyro2Objectives.TalismanId);
+            List<Savings> attempts = [new(0, null, false, false)];
+            bool hatchesEgg = eggDisc != null && mine.Objects.Any(o => o.Objective == true && o.Class == Spyro2Objectives.EggId);
+            if (hatchesEgg) attempts.Add(new(0, Objectives.EggHatchAppearance.MediumTicks, false, false));
+            if (leanable)
+            {
+                for (int lean = 1; lean <= LeanSteps; lean++)
+                {
+                    attempts.Add(new(lean, null, false, false));
+                    attempts.Add(new(lean, null, true, false));
+                }
+                int? smallestHatch = hatchesEgg && Objectives.EggHatchAppearance.HasSmallestSpyro2Variant
+                    ? Objectives.EggHatchAppearance.SmallestBodyTicks : null;
+                if (smallestHatch.HasValue)
+                    attempts.Add(new(LeanSteps, smallestHatch, true, false));
+                // Make room for both rescue tracks by reducing the crystal burst on the tightest levels.
+                if (hasDragon) attempts.Add(new(LeanSteps, smallestHatch, true, true));
+            }
+            (Savings, (byte[] Entry, byte[] Overlay, Spyro2Spyro1Report Report))? chosen = null;
+            for (int i = 0; i < attempts.Count; i++)
+            {
+                bool last = i + 1 == attempts.Count;
+                try
+                {
+                    var candidate = Run(attempts[i]);
+                    var fit = (attempts[i], candidate);
+                    chosen ??= fit;
+                    if (!hasDialogue || FitsDialogue(candidate.Entry, candidate.Overlay, candidate.Report))
+                    {
+                        chosen = fit;
+                        break;
+                    }
+                    // Keep the larger mesh available if even the smallest one cannot carry the voice.
+                }
+                catch (InvalidDataException e) when ((!last || chosen.HasValue) && e.Message.Contains(NoMemoryWords, StringComparison.Ordinal)) { }
+            }
+            return chosen!.Value;
+        }
+    }
+
+    /// <summary>A shape the crystal dragon or the egg can stand in while it waits, in a level that has no memory for its whole model
+    /// with its pictures (<see cref="LeanTriangles"/>): how good it looks beside the others (<see cref="Worth"/>), whether it
+    /// wears its pictures or their colours, and how it is made from the whole one.</summary>
+    internal sealed record StandingShape(string Name, int Worth, bool Pictures, Func<Spyro1Model, Spyro1Model> Make);
+
+    /// <summary>The shapes of a level's crystal dragon and egg (null: as the level's savings made it) and how many bytes the last of
+    /// them is filled up with (a level whose data may not move, <see cref="Spyro2Export"/>).</summary>
+    internal sealed record Shapes(StandingShape? Dragon, StandingShape? Egg, int Fill = 0);
+
+    private static Spyro1Model OnePose(Spyro1Model m) => m with { Animations = [m.Animations[0] with { Frames = [m.Animations[0].Frames[0]], FrameSounds = [-1] }] };
+    // Along its own edges the crystal keeps its outline; below a hundred triangles that costs it the horns and wings.
+    private static Spyro1Model AlongEdges(Spyro1Model m, int triangles) => Objectives.DragonRescueMesh.Reduce(OnePose(m), triangles) ?? Spyro2Spyro1Convert.Simpler(OnePose(m), triangles);
+    // One colour at each corner packs much tighter; the crystal's facets go, its head, wing and feet stay.
+    private static Spyro1Model Blended(Spyro1Model m, int triangles)
+    {
+        var whole = m.Animations[0];
+        var plainer = AlongEdges(m, triangles);
+        var at = plainer.Animations[0].Frames[0];
+        var sum = new (int R, int G, int B, int Count)[at.Length];
+        // Every corner of the whole crystal colours the nearest one that is left.
+        foreach (var corners in whole.Faces.SelectMany(f => f.Corners).GroupBy(c => c.Vertex))
+        {
+            var (x, y, z) = whole.Frames[0][corners.Key];
+            int near = Enumerable.Range(0, at.Length).MinBy(i => (at[i].X - x) * (at[i].X - x) + (at[i].Y - y) * (at[i].Y - y) + (at[i].Z - z) * (at[i].Z - z));
+            foreach (var c in corners) sum[near] = (sum[near].R + c.R, sum[near].G + c.G, sum[near].B + c.B, sum[near].Count + 1);
+        }
+        return plainer with { Animations = [plainer.Animations[0] with { Faces = [.. plainer.Animations[0].Faces.Select(f => f with { Corners = [.. f.Corners.Select(c =>
+            sum[c.Vertex] is { Count: > 0 } s ? c with { R = (byte)(s.R / s.Count), G = (byte)(s.G / s.Count), B = (byte)(s.B / s.Count) } : c)] })] }] };
+    }
+    private static Spyro1Model EggRings(Spyro1Model m, int triangles, params int[] rings) => Objectives.EggMesh.WithRings(OnePose(m), rings) ?? Spyro2Spyro1Convert.Simpler(OnePose(m), triangles);
+    private static Spyro1Model EggSides(Spyro1Model m, int sides, params int[] rings) => Objectives.EggMesh.WithSides(OnePose(m), rings, sides) ?? Spyro2Spyro1Convert.Simpler(OnePose(m), 2 * sides * rings.Length);
+
+    /// <summary>The finer shapes, best first. The worths say what a level's last bytes are best spent on: both the dragon and the egg
+    /// made out for what they are comes before either of them made better still.</summary>
+    internal static readonly StandingShape[] DragonShapes =
+    [
+        new("whole", 102, true, m => m), new("whole in its colours", 96, false, m => m), new("154 triangles", 80, false, m => AlongEdges(m, 154)),
+        new("100 triangles", 70, false, m => AlongEdges(m, 100)), new("80 triangles", 60, false, m => Spyro2Spyro1Convert.Simpler(OnePose(m), 80)),
+        new("64 triangles", 44, false, m => Blended(m, 64)),
+        new("40 triangles", 10, false, m => Spyro2Spyro1Convert.Simpler(OnePose(m), 40)),
+    ];
+    internal static readonly StandingShape[] EggShapes =
+    [
+        new("whole", 72, true, m => m), new("whole in its colours", 64, false, m => EggRings(m, 112, 0, 1, 2, 3, 4, 5, 6)), new("five rings", 62, false, m => EggRings(m, 80, 0, 1, 2, 4, 5)),
+        new("four rings", 56, false, m => EggRings(m, 64, 1, 2, 4, 5)), new("four rings of six", 52, false, m => EggSides(m, 6, 1, 2, 4, 5)),
+        new("three rings of six", 46, false, m => EggSides(m, 6, 1, 3, 5)), new("three rings of five", 42, false, m => EggSides(m, 5, 1, 3, 5)),
+    ];
+
+    /// <summary>What a standing model a level's savings made is worth beside those shapes, by its corners.</summary>
+    internal static int WorthNow(bool egg, int corners) => egg ? corners >= 17 ? 30 : 0 : corners >= 25 ? 10 : 0;
+
+    /// <summary>A shape's model, packed as tightly as the format allows, without the rescue or the hatching that follows it.</summary>
+    private static Spyro1Model Standing(StandingShape shape, Spyro1Model whole, byte[] vram) =>
+        shape.Make(shape.Pictures ? whole : YearOfTheDragon.YearOfTheDragonForeignWriter.Plain(whole, vram));
+    private static Spyro2ModelSpec Packed(Spyro2ModelSpec spec) => spec with { ShareNearFaces = true, PackQuads = true, CompactVertices = true };
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Model, StandingShape Shape), int> ShapeSizes = [];
+
+    /// <summary>The bytes a shape takes in any level (its own disc's model, measured in an empty texture memory).</summary>
+    internal static int ShapeBytes(UniversalSourceLibrary spyro1, uint[] steps, StandingShape shape)
+    {
+        bool egg = EggShapes.Contains(shape);
+        var (package, vram) = egg ? Spyro2Objectives.EggModel(spyro1) : Model(spyro1, Spyro2Objectives.DragonModelClass, Spyro2Objectives.DragonSource(spyro1)!);
+        return ShapeSizes.GetOrAdd((Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(package)), shape), key =>
+        {
+            byte[] empty = new byte[Spyro2LevelData.VramBytes];
+            var spec = Spyro2Spyro1Convert.Spec(Standing(shape, Spyro1Models.Read(package), vram), vram, new Spyro2TextureSpace(empty), empty, Spyro2PaletteStacks.Read(empty, []),
+                egg ? Spyro2Objectives.Egg : Spyro2Objectives.Dragon, null, steps, shape.Name, "an empty level", out _, out _, out _);
+            return Spyro2ModelWriter.Write(Packed(spec), steps).Length;
+        });
     }
 
     private static Spyro2Spyro1Report Empty(Spyro2Level level) => new(level, 0, [], [], 0, 0, 0, 0, 0, 0, 0, []);
@@ -357,6 +478,8 @@ public static class Spyro2Spyro1Import
         public required int Class;
         public Spyro2Spyro1Host? Host;
         public byte[] Model = [];
+        /// <summary>Its own sounds (<see cref="BroughtSounds"/>), given room once everything else has its own; null: the host kind's.</summary>
+        public BroughtSounds.Plan? OwnSounds;
         public List<int> Animations = [];
         public int ClassTests;
     }
@@ -375,13 +498,22 @@ public static class Spyro2Spyro1Import
         Func<Objectives.DragonRescueAppearance.Art>? hatchling = null, Func<(byte[] Descriptor, byte[] Sample)?>? dragonBreakSound = null,
         int? hatchBodyTicks = null, int? objectiveCount = null, bool shareNearFaces = false,
         Func<(byte[] Descriptor, byte[] Sample)?>? dragonDepartureSound = null, bool fullDialogue = false, bool compactPacking = false,
-        bool smallCrystalBurst = false)
+        bool smallCrystalBurst = false, Shapes? shapes = null, Func<byte[], string, IReadOnlyList<BroughtSounds.Sound?>>? ownSounds = null,
+        bool springGems = true)
     {
         string dest = level.Name;
         if (edits.IsEmpty) return (entry, overlay, Empty(level));
         if (edits.Objects.GroupBy(o => o.Id).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new InvalidDataException($"{dest} lists object {twice.Key} from Spyro the Dragon twice.");
+        int asked = edits.Objects.Count;
+        if (springGems && edits.Objects.Where(IsSpringChest).ToList() is { Count: > 0 } springs)
+        {
+            // Each spring chest's gem is an object of its own, in the chest's colour of gem.
+            int id = edits.Objects.Max(o => o.Id);
+            edits = new Spyro2Spyro1Edits { Objects = [.. edits.Objects, .. springs.Select(o => new Spyro2Spyro1Object { Id = ++id, Class = Spyro2Spyro1Catalog.SpringGem.Class, Position = o.Position, SpringValue = Spyro2Spyro1Catalog.Gems(o) })] };
+        }
         var releaseOverlay = Spyro2Overlay.Parse(level, release);
         List<string> warnings = [];
+        Dictionary<int, int> standing = [];
         Dictionary<int, Spyro2SourceLevel> loaded = [];
         Spyro2SourceLevel Load(Spyro2Level l)
         {
@@ -544,6 +676,7 @@ public static class Spyro2Spyro1Import
                         k.ClassTests++;
                     }
             }
+            uint chained = releaseOverlay.UpdateReturn;   // the word that sends the update on to the brought classes' code
             // Chain: the level's update runs the copies other edits brought first (when there are any), then these.
             if (pieces.Any(p => p.UpdateClasses.Count > 0) && prior?.Code is { Copies.Count: > 0 } before && before.Copies.Select((c, i) => (c, i)).Where(x => before.Sources[x.i].Classes.Any(cls => x.c.Source.Update.Cases.ContainsKey(cls))).ToList() is { Count: > 0 } updates)
             {
@@ -553,6 +686,22 @@ public static class Spyro2Spyro1Import
                 if (Word(newOverlay, ret) != UniversalMips.JrRa) throw new InvalidDataException($"{dest}'s program is not laid out as the editor left it.");
                 var first = bundle.Copies[pieces.FindIndex(p => p.UpdateClasses.Count > 0)];
                 Put(newOverlay, ret, UniversalMips.EncodeJ(2, first.Map[first.Source.Update.Function]));
+                chained = ret;
+            }
+            // Chests that open their own way (ChestGuard): one pass over the objects before the brought classes' code. (The
+            // charge chest's host is Spyro 2's vase, which takes only a charge already.)
+            var guarded = kinds.Where(k => k.Spyro1.Role is Spyro2Spyro1Role.Basket or Spyro2Spyro1Role.StrongChest or Spyro2Spyro1Role.Prop && ChestGuard.Of(k.Spyro1.Class) != ChestOpening.Any && !CrossoverBonus.IsBonus(k.Spyro1.Class)).ToList();
+            if (guarded.All(k => k.Host is null)) guarded.Clear();   // (a key alone opens nothing: it stands as scenery)
+            if (guarded.Count > 0)
+            {
+                var brought = bundle.Copies[pieces.FindIndex(p => p.UpdateClasses.Count > 0)];
+                uint into = UniversalMips.EncodeJ(2, brought.Map[brought.Source.Update.Function]);
+                if (Word(newOverlay, chained) != into) throw new InvalidDataException($"{dest}'s program is not laid out as the editor left it.");
+                var guard = ChestGuard.Build(Spyro2Overlay.Base + (uint)newOverlay.Length, ChestGuard.Spyro2, [.. guarded.Select(k => (k.Class, ChestGuard.Of(k.Spyro1.Class), 0u))],
+                    kindOf.Values.Count(guarded.Contains), into, Math.Max(0, kindOf.Values.Count(k => k.Spyro1.Class == 0x0AE) - kindOf.Values.Count(k => k.Spyro1.Class == 0x0AD)),
+                    kinds.FirstOrDefault(k => k.Spyro1 == Spyro2Spyro1Catalog.SpringGem)?.Class ?? 0);
+                newOverlay = guard.AddTo(newOverlay);
+                Put(newOverlay, chained, UniversalMips.EncodeJ(2, guard.Pass));
             }
         }
 
@@ -564,8 +713,10 @@ public static class Spyro2Spyro1Import
         byte[] sub3 = entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray();
         int sub1Kept = Spyro2Memory.Kept(sub1), sub2Kept = Spyro2Memory.Kept(sub2);
         byte[] vram = sub0.AsSpan(0, Spyro2LevelData.VramBytes).ToArray();
-        var space = new Spyro2TextureSpace(vram);
+        var space = new Spyro2TextureSpace(vram) { ScreenPicturesLast = true };
         foreach (var t in Spyro2LevelData.Parse(level, entry).Textures) space.MarkTerrain(t);
+        space.MarkHeaderPictures(sub3);
+        space.MarkScreenPictures(level.Index, sub1);
         int modelEnd = regs.Where(r => r.Slot > 0 && r.Class == 0).Select(r => r.EntryOffset).DefaultIfEmpty(-1).First();
         if (modelEnd < 0) throw new InvalidDataException($"{dest}'s model list is not laid out as the game's.");
         List<byte[]> levelModels = [];
@@ -577,6 +728,7 @@ public static class Spyro2Spyro1Import
             Spyro2PaletteStacks.MarkModel(space, model);
             levelModels.Add(model);
         }
+        space.KeepUnknown();
         var fade = Spyro2PaletteStacks.Read(vram, levelModels);
         int halfwords = 0, palettes = 0;
 
@@ -621,6 +773,30 @@ public static class Spyro2Spyro1Import
             return r;
         }
 
+        // What a container or creature of Spyro the Dragon plays in place of the host kind's sounds; null: it has none.
+        BroughtSounds.Plan? OwnSounds(Kind k, Spyro1Model s1, Spyro2SourceLevel host, byte[] hostModel, List<int> map)
+        {
+            if (ownSounds is null || CrossoverBonus.IsBonus(k.Spyro1.Class)) return null;
+            try
+            {
+                switch (k.Spyro1.Role)
+                {
+                    case Spyro2Spyro1Role.Basket or Spyro2Spyro1Role.Vase or Spyro2Spyro1Role.StrongChest or Spyro2Spyro1Role.LifeChest:
+                        return BroughtSounds.Container(BroughtSounds.Spyro1(s1, ownSounds(s1.SoundSlots, k.SourceLevel)), Wood(), map.Count, k.Spyro1.Class == ChestGuard.SpringChest);
+                    case Spyro2Spyro1Role.Enemy or Spyro2Spyro1Role.Fodder when I32(hostModel, 0) > 0:
+                        var anims = Spyro2Spyro1Convert.Host(hostModel, steps);
+                        var direct = BroughtSounds.Unnamed(hostModel.AsSpan(4, 16).ToArray(), anims);
+                        direct.UnionWith(Spyro2CodeReach.OwnSlots(host.Overlay, k.Host!.Class));
+                        return BroughtSounds.Creature(BroughtSounds.Spyro1(s1, ownSounds(s1.SoundSlots, k.SourceLevel)), map, anims, direct, k.Spyro1.Role == Spyro2Spyro1Role.Fodder);
+                    default: return null;
+                }
+            }
+            catch (InvalidDataException) { return null; }
+        }
+        IReadOnlyList<int> SpringColours() => ChestGuard.SpringColours(edits.Objects.Where(o => o.Class == ChestGuard.SpringChest).Select(o => Spyro2Spyro1Catalog.Gems(o)));
+        BroughtSounds.Sound? wood = null;
+        BroughtSounds.Sound? Wood() => wood ??= WoodenBreak(spyro1(WoodenChest, WoodenChestLevel).Package, ownSounds!);
+
         // Models: each kind's converted model, then the Spyro 2 models its code needs.
         var added = new List<(int Class, byte[] Bytes)>();
         (byte[] Descriptor, byte[] Sample)? eggHum = null;
@@ -646,11 +822,20 @@ public static class Spyro2Spyro1Import
                 added.Add((k.Class, k.Model));
                 continue;
             }
-            var (package, sourceVram) = spyro1(k.Spyro1.Role == Spyro2Spyro1Role.Gem && !CrossoverBonus.IsEgg(k.Spyro1.Class) ? 0x53 : k.Spyro1.Class, k.SourceLevel);
+            bool springGem = k.Spyro1 == Spyro2Spyro1Catalog.SpringGem;
+            // (Its model is a gem's: five poses, one a colour; its object is in the pose of what the chest holds.)
+            var shown = springGem ? new Spyro2Spyro1Kind(0x53, k.Spyro1.Name, Spyro2Spyro1Role.Gem) : k.Spyro1;
+            var (package, sourceVram) = spyro1(springGem || k.Spyro1.Role == Spyro2Spyro1Role.Gem && !CrossoverBonus.IsEgg(k.Spyro1.Class) ? 0x53 : k.Spyro1.Class, k.SourceLevel);
             Spyro1Model s1;
-            try { s1 = Spyro1Models.Read(package); }
+            try { s1 = Spyro1Models.Read(package, shown.Class, part => spyro1(part, k.SourceLevel).Package); }
             catch (InvalidDataException e) { throw new InvalidDataException($"{what} can't come into {dest}: {e.Message}", e); }
-            if (lean > 0 && k.Spyro1.Role == Spyro2Spyro1Role.Objective)
+            var shape = k.Spyro1 == Spyro2Objectives.Dragon ? shapes?.Dragon : k.Spyro1 == Spyro2Objectives.Egg ? shapes?.Egg : null;
+            if (shape != null)
+            {
+                s1 = Standing(shape, s1, sourceVram);
+                if (!shape.Pictures) warnings.Add($"{what} is drawn a little simpler ({shape.Name}) in {dest}: the level has no memory left for its whole model.");
+            }
+            else if (lean > 0 && k.Spyro1.Role == Spyro2Spyro1Role.Objective)
             {
                 // A level without the memory for the dragon's or egg's whole model: a simpler one in its pictures' colours.
                 var plain = YearOfTheDragon.YearOfTheDragonForeignWriter.Plain(s1, sourceVram);
@@ -667,35 +852,53 @@ public static class Spyro2Spyro1Import
             }
             Spyro2SourceLevel? host = k.Host is { } h ? Load(h.Level) : null;
             var hostModel = host?.Model(k.Host!.Class)?.Bytes;
+            if (k.Spyro1.Role == Spyro2Spyro1Role.Gem && !CrossoverBonus.IsEgg(k.Spyro1.Class) && Spyro2Spyro1Convert.StillGem(s1, hostModel) is { } gem)
+            {
+                // Drawn, picked up and heard as the level's own gems.
+                Slots(host!, gem.AsSpan(4, 4).ToArray(), what).CopyTo(gem, 4);
+                k.Model = gem;
+                k.Animations = [.. Spyro2Spyro1Convert.GemColours.Select(_ => -1)];
+                added.Add((k.Class, k.Model));
+                continue;
+            }
             // A crowded level's texture memory: the pictures at half their size, else the model in its pictures' colours (as
             // Year of the Dragon's tab does), what was put down for the try taken back each time.
             var saved = space.Save();
             Spyro2ModelSpec spec; List<int> map; int texels, pals;
+            var springColours = k.Spyro1.Class == ChestGuard.SpringChest ? SpringColours() : null;
             static bool NoRoom(InvalidDataException e) => e.Message.Contains("texture memory has no room", StringComparison.Ordinal);
-            try { spec = Spyro2Spyro1Convert.Spec(s1, sourceVram, space, vram, fade, k.Spyro1, hostModel, steps, what, dest, out map, out texels, out pals); }
+            try { spec = Spyro2Spyro1Convert.Spec(s1, sourceVram, space, vram, fade, shown, hostModel, steps, what, dest, out map, out texels, out pals, springColours: springColours); }
             catch (InvalidDataException e) when (NoRoom(e))
             {
                 space.Restore(saved);
                 try
                 {
-                    try { spec = Spyro2Spyro1Convert.Spec(s1, sourceVram, space, vram, fade, k.Spyro1, hostModel, steps, what, dest, out map, out texels, out pals, shrink: 2); }
+                    try { spec = Spyro2Spyro1Convert.Spec(s1, sourceVram, space, vram, fade, shown, hostModel, steps, what, dest, out map, out texels, out pals, shrink: 2, springColours: springColours); }
                     catch (InvalidDataException e1) when (NoRoom(e1))
                     {
                         space.Restore(saved);
-                        spec = Spyro2Spyro1Convert.Spec(s1, sourceVram, space, vram, fade, k.Spyro1, hostModel, steps, what, dest, out map, out texels, out pals, shrink: 4);
+                        spec = Spyro2Spyro1Convert.Spec(s1, sourceVram, space, vram, fade, shown, hostModel, steps, what, dest, out map, out texels, out pals, shrink: 4, springColours: springColours);
                     }
                     warnings.Add($"{what} wears smaller pictures in {dest}: the level's texture memory has no room left for them at their own size.");
                 }
                 catch (InvalidDataException e2) when (NoRoom(e2))
                 {
                     space.Restore(saved);
-                    spec = Spyro2Spyro1Convert.Spec(YearOfTheDragon.YearOfTheDragonForeignWriter.Plain(s1, sourceVram), sourceVram, space, vram, fade, k.Spyro1, hostModel, steps, what, dest,
-                        out map, out texels, out pals);
+                    spec = Spyro2Spyro1Convert.Spec(YearOfTheDragon.YearOfTheDragonForeignWriter.Lit(YearOfTheDragon.YearOfTheDragonForeignWriter.Plain(s1, sourceVram)), sourceVram, space, vram, fade, shown, hostModel, steps, what, dest,
+                        out map, out texels, out pals, springColours: springColours);
                     warnings.Add($"{what} is drawn in plain colours in {dest}: the level's texture memory has no room left for its pictures.");
                 }
             }
             halfwords += texels; palettes += pals;
-            if (host is not null && hostModel is not null && I32(hostModel, 0) > 0) spec = spec with { SoundSlots = Slots(host, spec.SoundSlots, what) };
+            if (host is not null && hostModel is not null && OwnSounds(k, s1, host, hostModel, map) is { } heardAs)
+            {
+                // Its own game's sounds (their slots are filled below, when the level's sound memory left is known).
+                k.OwnSounds = heardAs;
+                spec.SoundSlots.AsSpan().Fill(0xFF);
+                if (heardAs.Frames.Count == spec.Animations.Count)
+                    spec = spec with { Animations = [.. spec.Animations.Select((a, i) => a with { Sounds = heardAs.Frames[i].Length == a.Frames.Count ? heardAs.Frames[i] : [.. a.Frames.Select(_ => -1)] })] };
+            }
+            else if (host is not null && hostModel is not null && I32(hostModel, 0) > 0) spec = spec with { SoundSlots = Slots(host, spec.SoundSlots, what) };
             if (k.Spyro1 == Spyro2Objectives.Egg)
             {
                 spec.SoundSlots[0] = spec.SoundSlots[1] = spec.SoundSlots[humSlot] = 0xFF;
@@ -726,9 +929,9 @@ public static class Spyro2Spyro1Import
             }
             if (k.Spyro1 == Spyro2Objectives.Dragon)
                 spec.SoundSlots[Objectives.DragonRescueDialogue.DepartureSoundSlot] = 0xFF;
-            if (compactPacking && k.Spyro1.Role == Spyro2Spyro1Role.Objective)
-                spec = spec with { ShareNearFaces = true, PackQuads = true, CompactVertices = true };
+            if (shape != null || compactPacking && k.Spyro1.Role == Spyro2Spyro1Role.Objective) spec = Packed(spec);
             k.Model = Spyro2ModelWriter.Write(spec, steps);
+            if (lean > 0 && (k.Spyro1 == Spyro2Objectives.Dragon || k.Spyro1 == Spyro2Objectives.Egg)) standing[k.Spyro1.Class] = k.Model.Length;
             if (k.Spyro1 == Spyro2Objectives.Dragon && dragonRescue != null)
                 k.Model = Objectives.DragonRescueAppearance.Add(k.Model, dragonRescue(), space, vram, fade, steps, k.Spyro1, dest, 16, lean,
                     shareNearFaces: shareNearFaces, dialoguePoseCount: fullDialogue ? Objectives.DragonRescueAppearance.FullDialogueFrameCount : null,
@@ -736,6 +939,7 @@ public static class Spyro2Spyro1Import
             if (k.Spyro1 == Spyro2Objectives.Egg && hatchling != null)
                 k.Model = Objectives.DragonRescueAppearance.Add(k.Model, hatchling(), space, vram, fade, steps, k.Spyro1, dest, 16, lean,
                     hatchBodyTicks, shareNearFaces, compactPacking: compactPacking);
+            if (shapes is { Fill: > 0 } && k == kinds.Last(x => x.Spyro1 == Spyro2Objectives.Dragon || x.Spyro1 == Spyro2Objectives.Egg)) k.Model = [.. k.Model, .. new byte[shapes.Fill]];
             k.Animations = map;
             added.Add((k.Class, k.Model));
         }
@@ -751,8 +955,13 @@ public static class Spyro2Spyro1Import
         }
         const string humName = "The egg's collection hum";
         var egg = kinds.FirstOrDefault(k => k.Spyro1 == Spyro2Objectives.Egg);
+        // The brought containers' and creatures' break and defeat sounds, that the longer loop leaves room for.
+        int firstSounds = kinds.Where(k => k.OwnSounds is { Slots.Count: > 0 }).Select(k => k.OwnSounds!.Slots[0].Sound).DistinctBy(s => s.SampleKey)
+            .Where(s => !Enumerable.Range(0, b.Count).Any(i => b.Sample(i).AsSpan().SequenceEqual(s.Sample))).Sum(s => s.Sample.Length);
+        const int humAtLeast = 0x1000;
+        int HumRoom() => SoundRoom() - firstSounds is var left && left >= humAtLeast ? left : SoundRoom();
         // Load the shell crack, hatchling departure, crystal and other models' sounds before the longer loop.
-        if (egg != null && eggHum is { } original && original.Sample.Length <= SoundRoom())
+        if (egg != null && eggHum is { } original && original.Sample.Length <= HumRoom())
         {
             egg.Model[4 + humSlot] = (byte)AppendSound(original.Descriptor, original.Sample, humName);
             eggHum = null;
@@ -790,11 +999,17 @@ public static class Spyro2Spyro1Import
         List<Spyro2ObjectivePlaced> objectives = [];
         List<(int At, int Index, Spyro2ObjectiveKind Kind)> objectiveAt = [];
         List<JapanesePickups.Item> japanese = [];
-        int gems = 0, index = objectsBefore;
+        int gems = 0, next3 = objectsBefore;
+        // The number each gets: that of the object it takes the place of, where that one is taken out and is of the remembered ones.
+        List<int> places = [];
+        byte[] ownRecords = Spyro2LogicFile.Parse(sub3, dest).Blocks[Spyro2LogicFile.ObjectBlock];
+        bool Free(int old) => old >= 0 && old < objectsBefore && !places.Contains(old) && ownRecords[8 + old * Spyro2Object.RecordBytes + 0x48] == Spyro2LevelWriter.RemovedState
+            && ownRecords[8 + old * Spyro2Object.RecordBytes + 0x3B] == PersistCollected;
         foreach (var o in edits.Objects)
         {
             var k = kindOf[o.Id];
             string what = $"The {k.Spyro1.Name}";
+            int index = o.InPlace == true && o.Replaces is { } old && Free(old) ? old : next3++;
             byte[] r; byte[]? settings = null; int start = 0; List<(int, int)> inner = [];
             if (k.Host is { } h)
             {
@@ -826,6 +1041,10 @@ public static class Spyro2Spyro1Import
             r[0x43] = 0xFF;
             // The animation fields start on the converted model's first animation (the gem's colour is set by its code).
             r[0x3C] = 0; r[0x3D] = 0; r[0x3E] = 0; r[0x3F] = 0; r[0x40] = 0;
+            if (k.Spyro1.Class == ChestGuard.SpringChest) r[0x3C] = r[0x3D] = (byte)ChestGuard.SpringPose(SpringColours(), Spyro2Spyro1Catalog.Gems(o));
+            if (o.SpringValue is { } springs1) { r[0x3C] = r[0x3D] = (byte)ChestGuard.GemColour(springs1); W32(r, 0x14, z - ChestGuard.KeyDrop); }
+            // (A pose the model does not have stops the game as it draws the object.)
+            if (k.Model is { Length: >= 4 } && r[0x3C] >= Math.Max(1, Math.Abs(I32(k.Model, 0)))) throw new InvalidDataException($"{what} would be shown in pose {r[0x3C]}, which its model in {dest} does not have.");
             int? value = Spyro2Spyro1Catalog.HoldsGems(k.Spyro1.Role) ? Spyro2Spyro1Catalog.Gems(o) : o.GemValue;
             if (value is { } v)
             {
@@ -835,19 +1054,19 @@ public static class Spyro2Spyro1Import
             if (r[0x3B] == PersistCollected && index > Spyro2LevelWriter.MaxGemObjectIndex)
                 throw new InvalidDataException($"{what} cannot be added: {dest} already numbers its objects up to {index - 1}, and the game remembers collected gems and gem holders only among a level's first {Spyro2LevelWriter.MaxGemObjectIndex + 1} objects.");
             // (A dragon or egg runs no code of the level's and is never defeated: it may be numbered past 256.)
-            if (index >= 256 && k.Spyro1.Role != Spyro2Spyro1Role.Objective && !CrossoverBonus.IsJapanese(k.Spyro1.Class))
+            if (index >= 256 && k.Spyro1.Role != Spyro2Spyro1Role.Objective && k.Spyro1 != Spyro2Spyro1Catalog.SpringGem && !CrossoverBonus.IsJapanese(k.Spyro1.Class))
                 throw new InvalidDataException($"{what} cannot be added: it would be object {index}, and the game keeps track of defeated objects only among a level's first 256.");
             if (Spyro2Spyro1Catalog.HoldsGems(k.Spyro1.Role) && r[0x50] is 1 or 2 or 5 or 10 or 25) gems += r[0x50];
             foreign.Add((r, settings, start, inner));
-            index++;
+            places.Add(index);
         }
         // Dragons and eggs: each one's collected bit (+0x50; Spyro2Objectives) — its own number below 256, else the bit of an
         // object the game never remembers.
         if (objectiveAt.Count > 0 || japanese.Any(item => item.Bit >= 256))
         {
             var block = Spyro2LogicFile.Parse(sub3, dest).Blocks[Spyro2LogicFile.ObjectBlock];
-            byte Persist(int i) => i < objectsBefore ? block[8 + i * Spyro2Object.RecordBytes + 0x3B] : foreign[i - objectsBefore].Record[0x3B];
-            int count = objectsBefore + foreign.Count;
+            byte Persist(int i) => places.IndexOf(i) is >= 0 and var mine ? foreign[mine].Record[0x3B] : block[8 + i * Spyro2Object.RecordBytes + 0x3B];
+            int count = next3;
             HashSet<int> taken = [.. japanese.Where(i => i.Bit >= 0).Select(i => i.Bit), .. objectiveAt.Where(o => o.Index < 256).Select(o => o.Index)];
             var spare = Enumerable.Range(0, 256).Reverse().Where(i => !taken.Contains(i) && (i >= count || Persist(i) != PersistCollected))
                 .OrderBy(i => i < count ? 1 : 0).ToList();
@@ -869,8 +1088,8 @@ public static class Spyro2Spyro1Import
                 objectives.Add(new(level.Index, bit, kind));
             }
         }
-        byte[] newSub3 = Spyro2ObjectImport.AppendObjects(sub3, foreign, dest);
-        int dataBytes = foreign.Sum(f => (f.Data?.Length ?? 0) + Spyro2Object.RecordBytes);
+        byte[] newSub3 = Spyro2ObjectImport.AppendObjects(sub3, foreign, dest, places);
+        int dataBytes = foreign.Sum(f => f.Data?.Length ?? 0) + (next3 - objectsBefore) * Spyro2Object.RecordBytes;
         newOverlay = JapanesePickups.SecondGame(newOverlay, releaseOverlay.UpdateReturn, level.Index, japanese);
         int growthBeforeSounds = newOverlay.Length - overlay.Length + modelBytes
             + Spyro2LogicFile.Parse(newSub3, dest).MemoryBytes(demo: true) - Spyro2LogicFile.Parse(sub3, dest).MemoryBytes(demo: true);
@@ -891,7 +1110,7 @@ public static class Spyro2Spyro1Import
         }
         if (egg != null && eggHum is { } hum)
         {
-            if (HasRoomForHumMixer() && Spyro2HatchAudio.FitHum(hum.Sample, SoundRoom()) is { } sample)
+            if (HasRoomForHumMixer() && Spyro2HatchAudio.FitHum(hum.Sample, HumRoom()) is { } sample)
             {
                 byte sound = (byte)AppendSound(hum.Descriptor, sample, humName);
                 int modelAt = placed.First(p => p.Class == egg.Class).Offset;
@@ -900,6 +1119,64 @@ public static class Spyro2Spyro1Import
             }
             else warnings.Add($"{humName} could not fit in {dest} with the other sounds and game code.");
         }
+
+        // The brought kinds' own sounds, last: every kind's break or defeat sound first, then the rest, while the level has
+        // sound memory and room for their settings (20 bytes each) beside the dragons and eggs' code.
+        Dictionary<string, int> ownPlaced = [], sampleAt = [];
+        bool RoomForSettings()
+        {
+            int with = growthBeforeSounds + 20 * (newDescriptors.Count + 1), budget = memoryRoom - Spyro2LevelWriter.MemoryMargin;
+            if (reserve == 0) return with <= budget;
+            if (objectiveCount is not int planned) return with + reserve <= budget;
+            if (with + Spyro2ObjectiveExe.BaseOverlayGrowth(newOverlay, release, planned, talisman, hatchAudio: true) > budget) return false;
+            if (dragon == null || farewell == null) return true;
+            int voiced = Spyro2ObjectiveExe.GameplayVoiceGrowth(newOverlay, release, planned, talisman, true, Objectives.DragonRescueDialogue.LocalDeparture(dragon.Model));
+            return with + voiced <= budget || with - 20 + voiced > budget;
+        }
+        int? PlaceOwn(BroughtSounds.Sound s)
+        {
+            if (ownPlaced.TryGetValue(s.Key, out int have)) return have;
+            if (b.Count + newDescriptors.Count >= 255 || !RoomForSettings()) return null;
+            // The games share samples: one the level has already is used where it lies.
+            if (!sampleAt.TryGetValue(s.SampleKey, out int at))
+                at = Enumerable.Range(0, b.Count).Where(i => b.Sample(i).AsSpan().SequenceEqual(s.Sample)).Select(i => (int?)I32(b.Descriptor(i), 0)).FirstOrDefault() ?? -1;
+            if (at < 0)
+            {
+                if (bank.Count + s.Sample.Length > Spyro2SoundTable.MaxBankBytes) return null;
+                sampleAt[s.SampleKey] = bank.Count;
+                return ownPlaced[s.Key] = AppendSound(s.Descriptor, s.Sample, "");
+            }
+            byte[] copy = (byte[])s.Descriptor.Clone();
+            W32(copy, 0, at);
+            newDescriptors.Add(copy);
+            return ownPlaced[s.Key] = b.Count + newDescriptors.Count - 1;
+        }
+        // Without room for its own a thing sounds like the level's: a container like another brought one or the level's own
+        // baskets and vases, a creature like the level's kind whose behaviour it has.
+        int? LevelSound(Kind k, int slot)
+        {
+            var own = Load(level);
+            int? Number(int cls, int s) => own.Model(cls)?.Bytes is { } model && BroughtSounds.HostNumber(model, s) is var n && n < b.Count ? n : null;
+            if (k.Spyro1.Role is Spyro2Spyro1Role.Enemy or Spyro2Spyro1Role.Fodder)
+                return k.Host is { } h && h.Level.Index == level.TemplateIndex ? Number(h.Class, slot) : null;
+            return kinds.Where(o => o != k && o.OwnSounds is { Slots.Count: > 0 } && o.Spyro1.Role is not (Spyro2Spyro1Role.Enemy or Spyro2Spyro1Role.Fodder))
+                .Select(o => ownPlaced.TryGetValue(o.OwnSounds!.Slots[0].Sound.Key, out int n) ? n : (int?)null).FirstOrDefault(n => n != null)
+                ?? own.Records.Select(Class).Distinct().Where(c => Spyro2Classes.Find(c).Category == Spyro2ClassCategory.Container).Order().Select(c => Number(c, 0)).FirstOrDefault(n => n != null);
+        }
+        var heard = kinds.Where(k => k.OwnSounds is { Slots.Count: > 0 }).ToList();
+        for (int turn = 0; heard.Any(k => turn < k.OwnSounds!.Slots.Count); turn++)
+            foreach (var k in heard.Where(k => turn < k.OwnSounds!.Slots.Count))
+            {
+                var (slot, sound) = k.OwnSounds!.Slots[turn];
+                if (PlaceOwn(sound) is int number) newSub2[placed.First(p => p.Class == k.Class).Offset + 4 + slot] = (byte)number;
+                else if (turn == 0 && LevelSound(k, slot) is int borrowed)
+                {
+                    newSub2[placed.First(p => p.Class == k.Class).Offset + 4 + slot] = (byte)borrowed;
+                    warnings.Add($"The {k.Spyro1.Name} sounds like {dest}'s own kinds: the level has no sound memory left for its own sound.");
+                }
+                else warnings.Add(turn == 0 ? $"The {k.Spyro1.Name} makes no sound in {dest}: the level has no sound memory left for its own."
+                    : $"The {k.Spyro1.Name} makes only some of its own sounds in {dest}: the level has no sound memory left for the rest.");
+            }
 
         // Sub-file 1: new sound descriptors.
         byte[] newSub1 = sub1.AsSpan(0, sub1Kept).ToArray();
@@ -941,10 +1218,10 @@ public static class Spyro2Spyro1Import
             throw new InvalidDataException(dest + NoMemoryWords + $": they need {growth:N0} more bytes" + (reserve > 0 ? $" (and {reserve:N0} for the dragons and eggs' code every level carries)" : "")
                 + $" and the level leaves {Math.Max(0, memoryRoom - Spyro2LevelWriter.MemoryMargin):N0} free below the game's drawing buffers. Bring fewer objects or fewer kinds of objects (creatures cost the most).");
 
-        var report = new Spyro2Spyro1Report(level, edits.Objects.Count,
+        var report = new Spyro2Spyro1Report(level, asked,
             [.. kinds.Select(k => new Spyro2Spyro1Placed(k.Spyro1.Class, k.SourceLevel, k.Spyro1.Role, k.Class, k.Host?.Class ?? 0, k.Host?.Level.Name ?? "", k.Model.Length, k.Animations) { ClassTests = k.ClassTests })],
             [.. bundle.Sources.Select(s => s.Level.Name).Distinct()], halfwords, palettes, newOverlay.Length - overlay.Length, modelBytes, dataBytes, growth, gems, warnings.Distinct().ToList())
-        { Code = bundle, Objectives = objectives, DragonflyBits = [.. japanese.Where(j => j.Bit >= 0).Select(j => j.Bit)] };
+        { Code = bundle, Objectives = objectives, StandingBytes = standing, DragonflyBits = [.. japanese.Where(j => j.Bit >= 0).Select(j => j.Bit)] };
         return (result, newOverlay, report);
     }
 

@@ -11,7 +11,7 @@ internal static class Spyro2ShortRescueCamera
     private const int Owner = 0, Saved = 4, Submitted = 24, StorageBytes = 44, PoseBytes = 20;
     private const int Focus = 16, Eye = 28, Direction = 48, RaySave = 60, Stack = 120;
     private const int FocusHeight = 1536, EyeHeight = 1856, WideDistance = 5568, MinimumDistance = 1024, MaximumDistance = 7600;
-    private const int DirectionRange = 8192, MaximumTurn = 620, PlayerRange = 1024;
+    private const int DirectionRange = 8192, MaximumTurn = 620, PlayerRange = 2048;
     private static readonly int Pitch = (int)Math.Round(Math.Atan2(EyeHeight - FocusHeight, WideDistance) * 4096 / Math.Tau);
     private const uint FixedPose = Spyro2RescueCamera.FixedPose;
     private const int Flag = (int)((long)Spyro2RescueCamera.FixedFlag - FixedPose);

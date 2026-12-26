@@ -63,7 +63,8 @@ public static class Spyro2LookEditing
     {
         name = name?.Trim();
         var look = all.For(level).EnsureLook();
-        if (string.IsNullOrEmpty(name) || name == level.Name) { look.Name = null; Tidy(all.For(level)); return; }
+        // (A random level is called by its made-up name: the game's own is a choice there.)
+        if (string.IsNullOrEmpty(name) || name == level.Name && GeneratedName(all, level) == null) { look.Name = null; Tidy(all.For(level)); return; }
         if (Spyro2Names.Problem(name) is { } problem) throw new InvalidDataException(problem);
         // A place of the extra homeworld is named by its plan (its name goes into the executable's spare places).
         if (level.IsExtraPlace) { look.Name = null; Tidy(all.For(level)); Spyro2NewWorld.Rename(all, level.Index, name); return; }
@@ -73,7 +74,19 @@ public static class Spyro2LookEditing
         look.Name = name;
     }
 
-    /// <summary>The name the level has with the edits.</summary>
+    /// <summary>The made-up name of the random level in the level's place (null: it has none).</summary>
+    public static string? GeneratedName(Spyro2Edits all, Spyro2Level level) =>
+        level.IsExtraPlace ? null : Generation.GeneratedNames.Of(all.Levels.FirstOrDefault(l => l.Level == level.Index)?.NewGround?.Name);
+
+    /// <summary>The 29 names Create BIN gives the game: the user's, the random levels' own where there is room, the release's.</summary>
+    public static IReadOnlyList<string> GameNames(Spyro2Edits all) => Generation.GeneratedNames.Fit([.. Spyro2Levels.All.Select(l => l.Name)],
+        [.. Spyro2Levels.All.Select(l => all.Levels.FirstOrDefault(e => e.Level == l.Index)?.Look?.Name)], [.. Spyro2Levels.All.Select(l => GeneratedName(all, l))],
+        name => Spyro2Names.Problem(name) == null, Spyro2Names.HasRoom);
+
+    /// <summary>The name the game shows for the level.</summary>
+    public static string GameNameOf(Spyro2Edits all, Spyro2Level level) => level.IsExtraPlace ? NameOf(all, level) : GameNames(all)[level.Index];
+
+    /// <summary>The name the level has with the edits (a random level: its place's; <see cref="GameNameOf"/>).</summary>
     public static string NameOf(Spyro2Edits all, Spyro2Level level) => all.Levels.FirstOrDefault(l => l.Level == level.Index)?.Look?.Name ?? level.Name;
 
     /// <summary>Gives the level song <paramref name="song"/> (null or its own song: back to the release's).</summary>
@@ -94,7 +107,7 @@ public static class Spyro2LookEditing
     {
         var look = all.For(level).EnsureLook();
         if (track is null) { look.Spyro1Song = null; Tidy(all.For(level)); return; }
-        // (Year of the Dragon's level songs, by their track numbers, come in the same way.)
+        // (Year of the Dragon's level songs, by their track numbers, and brand-new songs come in the same way.)
         if (!Spyro2SongsFromSpyro1.IsSong(track.Value)) throw new InvalidDataException($"Spyro the Dragon has tracks 0 to {Music.Spyro1Music.Tracks - 1}; there is no track {track}.");
         var (song, before) = (look.Song, look.Spyro1Song);
         look.Song = null; look.Spyro1Song = track;
@@ -105,7 +118,24 @@ public static class Spyro2LookEditing
         }
     }
 
-    /// <summary>The Spyro the Dragon track the level plays with the edits (null: a Spyro 2 song, <see cref="SongOf"/>).</summary>
+    /// <summary>Gives levels their brand-new songs all at once (one by one the early ones would find no song place: each level that
+    /// gives up its own song frees one). Where the game can't hold one each, the levels whose songs are most alike share one.
+    /// Returns what each level plays; null, with nothing changed, when not even one fits.</summary>
+    public static IReadOnlyDictionary<int, Music.NewSongs.NewSong>? SetNewSongs(Spyro2Edits all, IReadOnlyList<(Spyro2Level Level, Music.NewSongs.NewSong Song)> wanted)
+    {
+        var before = wanted.Select(w => (w.Level, all.For(w.Level).EnsureLook().Song, all.For(w.Level).EnsureLook().Spyro1Song)).ToList();
+        var given = Music.NewSongs.NewSongChooser.Share([.. wanted.Select(w => (w.Level.Index, w.Song))], songs =>
+        {
+            foreach (var (level, _) in wanted) { var look = all.For(level).EnsureLook(); look.Song = null; look.Spyro1Song = songs[level.Index].TrackId; }
+            return Spyro2SongsFromSpyro1.Plan(all).Problem == null;
+        }, level => Array.FindIndex([.. Spyro2Levels.All], l => l.Homeworld == Spyro2Levels.All[level].Homeworld));
+        if (given == null) foreach (var (level, song, other) in before) { var look = all.For(level).EnsureLook(); look.Song = song; look.Spyro1Song = other; }
+        foreach (var (level, _) in wanted) Tidy(all.For(level));
+        return given;
+    }
+
+    /// <summary>The Spyro the Dragon track the level plays with the edits (or the number of a Year of the Dragon or brand-new song;
+    /// null: a Spyro 2 song, <see cref="SongOf"/>).</summary>
     public static int? Spyro1SongOf(Spyro2Edits all, Spyro2Level level) => all.Levels.FirstOrDefault(l => l.Level == level.Index)?.Look?.Spyro1Song;
 
     /// <summary>The song the level plays with the edits.</summary>

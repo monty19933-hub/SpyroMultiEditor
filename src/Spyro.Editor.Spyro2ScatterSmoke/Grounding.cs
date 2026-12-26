@@ -40,9 +40,31 @@ internal static class Grounding
         return tris;
     }
 
+    /// <summary>Kinds whose record is their middle and that stood nowhere over plain floor in their own level (Crystal Glacier's bugs
+    /// on the ice, Zephyr's birds in the air) were put on a new ground with their middle at the floor, half in it (2026-12-23).</summary>
+    private static void Middles(Spyro2Level level)
+    {
+        foreach (var (cls, over, what) in new[] { (80, 32f, "Crystal Glacier's bug"), (192, 32f, "Zephyr's bird"), (175, 28f, "Sunny Beach's worker with a rake"), (559, 13f, "Glimmer's little red creature"), (208, 0f, "a gem balloon"), (1, 0f, "a gem") })
+            Check(Math.Abs(ObjectRest.OverFloor(RestGame.Spyro2, cls) - over) <= 1, $"Spyro 2 grounding: {what} stands {over} over the floor ({ObjectRest.OverFloor(RestGame.Spyro2, cls):0.0})");
+        var ground = Hills(3);
+        var floor = new GroundFloor(ground.Select(t => (t.A, t.B, t.C, GroundSurface.Plain)));
+        float At(float x, float y) => floor.Floor(x, y, 2000, 0, 4000)!.Value.Z;
+        List<Synthetic.Obj> objects = [];
+        for (int i = 0; i < 6; i++) { float x = 900 + i * 90, y = 800; objects.Add(new(i % 2 == 0 ? 80 : 192, new(x, y, At(x, y) + 125))); }
+        var data = Spyro2LevelData.Parse(level, Synthetic.Entry(ground, objects, new Vector3f(300, 300, At(300, 300) + Spyro2TerrainCompiler.SpyroHeight)));
+        var edits = new Spyro2LevelEdits { Level = level.Index, LevelName = level.Name };
+        Spyro2Scatter.Arrange(level, data, data, edits, new Spyro2ScatterOptions { Seed = 7 }).ApplyTo(edits);
+        var put = data.Objects.Select(o => (o.Class, At: edits.Find(o.Index)?.Position)).Where(o => o.At is not null).ToList();
+        Check(put.Count == 6 && put.All(o => Math.Abs(o.At!.Value.Z - At(o.At.Value.X, o.At.Value.Y) - 32) <= 3),
+            $"Spyro 2 grounding: placed afresh they stand on the floor, not in it ({string.Join(", ", put.Select(o => $"{o.Class}: {o.At!.Value.Z - At(o.At.Value.X, o.At.Value.Y):0}"))})");
+        var high = Spyro2LevelData.Parse(level, Synthetic.Entry(ground, [new(192, new(900, 800, At(900, 800) + 1500))], new Vector3f(300, 300, At(300, 300) + 22)));
+        Check(Math.Abs(new Spyro2OldGround(high).Height(high.Objects[0]) - 32) <= 1, "Spyro 2 grounding: one whose old height is no use comes to the new ground at its kind's height");
+    }
+
     public static int Run()
     {
         var level = Spyro2Levels.Find("Glimmer");
+        Middles(level);
         int levels = 0, before = 0, after = 0, judged = 0, brought = 0, changedOwn = 0, outBefore = 0, outAfter = 0, rockBefore = 0, rockAfter = 0;
         string? first = null;
         for (int seed = 1; seed <= 12; seed++)

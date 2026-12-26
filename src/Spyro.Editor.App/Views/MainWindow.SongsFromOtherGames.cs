@@ -8,6 +8,7 @@ using Spyro.Editor.Core.Editing;
 using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Music.NewSongs;
 using Spyro.Editor.Core.Spyro2;
 
 namespace Spyro.Editor.App.Views;
@@ -22,8 +23,8 @@ public partial class MainWindow
     private Dictionary<int, string> _musicUnavailable = [];
     private (string Path, Spyro2Disc Disc)? _spyro2MusicDisc;
     private readonly Dictionary<string, (long Length, DateTime Written, int? Track)> _sceneMusicCache = [];
-    /// <summary>Every song from another game in the game Create BIN is making (the retail stage reads it).</summary>
-    private IReadOnlyCollection<int>? _stageProjectSongs;
+    /// <summary>What the levels of the game Create BIN is making play (the retail stage reads it).</summary>
+    private SpyroGameMusic? _stageGameMusic;
 
     /// <summary>The picker draws a heading per game and greys what can't come in.</summary>
     private void ConfigureMusicPicker()
@@ -59,28 +60,35 @@ public partial class MainWindow
         track.IsHeading ? "This is a heading: choose a song under it." : !track.IsSelectable ? $"{track.DisplayName} is not a song a level can play."
         : _musicUnavailable.TryGetValue(track.TrackId, out string? why) ? why : null;
 
-    /// <summary>The picker's entries: Spyro's own tracks only (the new level), or every game's under their headings, as a
-    /// new list each time so the greyed entries are drawn again.</summary>
-    private IReadOnlyList<MusicTrackEntry> MusicChoices(bool ownOnly, string? openKey)
+    /// <summary>The picker's entries: Spyro's own tracks only (the new level), or every game's under their headings and the
+    /// brand-new songs the project's levels play (and <paramref name="extra"/>), as a new list each time so the greyed entries are
+    /// drawn again.</summary>
+    private IReadOnlyList<MusicTrackEntry> MusicChoices(bool ownOnly, string? openKey, int? extra = null)
     {
-        RefreshMusicAvailability(openKey);
-        return ownOnly ? MusicTrackCatalog.SelectableTracks : [.. MusicTrackCatalog.GroupedPickerTracks];
+        var made = ForeignSongsInProject(null).Select(s => s.Track.TrackId).Append(extra ?? -1).Append(CurrentLevelTrack() ?? -1).Where(NewSong.IsNew).Distinct().Order()
+            .Select(id => MusicTrackCatalog.FindAny(id)!).ToList();
+        RefreshMusicAvailability(openKey, made);
+        return ownOnly ? MusicTrackCatalog.SelectableTracks
+            : [.. MusicTrackCatalog.GroupedPickerTracks, .. made.Count == 0 ? [] : new[] { new MusicTrackEntry(-5, MusicTrackCatalog.NewSongs, false) { IsHeading = true, Game = MusicTrackCatalog.NewSongs } }, .. made];
     }
 
     /// <summary>Works out which songs from other games can't come into level <paramref name="openKey"/>, from what the
     /// project's other levels play.</summary>
-    private void RefreshMusicAvailability(string? openKey)
+    private void RefreshMusicAvailability(string? openKey, IReadOnlyList<MusicTrackEntry>? made = null)
     {
         var others = ForeignSongsInProject(openKey);
+        // Spyro's own tracks no level plays any more are song places too once the free ones are taken (this level's own among them).
+        var freed = CustomMusicSlots.Freed(ProjectMusic(openKey));
         bool spyro2 = ResolveSpyro2MusicDisc() != null, yotd = ResolveYearOfTheDragonDisc() != null;
         Dictionary<int, string> greyed = [];
-        foreach (var track in MusicTrackCatalog.CustomTracks)
+        foreach (var track in MusicTrackCatalog.CustomTracks.Concat(made ?? []))
         {
-            string? why = MusicTrackCatalog.IsSpyro2(track.TrackId) && !spyro2
+            string? why = NewSong.Of(track.TrackId) is { } song ? NewSongDiscs.Missing(song, NewSongGames()) ?? CustomMusicSlots.WhyNot(track, others, null, freed)
+                : MusicTrackCatalog.IsSpyro2(track.TrackId) && !spyro2
                 ? "It is copied from your Spyro 2: Ripto's Rage! disc: choose that with \"Spyro 2 disc…\" below (or open it on the Spyro 2 tab)."
                 : MusicTrackCatalog.IsYearOfTheDragon(track.TrackId) && !yotd
                 ? "It is copied from your Spyro: Year of the Dragon disc: choose that with \"Year of the Dragon disc…\" below."
-                : CustomMusicSlots.WhyNot(track, others);
+                : CustomMusicSlots.WhyNot(track, others, null, freed);
             if (why != null) greyed[track.TrackId] = why;
         }
         _musicUnavailable = greyed;
@@ -134,19 +142,26 @@ public partial class MainWindow
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
-    /// <summary>Every song from another game in the game Create BIN makes: the saved music of the levels it includes and
-    /// the songs of the rebuilt levels.</summary>
-    private IReadOnlyCollection<int> ForeignSongsOfBuild(IEnumerable<LevelDefinition> retailLevels, IEnumerable<SceneDocument> scenes)
+    /// <summary>What the levels of the game Create BIN makes play: the saved music of the levels it includes, the songs of the
+    /// rebuilt levels, and the tracks of the user's own levels.</summary>
+    private SpyroGameMusic MusicOfBuild(IEnumerable<LevelDefinition> retailLevels, IEnumerable<SceneDocument> scenes)
     {
-        HashSet<int> songs = [];
+        Dictionary<int, int> levels = [];
+        List<int> also = [];
         foreach (var level in retailLevels)
         {
-            try { if (LevelMusicEditStore.Load(_workspace.RootPath, level) is { } plan && MusicTrackCatalog.IsCustom(plan.SelectedTrackId)) songs.Add(plan.SelectedTrackId); }
+            try { if (LevelMusicEditStore.Load(_workspace.RootPath, level) is { } plan) levels[MusicTrackCatalog.GetLevelIndex(level)] = plan.SelectedTrackId; }
             catch (InvalidOperationException) { }
         }
         foreach (var scene in scenes)
-            if (scene.TargetBinding != null && MusicTrackCatalog.IsCustom(scene.MusicTrack)) songs.Add(scene.MusicTrack);
-        return songs;
+        {
+            int? index = null;
+            if (scene.TargetBinding != null)
+                try { index = MusicTrackCatalog.GetLevelIndex(scene.ResolveTarget(_retailCatalog)); }
+                catch (InvalidOperationException) { }
+            if (index is int i) levels[i] = scene.MusicTrack; else also.Add(scene.MusicTrack);
+        }
+        return new(levels, also);
     }
 
     /// <summary>The user's Spyro 2: Ripto's Rage! disc for its songs, or null if none is chosen.</summary>

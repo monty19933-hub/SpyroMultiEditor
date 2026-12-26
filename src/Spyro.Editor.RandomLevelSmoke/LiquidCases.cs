@@ -199,7 +199,9 @@ internal static class LiquidCases
             banks += nowBanks.Count;
             brick += nowBanks.Count(k => now.Faces[k].Role is SurfaceRole.Brick or SurfaceRole.Roof || now.FaceTextures[k].Texture is { } t && TextureNature.IsBuilt(t));
             brickBefore += BankFaces(before).Count(k => before.Faces[k].Role == SurfaceRole.Brick);
-            same &= SameButLiquid(before, now) is null;
+            // (A bank of rock is dressed as a cliff, one of brick as a built wall: compared without the dressing.)
+            LevelPaint.Off = true;
+            try { same &= SameButLiquid(Make(o, true), Make(o, false)) is null; } finally { LevelPaint.Off = false; }
         }
         check(levels >= 3 && banks > 0 && brick == 0 && brickBefore > 0,
             $"liquids: a castle's ponds and rivers are banked in rock, not its stonework ({brick} of {banks} bank faces built in {levels} castles; {brickBefore} brick before the rule)");

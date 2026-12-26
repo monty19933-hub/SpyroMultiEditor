@@ -67,6 +67,23 @@ internal static class NativeId65FreshDiscStreaming
         return new(Convert.ToHexStringLower(candidateHash.GetHashAndReset()), changed);
     }
 
+    /// <summary>A replacement's check: the plan's changed sectors made from the unchanged original (its whole identity is
+    /// asked first). The other 280,000 sectors are the original's own, and no image is written, so they are not read.</summary>
+    internal static async Task RequireChangedSectorsAsync(NativeId65FreshDiscPlan disc, FileStream source, CancellationToken token)
+    {
+        await NativeId65FreshDiscSource.RequireWholeOriginalAsync(source, token);
+        byte[] before = new byte[2352];
+        for (int lba = 0; lba < NativeId65FreshDiscSource.SectorCount; lba++)
+        {
+            if (!disc.ChangesSector(lba)) continue;
+            token.ThrowIfCancellationRequested();
+            source.Position = lba * 2352L;
+            source.ReadExactly(before);
+            if (disc.CreateExpectedRawSector(lba, before).Length != before.Length)
+                throw new InvalidDataException("Fresh-document changed sector has the wrong length.");
+        }
+    }
+
     internal static NativeId65FreshDiscVerification Measure(NativeId65FreshDiscPlan disc,
         Stream source, CancellationToken token, Stream? output = null, Action? firstSector = null) =>
         MeasureCore(disc, null, null, null, source, token, output, firstSector);

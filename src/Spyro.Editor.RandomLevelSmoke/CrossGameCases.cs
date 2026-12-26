@@ -108,6 +108,19 @@ internal static class CrossGameCases
                 "both games' looks: it brings Glimmer's sky (in Spyro the Dragon's sky format) and its background colour");
             check(made.Report is { LookGame: SceneryGame.Spyro2, Spyro2Level: "Glimmer", LookStandIns: 0 } && made.Report.ObjectsLevel == glimmer.Partner && made.Report.Summary.Contains("in the style of Spyro 2's Glimmer", StringComparison.Ordinal),
                 "both games' looks: the summary names the look; Random objects starts on the Spyro the Dragon look beside it");
+            // The sky under the horizon goes on in the sea's colour as it is seen from afar: its picture under its light, not the light
+            // alone (a dark purple sea lit red had a red band behind it, 2026-12-23).
+            // (With the role rule, as the app makes it: it is what marks the faces that are water.)
+            RandomLevelResult coast;
+            TextureRoles.RuleOff = false;
+            try { coast = RandomLevelGenerator.Generate(Options(1, LevelStyle.Coast, LevelSize.Medium, "spyro2:glimmer", null), catalog, carriers, compile: false, looks: looks); }
+            finally { TextureRoles.RuleOff = true; }
+            var seen = coast.Pictures.ToDictionary(p => p.Path, p => new ColorRgba((byte)p.Pixels.Average(x => x.R), (byte)p.Pixels.Average(x => x.G), (byte)p.Pixels.Average(x => x.B)), StringComparer.Ordinal);
+            var afar = Spyro.Editor.Core.Exporting.NativeAuthoredFarColors.Derive(coast.Scene, m => m.Image is { } image ? seen[image] : null).Surfaces;
+            static int Apart(ColorRgba? a, ColorRgba? b) => a is { } p && b is { } q ? Math.Max(Math.Abs(p.R - q.R), Math.Max(Math.Abs(p.G - q.G), Math.Abs(p.B - q.B))) : 255;
+            check(Apart(coast.Scene.SeaBelow, FarSea.Colour(afar)) <= 2 && Apart(FarSea.Colour(coast.Scene.Surfaces), FarSea.Colour(afar)) > 12
+                && Apart(coast.Scene.SkyBelow, RandomLevelGenerator.GroundColour(afar, own: true)) <= 2,
+                $"both games' looks: beyond its sea the sky takes the colour its water's picture shows ({coast.Scene.SeaBelow} for {FarSea.Colour(afar)}; its light alone is {FarSea.Colour(coast.Scene.Surfaces)})");
             var again = RandomLevelGenerator.Generate(options, catalog, carriers, compile: false, looks: looks);
             check(again.Scene.Fingerprint() == made.Scene.Fingerprint(), "both games' looks: the same seed and look make the same level");
             var painted = RandomLevelGenerator.Generate(options with { PaintedSky = true }, catalog, carriers, compile: false, looks: looks);

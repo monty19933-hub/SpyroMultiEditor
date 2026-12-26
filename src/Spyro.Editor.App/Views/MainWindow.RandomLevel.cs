@@ -34,6 +34,9 @@ public sealed partial class MainWindow
         public int? Spyro2Song { get; init; }
         /// <summary>The Spyro 2 tab's window: a Spyro the Dragon track the level plays instead (null: none).</summary>
         public int? Spyro1Song { get; init; }
+        /// <summary>The Spyro 2 and Year of the Dragon tabs' windows: the level plays a brand-new song made from its seed with these
+        /// games' sounds (Spyro the Dragon's: <see cref="RandomLevelOptions.NewSongSounds"/>).</summary>
+        public Spyro.Editor.Core.Music.NewSongs.NewSongGame? NewSongSounds { get; init; }
         /// <summary>The Year of the Dragon tab's window: some of the level's own objects swapped for the other games' kinds.</summary>
         public bool YotdAllGames { get; init; }
         /// <summary>The Spyro 2 tab's window: the level gets a fly-in like Spyro the Dragon's (MainWindow.Spyro2FlyIn.cs).</summary>
@@ -417,6 +420,11 @@ public sealed partial class MainWindow
         var scenery = new ComboBox { Name = n + "Scenery", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = sceneryChoices.Select(c => c.Label).ToArray(), SelectedIndex = 0 };
         ToolTip.SetTip(scenery, "Where the level's houses, towers, temples, trees, rocks and crystals come from: the games' own, from their levels on your discs (by the level's look and kind: huts by a lagoon, temples in a temple town, leafy trees in a meadow, stumps in a bog, crystals in snow), or only the game the level is for.");
         left.Children.Add(scenery);
+        bool placesHere = PlacesOffered(y3 ? SceneryGame.YearOfTheDragon : s2 ? SceneryGame.Spyro2 : SceneryGame.SpyroTheDragon);
+        if (placesHere) left.Children.Add(Label("Places from the games"));
+        var fromGames = new ComboBox { Name = n + "Places", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = PlaceChoices.Select(c => c.Label).ToArray(), SelectedIndex = PlaceChoiceIndex(placesHere ? UsualPlaces : PlacesMix.None) };
+        ToolTip.SetTip(fromGames, PlaceChoiceNote);
+        if (placesHere) left.Children.Add(fromGames);
         bool yotdDisc = RandomLevelYearOfTheDragonDisc().Length > 0;
         left.Children.Add(new TextBlock { Name = n + "SceneryNote", Text = SceneryChoiceNote + (yotdDisc ? "" : " " + NoYearOfTheDragonNote) + (s2 ? $" {spyro2!.Name}'s own keep its own textures." : ""), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75 });
         left.Children.Add(Label("Sky"));
@@ -459,9 +467,8 @@ public sealed partial class MainWindow
         void ShowMusic(bool ownLevel) => SetMusicRows(RandomLevelMusicRows(ownLevel, _currentLevel?.Key), ChosenRandomLevelMusic(music));
         if (y3)
         {
-            music.ItemsSource = new[] { $"Its own ({hostName}'s songs)" };
-            music.SelectedIndex = 0;
-            NotOnSpyro2Yet(music, $"Not in Year of the Dragon yet: {hostName} plays its own songs.");
+            SetMusicRows(RandomLevelYotdMusicRows(hostName), null);
+            ToolTip.SetTip(music, $"The song the level plays: {hostName}'s own, or one nobody has heard, made from the seed with the sounds in the music on your own discs. You can change it later in Look › Music.");
         }
         else if (s2)
         {
@@ -904,18 +911,20 @@ public sealed partial class MainWindow
                 Theme = recipe != null ? null : lookChoices[Math.Clamp(look.SelectedIndex, 0, lookChoices.Count - 1)].Theme,
                 Looks = recipe?.PickLook(recipe.Looks, seed, "look source") ?? lookChoices[Math.Clamp(look.SelectedIndex, 0, lookChoices.Count - 1)].Games,
                 Difficulty = (LevelDifficulty)Math.Clamp(difficulty.SelectedIndex, 0, 3), Doorways = Doorways().Count,
+                DoorwayLooks = Doorways() is { Count: > 0 } leads ? RandomGameSlots.Behind(leads) : null,
                 Caves = caves.IsChecked, ChargePaths = charge.IsChecked, SuperchargeTracks = tracks.IsEnabled ? tracks.IsChecked : false, Glides = glides.IsChecked, Hazards = hazards.IsChecked,
                 Bridges = bridges.IsChecked, Secrets = secrets.IsChecked, Rivers = rivers.IsChecked, Houses = houses.IsChecked, Walls = walls.IsChecked, Cuts = cuts.IsChecked,
                 Liquid = RandomLevelLiquids[Math.Clamp(liquid.SelectedIndex, 0, RandomLevelLiquids.Length - 1)].Liquid,
                 Swimming = swimming.IsEnabled ? swimming.IsChecked : false,
                 Textures = painted.IsChecked == true && !hosted ? LevelTextureMode.GeneratedPictures : LevelTextureMode.GameTextures,
                 Pictures = new Dictionary<SurfaceRole, string>(hosted ? [] : pictures), PaintedSky = paintedSky.IsChecked == true && !hosted,
-                Music = hosted ? null : MusicChoice(seed)?.Track,
+                Music = hosted ? null : MusicChoice(seed)?.Track, NewSongSounds = hosted ? null : NewSounds(seed),
                 Name = string.IsNullOrEmpty(name) ? null : name,
                 SceneryGames = recipe?.Objects,
                 SceneryFrom = recipe != null ? SceneryFrom.AllGames : sceneryChoices[Math.Clamp(scenery.SelectedIndex, 0, sceneryChoices.Length - 1)].From,
                 TextureMix = RandomLevelTextureMixes[Math.Clamp(textureMix.SelectedIndex, 0, RandomLevelTextureMixes.Length - 1)].Mix,
                 Paths = RandomLevelPathChoices[Math.Clamp(paths.SelectedIndex, 0, RandomLevelPathChoices.Length - 1)].Paths,
+                Places = ChosenPlaces(fromGames),
             };
         }
         bool opened = false;
@@ -1020,10 +1029,13 @@ public sealed partial class MainWindow
             if (warning) details.IsChecked = true;
             summary.Text = named.Report.Summary + (named.Report.Notes.Count > 0 ? "\n" + string.Join("\n", named.Report.Notes.Take(3)) : "");
         }
+        // A brand-new song's sounds (null: another song was chosen).
+        Spyro.Editor.Core.Music.NewSongs.NewSongGame? NewSounds(long seed) => MusicChoice(seed)?.NewSong == true ? NewSongGames(sources.Value) : null;
         RandomMusicRow? MusicChoice(long seed)
         {
             if (sources.Value is not { } recipe) return ChosenRandomLevelMusic(music);
             var rows = musicRows;
+            if (recipe.NewSongs && rows.FirstOrDefault(r => r.NewSong && r.Unavailable == null) is { } brandNew) return brandNew;
             SceneryGame? Game(RandomMusicRow r) => r.Spyro2Song != null ? SceneryGame.Spyro2 :
                 r.Track is not int t ? null : MusicTrackCatalog.IsSpyro2(t) ? SceneryGame.Spyro2 :
                 MusicTrackCatalog.IsYearOfTheDragon(t) ? SceneryGame.YearOfTheDragon :
@@ -1034,7 +1046,7 @@ public sealed partial class MainWindow
             return groups.Count > 0 ? random.Pick(random.Pick(groups).ToList()) : null;
         }
         sources.Changed += async () => await Preview();
-        foreach (var choice in new[] { kind, look, layout, size, difficulty, liquid, paths, scenery, textureMix, music })
+        foreach (var choice in new[] { kind, look, layout, size, difficulty, liquid, paths, scenery, fromGames, textureMix, music })
             choice.SelectionChanged += async (_, _) => await Preview();
         foreach (var feature in new Avalonia.Controls.Primitives.ToggleButton[]
                  { caves, charge, tracks, glides, hazards, bridges, secrets, rivers, houses, walls, cuts, swimming, painted, paintedSky })
@@ -1190,6 +1202,7 @@ public sealed partial class MainWindow
             Sources = selectedSources,
             Spyro2Song = s2 ? MusicChoice(final.Seed)?.Spyro2Song : null,
             Spyro1Song = s2 ? MusicChoice(final.Seed)?.Track : null,
+            NewSongSounds = hosted ? NewSounds(final.Seed) : null,
             YotdAllGames = y3 && (selectedSources != null || objects.SelectedIndex == 1),
             FlyIn = (s2 || y3) && flyIn.IsEnabled && flyIn.IsChecked == true,
             Treasure = treasureCount?.IsEnabled == true && treasureCount.Value is { } treasure ? (int)treasure : null,
@@ -1490,10 +1503,10 @@ public sealed partial class MainWindow
     /// <summary>The generated level in an emptied level's place: its own faces (and the faces Spyro feels but does not see:
     /// a swum sea's deep floor and outer wall), start, sky, music, name, gem places and swimming, the emptied level's save
     /// rows and binding kept.</summary>
-    private static SceneDocument Placed(SceneDocument blank, SceneDocument level) => blank with
+    internal static SceneDocument Placed(SceneDocument blank, SceneDocument level) => blank with
     {
         Name = level.Name, Surfaces = level.Surfaces, Spawn = level.Spawn, Heading = level.Heading, SkyColor = level.SkyColor,
-        SkySourceWadEntry = level.SkySourceWadEntry, CustomSky = level.CustomSky, SkyBelow = level.SkyBelow, Ways = level.Ways, Design = level.Design, MusicTrack = level.MusicTrack, GemSpots = level.GemSpots,
+        SkySourceWadEntry = level.SkySourceWadEntry, CustomSky = level.CustomSky, SkyBelow = level.SkyBelow, SeaBelow = level.SeaBelow, Ways = level.Ways, Design = level.Design, MusicTrack = level.MusicTrack, GemSpots = level.GemSpots,
         FarMeshes = null, CollisionFaces = level.CollisionFaces, Portals = null, Swimming = level.Swimming,
     };
 

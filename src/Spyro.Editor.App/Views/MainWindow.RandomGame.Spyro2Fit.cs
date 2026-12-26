@@ -5,6 +5,8 @@ using Spyro.Editor.Core.Logic;
 using Spyro.Editor.Core.Powers;
 using Spyro.Editor.Core.Spyro2;
 
+using Spyro.Editor.Core.Music.NewSongs;
+
 namespace Spyro.Editor.App.Views;
 
 /// <summary>A Spyro 2 Random Game never handed out unbuildable (owner's showcase, 2026-11-29: three all-new games with
@@ -94,7 +96,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The whole game measured as Create BIN measures it, and each level it would refuse fixed, a step at a time,
-    /// until nothing stops it (or nothing more can be done): the level's power-up (and its metal box) taken out; its fly-in
+    /// until nothing stops it (or nothing more can be done): an object added by hand that can't be there and the level's power-up (and its metal box) taken out; its fly-in
     /// off; the level made again from its next seed (a Random Game's level: its rewards, dragons and eggs placed again);
     /// one of the other games' dragons or eggs fewer. What was done goes into <paramref name="notes"/>; returns what still
     /// stops Create BIN (empty: nothing).</summary>
@@ -134,8 +136,19 @@ public sealed partial class MainWindow
                 _spyro2Status.Text = $"Random Game: making {level.Name} fit what Create BIN measures…";
                 EditorDiagnostics.RecordAction($"Spyro 2 Random Game: Create BIN would refuse {level.Name}", why);
                 var edits = _spyro2Edits.Find(level.Index);
+                // An object of another level added by hand that Create BIN names as what stops it (a kind the editor refuses
+                // since it was added): only that comes out this round, nothing else done to the level would help.
+                var brought = edits?.Imported;
+                var never = brought is { IsEmpty: false }
+                    ? await Task.Run(() => brought.Refused([.. group.Select(p => p.Message)], o => o.SourceLevel >= 0 && o.SourceLevel < Spyro2Levels.Count ? Spyro2ObjectImport.Refusal(disc, level, Spyro2Levels.All[o.SourceLevel], o.SourceIndex) : null)) : [];
+                if (never.Count > 0)
+                {
+                    foreach (var (o, _) in never) brought!.Remove(o.Id);
+                    notes.Add($"{level.Name}: {(never.Count == 1 ? "an object" : $"{never.Count} objects")} from {string.Join(" and ", never.Select(n => Spyro2Levels.All[n.Object.SourceLevel].Name).Distinct())} taken out ({never[0].Why.Split(" If it is already")[0]})");
+                    changed = true;
+                }
                 // Its power-up (the gate and the metal box beside it): the last thing the game put in it.
-                if (edits?.Imported?.Objects.RemoveAll(o => Spyro2Powers.GateOf(o) is not null || Spyro2Powers.IsMetalBox(o)) is > 0)
+                else if (edits?.Imported?.Objects.RemoveAll(o => Spyro2Powers.GateOf(o) is not null || Spyro2Powers.IsMetalBox(o)) is > 0)
                 {
                     notes.Add($"{level.Name}: its power-up was taken out, so Create BIN can make it ({why})");
                     changed = true;
@@ -182,7 +195,9 @@ public sealed partial class MainWindow
             var tracks = playing.GroupBy(p => p.Track!.Value).ToList();
             if (tracks.Count <= 1) break;
             var drop = tracks.OrderBy(t => t.Count()).ThenByDescending(t => t.Max(p => p.Level.Index)).First();
-            int keep = tracks.Where(t => t.Key != drop.Key).OrderByDescending(t => Spyro2SongsFromSpyro1.IsYotd(t.Key) == Spyro2SongsFromSpyro1.IsYotd(drop.Key)).ThenByDescending(t => t.Count()).First().Key;
+            // (A brand-new song gives way to the one most like it.)
+            int keep = NewSong.Of(drop.Key) is { } dropped && NewSongChooser.Closest(dropped, tracks.Where(t => t.Key != drop.Key).Select(t => NewSong.Of(t.Key)).OfType<NewSong>()) is { } alike ? alike.TrackId
+                : tracks.Where(t => t.Key != drop.Key).OrderByDescending(t => Spyro2SongsFromSpyro1.IsYotd(t.Key) == Spyro2SongsFromSpyro1.IsYotd(drop.Key)).ThenByDescending(t => t.Count()).First().Key;
             foreach (var (level, _) in drop) { Spyro2LookEditing.SetSpyro1Song(_spyro2Edits, level, keep); moved.Add(level.Name); }
         }
         return moved;
@@ -205,14 +220,15 @@ public sealed partial class MainWindow
         var places = previous.Made.Where(m => m.Made || m.LevelId == level.Index).Select(m => m.LevelId).Distinct().Order().ToList();
         var dealt = await DealRandomGameAsync(options, [.. places.Select(i => (i, RandomGamePlanner.Spyro2LevelOptions(options, i)))]);
         var songs = new HashSet<int>();
-        async Task<RandomGameRecord> Again(Spyro2Level l, RandomGameRecord game)
+        async Task<RandomGameRecord> Again(Spyro2Level l, RandomGameRecord game, bool landOnly)
         {
             var turns = new Dictionary<int, int>(game.Turns ?? []) { [l.Index] = (game.Turns?.GetValueOrDefault(l.Index) ?? 0) + 1 };
             game = game with { Turns = turns };
             var o = game.Options();
+            if (landOnly) o = o with { Places = PlacesMix.None };
             var deal = dealt.GetValueOrDefault(l.Index);
             var seed = RandomGamePlanner.Spyro2LevelOptions(o, l.Index).Seed;
-            game = game.With(await MakeSpyro2RandomGameLevelAsync(l, disc, o, fill, settings?.OwnSky == true, settings?.ClearObjects == true, deal is null ? null : deal with { Options = deal.Options with { Seed = seed } }, songs, settings?.UseLookObjects ?? true));
+            game = game.With(await MakeSpyro2RandomGameLevelAsync(l, disc, o, fill, settings?.OwnSky == true, settings?.ClearObjects == true, deal is null ? null : deal with { Options = deal.Options with { Seed = seed, Places = o.Places } }, songs, settings?.UseLookObjects ?? true));
             game.Save(root);
             return game;
         }

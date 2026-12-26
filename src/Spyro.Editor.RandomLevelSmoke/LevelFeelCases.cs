@@ -119,6 +119,17 @@ internal static class LevelFeelCases
         check(Spyro2LampChase.Lanes(level, edits).Clear(new(1750, 550, 0), 120),
             "moving Bruno releases the obsolete chase corridor");
 
+        // A dragon whose scene stands Spyro far from the statue (the game's farthest: 417 units) goes where there is floor for it.
+        foreach (var (seed, style, size) in new[] { (91001, LevelStyle.Islands, LevelSize.Small), (91056, LevelStyle.Canyon, LevelSize.Medium) })
+        {
+            var made = RandomLevelGenerator.Generate(new RandomLevelOptions { Seed = seed, Style = style, Size = size }, catalog, compile: false);
+            var stage = new Spyro.Editor.Core.Universal.NativeDragonRescueCamera.Stage(0, 0, 417, 0, 60, 100);
+            var plan = LevelScatter.Make(made.Scene, new LevelScatter.Request(seed, 12, 4, 400, 236) { Dragons = 4, RescueStages = [stage, stage, stage, stage], Exit = true, Eggs = 2 }, made.Scene.GemSpots);
+            var dragons = plan.Items.Where(i => i.Kind == LevelScatter.Kind.Dragon).ToList();
+            check(dragons.Count == 4 && dragons.All(d => stage.Stands(d.Yaw, (x, y) => plan.Grid!.Floors(d.Position.X + x, d.Position.Y + y).Any(f => f.Plain && Math.Abs(f.Z - d.Position.Z) <= 26))),
+                $"{style} seed {seed}: Spyro has floor to stand on in every rescue");
+        }
+
         // Formerly the last two mountain layouts could fold failed turns back onto the thief.
         foreach (var (seed, n) in new[] { (21197, 1), (21197, 16), (22396, 12), (23050, 24) })
         {
@@ -516,5 +527,56 @@ internal static class LevelFeelCases
         check(real > 0 && level.Report.MadeScenery.GetValueOrDefault("bridge") < before.Report.MadeScenery.GetValueOrDefault("bridge") + real
             && level.Scene.Surfaces.Any(f => f.Group is { } g && g.StartsWith("bridge ", StringComparison.Ordinal) && !f.NoCollision),
             $"bridges: in a level the games' own bridge stands where it fits ({real} real, {level.Report.MadeScenery.GetValueOrDefault("bridge")} made; {before.Report.MadeScenery.GetValueOrDefault("bridge")} made before)");
+        // Under the games' bridges lies what lies beside them (2026-12-26): water, with its bed where Spyro swims, or a river; before,
+        // nothing (the sky showed in the water beside the deck, and Spyro fell through).
+        // (A shorter one for a river.)
+        bool lengthwise = Math.Abs(Math.Cos(piece.Front!.Value)) > 0.7;
+        var small = piece with { Id = "s1:test:r1", Look = (SceneryLook)127, HalfDepth = piece.HalfDepth / 2, Faces = [.. piece.Faces.Select(f => f with { Corners = [.. f.Corners.Select(v => lengthwise ? new Vector3f(v.X / 2, v.Y, v.Z) : new Vector3f(v.X, v.Y / 2, v.Z))] })] };
+        foreach (var (what, o) in new[]
+        {
+            ("islands", new RandomLevelOptions { Seed = 5, Style = LevelStyle.Islands, Size = LevelSize.Medium, Theme = "mistybog" }),
+            ("islands in water to swim in", new RandomLevelOptions { Seed = 5, Style = LevelStyle.Islands, Size = LevelSize.Medium, Theme = "mistybog", Swimming = true }),
+            ("a coast", new RandomLevelOptions { Seed = 4, Style = LevelStyle.Coast, Size = LevelSize.Medium, Theme = "mistybog", Rivers = true }),
+            ("the banks of a lagoon", new RandomLevelOptions { Seed = 16, Style = LevelStyle.Lagoon, Size = LevelSize.Medium, Theme = "mistybog", Rivers = true }),
+        })
+        {
+            if (o.Rivers == true) library = new SceneryLibrary { Spyro1Levels = ["mistybog"], Spyro2Levels = [], Pictures = pictures, Pieces = [small] };
+            var now = RandomLevelGenerator.Generate(o, catalog, compile: false, scenery: library); RandomLevelResult open;
+            TerrainMesher.OpenUnderBridges = true; try { open = RandomLevelGenerator.Generate(o, catalog, compile: false, scenery: library); } finally { TerrainMesher.OpenUnderBridges = false; }
+            var (spots, holes, bare) = UnderBridges(now.Scene.Surfaces); var (_, holesBefore, _) = UnderBridges(open.Scene.Surfaces);
+            check(spots > 40 && holes == 0 && holesBefore > 10 && bare == 0, $"bridges: under the games' bridges ({what}) lies the water beside them ({spots} spots looked at, {holes} open and {bare} without a bed; {holesBefore} open before)");
+        }
+    }
+
+    /// <summary>Spots on and beside the real bridges' decks: how many, over how many no ground or water lies, and at how many the
+    /// water Spyro swims in has no bed.</summary>
+    private static (int Spots, int Holes, int Bare) UnderBridges(IReadOnlyList<AuthoredSurface> all)
+    {
+        static bool Over(AuthoredSurface s, float x, float y)
+        {
+            bool left = false, right = false;
+            for (int i = 0; i < s.Vertices.Length; i++)
+            {
+                var a = s.Vertices[i]; var b = s.Vertices[(i + 1) % s.Vertices.Length]; float side = (b.X - a.X) * (y - a.Y) - (b.Y - a.Y) * (x - a.X);
+                left |= side > 0.5f; right |= side < -0.5f;
+            }
+            return !(left && right);
+        }
+        static bool Flat(AuthoredSurface s) => Math.Abs(SceneryCutter.Up(s.Vertices, s.FrontReversed)) > 0.3;
+        int spots = 0, holes = 0, bare = 0; var ground = all.Where(s => s.Group == null && Flat(s)).ToList(); var seen = new HashSet<(int, int)>();
+        foreach (var deck in all.Where(s => s.Group is { } g && g.StartsWith("bridge ", StringComparison.Ordinal) && !s.NoCollision && Flat(s)))
+        {
+            float x0 = deck.Vertices.Min(v => v.X) - 60, x1 = deck.Vertices.Max(v => v.X) + 60, y0 = deck.Vertices.Min(v => v.Y) - 60, y1 = deck.Vertices.Max(v => v.Y) + 60;
+            var near = ground.Where(s => s.Vertices.Max(v => v.X) >= x0 && s.Vertices.Min(v => v.X) <= x1 && s.Vertices.Max(v => v.Y) >= y0 && s.Vertices.Min(v => v.Y) <= y1).ToList();
+            for (float x = MathF.Ceiling(x0 / 24) * 24 + 0.37f; x <= x1; x += 24)
+                for (float y = MathF.Ceiling(y0 / 24) * 24 + 0.59f; y <= y1; y += 24)
+                {
+                    if (!seen.Add(((int)x, (int)y))) continue;
+                    var here = near.Where(s => Over(s, x, y)).ToList(); spots++;
+                    if (here.Count == 0) holes++;
+                    else if (here.Any(s => s.Kind == AuthoredSurfaceKind.SwimWater) && !here.Any(s => s.Kind == null)) bare++;
+                }
+        }
+        return (spots, holes, bare);
     }
 }

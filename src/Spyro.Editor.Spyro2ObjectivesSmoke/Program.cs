@@ -11,6 +11,7 @@ using Spyro.Editor.Core.Universal;
 //   --read image.bin SPYRO2.bin                    which levels carry the program and how many objectives
 //   --program                                      the code's size and labels
 //   --talk SPYRO2.bin [out.tsv]                    every person's line measured: kept, or said otherwise on a new ground
+//   --waits SPYRO2.bin                             whom the people wait for, and that nobody with a reward waits for a thing put away
 //   --talk-built IMAGE.bin SPYRO2.bin             a built image's lines that say the new words
 if (args.Length == 0 || args[0] == "--source-free") { Console.WriteLine($"SPYRO2_OBJECTIVES_FREE_OK checks={SourceFree.Run()}"); return 0; }
 if (args.Length == 4 && args[0] == "--objective-models")
@@ -103,6 +104,7 @@ if (args.Length == 3 && args[0] == "--talk-built")
     Console.WriteLine($"TALK_BUILT {n} lines say the new words");
     return 0;
 }
+if (args.Length == 2 && args[0] == "--waits") { Waits.Lab(args[1]); return 0; }
 if (args.Length is 2 or 3 && args[0] == "--talk") { Talk.Lab(args[1], args.Length == 3 ? args[2] : null); return 0; }
 if (args.Length == 6 && args[0] == "--build") { DiscBuild.Run(args[1], args[2], args[3], args[4], args[5]); return 0; }
 if (args.Length == 5 && args[0] == "--fit") { DiscBuild.Fit(args[1], args[2], args[3], args[4]); return 0; }

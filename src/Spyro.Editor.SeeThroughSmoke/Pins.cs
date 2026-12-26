@@ -18,11 +18,10 @@ static class Pins
     }
 
     public static IReadOnlyList<(string Name, string Hash)> Hashes() =>
-    [
-        ("editor-level", Sha(Compile(EditorLevel(), EditorMaterials))),
-        ("imported-level", Sha(Compile(ImportedLevel(), ImportedMaterials))),
-        ("texture-write", Sha(TextureWrite())),
-    ];
+        [.. Levels().Select(l => (l.Name, Sha(l.Bundle))), ("texture-write", Sha(TextureWrite()))];
+
+    public static IReadOnlyList<(string Name, byte[] Bundle)> Levels() =>
+        [("editor-level", Compile(EditorLevel(), EditorMaterials)), ("imported-level", Compile(ImportedLevel(), ImportedMaterials))];
 
     static string Sha(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
 

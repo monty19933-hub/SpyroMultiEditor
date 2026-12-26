@@ -21,7 +21,7 @@ using Spyro.Editor.Core.YearOfTheDragon;
 /// looks bringing their level's sky.</summary>
 internal static class SongsSkiesUiCases
 {
-    private sealed class MadeUpGame : IYotdSource
+    internal sealed class MadeUpGame : IYotdSource
     {
         public IReadOnlyList<YotdAreaRow> Areas { get; } =
         [

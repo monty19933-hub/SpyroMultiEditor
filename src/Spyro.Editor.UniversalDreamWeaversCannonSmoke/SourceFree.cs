@@ -88,6 +88,38 @@ internal static class SourceFree
         Refused(() => Fixture().AppendRows([(overlapping.Row, overlapping)]), "an own-row word overlapping a pointer");
         var outside = a with { OwnRowIndexOffsets = [0x84] };
         Refused(() => Fixture().AppendRows([(outside.Row, outside)]), "an own-row word outside the data");
+
+        // Creatures of other levels that name a partner by its row (UniversalPartnerRows): the partner that came along, the
+        // level's own, nobody, or the creature itself; never whatever stands at that row.
+        UniversalRowTemplate Creature(string level, int sourceRow, int classId, params (int Offset, int Value)[] words)
+        {
+            var t = Template(sourceRow, classId, 0, 0); byte[] props = new byte[0x84];
+            foreach (var (offset, value) in words) BinaryPrimitives.WriteInt32LittleEndian(props.AsSpan(offset), value);
+            return t with { SourceLevelKey = level, Properties = props };
+        }
+        UniversalMobyPlacement From(string level, int row, string? group = null) => P(row, group, row) with { SourceLevelKey = level };
+        UniversalRowTemplate Partner(UniversalRowTemplate t, UniversalMobyPlacement[] all, string destination = "townsquare", bool stay = false, params int[] gone) =>
+            UniversalPartnerRows.Bind(t, all[0], all, empty, destination, empty, stay, gone.ToHashSet());
+        var gunner = Creature("peacekeepers", 0, 0x0D6, (0x44, 3), (0x48, -1));
+        var alone0 = Partner(gunner, [From("peacekeepers", 0)]);
+        Check(alone0.OwnRowIndexOffsets.SequenceEqual([0x44]) && alone0.SourceRowIndices.Count == 0 && I(alone0.Properties, 0x48) == -1, "a Cannon Gnorc without its cannon names itself");
+        var with0 = Partner(gunner, [From("peacekeepers", 0), From("PeaceKeepers", 3)]);
+        Check(with0.SourceRowIndices.SequenceEqual([new UniversalSourceRowIndex(0x44, 3, 0x18)]) && with0.OwnRowIndexOffsets.Count == 0, "a cannon that came along is kept");
+        Check(Partner(gunner, [From("peacekeepers", 0, "g"), From("peacekeepers", 3)]).OwnRowIndexOffsets.Count == 1 &&
+            Partner(gunner, [From("peacekeepers", 0), From("peacekeepers", 3), From("peacekeepers", 3)]).OwnRowIndexOffsets.Count == 1 &&
+            Partner(gunner, [From("peacekeepers", 0), From("artisans", 3)]).OwnRowIndexOffsets.Count == 1, "not another group's, not one of two, not another level's row 3");
+        var pair = Creature("artisans", 1, 0x072, (0x08, 2));
+        Check(I(Partner(pair, [From("artisans", 1)]).Properties, 0x08) == -1 && Partner(pair, [From("artisans", 1)]).OwnRowIndexOffsets.Count == 0, "a gnorc whose program looks for nobody gets nobody");
+        Check(I(Partner(pair, [From("artisans", 1)], "artisans", true).Properties, 0x08) == 2, "a copy in its own level keeps the level's own partner");
+        Check(I(Partner(pair, [From("artisans", 1)], "artisans", true, 2).Properties, 0x08) == -1 && I(Partner(pair, [From("artisans", 1)], "artisans").Properties, 0x08) == -1, "but not one that was taken out, nor in a level built anew");
+        Check(UniversalPartnerRows.Of(empty, Creature("artisans", 1, 0x072, (0x08, -1))).Count == 0
+            && UniversalPartnerRows.Of(empty, Creature("artisans", 1, 0x072, (0x08, 4))).Count == 0 && UniversalPartnerRows.Of(empty, Creature("artisans", 1, 0x073, (0x08, 2))).Count == 0, "nobody, a number past the rows and other classes name no partner");
+        Check(UniversalPartnerRows.NeedsPartner("peacekeepers", 0x0D6) && !UniversalPartnerRows.NeedsPartner("peacekeepers", 0x0D8) && !UniversalPartnerRows.NeedsPartner("artisans", 0x0D6), "only the Cannon Gnorc is nothing without its partner");
+        {
+            var dest = Fixture(); UniversalRowRemoval.RemoveOwnedPropertiesAndClearRows(dest, [0, 1, 2, 3]);
+            var (_, _, rows) = dest.AppendRows([(alone0.Row, alone0)], [0, 1, 2, 3]);
+            Check(I(dest.CaptureRow("fixture", rows[0]).Properties, 0x44) == rows[0], "its own final row is written");
+        }
         return checks;
     }
 }

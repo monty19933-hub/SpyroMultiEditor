@@ -108,6 +108,7 @@ public partial class MainWindow
             }
         }
         _spyro2Status.Text = $"Arranging {level.Name}'s objects…";
+        _spyro2NotArranged = null;
         Spyro2ScatterResult result;
         try
         {
@@ -117,6 +118,7 @@ public partial class MainWindow
         }
         catch (Exception e) when (e is InvalidDataException or IOException or ArgumentOutOfRangeException)
         {
+            _spyro2NotArranged = e.Message;
             if (quiet) return $"{level.Name}'s objects can't be arranged: {e.Message}";
             await ShowSpyro2NoticeAsync($"{level.Name}'s objects can't be arranged", e.Message);
             return null;
@@ -139,6 +141,9 @@ public partial class MainWindow
         return fellBack + string.Join(" ", result.Words) + (fromYotd > 0 ? $" {fromYotd} of the objects brought in are Year of the Dragon's." : "")
             + (result.TakenOut.Count > 0 ? $" {result.TakenOut.Count} taken out." : "") + (chests != null ? " " + chests : "");
     }
+
+    /// <summary>Why the last arrangement left the level's objects where they stood (null: it placed them).</summary>
+    private string? _spyro2NotArranged;
 
     /// <summary>A copy of a level's edits without what an earlier arrangement with both games brought.</summary>
     private static Spyro2LevelEdits? TakenOutBrought(Spyro2LevelEdits? edits)

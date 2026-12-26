@@ -103,6 +103,23 @@ internal static class HostedChecks
         enter = new Cpu(); enter.Put(Prog, words); enter.Regs[A0] = 7; enter.Call(wrappers[1]);
         check(enter.Word(Mark) == 0, "an enter hook with no own function returns on other states");
 
+        // ---- Another power's states through the same program (superfly: Spyro2Superfly), after this one's wrappers.
+        var (asBefore, _) = SuperchargeProgram.Assemble(a => Word(donor, a), [new SuperchargeProgram.Hook(fn, false, Hook, [hookCode[0], hookCode[1]]), new SuperchargeProgram.Hook(fn, true, 0)],
+            State, Prog, B, B + (uint)donor.Length, states: SuperchargeProgram.States, magic: SuperchargeProgram.Magic, endMark: SuperchargeProgram.EndMark);
+        check(asBefore.SequenceEqual(words), "the supercharge's program is the same word for word");
+        const uint Second = 0x80320000;
+        var (flying, over) = SuperchargeProgram.Assemble(a => Word(donor, a), [new SuperchargeProgram.Hook(fn, false, Hook, [J(wrappers[0]), 0])], State, Second, B, B + (uint)donor.Length,
+            states: [40, 41, 25], magic: Spyro2Superfly.Magic, endMark: Spyro2Superfly.EndMark);
+        check(flying[0] == Spyro2Superfly.Magic && flying[^1] == Spyro2Superfly.EndMark, "with marks of its own");
+        byte[] bytes = [.. flying.SelectMany(BitConverter.GetBytes)];
+        check(SuperchargeProgram.Find(bytes, Spyro2Superfly.Magic) == 0 && SuperchargeProgram.Find(bytes) < 0, "and not taken for the supercharge's");
+        foreach (var (state, first, second, hook, what) in new (uint, uint, uint, uint, string)[] { (41, 0, 7, 0, "its second state"), (25, 0x25, 0, 0, "its third"), (61, 0x61, 7, 0, "the supercharge's, through its wrapper"), (13, 0, 0, 0x77, "any other, the level's own hook") })
+        {
+            var both = new Cpu(); both.Put(Prog, words); both.Put(Second, flying); both.Put(Hook, hookCode);
+            both.SetWord(State, state); both.Call(over[0]);
+            check(both.Word(Mark) == first && both.Word(Mark + 4) == second && both.Word(Seen) == hook, $"state {state}: {what}");
+        }
+
         // ---- Spyro 2's per-frame routine: tracks and metal boxes.
         var tri = new SuperchargeGround.Triangle(1000, 1000, 1400, 1000, 1000, 1400, 500, 560);
         uint ret = 0x03E00008;
@@ -159,6 +176,11 @@ internal static class HostedChecks
             "the chest stands past the run's far end, facing back up it");
         check(SuperchargeRules.HostedMetalChestBreakable(runs, runs[0].Chest) && !SuperchargeRules.HostedMetalChestBreakable(runs, runs[0].Top)
             && !SuperchargeRules.HostedMetalChestBreakable([], runs[0].Chest), "the logic: a chest at a track's foot can be broken; elsewhere, or with no track, not");
+        var boxed = new Spyro2LevelEdits { Level = 1, Imported = new() };
+        Spyro.Editor.Core.Powers.Spyro2Powers.AddMetalBox(boxed.Imported, runs[0].Chest, 0);
+        var other = Spyro.Editor.Core.Powers.Spyro2Powers.AddMetalBox(boxed.Imported, runs[0].Top, 0);
+        check(Spyro2Supercharge.TakeOutTrackBoxes(boxed, runs) == 1 && boxed.Imported.Objects.Single().Id == other.Id && Spyro2Supercharge.TakeOutTrackBoxes(boxed, []) == 0,
+            "Spyro 2: the metal box at a track's foot goes with the track's ground; one placed elsewhere stays");
         check(SuperchargeGround.Kind.Type == 2 && SuperchargeGround.Kind.Parameters.Count == 0, "supercharge ground is kind type 2 without parameters (as Molten Crater's)");
         check(SuperchargeRules.MetalChestClass(SceneryGame.Spyro2) == 186 && SuperchargeRules.MetalChestClass(SceneryGame.SpyroTheDragon) == 0x191, "the metal chests by game");
         check(SuperchargeRules.Spyro2TracksRefusal(Spyro2Levels.All[7]) is not null && SuperchargeRules.Spyro2TracksRefusal(Spyro2Levels.All[1]) is null, "Spyro 2: no tracks in a speedway, tracks in Glimmer");
@@ -184,6 +206,10 @@ internal static class HostedChecks
             "both Random Games leave supercharge tracks to the seed");
         check(Src("src/Spyro.Editor.App/Views/MainWindow.Spyro2Scatter.cs").Contains("GiveSpyro2MetalChestsAsync") && Src("src/Spyro.Editor.App/Views/MainWindow.YearOfTheDragonNewGround.cs").Contains("GiveYotdMetalChestsAsync"),
             "Random objects put a metal chest at each track's foot on both tabs");
+        string[] y3Views = [.. Directory.GetFiles(Path.Combine(root, "src/Spyro.Editor.App/Views"), "*.cs").Select(File.ReadAllText)];
+        check(!y3Views.Any(v => v.Contains("YearOfTheDragonRandomObjects.Unmix(")) && y3Views.Sum(v => v.Split("YotdGroundGoes(level,").Length - 1) == 6
+            && Src("src/Spyro.Editor.App/Views/MainWindow.Spyro2NewGround.cs").Split("Spyro2Supercharge.TakeOutTrackBoxes(").Length == 3,
+            "wherever a ground goes on either tab, its tracks' metal chests go with it");
         check(Src("src/Spyro.Editor.Core/Spyro2/Spyro2ScatterFloor.cs").Contains("SuperchargeGround.KindType => Ground.Hazard") && Src("src/Spyro.Editor.Core/YearOfTheDragon/YearOfTheDragonNewGroundObjects.cs").Contains("SuperchargeGround.KindType => Spyro2ScatterFloor.Ground.Hazard"),
             "nothing is placed on a track's way down");
         check(Src("src/Spyro.Editor.Core/YearOfTheDragon/YearOfTheDragonRandomGameLogic.cs").Contains("YearOfTheDragonSupercharge.ChestProblem"), "the Year of the Dragon checker asks the metal chest rule");

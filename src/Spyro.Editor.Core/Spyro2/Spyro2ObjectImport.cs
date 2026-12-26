@@ -166,6 +166,8 @@ public static class Spyro2ObjectImport
                 throw new InvalidDataException($"{why} can't be brought into {dest}: {a.Level.Name} has no behaviour for {Name(cls)} (class {cls}) either.");
             var c = Spyro2CodeReach.Analyse(a.Overlay, cls, withSpawn: false);
             if (c.Problems.Count > 0) throw new InvalidDataException($"{why} can't be brought into {dest}: {Name(cls)}'s behaviour in {a.Level.Name} can't be moved ({c.Problems[0]}).");
+            if (Spyro2ObjectNeeds.Missing(a, b, cls) is { } needs)
+                throw new InvalidDataException($"{why} can't be brought into {dest}: {needs} that {dest} doesn't have, and the game would stop. If it is already in {dest}, take it out.");
             code[cls] = a;
             if (b.Registers(cls) && a.Registers(cls) && !b.Model(cls)!.Value.Bytes.AsSpan().SequenceEqual(a.Model(cls)!.Value.Bytes))
             {
@@ -224,10 +226,13 @@ public static class Spyro2ObjectImport
 
         // Texture memory: what B's terrain and models read.
         byte[] vram = sub0.AsSpan(0, Spyro2LevelData.VramBytes).ToArray();
-        var space = new Spyro2TextureSpace(vram);
+        var space = new Spyro2TextureSpace(vram) { ScreenPicturesLast = true };
         foreach (var t in Spyro2LevelData.Parse(level, entry).Textures) space.MarkTerrain(t);
+        space.MarkHeaderPictures(sub3);
+        space.MarkScreenPictures(level.Index, sub1);
         foreach (var r in b.Registrations.Where(r => r.Slot > 0 && r.Class != 0))
             if (b.Model(r.Class) is { } m) space.MarkModel(m.Bytes);
+        space.KeepUnknown();
         int halfwords = 0, palettes = 0;
 
         // Sounds: B's table and bank grow.
@@ -256,19 +261,12 @@ public static class Spyro2ObjectImport
             return index;
         }
 
-        // Models.
-        var regs = b.Registrations.ToList();
-        int endSlot = regs.FindIndex(r => r.Slot > 0 && r.Class == 0);
-        if (endSlot < 0) throw new InvalidDataException($"{dest}'s model list is not laid out as the game's.");
-        var addedModels = new List<(int Class, byte[] Bytes)>();
-        foreach (var (cls, a) in models.OrderBy(kv => kv.Key))
+        static byte[] TextureMemory(Spyro2SourceLevel a) => a.Entry.AsSpan(Spyro2LevelData.Subfile(a.Entry, a.Level.Name)[0].Offset, Spyro2LevelData.VramBytes).ToArray();
+        // A model's pictures and palettes copied into free texture memory and its fields pointed there. Spare ones (what an
+        // icon flickers through) give up where there is no room (false) instead of refusing the object.
+        bool Place(byte[] bytes, List<Spyro2TextureField> fields, byte[] avram, string what, bool spare)
         {
-            var (_, bytes) = a.Model(cls)!.Value;
-            bytes = (byte[])bytes.Clone();
-            string what = $"The {Name(cls)} from {a.Level.Name}";
-            // Pictures.
-            var fields = Spyro2ModelFaces.TextureFields(bytes);
-            byte[] avram = a.Entry.AsSpan(Spyro2LevelData.Subfile(a.Entry, a.Level.Name)[0].Offset, Spyro2LevelData.VramBytes).ToArray();
+            if (spare && fields.Any(f => f.PageX < 0 || f.Depth != 16 && f.ClutX < 0)) return false;
             foreach (var group in Clusters(fields))
             {
                 var (px, py, depth) = (group[0].PageX, group[0].PageY, group[0].Depth);
@@ -283,6 +281,7 @@ public static class Spyro2ObjectImport
                 {
                     int span = depth switch { 4 => 64, 8 => 128, _ => 256 };
                     var found = space.Find(w, h, span, 1);
+                    if (found is null && spare) return false;
                     if (found is null)
                         throw new InvalidDataException($"{what} can't be brought into {dest}: {dest}'s texture memory has no room left for its pictures ({w} x {h} needed). Bring fewer kinds of objects, or ones that look simpler.");
                     spot = found.Value;
@@ -318,6 +317,7 @@ public static class Spyro2ObjectImport
                 else
                 {
                     var found = space.Find(f0.ClutWidth, Spyro2TextureSpace.PaletteRows, 512, 16);
+                    if (found is null && spare) return false;
                     if (found is null) throw new InvalidDataException($"{what} can't be brought into {dest}: {dest}'s texture memory has no room left for its colours.");
                     spot = found.Value;
                     space.Copy(avram, f0.ClutX, f0.ClutY, spot.X, spot.Y, f0.ClutWidth, rows);
@@ -326,11 +326,37 @@ public static class Spyro2ObjectImport
                 int clut = ((spot.X + 512) / 16 & 0x3F) | (spot.Y << 6);
                 foreach (var f in group) BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(f.Offset + 2), (ushort)clut);
             }
+            return true;
+        }
+
+        // Models.
+        var regs = b.Registrations.ToList();
+        int endSlot = regs.FindIndex(r => r.Slot > 0 && r.Class == 0);
+        if (endSlot < 0) throw new InvalidDataException($"{dest}'s model list is not laid out as the game's.");
+        var addedModels = new List<(int Class, byte[] Bytes)>();
+        foreach (var (cls, a) in models.OrderBy(kv => kv.Key))
+        {
+            var (_, bytes) = a.Model(cls)!.Value;
+            bytes = (byte[])bytes.Clone();
+            string what = $"The {Name(cls)} from {a.Level.Name}";
+            Place(bytes, Spyro2ModelFaces.FaceFields(bytes), TextureMemory(a), what, spare: false);
             // Sounds.
             var (soundAt, soundCount) = Spyro2ModelFaces.SoundSlots(bytes);
             for (int k = 0; k < soundCount; k++)
                 if (bytes[soundAt + k] != 0xFF) bytes[soundAt + k] = (byte)AddSound(a, bytes[soundAt + k], what);
             addedModels.Add((cls, bytes));
+        }
+        // Pictures that change as it plays, once every model has its own: without room for them it keeps the one it has.
+        foreach (var (cls, bytes) in addedModels)
+        {
+            var swaps = Spyro2ModelFaces.SwapFields(bytes);
+            if (swaps.Count == 0) continue;
+            var a = models[cls];
+            var before = (space.Save(), halfwords, palettes);
+            if (Place(bytes, [.. swaps.Select(w => Spyro2ModelFaces.Field(bytes, w.At))], TextureMemory(a), $"The {Name(cls)} from {a.Level.Name}", spare: true)) continue;
+            space.Restore(before.Item1);
+            (halfwords, palettes) = (before.halfwords, before.palettes);
+            foreach (var (at, face) in swaps) bytes.AsSpan(face, 12).CopyTo(bytes.AsSpan(at));
         }
         Spyro2Models.CheckModelRoom(dest, endSlot - 1, addedModels.Count(m => !replaced.Contains(m.Class)));
 
@@ -684,7 +710,9 @@ public static class Spyro2ObjectImport
     /// <summary>Sub-file 3 with records appended after its objects (block 8 grows by 0x58 per record, so its spare room,
     /// the game's dynamic slots, keeps its size) and their own data at the end of block 9, with fix-ups for each record's
     /// +0x00 and the data's pointers. Every stored offset after block 8 moves with the growth (as the writer's copies).</summary>
-    internal static byte[] AppendObjects(byte[] sub3, List<(byte[] Record, byte[]? Data, int Start, List<(int Word, int Target)> Inner)> foreign, string dest)
+    /// <remarks><paramref name="places"/>: the number each record gets; one below the level's count is that of an object taken out,
+    /// whose record it takes over (null: all are appended).</remarks>
+    internal static byte[] AppendObjects(byte[] sub3, List<(byte[] Record, byte[]? Data, int Start, List<(int Word, int Target)> Inner)> foreign, string dest, IReadOnlyList<int>? places = null)
     {
         if (foreign.Count == 0) return sub3;
         var file = Spyro2LogicFile.Parse(sub3, dest);
@@ -692,7 +720,9 @@ public static class Spyro2ObjectImport
         var (objectsAt, _) = file.Block(Spyro2LogicFile.ObjectBlock);
         var (ownAt, ownLength) = file.Block(Spyro2LogicFile.OwnDataBlock);
         int ownEnd = ownAt + ownLength;
-        int delta8 = foreign.Count * Spyro2Object.RecordBytes;
+        int Place(int k) => places is null ? count + k : places[k];
+        int appended = Enumerable.Range(0, foreign.Count).Count(k => Place(k) >= count);
+        int delta8 = appended * Spyro2Object.RecordBytes;
         int[] dataAt = new int[foreign.Count];
         int grow9 = 0;
         for (int k = 0; k < foreign.Count; k++)
@@ -703,8 +733,8 @@ public static class Spyro2ObjectImport
         byte[] block8 = new byte[old8.Length + delta8];
         old8.AsSpan(0, 8 + count * Spyro2Object.RecordBytes).CopyTo(block8);
         W32(block8, 0, block8.Length);
-        W32(block8, 4, count + foreign.Count);
-        for (int k = 0; k < foreign.Count; k++) foreign[k].Record.CopyTo(block8, 8 + (count + k) * Spyro2Object.RecordBytes);
+        W32(block8, 4, count + appended);
+        for (int k = 0; k < foreign.Count; k++) foreign[k].Record.CopyTo(block8, 8 + Place(k) * Spyro2Object.RecordBytes);
         byte[] block9 = new byte[ownLength + grow9];
         file.Blocks[Spyro2LogicFile.OwnDataBlock].CopyTo(block9, 0);
         W32(block9, 0, block9.Length);
@@ -721,15 +751,18 @@ public static class Spyro2ObjectImport
             W32(blocks[k], offset - blockAt[k], value);
         }
         List<int> fixups = new(file.Fixups.Count + 2 * foreign.Count);
+        // (A record taken over loses its old one's own data.)
+        HashSet<int> over = [.. Enumerable.Range(0, foreign.Count).Where(k => Place(k) < count).Select(k => objectsAt + 8 + Place(k) * Spyro2Object.RecordBytes)];
         foreach (int f in file.Fixups)
         {
+            if (over.Contains(f)) continue;
             int moved = Relocate(f);
             Put(moved, Relocate(I32(sub3, f)));
             fixups.Add(moved);
         }
         for (int k = 0; k < foreign.Count; k++)
         {
-            int recordAt = objectsAt + 8 + (count + k) * Spyro2Object.RecordBytes;
+            int recordAt = objectsAt + 8 + Place(k) * Spyro2Object.RecordBytes;
             if (foreign[k].Data is null) { Put(recordAt, 0); continue; }
             Put(recordAt, dataAt[k] + foreign[k].Start);
             fixups.Add(recordAt);

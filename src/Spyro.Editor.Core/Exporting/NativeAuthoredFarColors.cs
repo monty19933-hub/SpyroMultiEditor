@@ -9,13 +9,24 @@ namespace Spyro.Editor.Core.Exporting;
 /// to see. A face whose far colours were never chosen (missing, or the same as its near colours, which only modulate
 /// the texture: 128 draws it as stored) would draw its shading values instead, and the edge where the texture starts
 /// visibly travels with Spyro. Those faces get distant colours = texture average x near / 128
-/// (<see cref="AuthoredSurface.DistantColors"/>). Their far colours stay as they are: the game modulates the textured
+/// (<see cref="AuthoredSurface.DistantColors"/>), which the second near table takes too (<see cref="AtDistance"/>). Their
+/// far colours stay as they are: the game modulates the textured
 /// face with its first near-tier table (the far colours) when subdivided and when drawn whole up to 1,024 units short
 /// of the near-detail distance, fading to the second table (the near colours) by that distance (USA
 /// 0x80026DB8..0x80026FB4; the subdivision passes from 0x80027688 read the first table only), so the texture average
 /// there would apply the texture twice (darker and more saturated, or washed out for bright textures).</summary>
 public static class NativeAuthoredFarColors
 {
+    /// <summary>The colours of a face's second near table: what the game draws its textured face in at the near distance.
+    /// By then the texture is plain grey (its far picture has sixteen palettes, one row each, from its own colours to 128:
+    /// the game takes the last at the near distance, seen in the drawing commands of a built level), so the colour of the
+    /// face has to come from this table. In the game's own levels it is the texture's colour times the light (median second
+    /// / first table 0.52 to 0.64 for dark textures of 0.50 to 0.60, 0.73 to 0.92 for middle ones of 0.72 to 0.90; Twilight
+    /// Harbor, Stone Hill, Town Square, Dry Canyon, 2026-12-21). With the light alone in it, a dark trim turned cream and
+    /// grass paled a few steps away. A face whose far colours were chosen keeps its own near colours.</summary>
+    internal static ColorRgba[] AtDistance(AuthoredSurface s, ColorRgba[] near) =>
+        s.Material != null && s.DistantColors is { } distant && distant.Length == near.Length && (s.FarColors == null || s.FarColors.SequenceEqual(near)) ? distant : near;
+
     public static SceneDocument Derive(SceneDocument document, Func<AuthoredMaterial, ColorRgba?> average)
     {
         Dictionary<AuthoredMaterial, ColorRgba?> cache = [];

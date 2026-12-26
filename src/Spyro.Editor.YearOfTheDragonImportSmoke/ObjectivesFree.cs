@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Spyro.Editor.Core.Objectives;
+using Spyro.Editor.Core.Powers;
 using Spyro.Editor.Core.Spyro2;
 using Spyro.Editor.Core.YearOfTheDragon;
 using C = Spyro.Editor.Core.YearOfTheDragon.YearOfTheDragonObjectiveCode;
@@ -42,9 +43,11 @@ static class ObjectivesFree
         ChargingRescueOpening(compact: false);
         ShortRescueTurn(spoken: false);
         ShortRescueTurn(spoken: true);
+        StandOff();
         CompactMovingActor();
         CompactAnimatedActor();
         CompactRescueQuads();
+        ShrineBesideDragonflyEggs();
         Bounce();
         OrbTrails();
         OrbHud();
@@ -144,6 +147,7 @@ static class ObjectivesFree
         foreach (uint call in C.PercentCalls) Put(call, Jal(C.GamePercent));
         Put(C.ContentsSums, 0x8FA90068); Put(C.ContentsSums + 4, 0x8FA80070);
         Put(C.ContentsComplete, Jal(C.DrawText)); Put(C.LevelComplete, Jal(C.DrawText));
+        Put(C.ContentsTotal, Jal(C.DrawText)); Put(C.ContentsTotal + 4, 0x34E720A0);
         return atlas;
     }
 
@@ -159,12 +163,13 @@ static class ObjectivesFree
         Check(C.PercentCalls.All(c => Word(c) >> 26 == 3 && Target(Word(c)) == tl["TPercent"]), "the four percentage calls go to the trampoline");
         Check(Target(Word(C.ContentsSums)) == tl["TContents"] && Word(C.ContentsSums + 4) == 0x8FA80070, "the contents page's sums call the trampoline (its next load stays, in the delay slot)");
         Check(Target(Word(C.ContentsComplete)) == tl["TContentsLine"] && Target(Word(C.LevelComplete)) == tl["TLevelLine"], "the two \"% complete\" draws go to the trampolines");
+        Check(Target(Word(C.ContentsTotal)) == tl["TTotalLine"] && Word(C.ContentsTotal + 4) == 0x34E720A0, "the left-hand page's \"Total\" goes to its trampoline (its colour stays, in the delay slot)");
         Check(C.TrampolineAt + 4 * (uint)tw.Length <= C.TrampolineEnd && tl.Values.All(a => a >= C.TrampolineAt && a < C.TrampolineEnd), "the trampolines fit the Atlas's empty header, before the start the game checks");
         int changed = 0;
         for (int k = 0; k < atlas.Length; k += 4) if (BinaryPrimitives.ReadUInt32LittleEndian(atlas.AsSpan(k)) != BinaryPrimitives.ReadUInt32LittleEndian(patched.AsSpan(k))) changed++;
         int data = Enumerable.Range(0, C.AtlasData.Length / 4).Count(i => BinaryPrimitives.ReadUInt32LittleEndian(C.AtlasData.AsSpan(4 * i)) != 0);
-        Check(changed == 7 + tw.Count(w => w != 0) + data, $"only the seven hooks, the trampolines and the lines' words change ({changed} words)");
-        Check(C.TrampolineAt + 4 * (uint)tw.Length <= C.AtlasNames && C.AtlasText + 32 <= C.TrampolineEnd, "the lines' words and text fit the header after the trampolines");
+        Check(changed == 8 + tw.Count(w => w != 0) + data, $"only the eight hooks, the trampolines and the counts' form change ({changed} words)");
+        Check(C.TrampolineAt + 4 * (uint)tw.Length <= C.AtlasFormat && C.AtlasText + 8 <= C.TrampolineEnd, "the counts' text fits the header after the trampolines");
         Check(C.AtlasRefusal(patched) != null, "an Atlas already hooked is not hooked again");
         byte[] other = SyntheticAtlas(); BinaryPrimitives.WriteUInt32LittleEndian(other.AsSpan((int)(C.ContentsComplete - Base)), 0);
         Check(C.AtlasRefusal(other) is { } why && why.Contains("release"), "another Atlas is refused in words");
@@ -214,20 +219,20 @@ static class ObjectivesFree
         cpu.Put(C.PlanarDistance, Spyro2OrbLook.ContactCode(distanceOnly: true));
         if (!magic) cpu.SetWord(program, 0);
         cpu.Put(C.TrampolineAt, C.Trampolines(block).Words);
-        cpu.Put(C.AtlasNames, C.AtlasData);
+        cpu.Put(C.AtlasFormat, C.AtlasData);
         cpu.SetWord(C.LevelIndex, Level);
         cpu.SetWord(C.WadSizes + 16 * Level, (uint)(ReleaseOverlay + block));
         cpu.SetWord(C.ParticleHook, ParticleStub);
         cpu.SetWord(C.ModelTable + 4, GemModel);
         cpu.SetByte(GemModel + 4, GemSound);
-        foreach (uint f in new[] { ParticleStub, C.PlaySound, C.PlayModelSound, C.PutAway, C.DrawText }) cpu.Stubs[f] = null;
+        foreach (uint f in new[] { ParticleStub, C.PlaySound, C.PlayModelSound, C.PutAway, C.DrawText, C.AddPrimitive }) cpu.Stubs[f] = null;
         cpu.Stubs[C.GamePercent] = 77;
         cpu.Stubs[YearOfTheDragonSinkDeath.Game.FindFloor] = 0;
         cpu.Handlers[C.TextWidth] = c => (uint)(Width * c.Text(c.Regs[4]).Length);
         cpu.Handlers[C.Sprintf] = Sprintf;
         return cpu;
     }
-    static int Width = 8;
+    const int Width = 8;
 
     /// <summary>The game's sprintf (0x80059814) as the program uses it: %s and %d from a2, a3, then the caller's stack.</summary>
     static uint Sprintf(ObjectivesCpu c)
@@ -440,7 +445,7 @@ static class ObjectivesFree
         cpu.Call(labels["Frame"]);
         uint[] centre = [1000, 1500, 2024];
         bool AtStep(int steps) => attempted.All(trail =>
-            cpu.Byte(trail.A0 + age) == Spyro2OrbLook.PickupTrailLife - steps &&
+            cpu.Byte(trail.A0 + age) == Spyro2OrbLook.CometLife - steps &&
             Enumerable.Range(0, 3).All(axis =>
                 cpu.Word(trail.A0 + 4u * (uint)axis) == centre[axis] + (uint)(steps * (sbyte)cpu.Byte(trail.A0 + velocity + (uint)axis))));
         Check(cpu.Calls[^1].At == previous && cpu.Calls[^1].A0 == 2 && AtStep(0),
@@ -451,13 +456,13 @@ static class ObjectivesFree
         cpu.Call(labels["Frame"]);
         Check(AtStep(1), "pausing freezes the trail lifetime and motion");
         cpu.SetWord(YearOfTheDragonFlyIn.Paused, 0);
-        for (int i = 1; i < Spyro2OrbLook.PickupTrailLife - 2; i++) cpu.Call(labels["Frame"]);
-        Check(slots.Take(4).All(a => cpu.Word(a + 0x68) == 0x3E207070),
-            "the last two updates begin at half-bright gold and retain the trail draw command");
+        for (int i = 1; i < Spyro2OrbLook.CometLife - 2; i++) cpu.Call(labels["Frame"]);
+        Check(slots.Take(4).All(a => cpu.Word(a + 0x68) == 0x3E40E0E0),
+            "the last updates keep the full gold, as Spyro 2's do, and the trail draw command");
         cpu.Call(labels["Frame"]);
         cpu.Call(labels["Frame"]);
-        Check(AtStep(Spyro2OrbLook.PickupTrailLife) && slots.Take(4).All(a => cpu.Word(a) != 0 && cpu.Word(a + 0x68) == 0x3E000000),
-            "the oldest trails finish their motion and fade before they release the native slot");
+        Check(AtStep(Spyro2OrbLook.CometLife) && slots.Take(4).All(a => cpu.Word(a) != 0 && cpu.Word(a + 0x68) == 0x3E40E0E0),
+            "the oldest trails finish their motion before they release the native slot");
         cpu.Call(labels["Frame"]);
         Check(cpu.Word(first + handle) == 0 && slots.All(a => cpu.Word(a) == 0), "expired trails release the host pool");
         for (uint i = 0; i < 3; i++)
@@ -470,7 +475,7 @@ static class ObjectivesFree
         Check(starts.Length == 12 && starts.Select(at => cpu.Word(at + velocity) & 0xFFFFFF).Distinct().Count() == 12,
             "three same-frame orbs at one position each produce four different directions");
         for (int i = 0; i < 12; i++) Flash(true);
-        Check(slots.Count(a => cpu.Word(a) != 0) == Spyro2OrbLook.PickupTrailSlots,
+        Check(slots.Count(a => cpu.Word(a) != 0) == Spyro2OrbLook.CometCount,
             "overlapping bursts reach the donor's cap when the whole native pool is available");
         cpu.SetWord(slots[0], 0x80070000);
         cpu.SetWord(YearOfTheDragonFlyIn.SubAreaWord, 1);
@@ -483,7 +488,7 @@ static class ObjectivesFree
         cpu.Calls.Clear();
         Flash(true);
         cpu.Call(labels["Frame"]);
-        Check(cpu.Word(slots[0]) == 0x80070000 && cpu.Word(slots[1]) == first && cpu.Byte(first + age) == Spyro2OrbLook.PickupTrailLife
+        Check(cpu.Word(slots[0]) == 0x80070000 && cpu.Word(slots[1]) == first && cpu.Byte(first + age) == Spyro2OrbLook.CometLife
             && cpu.Calls.All(c => c.At != ParticleStub),
             "a saturated native pool retains other effects and still shows any gold trails it could start");
         cpu.SetWord(slots[0], 0);
@@ -546,125 +551,160 @@ static class ObjectivesFree
 
     static void OrbHud()
     {
-        const uint hudAt = 0x800F0000, previous = 0x80075210, primitive = 0x801B1000, cursor = 0x8006C744;
-        const uint add = 0x8004E77C, text = 0x8002E76C, pictures = 0x801C0000;
-        const int digitZero = 5, digitWide = 16;
-        uint bigNumber = YearOfTheDragonOrbHud.BigNumber;
-        var (words, labels) = YearOfTheDragonOrbHud.Program(hudAt, previous, 0);
+        const uint hudAt = 0x800F0000, previous = 0x80075210, maker = 0x80075300, primitive = 0x801B1000, cursor = YearOfTheDragonOrbHud.Cursor;
+        const uint add = YearOfTheDragonOrbHud.AddPrimitive, read = YearOfTheDragonOrbHud.ReadDisc, busy = YearOfTheDragonOrbHud.DiscBusy;
+        const uint upload = YearOfTheDragonOrbHud.LoadImage, sync = YearOfTheDragonOrbHud.DrawSync;
+        var (words, labels) = YearOfTheDragonOrbHud.Program(hudAt, previous, maker, 0);
         var cpu = Load();
         cpu.Put(hudAt, words);
         cpu.Put(Base + ReleaseOverlay, C.Program(Placed, Base + ReleaseOverlay, orbFlash: labels["Flash"]).Words);
-        foreach (uint stub in new[] { previous, add, text, bigNumber }) cpu.Stubs[stub] = null;
-        // The host's HUD pictures: the digit 0's picture spans u 0x20 to 0x30 (16 wide).
-        cpu.SetWord(YearOfTheDragonOrbHud.HudPictures, pictures);
-        cpu.SetByte(YearOfTheDragonOrbHud.DigitZero, digitZero);
-        cpu.SetByte(YearOfTheDragonOrbHud.DigitZero + 1, 0);
-        cpu.SetByte(pictures + 8 * digitZero, 0x20);
-        cpu.SetByte(pictures + 8 * digitZero + 4, 0x20 + digitWide);
-        (uint Count, int Left, int Middle) Number() { var n = cpu.Calls.Single(c => c.At == bigNumber); return (n.A0, (int)n.A1, (int)n.A2); }
+        foreach (uint stub in new[] { previous, add, read, sync }) cpu.Stubs[stub] = null;
+        List<(uint X, uint Y, uint W, uint H, uint From)> uploads = [];
+        cpu.Handlers[upload] = c => { uploads.Add((c.Word(c.Regs[4]) & 0xFFFF, c.Word(c.Regs[4]) >> 16, c.Word(c.Regs[4] + 4) & 0xFFFF, c.Word(c.Regs[4] + 4) >> 16, c.Regs[5])); return 0; };
+        uint driveBusy = 0;
+        cpu.Handlers[busy] = _ => driveBusy;
         cpu.SetWord(YearOfTheDragonFlyIn.LoadPhase, uint.MaxValue);
         cpu.SetWord(YearOfTheDragonFlyIn.SubAreaWord, 1);
         SetBit(cpu, 36, 250);
-        uint state = labels["State"];
+        uint state = labels["State"], age = state, loaded = state + 20;
         uint environment = YearOfTheDragonOrbHud.SecondEnvironment;
         PutRecord(cpu, 254, 12000, 12000, 13000);
         cpu.Put(C.Spyro, new uint[] { 12000, 12000, 13144 });
-        void Frame(uint room = 0x1000, bool swap = true)
+        const int hold = PickupSprites.PacketBytes;
+        List<(int X, int Y, int W, int H, int Page, uint Corner)> drawn = [];
+        uint buffer = 0;
+        void Frame(bool swap = true)
         {
             cpu.Calls.Clear();
-            cpu.CallTexts.Clear();
             cpu.SetWord(cursor, primitive);
-            cpu.SetWord(cursor + 4, primitive + room);
             if (swap)
                 environment = environment == YearOfTheDragonOrbHud.FirstEnvironment
                     ? YearOfTheDragonOrbHud.SecondEnvironment : YearOfTheDragonOrbHud.FirstEnvironment;
             cpu.SetWord(YearOfTheDragonOrbHud.DrawEnvironment, environment);
             cpu.Call(labels["Frame"]);
+            Check(cpu.Word(cursor) == primitive && cpu.Calls[0].At == previous, "the level's own frame runs first and the game's packets stay where they were");
+            var packets = cpu.Calls.Where(c => c.At == add).Select(c => c.A0).ToList();
+            drawn = [.. packets.Select(p => ((int)(short)cpu.Word(p + 12), (int)(short)(cpu.Word(p + 12) >> 16), (int)(cpu.Word(p + 20) & 0xFFFF), (int)(cpu.Word(p + 20) >> 16),
+                (int)(cpu.Word(p + 4) & 0x1FF), cpu.Word(p + 16)))];
+            if (packets.Count == 0) return;
+            buffer = packets[0];
+            Check(packets.SequenceEqual(Enumerable.Range(0, packets.Count).Select(i => buffer + (uint)(hold * i))) && (buffer == labels["Packets0"] || buffer == labels["Packets1"])
+                && hold * packets.Count <= YearOfTheDragonOrbHud.PacketRoom && packets.All(p => cpu.Word(p) == 0x05000000 && cpu.Word(p + 4) >> 9 == 0xE1000600 >> 9 && cpu.Word(p + 8) == 0x65000000),
+                "each picture is a plain sprite with its page, in the counter's own packets");
         }
-        cpu.Regs[4] = RecordAt;
-        cpu.Call(Labels["UpdateOrb"]);
-        Check(cpu.Word(state) == 1 && cpu.Word(state + 4) == 2 && cpu.Word(state + 8) == 1 && BitSet(cpu, Level, 254),
-            "the HUD activates once with the saved whole-game total, including an orb collected in another level");
-        uint initialSpin = Spyro2OrbLook.HudOpeningYaw / Spyro2OrbLook.HudYawPerUpdate;
-        Check(cpu.Word(state + 16) == initialSpin, "a new icon starts at the donor's heading");
+        bool Shows(int count, int middle, int yaw)
+        {
+            string digits = count.ToString();
+            bool Is(int k, int x, int y, int w, int h, PickupPictures.Place place) => drawn[k] == (x, y, w, h, place.Page, place.Corner);
+            return drawn.Count == digits.Length + 2
+                && Is(0, 272, middle - 3, count == 1 ? PickupPictures.OrbWordWidth : PickupPictures.WordWidth, 9, PickupPictures.Word)
+                && digits.Reverse().Select((d, k) => Is(1 + k, 182 - 24 * k, middle - 6, 24, 16, PickupPictures.Digit(d - '0'))).All(b => b)
+                && Is(digits.Length + 1, 214, middle - 16, 50, 31, PickupPictures.Orb((yaw & 255) >> 3));
+        }
+        void PickUp()
+        {
+            cpu.Regs[4] = RecordAt;
+            cpu.Call(Labels["UpdateOrb"]);
+        }
+
+        // The pictures: when the level's load makes Sparx, once; the maker gets what its caller gave it.
+        cpu.SetWord(YearOfTheDragonOrbHud.WadSector, 500);
+        const uint firstBuffer = 0x80192000, secondBuffer = 0x801AE000;
+        cpu.SetWord(YearOfTheDragonOrbHud.FirstEnvironment + YearOfTheDragonOrbHud.DrawingBuffer, firstBuffer);
+        cpu.SetWord(YearOfTheDragonOrbHud.SecondEnvironment + YearOfTheDragonOrbHud.DrawingBuffer, secondBuffer);
+        cpu.SetWord(YearOfTheDragonOrbHud.DrawEnvironment, YearOfTheDragonOrbHud.FirstEnvironment);
+        cpu.SetWord(YearOfTheDragonOrbHud.WadDirectory + 8 * YearOfTheDragonOrbHud.PicturesEntry, 0x4000000);
+        cpu.Stubs[maker] = 0x801234;
+        void Make()
+        {
+            cpu.Calls.Clear(); uploads.Clear();
+            (cpu.Regs[4], cpu.Regs[5], cpu.Regs[6], cpu.Regs[7]) = (0, 0x78, 0x8010AAAA, 0x8010BBBB);
+            cpu.SetWord(ObjectivesCpu.Stack + 16, 77);
+            cpu.Call(labels["Spawn"]);
+        }
+        bool Brought()
+        {
+            // Through the drawing buffer that is not in use, once nothing is being drawn any more.
+            uint free = cpu.Word(YearOfTheDragonOrbHud.DrawEnvironment) == YearOfTheDragonOrbHud.FirstEnvironment ? secondBuffer : firstBuffer;
+            var calls = cpu.Calls.Where(c => c.At is read or upload or sync).ToList();
+            return calls.Select(c => c.At).SequenceEqual([sync, read, upload, sync])
+                && (calls[1].A0, calls[1].A1, calls[1].A2, calls[1].A3) == (500u, free, 0x8000u, 0x4000000u)
+                && uploads.SequenceEqual([(0u, 480u, 512u, 32u, free)]) && cpu.Word(loaded) == 1;
+        }
+        Make();
+        Check(Brought() && cpu.Calls[^1] == (maker, 0u, 0x78u, 0x8010AAAAu, 0x8010BBBBu, 77u) && cpu.Regs[2] == 0x801234,
+            "the level load's first object brings the pictures in, and is still made as asked");
+        Make();
+        Check(cpu.Calls.Count == 1 && cpu.Calls[0].At == maker, "every later object is simply made");
+        // A load that made nothing: in play, when the drive is free.
+        cpu.SetWord(loaded, 0); driveBusy = 1; uploads.Clear();
         Frame();
-        Check(cpu.Calls.First().At == previous && cpu.Calls.Count(c => c.At == add) == 1
-            && Number().Count == 1 && cpu.CallTexts.Contains("ORB") && cpu.Calls.Single(c => c.At == text).A2 == 225,
-            "the new pickup shows the old total and its singular label while sliding in");
-        Check(Number() == (1, YearOfTheDragonOrbHud.DigitRight - digitWide, 228 + YearOfTheDragonOrbHud.DigitMiddle)
-            && cpu.Calls.Single(c => c.At == bigNumber).A3 == 0,
-            "the count is drawn in the host's big HUD digits (its gem counter's), its last digit ending where Spyro 2 ends it, 2 under the orb's y");
-        uint packets0 = labels["Packets0"], packets1 = labels["Packets1"];
-        uint firstHeader = cpu.Word(packets0);
-        uint firstQuad = cpu.Word(packets0 + 8);
-        Check(firstHeader >> 24 == 192 && cpu.Word(cursor) == primitive && cpu.Calls.Single(c => c.At == add).A0 == packets0
-            && cpu.Word(packets0 + 4) == (uint)YearOfTheDragonOrbHud.CageBack
-            && cpu.Word(packets0 + 244) >> 24 == 0x30,
-            "the complete HUD packet carries valid quad and Gouraud triangle commands and preserves the host arena");
-        uint middleBand = labels["FixedRing"];
-        Check(Enumerable.Range(0, 13).All(p => cpu.Byte(middleBand + 4 * (uint)p) == cpu.Byte(middleBand + 4 * (uint)p + 2)
-                && cpu.Byte(middleBand + 4 * (uint)p + 3) - cpu.Byte(middleBand + 4 * (uint)p + 1) == YearOfTheDragonOrbHud.BandHigh),
-            "the cage's middle band stands upright, 5 pixels high whichever way the orb has turned, as Spyro 2's band");
-        Check(cpu.Word(packets0 + 244) == 0x30648C58 && cpu.Word(packets0 + 532) == (uint)YearOfTheDragonOrbHud.CageFront
-            && cpu.Word(packets0 + 652) == (uint)YearOfTheDragonOrbHud.CageFrontLit,
-            "the ball's highlight is Spyro 2's grey-green and the cage is drawn in its gold behind and in front of the ball");
+        Check(uploads.Count == 0 && cpu.Word(loaded) == 0, "while the drive is busy the pictures wait");
+        driveBusy = 0;
+        Frame();
+        Check(Brought() && drawn.Count == 0, "then they come in, once");
+        uploads.Clear();
+        Frame();
+        Check(uploads.Count == 0 && cpu.Calls.Count == 1, "with no orb taken the counter costs a look at its state");
+
+        PickUp();
+        Check(cpu.Word(age) == 1 && cpu.Word(state + 4) == 2 && cpu.Word(state + 8) == 1 && BitSet(cpu, Level, 254),
+            "the counter starts once with the saved whole-game total, including an orb collected in another level");
+        Check(cpu.Byte(state + 16) == Spyro2OrbLook.HudOpeningYaw, "a new orb starts at the donor's heading");
+        Frame();
+        Check(Shows(1, 228, 36), "the new pickup shows the old total and ORB while it slides in");
+        uint first = buffer, shown = cpu.Word(first + 16);
         Frame(swap: false);
-        Check(cpu.Calls.Single().At == previous && cpu.Word(packets0 + 8) == firstQuad,
-            "the renderer can still read the first counter packet when another update runs before a swap");
+        Check(drawn.Count == 0 && cpu.Word(first + 16) == shown, "the renderer can still read the first counter packet when another update runs before a swap");
         Frame();
-        Check(cpu.Calls.Single(c => c.At == add).A0 == packets1 && cpu.Word(packets0 + 8) == firstQuad,
-            "the next draw uses the other buffer and leaves the preceding counter intact");
-        uint spin = cpu.Word(state + 16);
+        Check(buffer != first && cpu.Word(first + 16) == shown && Shows(1, 218, 40), "the next draw uses the other buffer and leaves the preceding counter intact");
         PutRecord(cpu, 253, 12000, 12000, 13000);
-        cpu.Regs[4] = RecordAt;
-        cpu.Call(Labels["UpdateOrb"]);
-        Check(cpu.Word(state) == 1 && cpu.Word(state + 4) == 3 && cpu.Word(state + 16) == spin && BitSet(cpu, Level, 253),
-            "a second collected orb restarts the counter without resetting its spin");
-        Frame();
-        Check(cpu.Word(state + 16) == spin + 1 && Number().Count == 2,
-            "the next rendered orb continues by one step while the counter starts its slide");
-        for (int tick = (int)cpu.Word(state); tick <= YearOfTheDragonOrbHud.IncrementAt; tick++)
+        PickUp();
+        Check(cpu.Word(age) == 1 && cpu.Word(state + 4) == 3 && cpu.Byte(state + 16) == 40 && BitSet(cpu, Level, 253),
+            "a second collected orb restarts the counter without resetting its turn");
+        int turn = 40;
+        for (int tick = 1; tick < YearOfTheDragonOrbHudEnd; tick++)
+        {
+            Frame(); turn += Spyro2OrbLook.HudYawPerUpdate;
+            int middle = tick < Spyro2OrbLook.HudSlideIn.Length ? 238 - Spyro2OrbLook.HudSlideIn[tick]
+                : tick >= Spyro2OrbLook.HudSlideOutAt ? 238 - Spyro2OrbLook.HudSlideOut[tick - Spyro2OrbLook.HudSlideOutAt] : 198;
+            Check(Shows(tick < Spyro2OrbLook.HudIncrementAt ? 2 : 3, middle, turn), $"update {tick}: Spyro 2's pictures where Spyro 2 has them");
+            if (tick != 50) continue;
+            cpu.SetWord(YearOfTheDragonFlyIn.Paused, 1);
             Frame();
-        Check(Number() == (3, YearOfTheDragonOrbHud.DigitRight - digitWide, 198 + YearOfTheDragonOrbHud.DigitMiddle)
-            && cpu.CallTexts.Contains("ORBS") && cpu.Calls.Single(c => c.At == text).A2 == 195
-            && cpu.Word(packets0 + 8) != firstQuad, "the animated icon and the pluralized total update on the donor's tick");
-        uint age = cpu.Word(state);
-        spin = cpu.Word(state + 16);
-        cpu.SetWord(YearOfTheDragonFlyIn.Paused, 1);
+            Check(cpu.Word(age) == 51 && cpu.Byte(state + 16) == (turn & 255) && drawn.Count == 0, "the regular frame runs and the counter waits while the game is paused");
+            cpu.SetWord(YearOfTheDragonFlyIn.Paused, 0);
+        }
         Frame();
-        Check(cpu.Word(state) == age && cpu.Word(state + 16) == spin && cpu.Calls.Single().At == previous,
-            "the regular frame runs and both orb clocks freeze while paused");
-        cpu.SetWord(YearOfTheDragonFlyIn.Paused, 0);
-        Frame(room: 128, swap: false);
-        Check(cpu.Word(state) == age + 1 && cpu.Word(cursor) == primitive && cpu.Calls.Any(c => c.At == text),
-            "the counter remains visible while the native drawing arena is nearly full");
-        for (int tick = (int)cpu.Word(state); tick < YearOfTheDragonOrbHud.Duration; tick++)
+        Check(cpu.Word(age) == 0 && drawn.Count == 0, "the counter retires at the donor's end tick");
+        for (int count = 0; count <= 180; count++)
+        {
+            cpu.SetWord(age, 60); cpu.SetWord(state + 4, (uint)count); cpu.SetWord(state + 8, 1); cpu.SetByte(state + 16, 0);
             Frame();
-        Check(cpu.Calls.Single(c => c.At == text).A2 > 222, "the final counter moves down off the screen");
-        Frame();
-        Check(cpu.Word(state) == 0 && cpu.Calls.Single().At == previous, "the counter retires at the donor's end tick");
-        cpu.SetWord(state, 1);
+            Check(Shows(count, 198, 4), $"{count}: its own digits");
+        }
+        cpu.SetWord(age, 1);
         cpu.SetWord(YearOfTheDragonFlyIn.SubAreaWord, 2);
         Frame();
-        Check(cpu.Word(state) == 0 && cpu.Calls.Single().At == previous, "the counter does not follow Spyro into a different area");
+        Check(cpu.Word(age) == 0 && drawn.Count == 0, "the counter does not follow Spyro into a different area");
+        cpu.SetWord(YearOfTheDragonFlyIn.LoadPhase, 3); cpu.SetWord(loaded, 0); cpu.SetWord(age, 1); uploads.Clear();
+        Frame();
+        Check(cpu.Word(age) == 0 && uploads.Count == 0, "nor into a load, where the drive is left to the game");
 
-        const int overlayBytes = 2 * C.Sector, hook = YearOfTheDragonFlyIn.FrameHookOffset;
+        const int overlayBytes = 2 * C.Sector, hook = YearOfTheDragonFlyIn.FrameHookOffset, spawn = YearOfTheDragonNewWorld.SpawnWord;
         byte[] original = new byte[overlayBytes];
         BinaryPrimitives.WriteUInt32LittleEndian(original.AsSpan(hook), previous);
+        BinaryPrimitives.WriteUInt32LittleEndian(original.AsSpan(spawn), maker);
         var (packed, flash) = YearOfTheDragonOrbHud.AddToOverlay(original, 0);
         byte[] unpacked = YearOfTheDragonOrbHud.Strip(packed, out bool hasHud);
-        Check(packed.Length == original.Length + 2 * C.Sector && flash >= Base + overlayBytes
-            && hasHud && unpacked.SequenceEqual(original), "the full rotating counter fits in two sectors and restores the old frame hook");
-        foreach (int sectors in new[] { 2, 3 })
-        {
-            byte[] legacy = new byte[overlayBytes + sectors * C.Sector];
-            "OUHD"u8.CopyTo(legacy.AsSpan(overlayBytes));
-            BinaryPrimitives.WriteUInt32LittleEndian(legacy.AsSpan(overlayBytes + 4), previous);
-            BinaryPrimitives.WriteUInt32LittleEndian(legacy.AsSpan(hook), Base + overlayBytes + 8);
-            byte[] stripped = YearOfTheDragonOrbHud.Strip(legacy, out bool legacyHud);
-            Check(legacyHud && stripped.SequenceEqual(original), $"an existing {sectors}-sector counter can be rebound");
-        }
+        Check(packed.Length == original.Length + C.Sector && flash >= Base + overlayBytes
+            && BinaryPrimitives.ReadUInt32LittleEndian(packed.AsSpan(hook)) == Base + overlayBytes + 12
+            && BinaryPrimitives.ReadUInt32LittleEndian(packed.AsSpan(spawn)) > Base + overlayBytes
+            && hasHud && unpacked.SequenceEqual(original), "the counter fits in one sector, and taken off it leaves the level's own frame and object maker");
+        Check(YearOfTheDragonOrbHud.Strip(original, out bool none) == original && !none, "a level without it stays as it is");
     }
+
+    const int YearOfTheDragonOrbHudEnd = Spyro2OrbLook.HudDuration;
 
     static void CompactRescueHud()
     {
@@ -977,6 +1017,124 @@ static class ObjectivesFree
         Check(idle.Byte(RecordAt + 0x46) == 0, $"{kind}: the dragon turns to face Spyro where he stopped");
         for (int i = 0; i < 10; i++) idle.Call(scene["RescueFrame"]);
         Check(idle.Word(heading) is >= 2048 and <= 2051, $"{kind}: Spyro ends facing the dragon");
+    }
+
+    /// <summary>Spyro stands off from the dragon he frees (2026-12-21): the crystal is touched where he is already partly in it, and
+    /// his run carried him on through it and between the dragon's feet.</summary>
+    /// <summary>A power shrine and dragonfly eggs in one level: each remembers itself in a bit of its own.</summary>
+    static void ShrineBesideDragonflyEggs()
+    {
+        var level = YearOfTheDragonLevels.All[1];
+        const int shrineClass = 0x3F3;
+        var main = new YotdEdits().For(new YearOfTheDragonArea(level, 0));
+        YotdPowers.Add(main, new(PowerKind.Superflame, true, 0, 0, new()), new(1200, 2200, 360));
+        string kind = YotdPowers.Shrine.Key;
+        int Bit(params int[] eggs)
+        {
+            var written = new YotdLevelWriteResult(level, WriteFree.Level(level, YearOfTheDragonAreas.SubAreaCount(level)), [], 0, 0, 0, 0)
+            {
+                Foreign = new YotdForeignReport([new(kind, "Shrine", shrineClass, 0, "", 0, [], 1)], 1, 0, 0, 0, 0, []),
+                DragonflyBits = eggs,
+            };
+            var powers = new YotdPowersBuild();
+            powers.Level(level, written, [main]);
+            return powers.Placed.Single().Bit;
+        }
+        // A level with no memory left for the program: which may go without it.
+        bool[] Without(PowerKind shrine)
+        {
+            var edits = new YotdAreaEdits { Level = level.Index, Area = 0 };
+            YotdPowers.Add(edits, new(shrine, true, 0, 0, new()), new(1200, 2200, 360));
+            var build = new YotdPowersBuild();
+            build.Level(level, new YotdLevelWriteResult(level, WriteFree.Level(level, YearOfTheDragonAreas.SubAreaCount(level)), [], 0, 0, 0, 0)
+            { Foreign = new YotdForeignReport([new(kind, "Shrine", shrineClass, 0, "", 0, [], 1)], 1, 0, 0, 0, 0, []) }, [edits]);
+            return [build.MayGoWithout(level.Index), build.MayGoWithout(level.Index + 1)];
+        }
+        Check(Without(PowerKind.Invincibility) is [false, true] && Without(PowerKind.Superflame) is [false, false] && new YotdPowersBuild().MayGoWithout(1),
+            "a full level goes without the power-ups' code, but not while a shrine gives superflame for good");
+        int alone = Bit();
+        Check(alone == 255 && Bit(255, 254) == 253, "a power shrine keeps off the bits of the level's dragonfly eggs");
+    }
+
+    static void StandOff()
+    {
+        const int dragonClass = 727, orbClass = 742;
+        byte[] stock = SyntheticOverlay(out _, endOffset: 0x89C0);
+        var classes = new Dictionary<YotdObjectiveKind, int> { [YotdObjectiveKind.Dragon] = dragonClass, [YotdObjectiveKind.Orb] = orbClass };
+        int asked = -1;
+        byte[] plain = C.AddToOverlay(stock, "Stand-off", Placed, classes);
+        byte[] shared = C.AddToOverlay(stock, "Stand-off", Placed, classes, standOff: true, needResidentStandOff: at => asked = at);
+        int start = plain.Length - C.BlockBytes(Placed);
+        Check(shared.Length == plain.Length && C.Read(shared).SequenceEqual(Placed) && !C.StandsOff(plain, start),
+            "the stand-off needs no more room in a level, whose dragons and orbs still read back");
+        // A level with room of its own keeps the routine there; the others call the one in the shared sector.
+        bool own = C.StandsOff(shared, start);
+        Check(own != (asked >= 0), "the routine is in the level's own space, or the shared one is asked for");
+        const uint resident = 0x801FF660;
+        if (!own) C.StandOffFirst(shared, asked, resident);
+        Check(C.StandsOff(shared, start) && C.ReadBlock(shared)?.Start == start, "the dragon's update goes through the stand-off and still reads as the program");
+        byte[] stripped = YearOfTheDragonRescueCamera.Strip(shared, start, true);
+        Check(own ? stripped.AsSpan(0, stock.Length).SequenceEqual(stock) : true, "taking the program out leaves the level's code as it was");
+
+        ObjectivesCpu Setup(byte[] overlay, int cls, int state, int dx, int dy, Func<int, int, (int Z, int Kind)?> floor)
+        {
+            var cpu = Load();
+            cpu.Put(Base, overlay);
+            cpu.Put(resident, YearOfTheDragonStandOff.Words(resident));
+            cpu.SetWord(C.WadSizes + 16 * Level, (uint)overlay.Length);
+            PutRecord(cpu, 255, 40000, 30000, 8000);
+            cpu.SetByte(RecordAt + 0x36, unchecked((byte)cls)); cpu.SetByte(RecordAt + 0x37, (byte)(cls >> 8));
+            cpu.SetByte(RecordAt + 0x48, (byte)state);
+            Spyro(cpu, 40000 + dx, 30000 + dy, 8356);
+            cpu.SetWord(0x800704B4, 4608); cpu.SetWord(0x800704B8, 9000);
+            cpu.Handlers[0x8004EE0C] = m => (uint)Math.Sqrt(Math.Pow((int)m.Word(m.Regs[4]), 2) + Math.Pow((int)m.Word(m.Regs[4] + 4), 2));
+            cpu.Handlers[0x8001A36C] = m =>
+            {
+                int z = (int)m.Word(m.Regs[4] + 8);
+                if (floor((int)m.Word(m.Regs[4]) - 40000, (int)m.Word(m.Regs[4] + 4) - 30000) is not { } f || f.Z > z || f.Z < z - (int)m.Regs[5]) return 0;
+                m.SetWord(0x80071A04, (uint)f.Kind);
+                return (uint)f.Z;
+            };
+            return cpu;
+        }
+        static (int Z, int Kind)? Flat(int x, int y) => (8000, 0xFF);
+        static double Off(ObjectivesCpu cpu) => Math.Sqrt(Math.Pow((int)cpu.Word(C.Spyro) - 40000, 2) + Math.Pow((int)cpu.Word(C.Spyro + 4) - 30000, 2));
+        var labels = C.Program(Placed, Base + (uint)start).Labels;
+        void Frame(ObjectivesCpu cpu, string kind = "UpdateDragon") { cpu.Regs[4] = RecordAt; cpu.Call(labels[kind]); }
+
+        // Out of a scene the update does just what it does without the stand-off: Spyro far off, touching, and with the bit saved.
+        foreach (var (what, dx, saved) in new[] { ("far off", 3000, false), ("touching it", 300, false), ("saved", 300, true) })
+        {
+            var one = Setup(plain, dragonClass, 0, dx, 0, Flat); var two = Setup(shared, dragonClass, 0, dx, 0, Flat);
+            uint bits = C.Bits + 32 * Level + 4 * (255 / 32);
+            if (saved) { one.SetWord(bits, 0x80000000); two.SetWord(bits, 0x80000000); }
+            Frame(one); Frame(two);
+            bool same = Enumerable.Range(0, 0x58).All(k => one.Byte(RecordAt + (uint)k) == two.Byte(RecordAt + (uint)k)) && one.Word(bits) == two.Word(bits);
+            Check(same && Off(two) == dx && two.Regs[29] == one.Regs[29], $"a dragon {what} updates as it did before");
+        }
+        var orb = Setup(shared, orbClass, DragonRescueAppearance.State + 1, 300, 0, Flat);
+        Frame(orb, "UpdateOrb");
+        Check(Off(orb) == 300, "an orb's update doesn't go through the stand-off");
+
+        int scene = DragonRescueAppearance.State + 1;
+        void Hold(ObjectivesCpu cpu, int frames) { for (int i = 0; i < frames; i++) { cpu.SetByte(RecordAt + 0x48, (byte)scene); Frame(cpu); } }
+        var freed = Setup(shared, dragonClass, scene, -380, 170, Flat);
+        Hold(freed, 1);
+        Check(freed.Word(0x800704B4) == 0 && freed.Word(0x800704B8) == 0 && Off(freed) > 420, "Spyro's run no longer carries him into the crystal");
+        Hold(freed, 25);
+        Check(Off(freed) >= SceneFacing.DragonMark - 34 && Off(freed) <= SceneFacing.DragonMark, $"Spyro steps back to his mark ({Off(freed):0} of {SceneFacing.DragonMark})");
+        var ledge = Setup(shared, dragonClass, scene, -400, 0, (x, y) => x < -700 ? null : (8000, 0xFF));
+        Hold(ledge, 30);
+        Check(Off(ledge) is > 400 and < 700, $"Spyro stops short of an edge ({Off(ledge):0} of 700)");
+        var lava = Setup(shared, dragonClass, scene, -400, 0, (x, y) => (8000, x < -600 ? 3 : 0xFF));
+        Hold(lava, 30);
+        Check(Off(lava) < 600, "never onto ground that is not plain (water, lava)");
+        var square = Setup(shared, dragonClass, scene, -400, 0, (x, y) => (8000, 0x3F));
+        Hold(square, 30);
+        Check(Off(square) >= SceneFacing.DragonMark - 34, $"plain ground without the two flag bits is plain too, as Sunny Villa's square ({Off(square):0})");
+        var step = Setup(shared, dragonClass, scene, -400, 0, (x, y) => (x < -600 ? 8600 : 8000, 0xFF));
+        Hold(step, 30);
+        Check(Off(step) < 600, "nor into a higher step");
     }
 
     static void ChargingRescueOpening(bool compact)
@@ -1951,49 +2109,56 @@ static class ObjectivesFree
     static void Lines()
     {
         var t = C.Trampolines(C.BlockBytes(Placed)).Labels;
-        const uint Complete = 0x80150000;
+        const uint Complete = 0x80150000, frame = 0x80140000;
+        // Where the release draws "Total", and "% complete" below it.
+        const int step = C.RowStep, Total = 163, Line = 18;
         var cpu = Load();
         cpu.Put(Complete, "1% complete\0"u8);
         SetBit(cpu, 1, 255); SetBit(cpu, 0, 254);
-        // The contents page: "% complete" as the game drew it, then the game's line on the left-hand page, same row.
-        Width = 8;
-        cpu.Regs[4] = Complete; cpu.Regs[5] = 320; cpu.Regs[6] = 185; cpu.Regs[7] = C.TextColour;
-        cpu.Call(t["TContentsLine"]);
-        var draws = cpu.Calls.Select((c, i) => (c, text: cpu.CallTexts[i])).Where(x => x.c.At == C.DrawText).ToList();
-        Check(draws.Count == 2 && draws[0].text == "1% complete" && draws[0].c.A1 == 320 && draws[0].c.A2 == 185, "the contents page's \"% complete\" is drawn as the game gave it");
-        Check(draws[1].text == "Dragons 1/2 Orbs 1/4" && draws[1].c.A1 == C.ContentsCentre - 8 * 20 / 2 && draws[1].c.A2 == 185 + C.LineStep && draws[1].c.A3 == C.TextColour, $"then the whole game's line under it, centred: \"{draws[1].text}\"");
-        // With the game's epilogue hint shown there, a line lower.
+        // The game's own line, then the row under it: each kind's picture with its count beside it.
+        string Draw(string hook, int x, int y, int level = 0, bool room = true)
+        {
+            cpu.Calls.Clear(); cpu.CallTexts.Clear();
+            cpu.SetWord(C.Cursor, frame); cpu.SetWord(C.Cursor + 4, frame + (room ? 4096u : 39u));
+            (cpu.Regs[19], cpu.Regs[4], cpu.Regs[5], cpu.Regs[6], cpu.Regs[7]) = ((uint)level, Complete, (uint)x, (uint)y, C.TextColour);
+            cpu.Call(t[hook]);
+            var first = cpu.Calls[0];
+            Check(first == (C.DrawText, Complete, (uint)x, (uint)y, C.TextColour, first.Arg5) && cpu.CallTexts[0] == "1% complete", "the \"% complete\" is drawn as the game gave it");
+            return GuidebookRow.Read(cpu.Calls.Select((c, i) => (c.At, c.A0, (int)c.A1, (int)c.A2, cpu.CallTexts[i])).Skip(1), cpu.Word, cpu.Word(C.Cursor), frame, C.AddPrimitive, C.DrawText, C.NumberY);
+        }
+        string row = Draw("TContentsLine", 320, 185);
+        Check(row == GuidebookRow.Text(C.Pictures, C.ContentsCentre - step, 185 + C.LineStep, step, "1/2", "1/4"), "the contents page: the whole game's row under it, in the page's middle: " + row);
+        row = Draw("TContentsLine", 320, 185, room: false);
+        Check(row.StartsWith($"{C.ContentsCentre - step + GuidebookIcons.NumberX},") && row.EndsWith(":1/4"), "a frame without room for the pictures keeps the counts: " + row);
+        Check(Draw("TTotalLine", 200, Total) == "" && cpu.Calls.Count == 1, "without the epilogue hint the left-hand page keeps only its \"Total\"");
+        // With the game's epilogue hint shown there: beside "% complete" on the left-hand page, clear of "Total" and the hint.
         cpu.SetByte(C.EpilogueFlag, 1); cpu.SetWord(C.EpilogueCount & ~3u, 12u << 16);
-        cpu.Calls.Clear(); cpu.CallTexts.Clear();
-        cpu.Regs[4] = Complete; cpu.Regs[5] = 320; cpu.Regs[6] = 185; cpu.Regs[7] = C.TextColour;
-        cpu.Call(t["TContentsLine"]);
-        Check(cpu.Calls.Where(c => c.At == C.DrawText).Last().A2 == 185 + C.LineStep + C.HintLine, "below the game's epilogue hint when it shows");
+        Check(Draw("TContentsLine", 320, Total + Line) == "" && cpu.Calls.Count == 1, "under \"% complete\" there is only the game's epilogue hint then");
+        row = Draw("TTotalLine", 200, Total);
+        Check(row == GuidebookRow.Text(C.Pictures, C.TotalCentre - step, Total + C.TotalStep, step, "1/2", "1/4"), "the row stands under \"Total\" while the epilogue hint shows: " + row);
+        Check(Total + C.TotalStep + C.NumberY == Total + Line && Total + C.TotalStep + GuidebookIcons.Height < C.HintTop, "its counts are on the line of \"% complete\", its pictures end above the hint");
+        // The skill points' hint alone (the count below 10) leaves the row where it is.
+        cpu.SetWord(C.EpilogueCount & ~3u, 9u << 16);
+        Check(Draw("TTotalLine", 200, Total) == "" && Draw("TContentsLine", 320, 185) == GuidebookRow.Text(C.Pictures, C.ContentsCentre - step, 185 + C.LineStep, step, "1/2", "1/4"), "with only the skill points' hint the row stays under \"% complete\"");
         cpu.SetByte(C.EpilogueFlag, 0);
-        // A level page (its level in s3): one line under "% complete" when it fits the page.
-        cpu.Calls.Clear(); cpu.CallTexts.Clear();
-        cpu.Regs[19] = 1; cpu.Regs[4] = Complete; cpu.Regs[5] = 64; cpu.Regs[6] = 180; cpu.Regs[7] = C.TextColour;
-        cpu.Call(t["TLevelLine"]);
-        draws = [.. cpu.Calls.Select((c, i) => (c, text: cpu.CallTexts[i])).Where(x => x.c.At == C.DrawText)];
-        Check(draws.Count == 2 && draws[1].text == "Dragons 1/1 Orbs 0/2" && draws[1].c.A1 == 64 && draws[1].c.A2 == 180 + C.LevelLineStep, $"a level page: its line under \"% complete\" (\"{draws[^1].text}\")");
-        // Too wide for its page: the kinds on two lines.
-        Width = 10;
-        cpu.Calls.Clear(); cpu.CallTexts.Clear();
-        cpu.Regs[19] = 1; cpu.Regs[4] = Complete; cpu.Regs[5] = 64; cpu.Regs[6] = 180;
-        cpu.Call(t["TLevelLine"]);
-        draws = [.. cpu.Calls.Select((c, i) => (c, text: cpu.CallTexts[i])).Where(x => x.c.At == C.DrawText)];
-        Check(draws.Count == 3 && draws[1].text == "Dragons 1/1" && draws[2].text == "Orbs 0/2" && draws[2].c.A2 == draws[1].c.A2 + C.SecondLine, "a line too wide for the page: the kinds on two lines");
-        Check(draws[1].c.A3 == C.DoneColour && draws[2].c.A3 == C.TextColour, "a kind all found is drawn in the Atlas's gold");
-        Width = 8;
+        // A level page (its level in s3): under "% complete", from the same left edge.
+        row = Draw("TLevelLine", 64, 180, 1);
+        Check(row == GuidebookRow.Text(C.Pictures, 64, 180 + C.LevelLineStep, step, "1/1", "0/2"), "a level page's row: " + row);
+        var texts = cpu.Calls.Where(c => c.At == C.DrawText).ToList();
+        Check(texts[1].A3 == C.DoneColour && texts[2].A3 == C.TextColour, "a kind all found is drawn in the Atlas's gold");
         // A level with only orbs, one with none.
-        cpu.Calls.Clear(); cpu.CallTexts.Clear();
-        cpu.Regs[19] = 36; cpu.Regs[4] = Complete; cpu.Regs[5] = 292; cpu.Regs[6] = 180;
-        cpu.Call(t["TLevelLine"]);
-        draws = [.. cpu.Calls.Select((c, i) => (c, text: cpu.CallTexts[i])).Where(x => x.c.At == C.DrawText)];
-        Check(draws.Count == 2 && draws[1].text == "Orbs 0/1", "a level with only orbs shows only orbs");
-        cpu.Calls.Clear(); cpu.CallTexts.Clear();
-        cpu.Regs[19] = 5; cpu.Regs[4] = Complete; cpu.Regs[5] = 64; cpu.Regs[6] = 180;
-        cpu.Call(t["TLevelLine"]);
-        Check(cpu.Calls.Count(c => c.At == C.DrawText) == 1, "a level without dragons or orbs: only the game's own line");
+        row = Draw("TLevelLine", 292, 180, 36);
+        Check(row == GuidebookRow.Text(C.Pictures, 292, 180 + C.LevelLineStep, step, null, "0/1"), "a level with only orbs shows only orbs: " + row);
+        Check(Draw("TLevelLine", 64, 180, 5) == "" && cpu.Calls.Count == 1, "a level without dragons or orbs: only the game's own line");
+
+        // The pictures on the Atlas's own sheet.
+        byte[] atlas = new byte[C.SheetOffset + 2 * C.SheetWords * C.SheetRows];
+        SyntheticAtlas().CopyTo(atlas, 0);
+        byte[] block = GuidebookIcons.Block(new HudPicture(2, 1, [0x1F, 0x3E0]), new HudPicture(1, 2, [0x7C00, 0x7FFF]));
+        byte[] plain = C.PatchAtlas(atlas, C.BlockBytes(Placed)), drawn = C.PatchAtlas(atlas, C.BlockBytes(Placed), block);
+        int at = C.SheetOffset + 2 * (C.Pictures.Y * C.SheetWords + C.Pictures.X - C.SheetX);
+        Check(Enumerable.Range(0, GuidebookIcons.BlockRows).All(r => drawn.AsSpan(at + 2 * C.SheetWords * r, 32).SequenceEqual(block.AsSpan(32 * r, 32)))
+            && drawn.Zip(plain).Count(b => b.First != b.Second) == block.Count(b => b != 0), "the pictures lie on the sheet's empty corner, and nothing else on it changes");
         // Without the program: the game's draw only.
         var none = Load(magic: false);
         none.Put(Complete, "1% complete\0"u8);
@@ -2001,7 +2166,9 @@ static class ObjectivesFree
         none.Call(t["TLevelLine"]);
         none.Regs[4] = Complete; none.Regs[5] = 320; none.Regs[6] = 185;
         none.Call(t["TContentsLine"]);
-        Check(none.Calls.Count == 2 && none.Calls.All(c => c.At == C.DrawText), "without the program the Atlas draws what the game did");
+        none.Regs[4] = Complete; none.Regs[5] = 200; none.Regs[6] = Total;
+        none.Call(t["TTotalLine"]);
+        Check(none.Calls.Count == 3 && none.Calls.All(c => c.At == C.DrawText), "without the program the Atlas draws what the game did");
     }
 
     static void Ledger()

@@ -104,6 +104,8 @@ public static class TextureRoles
         SurfaceRole.Brick => [TextureRole.Wall, TextureRole.Rock],
         SurfaceRole.Roof => [TextureRole.Roof, TextureRole.Wall],
         SurfaceRole.Wood => [TextureRole.Wood, TextureRole.Path, TextureRole.Wall],
+        // (A wall's bands: the look's own level runs these along its walls, each chosen by eye, WallDressTable.)
+        _ when WallDress.IsBand(job) => [TextureRole.Trim, TextureRole.Edge, TextureRole.Feature, TextureRole.Piece, TextureRole.Rock, TextureRole.Wall, TextureRole.Ground, TextureRole.Path, TextureRole.Wood, TextureRole.Roof],
         _ => [],
     };
 
@@ -127,7 +129,14 @@ public static class TextureRoles
         role == TextureRole.Unknown || !IsTerrainJob(job) || For(job, natural).Contains(role);
 
     /// <summary>Whether a look's texture may draw <paramref name="job"/>'s faces.</summary>
-    public static bool Fits(SurfaceRole job, bool natural, ThemeTexture? t) => Fits(job, natural, RoleOf(t));
+    public static bool Fits(SurfaceRole job, bool natural, ThemeTexture? t) => Fits(job, natural, RoleOf(t)) || job is SurfaceRole.Path or SurfaceRole.Paving && IsWalkedStone(t);
+
+    /// <summary>Stone a level both builds its cliffs of and lays its ways with: Twilight Harbor's cracked slabs are 30 % of its
+    /// own floors (measured, 2026-12-21).</summary>
+    public static bool IsWalkedStone(ThemeTexture? t) => t is { Tint: null } && IsWalkedStone(TextureNature.KeyOf(t));
+
+    /// <summary>The same by a texture's key.</summary>
+    public static bool IsWalkedStone(string? key) => string.Equals(key, "twilightharbor:29", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether folding job <paramref name="from"/> into <paramref name="to"/> (a level with too many textures) would
     /// draw <paramref name="from"/>'s faces with a texture not for them.</summary>

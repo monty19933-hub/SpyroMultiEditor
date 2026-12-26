@@ -222,12 +222,40 @@ internal static class Homeworlds
         var g = r.Ground;
         Check(g.Portals is { Count: 1 } && g.Portals[0][0] == 0 && g.Portals[0].Length == 16, "the doorway's record gets the new opening");
         var opening = Enumerable.Range(0, 5).Select(k => new Vector3f(g.Portals![0][1 + 3 * k] / 16f, g.Portals[0][2 + 3 * k] / 16f, g.Portals[0][3 + 3 * k] / 16f)).ToList();
-        Check(Dist(Spyro2Homeworlds.BottomOf(opening), spot.Position) < 1 && Spyro2Homeworlds.OutOf(opening) == ((64 + 128) & 0xFF), "the new opening stands at the doorway place, its way out back the way Spyro walked in");
+        var foot = Spyro2Homeworlds.BottomOf(opening);
+        Check(MathF.Abs(foot.X - spot.Position.X) < 1 && MathF.Abs(foot.Z - spot.Position.Z) < 1 && Spyro2Homeworlds.OutOf(opening) == ((64 + 128) & 0xFF), "the new opening stands at the doorway place, its way out back the way Spyro walked in");
+        // (The games paint a face by how far its middle is: where the sky and the frame covered one another, its edge had steps.)
+        var frame = Spyro.Editor.Core.YearOfTheDragon.YearOfTheDragonTerrainCompiler.WithDoorways(scene with { Surfaces = [], CollisionFaces = null }, doors, [spot]).Scene.Surfaces.SelectMany(s => s.Vertices).ToList();
+        Check(frame.Count > 0 && foot.Y > spot.Position.Y + 8 && foot.Y <= frame.Max(v => v.Y) + 0.5f, $"the sky in it stands on the far side of the frame ({foot.Y - spot.Position.Y:0} units behind its middle)");
+        Check(opening.Where(v => v.Z > foot.Z + 4).All(v => frame.Any(f => MathF.Abs(f.X - v.X) <= 2 && MathF.Abs(f.Y - v.Y) <= 1 && MathF.Abs(f.Z - v.Z) <= 2)), "and ends where the frame's inner sides end");
         // Its opening is the doorway's own ground kind (0xC0 | kind 0) in the new collision, upright at the place.
         var built = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(file, g), "Synthetic");
         var col = built.Collision;
         var doorTris = Enumerable.Range(0, col.Count).Where(i => col.KindByte(i) == 0xC0).Select(col.Triangle).ToList();
         Check(doorTris.Count >= 3 && doorTris.All(t => MathF.Abs(t.A.Y - 1300) < 2 && MathF.Abs(t.B.Y - 1300) < 2 && MathF.Abs(t.C.Y - 1300) < 2), "the opening's triangles carry the doorway's kind, upright across the place");
+        // Each in both turns (owner, 2026-12-22: Spyro was turned right round as he jumped in). A triangle meets him from one side
+        // only; taken once he was past the opening, the game sent him back the way he came.
+        static float Way((Vector3f A, Vector3f B, Vector3f C) t) => (t.B.Z - t.A.Z) * (t.C.X - t.A.X) - (t.B.X - t.A.X) * (t.C.Z - t.A.Z);
+        static float Area((Vector3f A, Vector3f B, Vector3f C) t) => MathF.Abs(Way(t));
+        Check(doorTris.Where(t => Way((t.A, t.B, t.C)) > 0).Sum(t => Area((t.A, t.B, t.C))) is > 0 and var front && doorTris.Where(t => Way((t.A, t.B, t.C)) < 0).Sum(t => Area((t.A, t.B, t.C))) == front,
+            "the opening takes Spyro from either side, before he is through it");
+        // At every heading, whatever the rounding of its corners does: as much of it stored facing one side as the other.
+        List<int> oneSided = [];
+        for (int heading = 0; heading < 256; heading++)
+        {
+            var (withDoor, _) = Spyro.Editor.Core.YearOfTheDragon.YearOfTheDragonTerrainCompiler.WithDoorways(scene with { Surfaces = [], CollisionFaces = null }, doors, [new(new(1320, 1300, 500), heading, false)]);
+            var stored = Spyro2TerrainCompiler.Collision([], withDoor.CollisionFaces, [], k => (0xC0, false), "test", []).Collision;
+            double c = Math.Cos(heading * Math.PI / 128), s = Math.Sin(heading * Math.PI / 128), front2 = 0, back2 = 0;
+            for (int i = 0; i < stored.Count; i++)
+            {
+                var t = stored.Triangle(i);
+                double nx = (t.B.Y - t.A.Y) * (t.C.Z - t.A.Z) - (t.B.Z - t.A.Z) * (t.C.Y - t.A.Y), ny = (t.B.Z - t.A.Z) * (t.C.X - t.A.X) - (t.B.X - t.A.X) * (t.C.Z - t.A.Z);
+                double way = nx * c + ny * s;
+                if (way > 0) front2 += way; else back2 -= way;
+            }
+            if (front2 < 8000 || Math.Abs(front2 - back2) > 1) oneSided.Add(heading);
+        }
+        Check(oneSided.Count == 0, $"a doorway takes Spyro from either side at every heading (one-sided at {string.Join(", ", oneSided)})");
         // The table stays where the game's lay (the collision padded) and holds the new outline.
         int own = file.Build().Length - file.Rest.Length, now = Spyro2TerrainCompiler.Build(file, g).Length - built.Rest.Length;
         Check(now >= own && Spyro2Homeworlds.PortalTable(built.Rest) is { Count: 1 } && Spyro2Homeworlds.PortalOutline(built.Rest, 0)[2] == opening[2], "the doorway table no nearer the file's start than the game's, with the new outline");

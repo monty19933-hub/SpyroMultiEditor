@@ -14,8 +14,10 @@ writes to your own disc image, and it does not include the game.
 4. Change things in the five tabs on the right: **Ground**, **Objects**, **Look**,
    **Links** and **Game**. If you are not sure where something is, type it in
    **Find any command** at the top (⌘K on Mac, Ctrl+K on Windows).
-5. Press **Save**, then **Create BIN**. Open the new `.cue` file in your emulator.
-   **Show Game File** in the bottom bar takes you to it.
+5. Press **Save**, then **Create BIN**. When the game is done, the editor opens its
+   folder and selects the new `.cue` file: open that file in your emulator.
+   **☰ → Show Game File** takes you to it again, and **☰ → Save Created Games To…**
+   chooses the folder.
 
 Projects and backups are stored outside the application folder (in
 `Documents/Spyro Editor`), so replacing the app with a newer one keeps your work.
@@ -47,7 +49,8 @@ is still there and works the same; only where it lives has changed.
   Last Change** (the last brush stroke or removal, as ⌘Z / Ctrl+Z), **Open Created
   Level…**, **Start Blank in Current Level…**, **Fill In What the Level Needs…**,
   **Restore Before Clear…**, **Free Deleted Objects' Save Rows…**, **Check for
-  Export Issues…**, **Left Out of the Game…**, **Show Game File**, **Clear Entire
+  Export Issues…**, **Left Out of the Game…**, **Show Game File**,
+  **Save Created Games To…**, **Clear Entire
   Project to Base Game…**, **Project Data**, **Check for Updates** and **Help**.
 - **Create ▾** and **☰** are the same on all three games' tabs (see *Create ▾ and
   ☰ on every tab* under *Spyro 2: Ripto's Rage!*).
@@ -81,8 +84,17 @@ on **Game**.
 - **Save** (⌘S on Mac, Ctrl+S on Windows) keeps the open level's changes in your
   project. It does not make a game.
 - **Create BIN** saves first, then builds a new BIN and CUE from everything saved
-  in the project. The files go in the project's `output` folder. Your original
-  disc is never changed.
+  in the project. When it is done, the editor opens the folder and selects the CUE,
+  on all three games' tabs. Your original disc is never changed.
+- **☰ → Save Created Games To…** chooses where the games go, for all three games: in
+  the project's `output` folder (as before), in a **Created Games** folder next to the
+  editor, or in a folder you choose. A new game replaces the last one of the same name
+  in that folder, so copy the ones you want to keep. If the folder can't be used, for
+  example because its disk is unplugged, the game stays in the project's `output` folder
+  and Create BIN says so.
+- **Next to the editor** means next to the version you are using: a newer version comes
+  in its own folder. On a Mac, move the app out of your Downloads folder first; macOS
+  runs a freshly downloaded app from a temporary copy that has no folder of its own.
 - Create BIN needs working room on the disk that holds your project: about
   2.1 GB, or 3.3 GB when the project has a level you built. With less it says
   so and starts nothing.
@@ -259,8 +271,8 @@ tab.
   orb** (with your Spyro 2 disc, chosen on the Spyro 2 tab) and **Year of the
   Dragon's egg** (with that disc, chosen in Look › Music). The orb bounces and
   turns as in Spyro 2; touched, it flashes, plays Spyro 2's orb sound and shows
-  Spyro 2's orb counter at the bottom of the screen (the orb, the count and
-  "ORBS"). The egg stands still, as in its own game, and hatches when touched.
+  Spyro 2's own orb counter at the bottom of the screen (its orb, numbers and
+  letters, all pictures from your Spyro 2 disc). The egg stands still, as in its own game, and hatches when touched.
   They are counted as the game
   counts its own: the inventory shows each kind found and placed, level by level
   and for the whole game (the extra column shows orbs and Year of the Dragon eggs
@@ -448,6 +460,36 @@ soon as you apply it (the dragon statues' colour with the level, so press
 - **This level's colours**: its enemies, chests, dragons and animals (below).
 - **Level details** says how many tiles and objects the level has and what you
   have changed in it.
+
+### Brand-new songs
+
+**Look › Music › Make a new song…**, on all three game tabs, makes a song nobody
+has heard before. The tune, chords and rhythm are new. The instruments are single
+sounds picked out of the music on your own discs, so open the disc of each game
+whose sounds you want on its tab. The editor contains no game music.
+
+1. Pick a **Mood** (the one that suits the level is chosen for you), **How busy**
+   the song is, and the games whose sounds it uses.
+2. Press **Play** to hear it, twice through and to its end, where it fades away as
+   the games' own songs do (the game then starts it again).
+3. **Another One** rolls a different song. **The One Before** goes back, and
+   **Heard so far** lists the last songs you listened to.
+4. **Use in** *the level* gives it to the open level. **Put Back the Song Before**
+   on the Music card takes it back. **Save as WAV…** keeps it as a sound file.
+
+Every song has a **Song number**. The same number, mood, busyness and games make
+the same song again, so you can write one down and share it.
+
+**Random Level…** has **Brand-new song (made from the seed)** in its Music list, and
+**Random Game…** has **Brand-new songs**, which gives each level it makes a song that
+suits what it looks like and is unlike its neighbours' songs: levels of one homeworld
+differ in speed, instruments, beat and how their songs begin.
+
+**Create BIN** makes the songs again from your discs and puts them in the game,
+where they play round and round. A level of your own (a New Level or a level of your
+new world) plays Spyro the Dragon's own tracks only. When a game has no place left
+for another song, the window says which levels to free one from; levels can share a
+song.
 
 ### Sky and lighting
 
@@ -1042,7 +1084,10 @@ objects and enemies yourself.
   your world's place can always give the world its name). The name comes from the
   seed and choices, like the rest of the level, so the same seed always gives the
   same name. Type another in the window's name box and the level has it everywhere,
-  the plan's description included; change it later on the Look tab.
+  the plan's description included; change it later on the Look tab. Spyro 2 and
+  Year of the Dragon call the level by it too: in the Guidebook or the Atlas and in
+  "Complete!" and "Talisman". Their lists of names are short; when one is full, the
+  last levels keep the game's names. What people say in a level still uses the old name.
 
 The choices:
 
@@ -1544,7 +1589,9 @@ look's own. The same seed and choices still make the same game.
 levels are ticked, and a game of them makes all 17 anew. The homeworlds (made by
 Random Homeworld, with a doorway to each of their levels and their balloonist), the
 bosses' levels (a level made anew has no boss) and Gnasty's Loot can be ticked too
-(**Everything That Can Be**: 28 places).
+(**Everything That Can Be**: 28 places). A new Gnasty's Loot is a level like the others:
+the game's own extra ending, for all of its treasure, belongs to its own Gnasty's Loot
+and is not shown.
 The flight levels stay as they are (Spyro flies the whole time there), and so do
 Gnasty's World (its doorway to Gnasty's Loot asks for the game's end goal) and
 Gnasty Gnorc's level (the game ends there: a level made anew would have no Gnasty). The
@@ -1640,8 +1687,8 @@ first); **Remove Them** takes them all away. What you added yourself stays.
   Objectives** in Add Object). Orbs need your Spyro 2 disc, eggs your Year of the
   Dragon disc; orbs go in the game's own levels and your new level, not yet in a new
   world's levels. The
-  inventory's extra column shows these or dragonfly eggs, so asking for orbs or
-  Year of the Dragon eggs leaves dragonfly eggs out.
+  inventory's extra column counts these. Dragonfly eggs can be in the same level:
+  they are saved too, but that column does not count them then.
 - **Level type:** whose animals, chests and gems (a level of the game).
 - **Enemy type:** whose enemies: the same level's or another level's, all of its
   kinds or one kind only.
@@ -2054,6 +2101,7 @@ Open Game…** (each tab opens its own game's disc).
 | Check for Export Issues… | yes | yes | yes |
 | Left Out of the Game… | yes | yes | yes |
 | Show Game File | yes | yes | yes |
+| Save Created Games To… | yes (for all three games) | the same | the same |
 | Clear Entire Project to Base Game… | yes (the whole project, all three games) | the same | the same |
 | Project Data, Check for Updates, Help | yes | yes | yes |
 
@@ -2141,9 +2189,9 @@ On the Spyro 2 tab:
   new game or Load Game; coming back from a level he stands by its portal.
 - Changes are kept in your project as you make them (`_local/spyro2/spyro2-edits.json`).
   Your Spyro 2 disc is never changed.
-- **Create BIN** makes **Spyro 2 - Edited.bin** and **.cue** in your output folder: your
-  game with your changes. Open the CUE in your emulator. **Show Game File** (bottom bar)
-  shows it.
+- **Create BIN** makes **Spyro 2 - Edited.bin** and **.cue** in your folder for created
+  games: your game with your changes. Open the CUE in your emulator. **Show Game File**
+  (bottom bar) shows it.
 
 What Create BIN holds you to, as the game does (it says which level and why):
 
@@ -2170,7 +2218,7 @@ objects are moved, turned, copied and taken away like any other.
 Some kinds can't travel, and the window says why when you choose one: level
 controllers, objects that work together with another object of their own level (Scorch's
 boar and the like), objects that would need two levels' behaviour at once. A level can
-also run out of memory, texture room or room for more kinds of objects (62); Create BIN
+also run out of memory, texture room or room for more kinds of objects (61); Create BIN
 says so. Moneybags' gates don't come with him, and portals are part of the ground.
 
 **Spyro the Dragon's objects** come in from the top of the same window's list ("Spyro the
@@ -2179,8 +2227,9 @@ animals, enemies, the crystal dragon statue, pedestals and scenery. Each keeps S
 Dragon's look and does what the Spyro 2 object named beside it does: a gem is a Spyro 2
 gem of the same value (the level's gems must still add up to 400), a flame chest breaks
 like a basket, a charge or metal chest like a vase, the life chest gives a life like the
-life jar, an animal turns into a butterfly, an enemy fights with a Spyro 2 enemy's moves,
-and the statue talks (Spyro 2 has no dragons to free). Gems lean as they spin, as Spyro
+life jar, an animal turns into a butterfly, an enemy fights with a Spyro 2 enemy's moves
+(in the homeworlds, where Spyro 2 has no enemies, it walks about as the level's animals do,
+and one hit defeats it), and the statue talks (Spyro 2 has no dragons to free). Gems lean as they spin, as Spyro
 2's do. A level holds up to 26 kinds from Spyro the Dragon; small levels (Colossus,
 Aquaria Towers, Mystic Marsh) have room for few.
 
@@ -2201,10 +2250,10 @@ They are moved, turned, copied and taken away like any other object. In the game
 - **The memory card remembers them**: a dragon freed or an egg collected stays so after
   Save Game and Load Game, and when you leave the level and come back.
 - **The Guidebook counts them.** A level's page (pause › Guidebook, then the level) shows
-  "Dragons 1/2" and "Eggs 0/1" (found / placed) for the kinds that level holds, in the
-  row after its orbs (for a speedway or a level with four orbs, on one line at the foot
-  of the left page). The world page shows the whole game's line above Select
-  ("Dragons 1/3  Eggs 1/3"). A kind the game doesn't hold is never shown.
+  a small golden dragon and an egg, each with its count beside it (found / placed), for the
+  kinds that level holds, in the row after its orbs (for a speedway or a level with four
+  orbs, at the foot of the left page). The world page shows the whole game's row above
+  Select. A kind the game doesn't hold is never shown. The pictures come from your own discs.
 - **Percentage.** The percentage beside each level in the Guidebook's contents counts its
   dragons and eggs as it counts an orb (200 gems' worth each, as the game weighs an orb:
   a gem 1, an orb 200, the talisman 500), so a level shows exactly 100% only with every
@@ -2257,11 +2306,17 @@ good, for 40 orbs and 8,000 gems"). The game itself doesn't show a shrine's need
 yet.
 
 **Random Game** (Spyro 2 tab) has **Power-ups in some levels, and power shrines in Winter
-Tundra**: a power-up in about one level in three (a power that level can take, lit after a
-few of its enemies; beside a superflame power-up, a metal box only superflame breaks), and in Winter Tundra (the last homeworld) three shrines: invincibility
-for half of the whole game's orbs, talismans, gems and objectives, superfly for three
-quarters, superflame for everything (as Dragon Shores gives it). The progression checker
-makes sure each can be had.
+Tundra**: a superflame or supercharge power-up in up to one level in three, always with
+something that needs it: straight ahead of it stands a metal box only that power breaks,
+with some of the level's own gems in it wherever the level lets it hold any (the level's
+total stays the same). The power-up is
+lit after a few of the level's enemies, or from the start where the level has none. A level
+full of what the other games brought makes room first: rare kinds of brought chests become
+plain ones with the same gems, then a few brought creatures stay out. A level that still has
+no room goes without, and the summary names it. In Winter Tundra (the last homeworld) stand
+three shrines: invincibility for half of the whole game's orbs, talismans, gems and
+objectives, superfly for three quarters, superflame for everything (as Dragon Shores gives
+it). The progression checker makes sure each can be had.
 
 Limits: every level's program carries the shrines' code (about 1 KB: one of the disc's
 sectors) once the game holds a shrine, so a level full to its memory may refuse. An enemy
@@ -2285,8 +2340,9 @@ only a power beats is not offered (the metal box is the thing only superflame op
   now offers it in a level with a superflame power-up too.
 
 **Random Game** (Spyro the Dragon tab) has **Power-ups in some levels, and a power shrine in
-your new world**: a superflame power-up in about one level in three it makes, lit after
-one to three of the level's enemies and animals, with a metal chest beside it, and in your
+your new world**: a superflame power-up in up to one level in three it makes, lit after
+one to three of the level's enemies and animals, with a metal chest a short run ahead of
+it, on the way Spyro walks, and in your
 new world's homeworld (File › New World…, the sixth homeworld) the shrine of superflame for
 good for everything the game holds. Each level is measured as Create BIN measures it
 (2 MB, model slots): what does not fit is taken out again, in words. Without a new world
@@ -2317,16 +2373,19 @@ the gate's look, and your Spyro the Dragon disc for the metal chest):
   it and its gems come out.
 
 **Random Game** (Year of the Dragon tab) has **Power-ups in some levels, and power shrines
-in Midnight Mountain**: a power-up in about one level in three (superflame or invincibility,
-superfly in Sunrise Spring), a metal chest beside each superflame or invincibility one holding one of
-the level's own gems, and in Midnight Mountain invincibility for good for half of the game's
+in Midnight Mountain**: a superflame or invincibility power-up in about one level in three,
+with a metal chest a short run ahead of it that holds one of the level's own gems, and in
+Midnight Mountain invincibility for good for half of the game's
 collectibles and superflame for good for all of them. Midnight Mountain's own ground leaves
 too little memory for the shrines (about 5 KB): then they go to Evening Lake (else Sunrise
 Spring, else Midday Garden), and the summary says so. The whole game is checked as Create
 BIN checks it; a level that can't take its power-up loses it, in words.
 
 Every level's program carries the power-ups' code (one sector, 2 KB) once the game holds
-any power-up, shrine or metal chest. Superflame for good, like the game's own, works in the
+any power-up, shrine or metal chest. A level with no memory left for it and no power-up of
+its own goes without, and the build says so: what a shrine gives does not work there. Only
+superflame for good needs the code in every level; Random Game leaves that shrine out when a
+level has no room for it. Superflame for good, like the game's own, works in the
 places that have the fireball (those four levels, and Bamboo Terrace's and Fireworks
 Factory's superflame sub-areas); invincibility for good works everywhere.
 
@@ -2739,7 +2798,8 @@ window says where one didn't; a level without room for its share of dragons and 
 the next). Then the whole game is measured exactly as Create BIN measures it (each level's objects,
 memory and texture room, the code every level carries, the disc space, the logic), everything placed
 is stood on the floor, and a level Create BIN would refuse loses its power-up or its fly-in, or is made
-again from its next seed (its rewards, dragons and eggs placed again); the window says what was done.
+again from its next seed (its rewards, dragons and eggs placed again); the window says what was done. An
+object of another level you added yourself is taken out first if the game would stop with it there.
 For a Random Game made before, **Create BIN**'s window offers **Fix It For Me**, which does the same
 and goes on to make the game (it also offers to leave a level out, as before).
 
@@ -2846,7 +2906,7 @@ project (`_local/yotd/yotd-edits.json`) as you make them; a drag a moment after 
   change a value, or add or take out a gem, until they do.
 
 **Create BIN** makes a playable game, `Spyro - Year of the Dragon - Edited.bin` and its
-`.cue`, in your output folder, from your disc and your changes (your disc is only read).
+`.cue`, in your folder for created games, from your disc and your changes (your disc is only read).
 Only the levels' object lists change. The game checks its own code each time a level loads
 and quietly breaks itself if the code was changed, so the editor never changes code: that
 check passes, as the emulator showed. A level whose objects grow moves the levels after
@@ -2948,8 +3008,8 @@ choose **Collectibles › Objectives** (after the two lists of the other games):
   (needs your Spyro 2 disc, open on the Spyro 2 tab). Collected on touch as in Spyro 2:
   it vanishes, glows a moment where it was and plays Spyro 2's own orb sound (copied from your
   Spyro 2 disc into the level's sounds; the gem's sound where the level has no sound memory left),
-  and Spyro 2's orb counter slides up at the bottom of the screen: the orb, the count in the
-  game's big digits and "ORBS".
+  and Spyro 2's own orb counter slides up at the bottom of the screen: the turning orb, the
+  count and the letters, all pictures from your Spyro 2 disc.
 
 They go into a level's main area and are moved, turned, copied and taken away like any other
 object; they give no gems, so the gem line is unchanged. In the game:
@@ -2957,10 +3017,10 @@ object; they give no gems, so the gem line is unchanged. In the game:
 - **The game's save remembers them**: a dragon freed or an orb collected stays so after
   pause › Options › Save Game and Load Game, and when you leave the level and come back.
 - **The Atlas counts them.** A level's page (pause › Atlas, a world, then the level) shows
-  "Dragons 1/1 Orbs 1/2" (found / placed) under its "% complete", for the kinds that level
-  holds, in gold when all of a kind are found (on two lines when one is too wide for the
-  page). The contents page shows the whole game's line under its "% complete". A kind the
-  game doesn't hold is never shown.
+  a small golden dragon and Spyro 2's orb under its "% complete", each with its count beside
+  it (found / placed), for the kinds that level holds; a count turns gold when all of that
+  kind are found. The contents page shows the whole game's row under its "% complete". A kind
+  the game doesn't hold is never shown.
 - **Percentage.** Year of the Dragon counts a gem 1 and an egg 100 (100 gems' worth). Its 100%
   is every gem and egg of every level but the Super Bonus Round; that level's 5,000 gems and
   its egg are the game's bonus above 100% (117% with everything; its skill points are a list

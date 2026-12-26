@@ -260,7 +260,7 @@ public sealed partial class MainWindow
         {
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(ModernMutedInk),
             Text = $"{level.Name}'s main area gets a whole new ground, with a doorway into each of its sub-areas on its open floor. Its own gems, baskets, eggs, creatures and people are placed afresh over it (its gems still add up). " +
-                   "Its faces take the level's own textures nearest in colour; its water, ooze and lava look like the level's own (brought from another Year of the Dragon level where it has none). Spyro the Dragon's rule stays with its level: Spyro can't swim there, and he drowns in its water, ooze and lava.",
+                   "Its faces bring their own pictures while the level has room (the rest take its own nearest in colour); its water, ooze and lava look like the level's own (brought from another Year of the Dragon level where it has none). Spyro the Dragon's rule stays with its level: Spyro can't swim there, and he drowns in its water, ooze and lava.",
         });
         var from = new ComboBox { Name = "YotdGroundFrom", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = spyro1.Select(l => l.Name).ToArray(), SelectedIndex = 0 };
         content.Children.Add(new TextBlock { Text = "Spyro the Dragon's level", FontSize = 12 }); content.Children.Add(from);
@@ -273,6 +273,16 @@ public sealed partial class MainWindow
         return await dialog.ShowDialog<bool>(this) ? spyro1[Math.Max(0, from.SelectedIndex)].Key : null;
     }
 
+    /// <summary>The compiler's refusal for a ground that has no seed (a level of Spyro the Dragon): its advice to try another
+    /// one becomes what can be done here.</summary>
+    internal static string YotdImportRefusal(string why)
+    {
+        string plain = why;
+        foreach (string advice in (string[])[" Try another seed.", " Try a different layout.", " Make it again (another seed)."])
+            plain = plain.Replace(advice, "", StringComparison.Ordinal);
+        return plain == why ? why : plain + " Choose another of Spyro the Dragon's levels, or put this one in another level's place.";
+    }
+
     /// <summary>A scene put into <paramref name="level"/>'s main area as its new ground (the new-ground compiler, as Random
     /// Level… does it, its objects placed afresh over it); taken back at once when the game can't take it.</summary>
     private async Task PutYotdSceneAsync(YearOfTheDragonLevel level, byte[] entry, RandomLevelResult made, string what, Spyro2WaterRule water, string command)
@@ -280,6 +290,7 @@ public sealed partial class MainWindow
         if (_yotdSource?.Disc is not { } disc) return;
         SaveYotdEdits();
         var catalog = _retailCatalog;
+        string spyro1Image = ResolveUniversalSourceDisc();
         _yotdStatus.Text = $"Making {level.Name}'s new ground (this can take a minute)…";
         EditorDiagnostics.RecordAction("Year of the Dragon: " + command, $"{level.Name}: {what}");
         YotdTerrainCompileResult result;
@@ -289,19 +300,22 @@ public sealed partial class MainWindow
             {
                 MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog), Seed = 1, Name = what, Water = water,
                 Doorways = YearOfTheDragonSubDoorways.Places(level, made),
+                MaterialPicture = Spyro2TerrainCompiler.Pictures(File.Exists(spyro1Image) ? spyro1Image : null),
             }));
         }
         catch (Exception e) when (e is InvalidDataException or IOException or InvalidOperationException or ArgumentException)
         {
-            await ShowYotdNoticeAsync($"{level.Name} can't take that ground", e.Message);
+            await ShowYotdNoticeAsync($"{level.Name} can't take that ground", YotdImportRefusal(e.Message));
             return;
         }
         if (_yotdArea?.Level != level.Index) return;
         RememberYotdUndo();
         var main = _yotdEdits.For(new YearOfTheDragonArea(level, 0));
-        YearOfTheDragonRandomObjects.Unmix(main);
+        var left = YotdGroundGoes(level, main);
         result.ApplyTo(main);
+        YotdPowersFollow(level, main, left.Start);
         if (!YotdChangeFits()) return;
+        YotdPowerChestsFollow(level, main, left);
         YotdChanged();
         if (_yotdSource.Areas.FirstOrDefault(a => a.Level == level.Index && a.Main) is { } shownRow) await OpenYotdAreaAsync(shownRow);
         var r = result.Report;

@@ -28,6 +28,13 @@ public static class NativeDragonRescueCamera
                 (I(props, 0) - I(row, 12)) / 16f, (I(props, 4) - I(row, 16)) / 16f, (I(props, 8) - I(row, 20)) / 16f);
         }
 
+        /// <summary>Whether there is floor at the mark Spyro stands on while a dragon with this heading is freed.</summary>
+        public bool Stands(int yaw, Func<float, float, bool> floor)
+        {
+            double mark = (yaw - SourceYaw) * Math.PI / 128 + StandingHeading * Math.PI / 2048;
+            return floor(Distance * (float)Math.Cos(mark), Distance * (float)Math.Sin(mark));
+        }
+
         // Rotate the entire authored scene together. Only change the requested approach
         // when the walk, the final mark or the opening sightline actually hits scenery.
         public int Fit(int preferred, Func<float, float, bool> floor, Func<float, float, float, bool> view)

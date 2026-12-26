@@ -12,23 +12,37 @@ internal sealed record TerrainPiece(Vector3f[] Corners, SurfaceRole Role, double
     public string? Group { get; init; }
     public bool TwoSided { get; init; }
     public bool FrontReversed { get; init; }
+    /// <summary>A real place's face: how much farther the game takes it for when it paints, as its own level has it
+    /// (<see cref="AuthoredSurface.Order"/>; null: <see cref="FaceOrder"/> says).</summary>
+    public int? Order { get; init; }
     public bool Tower { get; init; }
     /// <summary>A face lifted from the look's level keeps that level's texture and its own colours, not a role's.</summary>
     public int? Texture { get; init; }
     public ColorRgba[]? Paint { get; init; }
+    /// <summary>A face of a real place painted with the level's own texture for its role: <see cref="Paint"/> is how it is to look
+    /// at each corner, whatever the texture's colour.</summary>
+    public bool Drawn { get; init; }
+    /// <summary>A face of a real place painted as the level's own ground or rock is, by this much lighter or darker at each corner
+    /// (its own level's light and shadow).</summary>
+    public double[]? Shadow { get; init; }
     /// <summary>A face of one of the games' pieces (<see cref="SceneryLibrary"/>): its picture in the library.</summary>
     public int? Scenery { get; init; }
     /// <summary>A face of a natural landform (a bank, a cliff, a hill's or a mound's side or top, a hollow's rim, a cave's
     /// rock, the land under floating islands): it takes the look's natural textures, never its stonework
     /// (<see cref="TextureNature"/>).</summary>
     public bool Natural { get; init; }
+    /// <summary>A square of ground laid afterwards where something was open (<see cref="PlacePits"/>, <see cref="PlaceGaps"/>):
+    /// it takes the colour of the ground it lies in.</summary>
+    public bool Patch { get; init; }
+    /// <summary>A boulder of the look's stone (<see cref="SceneryPalette"/>): it takes the colour of the rock round it.</summary>
+    public bool Boulder { get; init; }
 }
 
 /// <summary>Turns a <see cref="TerrainPlan"/> into faces the way the game's own levels are built: one welded sheet of
 /// four-cornered faces about 128 units across, whose lines follow the land's edges (the sheet's corners are moved onto
 /// them, and a cell an edge crosses cornerwise is cut in two), with upright wall faces wherever floors of different
 /// heights meet.</summary>
-internal sealed class TerrainMesher
+internal sealed partial class TerrainMesher
 {
     private readonly TerrainPlan _plan;
     private readonly double _s;
@@ -44,6 +58,9 @@ internal sealed class TerrainMesher
     /// out, a held jump reaches about 60 above the water).</summary>
     public const double SwimJumpOut = 24;
     public List<TerrainPiece> Pieces { get; } = [];
+    /// <summary>The walls between two floors, one per edge of the sheet, with their faces (<see cref="WallDress"/>).</summary>
+    internal List<WallColumn> Columns { get; } = [];
+    internal TerrainPlan Plan => _plan;
     /// <summary>Floor faces by layer, for the reach check and the map: sheet corner numbers and the piece made of them.</summary>
     public List<(int Layer, int[] V, TerrainPiece Piece)> Floors { get; } = [];
     /// <summary>Zones holding a part of one of the game's levels (<see cref="TerrainZone.Cut"/>) whose ground was sewn to
@@ -91,6 +108,7 @@ internal sealed class TerrainMesher
             _kept[k] = AsPlanned || Keep is { } c && Math.Abs(_x[k] - c.X) <= KeepReach && Math.Abs(_y[k] - c.Y) <= KeepReach;
         Snap();
         Cells();
+        PlacePockets();
         Heights();
         Emit();
         Apron(x0, y0, x1, y1);
@@ -152,7 +170,8 @@ internal sealed class TerrainMesher
     private void Apron(double x0, double y0, double x1, double y1)
     {
         if (_plan.Kind != EnclosureKind.Sea && !_plan.Coast) return;
-        const double cell = 800, far = 2400, least = 200;
+        const double cell = ApronCell, far = ApronReach, least = 200;
+        _sheet = (x0, y0, x1, y1);
         int nx = (int)Math.Ceiling((x1 - x0 + 2 * far) / cell), ny = (int)Math.Ceiling((y1 - y0 + 2 * far) / cell);
         float z = (float)Math.Round(_plan.SeaLevel) - 6;
         void Square(double ax, double ay, double size)
@@ -163,8 +182,12 @@ internal sealed class TerrainMesher
             // Wholly under the level's own water or land: not needed.
             bool covered = true;
             foreach (var (px, py) in new[] { (ax, ay), (bx, ay), (bx, by), (ax, by), ((ax + bx) / 2, (ay + by) / 2) })
-                if (_plan.Land(px, py) > _plan.SeaWidth - 140) covered = false;
+                if (_plan.Land(px, py) > _plan.SeaWidth - (FarSea.On && SwumSea && size <= least ? 60 : 140)) covered = false;
             if (covered) return;
+            if (size > least && size > OpenSize(ax, ay, bx, by))
+            {
+                double h = size / 2; Square(ax, ay, h); Square(ax + h, ay, h); Square(ax, ay + h, h); Square(ax + h, ay + h, h); return;
+            }
             // Near enough the land (or a coast's banks) to reach under it: four smaller squares; the smallest only where
             // none of it is under the land. (As first planned: whole squares.)
             double Open(double px, double py) => _plan.Coast ? Math.Min(_plan.Land(px, py), _plan.Seaward(px, py)) : _plan.Land(px, py);
@@ -176,11 +199,160 @@ internal sealed class TerrainMesher
             }
             Vector3f[] c = [new((float)Math.Round(ax), (float)Math.Round(ay), z), new((float)Math.Round(bx), (float)Math.Round(ay), z), new((float)Math.Round(bx), (float)Math.Round(by), z), new((float)Math.Round(ax), (float)Math.Round(by), z)];
             if (c.Any(p => p.X < 0 || p.Y < 0 || p.X > 16383 || p.Y > 16383)) return;
+            _apron.Add((ax, ay, bx, by));
             Pieces.Add(new TerrainPiece(c, _plan.SeaDepth > 0 ? SurfaceRole.Water : _plan.LiquidRole, [0.2, 0.2, 0.2, 0.2], null, TerrainPlan.Sea, false) { Collides = false });
         }
         for (int j = 0; j < ny; j++)
             for (int i = 0; i < nx; i++)
                 Square(x0 - far + i * cell, y0 - far + j * cell, cell);
+    }
+
+    private readonly List<(int A, int B)> _backs = [];
+
+    /// <summary>The far side of a coast's hills where the sea goes round them (<see cref="ApronBehind"/>): from the land's outer edge down into
+    /// the water. They had none: from the water beside them the level's inside was seen through the hill, over nothing.</summary>
+    private void HillBacks()
+    {
+        if (!FarSea.On) return;
+        const double near = 1000;
+        var normals = new Dictionary<int, (double X, double Y)>();
+        var kept = _backs.Where(e => _plan.Seaward((_x[e.A] + _x[e.B]) / 2, (_y[e.A] + _y[e.B]) / 2) > -near
+            && Math.Max(Point(e.A, TerrainPlan.Enclosure).Z, Point(e.B, TerrainPlan.Enclosure).Z) > _plan.SeaLevel + 8).ToList();
+        foreach (var (a, b) in kept)
+        {
+            double dx = _x[b] - _x[a], dy = _y[b] - _y[a], length = Math.Max(1, Math.Sqrt(dx * dx + dy * dy));
+            foreach (int k in new[] { a, b }) { var n = normals.GetValueOrDefault(k); normals[k] = (n.X + dy / length, n.Y - dx / length); }
+        }
+        Vector3f Foot(int k)
+        {
+            var top = Point(k, TerrainPlan.Enclosure); var n = normals[k]; double drop = Math.Max(0, top.Z - _plan.SeaLevel);
+            double shift = Math.Min(0.5 * drop, 160) / Math.Max(1, Math.Sqrt(n.X * n.X + n.Y * n.Y));
+            return new((float)Math.Clamp(Math.Round(top.X + n.X * shift), 0, 16383), (float)Math.Clamp(Math.Round(top.Y + n.Y * shift), 0, 16383), (float)Math.Round(_plan.SeaLevel - 12));
+        }
+        foreach (var (a, b) in kept)
+            if (Clean([Point(b, TerrainPlan.Enclosure), Point(a, TerrainPlan.Enclosure), Foot(a), Foot(b)], SurfaceRole.Cliff, [0.45, 0.45, 0.25, 0.25], null, TerrainPlan.Enclosure, true) is { } back)
+                Pieces.Add(back with { Natural = true, Collides = false });
+        _backs.Clear();
+    }
+
+    private const double ApronCell = 800, ApronReach = 2400;
+
+    /// <summary>Whether Spyro may swim at the sea's end: in deep water, and in Spyro 2 and Year of the Dragon on any that does not hurt.</summary>
+    private bool SwumSea => _plan.SeaDepth > 0 || _plan.LiquidRole == SurfaceRole.Water && _plan.LiquidKind == AuthoredSurfaceKind.Water;
+
+    /// <summary>How big a face of the open water may be there: 200 where the camera of a swimmer at the end of the level's own water hangs over
+    /// it, 400 a little further out, else whole. (The games leave out a face with a corner beside or behind the camera: the
+    /// water in front of a swimmer was gone, and the sky's lower end seen in its place.)</summary>
+    private double OpenSize(double x0, double y0, double x1, double y1)
+    {
+        if (!FarSea.On || AsPlanned || !SwumSea) return ApronCell;
+        double nearest = double.MaxValue;
+        for (int i = 0; i <= 4; i++)
+            for (int j = 0; j <= 4; j++)
+            {
+                double x = x0 + i * (x1 - x0) / 4, y = y0 + j * (y1 - y0) / 4, off = _plan.Land(x, y) - _plan.SeaWidth;
+                nearest = Math.Min(nearest, _plan.Coast ? Math.Max(off, -_plan.Seaward(x, y)) : off); // (a coast's own water is on its sea side only)
+            }
+        return nearest < 150 ? 200 : nearest < 500 ? 400 : ApronCell;
+    }
+    private (double X0, double Y0, double X1, double Y1) _sheet;
+    private readonly List<(double X0, double Y0, double X1, double Y1)> _apron = [];
+
+    /// <summary>The open water where <see cref="Apron"/> leaves it out though Spyro sees there (<see cref="FarSea"/>; made once, for the
+    /// level that is kept): behind a coast's line, round the ends of its land, where it stopped in steps, and up to the edge of the
+    /// space a level may take. As there: none under the land, squares cut smaller beside it; a coast's own hills hide what is
+    /// further behind.</summary>
+    private void ApronBehind()
+    {
+        if (!FarSea.On || _plan.Kind != EnclosureKind.Sea && !_plan.Coast || _apron.Count == 0) return;
+        const double small = 200, least = 100, behind = 1800, limit = 16383, step = 25;
+        const int side = 656; // (the whole space, 25 to a cell)
+        byte[] at = new byte[side * side]; // 1: land or a thing touches it, 2: its middle lies under a face, 4: open water laid before, 8: the land's outer hills touch it
+        void Mark(double x, double y, byte what)
+        {
+            int i = (int)(x / step), j = (int)(y / step);
+            if (i >= 0 && j >= 0 && i < side && j < side) at[j * side + i] |= what;
+        }
+        foreach (var p in Pieces)
+        {
+            if (p.Layer == TerrainPlan.Sea && !p.Collides || p.Layer is TerrainPlan.Bed or TerrainPlan.SeaRim) continue;
+            byte what = p.Layer == TerrainPlan.Sea ? (byte)0 : p.Layer == TerrainPlan.Enclosure ? (byte)8 : (byte)1; var c = p.Corners;
+            for (int k = 1; k + 1 < c.Length; k++)
+            {
+                var (u, v, w) = (c[0], c[k], c[k + 1]);
+                static double Side(Vector3f a, Vector3f b, double x, double y) => (b.X - a.X) * (y - a.Y) - (b.Y - a.Y) * (x - a.X);
+                for (int j = Math.Max(0, (int)(Math.Min(u.Y, Math.Min(v.Y, w.Y)) / step)); j < side && j * step <= Math.Max(u.Y, Math.Max(v.Y, w.Y)); j++)
+                    for (int i = Math.Max(0, (int)(Math.Min(u.X, Math.Min(v.X, w.X)) / step)); i < side && i * step <= Math.Max(u.X, Math.Max(v.X, w.X)); i++)
+                    {
+                        double x = (i + 0.5) * step, y = (j + 0.5) * step, a = Side(u, v, x, y), b = Side(v, w, x, y), d = Side(w, u, x, y);
+                        if (a >= 0 && b >= 0 && d >= 0 || a <= 0 && b <= 0 && d <= 0) at[j * side + i] |= 2;
+                    }
+                if (what == 0) continue;
+                static double Reach(Vector3f a, Vector3f b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+                int n = 1 + (int)(Math.Max(Reach(u, v), Math.Max(Reach(v, w), Reach(u, w))) / (step / 2));
+                for (int i = 0; i <= n; i++)
+                    for (int j = 0; i + j <= n; j++)
+                    {
+                        double s = (double)i / n, t = (double)j / n;
+                        Mark(u.X + s * (v.X - u.X) + t * (w.X - u.X), u.Y + s * (v.Y - u.Y) + t * (w.Y - u.Y), what);
+                    }
+            }
+        }
+        // (A cell is a square's when its middle is.)
+        static (int From, int To) Span(double from, double to) => ((int)Math.Ceiling(from / step - 0.5), (int)Math.Ceiling(to / step - 0.5));
+        foreach (var (x0, y0, x1, y1) in _apron)
+        {
+            var (i0, i1) = Span(x0, x1); var (j0, j1) = Span(y0, y1);
+            for (int j = j0; j < j1; j++) for (int i = i0; i < i1; i++) at[j * side + i] |= 4;
+        }
+        float z = (float)Math.Round(_plan.SeaLevel) - 6; var role = _plan.SeaDepth > 0 ? SurfaceRole.Water : _plan.LiquidRole;
+        var laid = new List<(double X0, double Y0, double X1, double Y1)>();
+        void Square(double ax, double ay, double size)
+        {
+            double x0 = Math.Clamp(ax, 0, limit), y0 = Math.Clamp(ay, 0, limit), x1 = Math.Clamp(ax + size, 0, limit), y1 = Math.Clamp(ay + size, 0, limit);
+            if (x1 - x0 < 40 || y1 - y0 < 40 || _plan.Coast && _plan.Seaward((x0 + x1) / 2, (y0 + y1) / 2) < -behind) return;
+            int all = 0, covered = 0, blocked = 0, hills = 0;
+            var (i0, i1) = Span(x0, x1); var (j0, j1) = Span(y0, y1);
+            for (int j = j0; j < j1; j++)
+                for (int i = i0; i < i1; i++)
+                {
+                    byte a = at[j * side + i]; all++;
+                    if ((a & 6) != 0) covered++; if ((a & 5) != 0) blocked++; if ((a & 8) != 0) hills++;
+                }
+            if (covered == all) return;
+            if (size > small && size > OpenSize(x0, y0, x1, y1))
+            {
+                double h = size / 2; Square(ax, ay, h); Square(ax + h, ay, h); Square(ax, ay + h, h); Square(ax + h, ay + h, h); return;
+            }
+            // (Small ones reach a little under the hills at the land's edge, which no one walks on.)
+            if (blocked > 0 || hills > 0 && size > small)
+            {
+                double h = size / 2;
+                if (size > least) { Square(ax, ay, h); Square(ax + h, ay, h); Square(ax, ay + h, h); Square(ax + h, ay + h, h); }
+                return;
+            }
+            laid.Add((Math.Round(x0), Math.Round(y0), Math.Round(x1), Math.Round(y1)));
+        }
+        int nx = (int)Math.Ceiling((_sheet.X1 - _sheet.X0 + 2 * ApronReach) / ApronCell), ny = (int)Math.Ceiling((_sheet.Y1 - _sheet.Y0 + 2 * ApronReach) / ApronCell);
+        for (int j = 0; j < ny; j++)
+            for (int i = 0; i < nx; i++)
+                Square(_sheet.X0 - ApronReach + i * ApronCell, _sheet.Y0 - ApronReach + j * ApronCell, ApronCell);
+        // Small squares side by side are one face (up to four times as long as wide): fewer to draw.
+        for (bool across = true, any = true; any || !across; across = !across)
+        {
+            if (across) any = false;
+            for (int k = 0; k < laid.Count; k++)
+                for (int m = 0; m < laid.Count; m++)
+                {
+                    var (a, b) = (laid[k], laid[m]);
+                    if (k == m || (across ? a.X1 != b.X0 || a.Y0 != b.Y0 || a.Y1 != b.Y1 : a.Y1 != b.Y0 || a.X0 != b.X0 || a.X1 != b.X1)) continue;
+                    double w = b.X1 - a.X0, h = b.Y1 - a.Y0;
+                    if (Math.Max(w, h) > OpenSize(a.X0, a.Y0, b.X1, b.Y1) || Math.Max(w, h) > 4 * Math.Min(w, h)) continue;
+                    laid[k] = (a.X0, a.Y0, b.X1, b.Y1); laid.RemoveAt(m); any = true; if (m < k) k--; m = -1;
+                }
+        }
+        foreach (var (x0, y0, x1, y1) in laid)
+            Pieces.Add(new TerrainPiece([new((float)x0, (float)y0, z), new((float)x1, (float)y0, z), new((float)x1, (float)y1, z), new((float)x0, (float)y1, z)], role, [0.2, 0.2, 0.2, 0.2], null, TerrainPlan.Sea, false) { Collides = false });
     }
 
     /// <summary>Moves sheet corners onto the plan's lines: of the two ends of every sheet line a plan line crosses, the
@@ -294,6 +466,7 @@ internal sealed class TerrainMesher
     /// line of the plan crosses it cornerwise.</summary>
     private void Cells()
     {
+        _voids = _plan.Zones.Any(z => z.Place != null) ? [] : null;
         Lakes();
         for (int j = 0; j < _ny; j++)
             for (int i = 0; i < _nx; i++)
@@ -306,6 +479,7 @@ internal sealed class TerrainMesher
                 if (abc == acd && abd == bcd && abc == abd && convex)
                 {
                     if (abc >> 1 != TerrainPlan.None) _faces.Add((abc >> 1, [a, b, c, d]));
+                    else _voids?.Add([a, b, c, d]);
                     continue;
                 }
                 bool splitAc = abc != acd, splitBd = abd != bcd;
@@ -316,12 +490,71 @@ internal sealed class TerrainMesher
                 if (useAc) { Triangle(abc, a, b, c); Triangle(acd, a, c, d); }
                 else { Triangle(abd, a, b, d); Triangle(bcd, b, c, d); }
             }
+        Courts();
     }
+
+    /// <summary>Round a doorway's platform (<see cref="DoorCourt"/>) the sheet stops close by its edge, nearer than a cell is wide:
+    /// every floor face that reaches in over the edge goes with the platform's own (the seam fills what is left), as do those round
+    /// a corner where the sheet would touch it twice.</summary>
+    private void Courts()
+    {
+        foreach (var zone in _plan.Zones)
+        {
+            if (zone.Cut is not { Court: not null } cut) continue;
+            // (A pool's or a bridge's end that comes that near gives way too.)
+            bool Room(int layer) => layer >= 0 && _plan.Zones[layer] is { Kind: "room" or "pond" or "bridge", Cut: null, Place: null };
+            double reach = zone.Radius + 2 * _s;
+            var near = Enumerable.Range(0, _faces.Count).Where(f => _faces[f].V.Any(v => Math.Abs(_x[v] - cut.X) < reach && Math.Abs(_y[v] - cut.Y) < reach)).ToList();
+            foreach (int f in near)
+            {
+                var (layer, v) = _faces[f];
+                if (!Room(layer)) continue;
+                bool over = false;
+                for (int k = 0; k < v.Length && !over; k++)
+                {
+                    int n = v[(k + 1) % v.Length];
+                    for (int q = 0; q < 8 && !over; q++)
+                        over = cut.Sdf(_x[v[k]] + (_x[n] - _x[v[k]]) * q / 8, _y[v[k]] + (_y[n] - _y[v[k]]) * q / 8) < CourtGap;
+                }
+                if (over) _faces[f] = (zone.Id, v);
+            }
+            for (int pass = 0; pass < 4; pass++)
+            {
+                // (An outline that comes twice to a corner is no one loop.)
+                Dictionary<(int, int), int> sides = [];
+                foreach (int f in near)
+                    if (_faces[f].Layer == zone.Id)
+                        for (int k = 0; k < _faces[f].V.Length; k++)
+                        {
+                            var (a, b) = (_faces[f].V[k], _faces[f].V[(k + 1) % _faces[f].V.Length]);
+                            sides[(Math.Min(a, b), Math.Max(a, b))] = sides.GetValueOrDefault((Math.Min(a, b), Math.Max(a, b))) + 1;
+                        }
+                var twice = sides.Where(e => e.Value == 1).SelectMany(e => new[] { e.Key.Item1, e.Key.Item2 }).GroupBy(v => v).Where(g => g.Count() > 2).Select(g => g.Key).ToHashSet();
+                if (twice.Count == 0) break;
+                foreach (int f in near) if (Room(_faces[f].Layer) && _faces[f].V.Any(twice.Contains)) _faces[f] = (zone.Id, _faces[f].V);
+            }
+        }
+    }
+
+    /// <summary>The room a doorway's platform stands in (the ground sewn round it is that room's floor, as high as it, with the
+    /// room's walls at its edge and its roof over it); any other layer itself.</summary>
+    private int Ground(int layer)
+    {
+        if (layer < 0 || _plan.Zones[layer].Cut?.Court == null) return layer;
+        if (!_groundOf.TryGetValue(layer, out int room)) _groundOf[layer] = room = _plan.Zones.FirstOrDefault(z => z.Kind == "room" && z.Cut == null && z.Area == _plan.Zones[layer].Area)?.Id ?? layer;
+        return room;
+    }
+    private readonly Dictionary<int, int> _groundOf = [];
+    private bool Court(int layer) => layer >= 0 && _plan.Zones[layer].Cut?.Court != null;
+
+    /// <summary>How far from a doorway's platform the ground's sheet stops at least.</summary>
+    private const double CourtGap = 14;
 
     private void Triangle(int key, int a, int b, int c)
     {
         int layer = key >> 1;
-        if (layer != TerrainPlan.None && Cross(a, b, c) > 1) _faces.Add((layer, [a, b, c]));
+        if (Cross(a, b, c) <= 1) return;
+        if (layer != TerrainPlan.None) _faces.Add((layer, [a, b, c])); else _voids?.Add([a, b, c]);
     }
 
     /// <summary>Each layer's height at each corner it uses; where two layers at a corner are within a small step of each
@@ -333,7 +566,7 @@ internal sealed class TerrainMesher
             foreach (int k in v)
             {
                 var at = _z[k] ??= [];
-                if (!at.ContainsKey(layer)) at[layer] = _plan.Height(layer, _x[k], _y[k]);
+                if (!at.ContainsKey(layer)) at[layer] = _plan.Height(Ground(layer), _x[k], _y[k]);
             }
         foreach (var at in _z)
         {
@@ -408,15 +641,16 @@ internal sealed class TerrainMesher
                 else _deepWater.Add(bedCorners);
             }
             // Under a sewn cut: the game's own floor is there; kept only for the way-through check.
-            if (Sewn.Contains(layer)) { Floors.Add((layer, v, piece)); continue; }
-            pieceOf[f] = Pieces.Count;
-            Pieces.Add(piece);
+            if (Sewn.Contains(layer) && !Court(layer)) { Floors.Add((layer, v, piece)); continue; }
+            bool sewn = Sewn.Contains(layer);
+            if (!sewn) pieceOf[f] = Pieces.Count;
+            if (!sewn) Pieces.Add(piece);
             Floors.Add((layer, v, piece));
             // A rock roof over it: the same face turned over, higher up.
             if (Roofed(f))
             {
-                var up = v.Reverse().Select(k => Point(k, _z[k][layer] + _plan.RoofAt(layer, _x[k], _y[k]))).ToArray();
-                var dark = v.Reverse().Select(k => Math.Clamp(0.12 + 0.3 * _plan.Light(layer, _x[k], _y[k]), 0, 1)).ToArray();
+                var up = v.Reverse().Select(k => Point(k, _z[k][layer] + _plan.RoofAt(Ground(layer), _x[k], _y[k]))).ToArray();
+                var dark = v.Reverse().Select(k => Math.Clamp(0.12 + 0.3 * _plan.Light(Ground(layer), _x[k], _y[k]), 0, 1)).ToArray();
                 if (Clean(up, SurfaceRole.Ceiling, dark, null, layer, false) is { } roof) Pieces.Add(roof with { Natural = true });
             }
             // A bridge in the sky is seen from below too.
@@ -431,14 +665,16 @@ internal sealed class TerrainMesher
         {
             if (list.Count == 1 && _plan.Kind == EnclosureKind.Sky) { Underside(list[0].Face, list[0].A, list[0].B); continue; }
             if (list.Count == 1 && _plan.SeaDepth > 0 && _faces[list[0].Face].Layer == TerrainPlan.Sea) { Barrier(list[0].A, list[0].B); continue; }
+            if (list.Count == 1 && _plan.Coast && _faces[list[0].Face].Layer == TerrainPlan.Enclosure) _backs.Add((list[0].A, list[0].B));
             if (list.Count != 2) continue;
             var (f1, a1, b1) = list[0]; var (f2, _, _) = list[1];
             int l1 = _faces[f1].Layer, l2 = _faces[f2].Layer;
-            if (Sewn.Contains(l1) || Sewn.Contains(l2)) continue;
+            if (Sewn.Contains(l1) && !Court(l1) || Sewn.Contains(l2) && !Court(l2)) continue;
             if (Roofed(f1) != Roofed(f2) && l1 != TerrainPlan.Enclosure && l2 != TerrainPlan.Enclosure) Fascia(Roofed(f1) ? f1 : f2, Roofed(f1) ? f2 : f1, a1, b1, Roofed(f1));
             if (l1 == l2) continue;
             // Along face 1's own direction a -> b.
             double za1 = _z[a1][l1], zb1 = _z[b1][l1], za2 = _z[a1][l2], zb2 = _z[b1][l2];
+            (l1, l2) = (Ground(l1), Ground(l2));
             if (za1 == za2 && zb1 == zb2) continue;
             if ((za1 - za2) * (zb1 - zb2) < 0)
             {
@@ -545,8 +781,13 @@ internal sealed class TerrainMesher
         // Keep the substrate continuous across the shelf and the drop. Corner lighting follows the depth on both sides.
         var light = corners.Select(c => Math.Clamp(0.62 - 0.45 * (water - c.Z) / depth, 0.12, 0.62)).ToArray();
         var bed = Clean(corners, role, light, null, TerrainPlan.Bed, false);
+        if (bed != null && FarSea.On) bed = bed with { Order = UnderWater };
         return bed != null && !TextureNature.LiquidOff ? bed with { Natural = true } : bed;
     }
+
+    // What lies under the water's surface says it is as far away as it can (the games have no depth buffer, FaceOrder): else its
+    // edges, nearer by their middles than a big square of water beside them, are painted over the water as strips afloat on it.
+    private const int UnderWater = 7;
 
     private readonly List<Vector3f[]> _deepWater = [];
     private readonly List<(int A, int B)> _rim = [];
@@ -559,6 +800,8 @@ internal sealed class TerrainMesher
         foreach (var corners in _deepWater)
             if (Bed(corners, _plan.SeaLevel, _plan.SeaDepth, SurfaceRole.Sand) is { } bed) Pieces.Add(bed);
         _deepWater.Clear();
+        HillBacks();
+        ApronBehind();
         if (_rim.Count == 0) return;
 
         // Water polygons wind counterclockwise. Both edges meeting at a
@@ -602,7 +845,7 @@ internal sealed class TerrainMesher
             var light = vertices.Select(v => Math.Clamp(0.50 - 0.35 * (_plan.SeaLevel - v.Z) / _plan.SeaDepth,
                 0.12, 0.50)).ToArray();
             if (Clean(vertices, SurfaceRole.Rock, light, null, TerrainPlan.SeaRim, true) is { } rock)
-                Pieces.Add(rock with { Natural = true, Collides = false });
+                Pieces.Add(rock with { Natural = true, Collides = false, Order = FarSea.On ? UnderWater : null });
         }
     }
 
@@ -627,21 +870,28 @@ internal sealed class TerrainMesher
     {
         foreach (var zone in _plan.Zones)
         {
+            if (zone.Place is { } place) { PlaceSeam(zone, place, edges); continue; }
             if (zone.Cut is not { } cut) continue;
             // The sheet's edges against the cut's zone, each in its own face's direction (the zone on its right).
             var next = new Dictionary<int, (int B, double Z)>();
             bool ok = true;
             foreach (var list in edges.Values)
             {
+                // (Round a doorway's platform the zone's own floor may end where the land does.)
+                if (list.Count == 1 && cut.Court != null && _faces[list[0].Face].Layer == zone.Id)
+                {
+                    if (!next.TryAdd(list[0].B, (list[0].A, _z[list[0].B][zone.Id]))) { ok = false; break; }
+                    continue;
+                }
                 if (list.Count != 2) continue;
                 int l0 = _faces[list[0].Face].Layer, l1 = _faces[list[1].Face].Layer;
                 if ((l0 == zone.Id) == (l1 == zone.Id)) continue;
                 var (face, a, b) = l0 == zone.Id ? list[1] : list[0];
                 int layer = _faces[face].Layer;
                 if (next.ContainsKey(a)) { ok = false; break; }
-                next[a] = (b, _z[a][layer]);
+                next[a] = (b, _z[a][cut.Court != null ? zone.Id : layer]);
             }
-            if (!ok || next.Count < 3) continue;
+            if (!ok || next.Count < 3) { if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "courts") Console.Error.WriteLine($"seam {zone.Id}: ok {ok}, {next.Count} edges"); continue; }
             // Walked round: the longest way round the zone.
             var seen = new HashSet<int>();
             List<int>? best = null; double bestArea = 0;
@@ -666,8 +916,14 @@ internal sealed class TerrainMesher
             var rim = cut.Rim;
             var outer = best.Select(k => (_x[k], _y[k])).ToList();
             var inner = rim.Select(v => ((double)v.X, (double)v.Y)).ToList();
-            if (LevelCuts.Sew(outer, inner) is not { } tris) continue;
+            if (LevelCuts.Sew(outer, inner) is not { } tris) { if (Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "courts") Console.Error.WriteLine($"seam {zone.Id}: not sewn, by {string.Join(",", edges.Values.Where(l => l.Count == 2 && l.Any(e => _faces[e.Face].Layer == zone.Id) && l.Any(e => _faces[e.Face].Layer != zone.Id) && l.Any(e => cut.Sdf(_x[e.A], _y[e.A]) < 1)).Select(l => l.First(e => _faces[e.Face].Layer != zone.Id)).Select(e => _faces[e.Face].Layer).Distinct().Select(l => l < 0 ? $"layer {l}" : $"{_plan.Zones[l].Kind} {l} area {_plan.Zones[l].Area} z {_plan.Zones[l].Z:0}/{zone.Z:0} priority {_plan.Zones[l].Priority}/{zone.Priority} place {_plan.Zones[l].Place != null} cut {_plan.Zones[l].Cut != null}"))}; {outer.Count} and {inner.Count}; nearest {outer.Min(p => TerrainHull.Distance([.. inner], p.Item1, p.Item2)):0}"); continue; }
             var points = best.Select(k => Point(k, next[k].Z)).Concat(rim).ToList();
+            if (LevelPaint.On)
+            {
+                var flat = outer.Concat(inner).ToList();
+                (tris, var halfway) = LevelCuts.Even(flat, tris, 1.3 * _s);
+                foreach (var (a, b) in halfway) points.Add(new((float)Math.Round((points[a].X + points[b].X) / 2), (float)Math.Round((points[a].Y + points[b].Y) / 2), (float)Math.Round((points[a].Z + points[b].Z) / 2)));
+            }
             int room = _plan.Zones.FirstOrDefault(z => z.Kind == "room" && z.Area == zone.Area)?.Id ?? TerrainPlan.Fill;
             var seam = new List<TerrainPiece>();
             foreach (var (a, b, c) in tris)
@@ -691,7 +947,18 @@ internal sealed class TerrainMesher
         if (reverse) { (lowP, lowQ) = (lowQ, lowP); (highP, highQ) = (highQ, highP); }
         double hp = highP.Z - lowP.Z, hq = highQ.Z - lowQ.Z, tall = Math.Max(hp, hq);
         if (tall < 1) return;
+        var column = WallBands(low, high, lowP, lowQ, highP, highQ);
+        Pieces.AddRange(column);
+        var body = _plan.WallRole(low, high, false, tall);
+        if (column.Count > 0 && body != SurfaceRole.Wood) Columns.Add(new(low, high, body, _plan.WallRole(low, high, true, tall), _plan.NaturalWall(low, high), lowP, lowQ, highP, highQ, column));
+    }
+
+    /// <summary>The bands of such a wall, foot to top.</summary>
+    private List<TerrainPiece> WallBands(int low, int high, Vector3f lowP, Vector3f lowQ, Vector3f highP, Vector3f highQ)
+    {
+        double hp = highP.Z - lowP.Z, hq = highQ.Z - lowQ.Z, tall = Math.Max(hp, hq);
         int bands = Math.Max(1, (int)Math.Ceiling(tall / BandHeight));
+        var column = new List<TerrainPiece>();
         for (int k = 0; k < bands; k++)
         {
             double t0 = k / (double)bands, t1 = (k + 1) / (double)bands;
@@ -701,14 +968,18 @@ internal sealed class TerrainMesher
             double[] light = [WallLight(t1, c[0]), WallLight(t1, c[1]), WallLight(t0, c[2]), WallLight(t0, c[3])];
             var role = _plan.WallRole(low, high, k == bands - 1, tall);
             var piece = Clean(c, role, light, null, high, true);
-            if (piece != null) Pieces.Add(_plan.NaturalWall(low, high) ? piece with { Natural = true } : piece);
+            if (piece == null) continue;
+            if (_plan.NaturalWall(low, high)) piece = piece with { Natural = true };
+            column.Add(piece);
         }
+        return column;
     }
 
     private bool Roofed(int face)
     {
         var (layer, v) = _faces[face];
-        return layer >= 0 && _plan.Zones[layer].Roof > 0 && v.All(k => _plan.RoofAt(layer, _x[k], _y[k]) > 0);
+        int room = Ground(layer);
+        return room >= 0 && _plan.Zones[room].Roof > 0 && v.All(k => _plan.RoofAt(room, _x[k], _y[k]) > 0);
     }
 
     /// <summary>Where a roofed floor meets open floor: the rock face over the cave's mouth, from the roof's edge up to
@@ -719,9 +990,9 @@ internal sealed class TerrainMesher
         int layer = _faces[roofed].Layer;
         // Seen from the open side: its face runs the edge b -> a when the roofed face runs it a -> b.
         var (p, q) = roofedFirst ? (b, a) : (a, b);
-        double rp = _z[p][layer] + _plan.RoofAt(layer, _x[p], _y[p]), rq = _z[q][layer] + _plan.RoofAt(layer, _x[q], _y[q]);
+        double rp = _z[p][layer] + _plan.RoofAt(Ground(layer), _x[p], _y[p]), rq = _z[q][layer] + _plan.RoofAt(Ground(layer), _x[q], _y[q]);
         double tp = Math.Max(rp + 40, _plan.Height(TerrainPlan.Enclosure, _x[p], _y[p])), tq = Math.Max(rq + 40, _plan.Height(TerrainPlan.Enclosure, _x[q], _y[q]));
-        WallPart(_faces[open].Layer, layer, Point(p, rp), Point(q, rq), Point(p, tp), Point(q, tq));
+        WallPart(_faces[open].Layer, Ground(layer), Point(p, rp), Point(q, rq), Point(p, tp), Point(q, tq));
     }
 
     /// <summary>The edge of floating land: a band of rock straight down, then the underside running in to a point below.</summary>
@@ -729,12 +1000,13 @@ internal sealed class TerrainMesher
     {
         int layer = _faces[face].Layer;
         if (layer < 0 && layer != TerrainPlan.Fill) return;
+        int land = Ground(layer);
         bool thin = layer >= 0 && _plan.Zones[layer].Kind is "bridge" or "stone";
         double drop = thin ? 44 : 96;
         // The outside is on the right of a -> b: the wall is seen from there with b on its left.
         Vector3f tb = Point(b, layer), ta = Point(a, layer), bb = new(tb.X, tb.Y, tb.Z - (float)drop), ba = new(ta.X, ta.Y, ta.Z - (float)drop);
         if (Clean([tb, ta, ba, bb], thin ? SurfaceRole.Wood : SurfaceRole.CliffTop, [0.7, 0.7, 0.35, 0.35], null, layer, true) is { } band) Pieces.Add(band with { Natural = !thin });
-        var (ax, ay, az) = _plan.Apex(layer, (_x[a] + _x[b]) / 2, (_y[a] + _y[b]) / 2);
+        var (ax, ay, az) = _plan.Apex(land, (_x[a] + _x[b]) / 2, (_y[a] + _y[b]) / 2);
         if (layer >= 0 && _plan.Zones[layer].Kind == "bridge")
         {
             // A bridge has a flat underside: its floor faces turned over (made with the floors), nothing more here.
@@ -764,7 +1036,7 @@ internal sealed class TerrainMesher
             swim[f] = layer >= 0 && _plan.Zones[layer].IsLake || layer == TerrainPlan.Sea && _plan.SeaDepth > 0;
             // (Supercharge ground is ground: Spyro walks and charges on it.)
             stand[f] = layer != TerrainPlan.Enclosure && (layer != TerrainPlan.Sea || swim[f]) && (piece.Kind == null || piece.Kind == AuthoredSurfaceKind.Supercharge || swim[f]) &&
-                Up(piece.Corners) >= (charge ? Math.Cos(SpyroMoves.MaxChargeSlopeDegrees * Math.PI / 180) : limit);
+                (layer >= 0 && _plan.Zones[layer].Place != null || Up(piece.Corners) >= (charge ? Math.Cos(SpyroMoves.MaxChargeSlopeDegrees * Math.PI / 180) : limit));
             if (layer >= 0) { if (!index.TryGetValue(layer, out var l)) index[layer] = l = []; l.Add(f); }
             for (int k = 0; k < v.Length; k++)
             {
@@ -782,6 +1054,8 @@ internal sealed class TerrainMesher
         {
             if (list.Count != 2 || !stand[list[0]] || !stand[list[1]]) continue;
             int f = list[0], g = list[1], lf = Floors[f].Layer, lg = Floors[g].Layer;
+            // (Inside a place of the games' own the sheet is not its floor: its own floor joins its openings, as was checked when it was cut.)
+            if (lf == lg && lf >= 0 && _plan.Zones[lf].Place != null) { Link(f, g); Link(g, f); continue; }
             double df = Math.Max(_z[a][lf] - _z[a][lg], _z[b][lf] - _z[b][lg]), dg = Math.Max(_z[a][lg] - _z[a][lf], _z[b][lg] - _z[b][lf]);
             // f above g by df at most, g above f by dg at most (out of the water Spyro jumps less high).
             if (swim[f] && swim[g] && df <= SwimJumpOut && dg <= SwimJumpOut)
@@ -894,7 +1168,7 @@ internal sealed class TerrainMesher
         return (required, unreached, noWayBack, bad, swimRegions, strandedSwim);
     }
 
-    private double WallLight(double t, Vector3f p) =>
+    internal double WallLight(double t, Vector3f p) =>
         Math.Clamp(0.2 + 0.78 * t * Math.Sqrt(t) + 0.08 * _plan.Noise.At(p.X / 300.0 + 61, p.Y / 300.0 + 3), 0, 1);
 
     /// <summary>Horizontal area on dry walkable ground. The perimeter, deep water,

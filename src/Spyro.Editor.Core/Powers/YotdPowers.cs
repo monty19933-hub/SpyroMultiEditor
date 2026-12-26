@@ -178,6 +178,19 @@ public sealed class YotdPowersBuild
     private readonly HashSet<int> _boxes = [];
 
     public bool Any => _gates.Count > 0 || _shrines.Count > 0 || _boxes.Count > 0;
+
+    /// <summary>Whether a level with no memory left may go without the program: it has no power-up, shrine or metal chest of its
+    /// own, and no shrine gives a superflame for good. (The game puts out what makes Spyro invincible as a level loads, but keeps
+    /// the superflame's mark, 0x8006FC73: 0x80054FE8. Only this program takes the mark away in a level without the fireball's
+    /// model, where the first flame would stop the game: with such a shrine every level needs it. A power-up's superflame sets the
+    /// timer only, and that the game clears as the next level loads: seen from Charmed Ridge, left with 15 s to go.)</summary>
+    internal bool MayGoWithout(int level) => _shrines.All(s => s.Kind != PowerKind.Superflame && s.Level != level) && !_gates.ContainsKey(level) && !_boxes.Contains(level);
+
+    /// <summary>The levels <see cref="GameCode"/> left without the program, in words (empty: every level has it, or none misses it).</summary>
+    public IReadOnlyList<string> Notes { get; private set; } = [];
+
+    /// <summary>The words of a refusal that taking the superflame shrine out answers.</summary>
+    public const string ForGoodEverywhere = "a superflame kept for good needs that code in every level";
     public IReadOnlyList<YotdPowerPlaced> Placed =>
         [.. _gates.SelectMany(g => g.Value.Select(e => new YotdPowerPlaced(g.Key, false, e.Code switch { 1 => PowerKind.Invincibility, 2 => PowerKind.Superfly, _ => PowerKind.Superflame }))),
          .. _shrines.Select(s => new YotdPowerPlaced(s.Level, true, s.Kind, s.Bit))];
@@ -207,8 +220,9 @@ public sealed class YotdPowersBuild
             byte[] logic = entry.AsSpan(offset, size).ToArray();
             var file = YearOfTheDragonLogicFile.Parse(logic, level.Name);
             var (at, _) = file.Block(YearOfTheDragonLogicFile.ObjectBlock);
-            // Bits: the level's own, the objectives' (their records' +0x50), then from 255 down.
+            // Bits: the level's own, its dragonfly eggs', the objectives' (their records' +0x50), then from 255 down.
             var used = YearOfTheDragonObjectives.UsedBits(level, entry);
+            used.UnionWith(written.DragonflyBits);
             var objectiveClasses = YearOfTheDragonObjectives.ClassesOf(written.Foreign).Values.ToHashSet();
             List<int> creatures = [];
             for (int i = 0; i < file.ObjectCount; i++)
@@ -265,11 +279,14 @@ public sealed class YotdPowersBuild
     }
 
     /// <summary>Every level's overlay with the program (none when the game holds no power-up, shrine or metal chest), by WAD
-    /// entry; refuses a level left without the memory for it. <paramref name="objectives"/>: the game's dragons and orbs (their
+    /// entry. A level left without the memory for it goes without where it may (<see cref="MayGoWithout"/>, told in
+    /// <see cref="Notes"/>), else it is refused. <paramref name="objectives"/>: the game's dragons and orbs (their
     /// bits count for a shrine's needs).</summary>
     public Dictionary<int, byte[]> GameCode(YearOfTheDragonDisc disc, IReadOnlyList<YotdObjectivePlaced> objectives)
     {
         Dictionary<int, byte[]> result = [];
+        Notes = [];
+        List<string> without = [];
         if (!Any) return result;
         byte[] exe = disc.Executable(), shared = disc.WadEntry(0);
         List<PowerNeeds> sets = [];
@@ -288,9 +305,16 @@ public sealed class YotdPowersBuild
             var table = YearOfTheDragonForeignWriter.ClassTable(overlay, level.Name, out _);
             byte[] added = AddToOverlay(overlay, level, table, table[YotdPowers.FireballClass] != 0, shrines, sets, objectives);
             if (YearOfTheDragonMemory.Room(exe, shared, added.Length, level, entry) < YearOfTheDragonLevelWriter.MemoryMargin)
-                throw new InvalidDataException($"{level.Name} has no memory left for the power-ups' code (2 KB, which every level carries once the game holds a power-up, shrine or metal chest): take something out of {level.Name}.");
+            {
+                if (MayGoWithout(level.Index)) { without.Add(level.Name); continue; }
+                bool everywhere = _shrines.Any(s => s.Kind == PowerKind.Superflame);
+                throw new InvalidDataException($"{level.Name} has no memory left for the power-ups' code (2 KB{(everywhere ? "; " + ForGoodEverywhere : "")}): take something out of {level.Name}{(everywhere ? ", or the superflame shrine out of the game" : "")}.");
+            }
             result[overlayEntry] = added;
         }
+        // (Nothing is missed there but what a shrine gives for good.)
+        if (without.Count > 0 && _shrines.Count > 0)
+            Notes = [$"What a power shrine gives for good doesn't work in {string.Join(", ", without)}: {(without.Count == 1 ? "that level has" : "those levels have")} no memory left for the power-ups' code"];
         return result;
     }
 

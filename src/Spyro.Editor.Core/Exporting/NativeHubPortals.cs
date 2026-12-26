@@ -254,7 +254,9 @@ public sealed class NativeHubPortals
     public const double PathHeightShare = 0.6;
 
     /// <summary>The height of <paramref name="portal"/>'s shaped opening (game units), or infinity for a doorway that keeps
-    /// the original opening.</summary>
+    /// the original opening. For one with an opening of its own (<see cref="AuthoredPortal.Opening"/>, which holds the shape and
+    /// is higher) still its shape's: with a higher path Spyro came back out 680 units in front of a doorway instead of 536
+    /// (emulator, 2026-12-23), and the level keeps only so much floor open there.</summary>
     public static double OpeningHeight(AuthoredPortal portal) =>
         DoorwayShapes.Find(portal.Shape) is { } shape ? shape.Height * portal.SizeScale * 16 : double.PositiveInfinity;
 
@@ -333,6 +335,7 @@ public sealed class NativeHubPortals
                 throw new InvalidDataException($"The homeworld has no doorway to level {templateDestination} to build this doorway on.");
             var control = template.Control;
             var (record, triggers, place) = PlaceRecord(template, portal, destinationSky?.Invoke(portal.DestinationLevelId));
+            record = SkyAtFarEdge(record, document, portal);
             // +0x1C: the level Spyro returns from to arrive at this doorway (the original's own destination).
             if (world) BinaryPrimitives.WriteInt32LittleEndian(record.AsSpan(0x1C), portal.DestinationLevelId);
             int pointCount = I(record, 4);
@@ -406,7 +409,7 @@ public sealed class NativeHubPortals
         W(record, 0x08, nx); W(record, 0x0C, ny);
         W(record, 0x18, 0);   // the path object's row, bound after composition
         IReadOnlyList<(Vector3f A, Vector3f B, Vector3f C)> triggers;
-        if (DoorwayShapes.Find(portal.Shape) is { } shape)
+        if (DoorwayShapes.Of(portal) is { } shape)
         {
             // A shaped doorway: the shape's opening replaces the original's (the sky header and sky follow it), facing
             // exactly along the heading; its entry triangles fill the opening.
@@ -437,6 +440,37 @@ public sealed class NativeHubPortals
             }).ToArray();
         }
         return (record, triggers, place);
+    }
+
+    /// <summary>A shaped doorway's record with its sky on the far edge of its made frame's inner sides (<see cref="DoorwayShapes.SkyEdgeSpyro1"/>)
+    /// or, in one of the games' own arches, on the far edge of that arch's innermost stone and cut to it
+    /// (<see cref="Generation.ArchSky"/>; <paramref name="scene"/> has the stone). Where the stone can't be measured the sky stays in the
+    /// middle. What Spyro walks into stays there in any case.</summary>
+    public static byte[] SkyAtFarEdge(byte[] record, SceneDocument? scene, AuthoredPortal portal)
+    {
+        if (!Generation.DoorCourt.On || DoorwayShapes.Of(portal) is not { } shape) return record;
+        var (fx, fy) = DoorwayShapes.Facing(portal.Heading);
+        (double U, double D, double V) At(Vector3f p) =>
+            (-(p.X - portal.Position.X) * fy + (p.Y - portal.Position.Y) * fx, (p.X - portal.Position.X) * fx + (p.Y - portal.Position.Y) * fy, p.Z - portal.Position.Z);
+        int count = I(record, 4), rest = 0x20 + 12 * count;
+        double back; IReadOnlyList<(double U, double V)> outline;
+        if (portal.Opening is not { Count: > 0 })
+        {
+            back = shape.FrameDepth * portal.SizeScale;
+            outline = [.. DoorwayShapes.Opening(shape, portal.SizeScale).Select(p => (Math.Abs(p.U) < 4 ? p.U : p.U + Math.Sign(p.U) * DoorwayShapes.SkyEdgeSpyro1, p.V > 4 ? p.V + DoorwayShapes.SkyEdgeSpyro1 : p.V))];
+        }
+        else if (scene != null && Generation.ArchSky.Measure(scene.Surfaces.Select(s => s.Vertices.Select(At).ToArray()), [.. portal.Opening.Select(p => ((double)p.U, (double)p.V))], DoorwayShapes.MaxOutlinePoints, past: DoorwayShapes.SkyEdgeSpyro1) is { } arch)
+            (back, outline) = arch;
+        else return record;
+        byte[] result = [.. record.AsSpan(0, 0x20), .. new byte[12 * outline.Count], .. record.AsSpan(rest)];
+        W(result, 4, outline.Count);
+        for (int i = 0; i < outline.Count; i++)
+        {
+            var (x, y, z) = DoorwayShapes.Place(portal.Position, portal.Heading, outline[i].U, outline[i].V, back);
+            if (x is < 0 or >= 16383 || y is < 0 or >= 16383 || z is < 0 or >= 16383) return record;
+            W(result, 0x20 + 12 * i, (int)Math.Round(x * 16)); W(result, 0x24 + 12 * i, (int)Math.Round(y * 16)); W(result, 0x28 + 12 * i, (int)Math.Round(z * 16));
+        }
+        return result;
     }
 
     /// <summary>The game keeps at most this many doorways per homeworld (its loaded-doorway table, USA 0x80078640, holds

@@ -31,7 +31,7 @@ public sealed class UniversalSourceLibrary
     public static void RequireOriginal(string path)
     {
         using var fs = File.OpenRead(path);
-        if (Convert.ToHexStringLower(SHA256.HashData(fs)) != OriginalUsaSha256)
+        if (WholeDiscHash.Of(fs) != OriginalUsaSha256)
             throw new InvalidDataException("Objects from other levels are copied from the unchanged original Spyro the Dragon (USA) disc. Select that disc as the source image.");
     }
     public UniversalDiscImage Disc => _disc;
@@ -228,7 +228,10 @@ public static class UniversalMobyExport
             .Select(k => catalog.FindByKey(k.Key)!.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!deferSpecialHooks)
         {
-            UniversalSpecialBehaviors.PatchExeCave(exe, sources.Disc.Exe, signLevels.Count > 0, dragonflyEggs, dragonflyEggs.Count > 0 ? japanese?.InventoryEggModel() : null);
+            byte[]? pictures = Objectives.PickupPictures.ForGame(sources, yotd, dragonflyEggs.Select(e => e.Colour));
+            if (pictures != null)
+                replacements[Objectives.PickupPictures.WadEntry] = Objectives.PickupPictures.Append(current.EntryBytes, sources.Disc.EntryBytes, pictures);
+            UniversalSpecialBehaviors.PatchExeCave(exe, sources.Disc.Exe, signLevels.Count > 0, dragonflyEggs, dragonflyEggs.Count > 0 ? japanese?.InventoryEggModel() : null, pictures != null);
             UniversalEggUnlocks.PatchOverlays(catalog, sources.Disc.EntryBytes, current.EntryBytes, replacements, UniversalSpecialBehaviors.CountedInColumn(dragonflyEggs));
             if (signLevels.Count > 0)
                 RequireSignMarkersOnlyIn(exe, catalog, signLevels, i => replacements.TryGetValue(i, out var r) ? r : current.EntryBytes(i));

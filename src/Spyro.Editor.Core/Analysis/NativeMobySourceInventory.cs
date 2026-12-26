@@ -237,7 +237,7 @@ public sealed class NativeMobySourceInventory
     private static void RequireOriginal(FileStream stream)
     {
         stream.Position = 0;
-        if (stream.Length != OriginalImageByteLength || Convert.ToHexStringLower(SHA256.HashData(stream)) != OriginalImageSha256)
+        if (stream.Length != OriginalImageByteLength || Exporting.WholeDiscHash.Of(stream) != OriginalImageSha256)
             throw new InvalidDataException("Native source inventory requires the exact unchanged original USA disc image.");
     }
     private static long Offset(string value)

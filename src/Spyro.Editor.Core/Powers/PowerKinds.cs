@@ -69,12 +69,12 @@ public static class PowerSupport
 
     private static readonly PowerAbility[] Table =
     [
-        // Spyro 2: the power-up gate (class 460) and Spyro's power timers are in every level; supercharge and ice breath
-        // need code only some levels have.
+        // Spyro 2: the power-up gate (class 460) and Spyro's power timers are in every level; superfly, supercharge and ice
+        // breath need code and poses of Spyro only some levels have.
         new(PowerGame.Spyro2, PowerKind.Superflame, PowerHow.Native, PowerHow.Native,
             "The game's own power-up gate, lit by defeating enemies; for good: the game's own Dragon Shores reward flag."),
         new(PowerGame.Spyro2, PowerKind.Superfly, PowerHow.Native, PowerHow.Ported,
-            "The game's own power-up gate; for good: the editor keeps the game's superfly timer full."),
+            "The game's own power-up gate; where a level's own code can't fly Spyro, Create BIN brings Glimmer's (Spyro2.Spyro2Superfly) if the level has the memory. For good: the editor keeps the game's superfly timer full."),
         new(PowerGame.Spyro2, PowerKind.Invincibility, PowerHow.Native, PowerHow.Native,
             "The game's own power-up gate; for good: the game's own flag that keeps invincibility on."),
         new(PowerGame.Spyro2, PowerKind.Supercharge, PowerHow.Ported, PowerHow.NotYet,

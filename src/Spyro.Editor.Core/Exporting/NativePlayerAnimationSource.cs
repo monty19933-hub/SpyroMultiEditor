@@ -69,6 +69,10 @@ public sealed class NativePlayerAnimationSource
     public string SharedPlayerPackageSha256 => SharedPackageHash;
     public string SharedGeometrySha256 { get; }
     public IReadOnlyList<int> SharedAnimationIds { get; }
+    /// <summary>The sounds of Spyro's that the animations in every level play (a frame's fourth byte; 0xFF is none).</summary>
+    public IReadOnlySet<byte> SharedSounds => _sharedSounds ??= SharedAnimationIds.SelectMany(id =>
+        { int root = (int)Word(_package, 0x38 + id * 4); return Enumerable.Range(0, _package[root]).Select(f => _package[root + 0x27 + f * 4]); }).Where(b => b != 0xFF).ToHashSet();
+    private IReadOnlySet<byte>? _sharedSounds;
     public IReadOnlyList<NativePlayerAnimationSourceLevel> Levels { get; }
     public IReadOnlyList<NativePlayerAnimationSourceCertificate> NativeCertificates => Certificates;
 
@@ -190,7 +194,7 @@ public sealed class NativePlayerAnimationSource
         if (image.Length != OriginalImageByteLength)
             throw new InvalidDataException("Player-animation source has the wrong image length.");
         image.Position = 0;
-        string hash = Convert.ToHexString(await SHA256.HashDataAsync(image, token)).ToLowerInvariant();
+        string hash = await WholeDiscHash.OfAsync(image, token);
         if (hash != OriginalImageSha256 || image.Length != OriginalImageByteLength || image.Position != OriginalImageByteLength)
             throw new InvalidDataException("Player-animation source is not the unchanged original USA image.");
     }

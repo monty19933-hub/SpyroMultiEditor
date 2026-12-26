@@ -8,6 +8,8 @@ using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Spyro2;
 using Spyro.Editor.Core.YearOfTheDragon;
 
+using Spyro.Editor.Core.Music.NewSongs;
+
 namespace Spyro.Editor.App.Views;
 
 /// <summary>The Year of the Dragon level the shared Random Level window makes a new ground for, and its kinds of liquid
@@ -17,7 +19,7 @@ internal sealed record YotdRandomHost(YearOfTheDragonLevel Level, IReadOnlyList<
 
 /// <summary>A new ground made in a Year of the Dragon level: the random level's name ("QUIET FOLD"), its look's key, what it
 /// came to, and the notes said about it (its objects, the other games' kinds mixed in).</summary>
-internal sealed record YotdGroundMade(string Name, string? Look, int Faces, IReadOnlyList<string> Notes, YotdObjectsReport? Mixed);
+internal sealed record YotdGroundMade(string Name, string? Look, int Faces, IReadOnlyList<string> Notes, YotdObjectsReport? Mixed, Spyro.Editor.Core.Music.NewSongs.NewSongMood SongMood);
 
 /// <summary>Create on the Year of the Dragon tab: Random Level Here… gives the open level's main area a whole new ground
 /// (<see cref="YearOfTheDragonTerrainCompiler"/>) made in the shared Random Level window, as the Spyro 2 tab's does. The level
@@ -67,7 +69,8 @@ public partial class MainWindow
             if (!swim) options = options with { Swimming = false };
         }
         // A homeworld: a place for each of its doorways (each leads to its level as before).
-        return (YearOfTheDragonTerrainCompiler.ForPlayer(options, level) with { ForGame = SceneryGame.Spyro2, SceneryHome = SceneryGame.YearOfTheDragon, HostLevel = null, Doorways = YearOfTheDragonHomeworlds.Places(level) }, note);
+        return (YearOfTheDragonTerrainCompiler.ForPlayer(options, level) with { ForGame = SceneryGame.Spyro2, SceneryHome = SceneryGame.YearOfTheDragon, HostLevel = null, Doorways = YearOfTheDragonHomeworlds.Places(level),
+            DoorwayLooks = options.DoorwayLooks ?? YearOfTheDragonHomeworlds.Behind(level) }, note);
     }
 
     /// <summary>Whose objects a Year of the Dragon level's new ground gets (the Random Level window's line).</summary>
@@ -133,9 +136,10 @@ public partial class MainWindow
         bool replaceTasks = YearOfTheDragonRandomGameLogic.KeepsOwnGround(level) != null;
         YotdTerrainCompileResult? prepared = null;
         var catalog = _retailCatalog;
+        string spyro1Image = ResolveUniversalSourceDisc();
         if (YotdGroundChoiceForTesting != null) choice = YotdGroundChoiceForTesting();
         else (choice, preview) = await RandomLevelWindowAsync(false, null, new YotdRandomHost(level, grounds,
-            (made, seed) => prepared = CompileYotdLayout(disc, level, catalog, made, seed, replaceTasks, false)));
+            (made, seed) => prepared = CompileYotdLayout(disc, level, catalog, spyro1Image, made, seed, replaceTasks, false)));
         if (choice == null || _yotdArea?.Level != level.Index || _yotdSource?.Disc != disc) return;
         await MakeYotdGroundAsync(level, entry, grounds, choice, preview, quiet: false,
             everythingNew: replaceTasks, prepared: preview == null ? null : prepared);
@@ -144,14 +148,14 @@ public partial class MainWindow
     // Check the exact same mission replacements, doorways and return routes for a
     // preview as for a campaign. This builds detached data and never edits a project.
     private static YotdTerrainCompileResult CompileYotdLayout(YearOfTheDragonDisc disc, YearOfTheDragonLevel level,
-        LevelCatalog catalog, RandomLevelResult made, long seed, bool everythingNew, bool requireChase)
+        LevelCatalog catalog, string spyro1Image, RandomLevelResult made, long seed, bool everythingNew, bool requireChase)
     {
-        var compiled = YearOfTheDragonTerrainCompiler.Compile(disc, level, made.Scene, new YotdTerrainCompileOptions
+        var compiled = RimWalls.Fit(made.Scene, ground => YearOfTheDragonTerrainCompiler.Compile(disc, level, ground, new YotdTerrainCompileOptions
         {
             MaterialColour = Spyro2CrossoverScenes.Spyro1Colours(catalog), Seed = seed,
             Name = $"a random level ({made.Scene.Name}, seed {seed})", Doorways = YearOfTheDragonSubDoorways.Places(level, made),
-            EverythingNew = everythingNew,
-        });
+            EverythingNew = everythingNew, MaterialPicture = Spyro2TerrainCompiler.Pictures(File.Exists(spyro1Image) ? spyro1Image : null),
+        }));
         if (requireChase && compiled.Ground.ThiefChases is not { Count: > 0 })
             throw new InvalidDataException("The thief needs a wider stretch of connected ground.");
         compiled.Ground.CheckCompletion = true;
@@ -177,6 +181,7 @@ public partial class MainWindow
         if (_yotdSource?.Disc is not { } disc) return null;
         SaveYotdEdits();
         var catalog = _retailCatalog;
+        string spyro1Image = ResolveUniversalSourceDisc();
         var lookSource = RandomLevelLookSource();
         RandomLevelLooks? looks = null;
         if (UsesCrossGameLooks(choice.Options))
@@ -189,15 +194,17 @@ public partial class MainWindow
         if (_yotdArea?.Level != level.Index) return null;
         _yotdStatus.Text = $"Making {level.Name}'s new ground (this can take a minute)…";
         EditorDiagnostics.RecordAction("Year of the Dragon: Random Level Here", $"{level.Name} seed {choice.Options.Seed}");
-        YotdTerrainCompileResult result; string name, scene; string? liquidNote = null, look;
+        YotdTerrainCompileResult result; string name, scene; string? liquidNote = null, look; NewSongMood songMood = default;
         try
         {
             (result, name, scene, look) = await Task.Run(() =>
             {
                 (var options, liquidNote) = YotdGroundOptions(choice.Options, level, grounds);
                 var made = preview ?? RandomLevelGenerator.Generate(options, catalog, compile: false, source: lookSource, scenery: scenery, looks: looks);
+                _lastGroundPlaces = PlacesOf(made);
                 string what = $"a random level ({made.Scene.Name}, seed {options.Seed})";
-                var compiled = prepared ?? CompileYotdLayout(disc, level, catalog, made, options.Seed, everythingNew, requireChase);
+                var compiled = prepared ?? CompileYotdLayout(disc, level, catalog, spyro1Image, made, options.Seed, everythingNew, requireChase);
+                songMood = made.Report.SongMood;
                 return (compiled, what, made.Scene.Name, made.Report.Theme);
             });
         }
@@ -210,10 +217,17 @@ public partial class MainWindow
         if (_yotdArea?.Level != level.Index) return null;
         RememberYotdUndo();
         var main = _yotdEdits.For(new YearOfTheDragonArea(level, 0));
-        YearOfTheDragonRandomObjects.Unmix(main);
+        var leaving = YotdGroundGoes(level, main);
         result.ApplyTo(main);
+        YotdPowersFollow(level, main, leaving.Start);
         // The whole level as written (memory with its other changes): taken back at once when the game could not take it.
-        if (quiet ? YotdLevelRefusal(level, campaign: campaign) is { } refused && TakeBackYotdChange(refused) : !YotdChangeFits()) return null;
+        // (Every check Create BIN makes, the way to its eggs and gems included.)
+        if (YotdLevelRefusal(level, campaign: campaign) is { } refused)
+        {
+            TakeBackYotdChange(refused);
+            if (!quiet) await ShowYotdNoticeAsync("That can't go in", refused);
+            return null;
+        }
         var mixed = choice.YotdAllGames || choice.GemSource is RandomGemSource.SpyroTheDragon or RandomGemSource.Mixed
             ? await MixYotdForeignAsync(level, entry, main, choice.Options.Seed, choice.YotdAllGames, choice.GemSource, campaign, choice.Sources) : null;
         // The look's own sky (a look of any of the three games: MainWindow.Spyro1Skies.cs), unless the level keeps its own.
@@ -222,7 +236,26 @@ public partial class MainWindow
         LastYotdGrounding = GroundYotd(new YearOfTheDragonArea(level, 0));
         // A metal chest at the foot of each supercharge track (MainWindow.Supercharge.cs).
         string? chests = await GiveYotdMetalChestsAsync(level, entry);
-        if (campaign == null && choice.Sources is { } sources)
+        string? powerChests = YotdPowerChestsFollow(level, _yotdEdits.For(new YearOfTheDragonArea(level, 0)), leaving);
+        // Everything in and stood on the floor: Create BIN's checks once more, before the level counts as made.
+        if (quiet && YotdLevelRefusal(level, campaign: campaign) is { } off)
+        {
+            TakeBackYotdChange(off);
+            return null;
+        }
+        // A brand-new song (MainWindow.NewSongs.cs), or one from the mix's games.
+        string? songNote = null;
+        if (campaign == null && choice.NewSongSounds is { } newSounds)
+        {
+            var brandNew = NewSongChooser.For(choice.Options.Seed, songMood, newSounds);
+            try
+            {
+                YearOfTheDragonSongs.SetOtherSong(_yotdEdits, level, brandNew.TrackId);
+                songNote = $"It plays {brandNew.Name}, a song nobody has heard (Look › Music plays and changes it).";
+            }
+            catch (InvalidDataException e) { songNote = e.Message; }
+        }
+        else if (campaign == null && choice.Sources is { } sources)
             YotdRandomGame.SetSongs(_yotdEdits, [level], YotdSongShuffle.AllGames, choice.Options.Seed,
                 File.Exists(ResolveUniversalSourceDisc()), !string.IsNullOrEmpty(Spyro.Editor.Core.Spyro2.Spyro2DiscLocator.Find(_workspace)), sources);
         YotdChanged();
@@ -231,16 +264,20 @@ public partial class MainWindow
         List<string> notes = [.. r.Notes];
         if (liquidNote != null) notes.Add(liquidNote);
         if (skyNote != null) notes.Add(skyNote);
+        if (songNote != null) notes.Add(songNote);
         if (mixed != null) notes.AddRange(mixed.Notes);
         if (chests != null) notes.Add(chests);
+        if (powerChests != null) notes.Add(powerChests);
         if (choice.Dragons.HasValue || choice.Orbs.HasValue)
             if (await SpreadYotdObjectivesAsync(level, choice.Options.Seed, choice.Dragons ?? 0, choice.Orbs ?? 0) is { } objectives)
                 notes.Add(objectives);
         // The fly-in asked for (MainWindow.YearOfTheDragonFlyIn.cs).
         if (choice.FlyIn && GiveYotdFlyIn([level.Index]) is var (flying, without))
             notes.Add(flying > 0 ? "Spyro flies in when he enters it (Look › Fly-in turns it off)." : without.Count > 0 ? without[0] + "." : "");
+        // (What was brought and placed after the check above, checked too: said here rather than first by Create BIN.)
+        if (!quiet && YotdLevelRefusal(level) is { } left) notes.Add($"Create BIN can't put it in as it is: {left}");
         _yotdStatus.Text = $"{level.Name} has a new ground: {name}, {r.Faces:N0} faces. " + string.Join(" ", notes) + " Create BIN puts it in the game; ☰ › Restore Before Clear… puts its own ground back.";
-        return new YotdGroundMade(scene, look, r.Faces, notes, mixed);
+        return new YotdGroundMade(scene, look, r.Faces, notes, mixed, songMood);
     }
 
     /// <summary>Why the level as edited can't go into the game (every check Create BIN makes for it, its gems adding up
@@ -293,7 +330,7 @@ public partial class MainWindow
                 bool hunt = sources != null && (sources.Extras & (BonusAssets.Signs | BonusAssets.DragonflyEggs)) != 0;
                 float fall = hunt && source.Disc is { } disc ? YearOfTheDragonTerrainCompiler.FallHeight(disc.Executable(), level) : 0;
                 return YearOfTheDragonRandomObjects.MixWithin(trialMain, objects, choices, seed, () => YotdLevelRefusal(level, trial, campaign), mixObjects, gemSource, sources,
-                    hunt ? YearOfTheDragonRandomObjects.MainArea(level, entry, trialMain) : null, fall);
+                    hunt || mixObjects ? YearOfTheDragonRandomObjects.MainArea(level, entry, trialMain) : null, fall);   // (its ground says where a chest can be opened)
             });
             main.Objects = trialMain.Objects; main.Foreign = trialMain.Foreign;
             if (refused.Count > 0) EditorDiagnostics.RecordAction("Year of the Dragon: fewer kinds of other games", $"{level.Name}: {string.Join(" | ", refused)}");
@@ -313,13 +350,25 @@ public partial class MainWindow
     {
         if (_yotdArea is not { } area || _yotdEdits.Find(area.Level, 0) is not { NewGround: not null } main) { _yotdStatus.Text = "This level has its own ground."; return; }
         RememberYotdUndo();
-        main.NewGround = null;
         // The other games' objects swapped in for its own go with the ground (its own come back); those added stay.
-        YearOfTheDragonRandomObjects.Unmix(main);
+        var level = YearOfTheDragonLevels.All[area.Level];
+        var leaving = YotdGroundGoes(level, main);
+        main.NewGround = null;
         main.Objects.Clear();
         main.Start = null;
+        YotdPowersFollow(level, main, leaving.Start);
+        YotdPowerChestsFollow(level, main, leaving);
+        // A sky chosen for the new ground may need more memory than the level's own ground leaves: its own sky comes back too then.
+        bool ownSky = false;
+        if (_yotdEdits.Looks.FirstOrDefault(x => x.Level == level.Index) is { Sky: { } sky } look && YotdLevelRefusal(level) != null)
+        {
+            look.Sky = null;
+            ownSky = YotdLevelRefusal(level) is null;
+            if (!ownSky) look.Sky = sky;
+        }
         YotdChanged();
         if (_yotdSource?.Areas.FirstOrDefault(a => a.Level == area.Level && a.Main) is { } row) await OpenYotdAreaAsync(row);
-        _yotdStatus.Text = $"{area.LevelName} has its own ground again, with its objects and start where the game has them.";
+        _yotdStatus.Text = $"{area.LevelName} has its own ground again, with its objects and start where the game has them."
+            + (ownSky ? " Its own sky is back too: with this ground the level has no memory for the other one." : "");
     }
 }

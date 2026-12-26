@@ -46,7 +46,7 @@ public static class YearOfTheDragonSinkDeath
         var from = YearOfTheDragonAreaData.Subfiles(source, YearOfTheDragonLevels.All[SpraySource].Name);
         if (subs[0].Size < YearOfTheDragonAreaData.VramBytes || from[0].Size < YearOfTheDragonAreaData.VramBytes) return (entry, null);
         byte[] vram = entry.AsSpan(subs[0].Offset, YearOfTheDragonAreaData.VramBytes).ToArray();
-        var space = new Spyro2TextureSpace(vram);
+        var space = new Spyro2TextureSpace(vram) { ScreenPicturesLast = true };
         YearOfTheDragonForeignWriter.ReserveRuntimePictures(space);
         try
         {
@@ -61,9 +61,11 @@ public static class YearOfTheDragonSinkDeath
                     catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException) { return (entry, null); }
                 }
                 if (YearOfTheDragonForeignWriter.AreaPicture(entry, subs, a) is { } pic) space.Mark(pic.X, pic.Y, pic.X + pic.W - 1, pic.Y + pic.H - 1);
+                foreach (var (x, y, w, h) in YearOfTheDragonForeignWriter.SpritePictures(entry, subs, a)) space.Mark(x, y, x + w - 1, y + h - 1);
             }
         }
         catch (InvalidDataException) { return (entry, null); }
+        space.KeepUnknown();
         if (space.Find(8, 32, 64, 8) is not { } at) return (entry, null);
         space.Mark(at.X, at.Y, at.X + 7, at.Y + 31);
         if (space.Find(16, 1, 512, 16) is not { } clut) return (entry, null);

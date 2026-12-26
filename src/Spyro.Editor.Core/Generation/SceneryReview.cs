@@ -44,6 +44,9 @@ internal static partial class SceneryReview
         // Stone Hill's mossy stones (grey stone painted green).
         (S1, "stonehill", 5428, 8838, Rock, SceneryLook.None), (S1, "stonehill", 5443, 7936, Rock, SceneryLook.None),
         (S1, "stonehill", 5769, 9715, Rock, SceneryLook.None), (S1, "stonehill", 7456, 6159, Rock, SceneryLook.None),
+        // Misty Bog's painted posts (they stand in its look only: SceneryPalette.HomeTrees).
+        (S1, "mistybog", 5839, 7498, Dead, SceneryLook.None), (S1, "mistybog", 6270, 6913, Dead, SceneryLook.None),
+        (S1, "mistybog", 6161, 6429, Dead, SceneryLook.None), (S1, "mistybog", 8898, 5847, Dead, SceneryLook.None),
         // Misty Bog's tree stumps.
         (S1, "mistybog", 5898, 5712, Dead, SceneryLook.None), (S1, "mistybog", 10354, 5323, Dead, SceneryLook.None),
         (S1, "mistybog", 10445, 5653, Dead, SceneryLook.None), (S1, "mistybog", 6030, 5986, Dead, SceneryLook.None),

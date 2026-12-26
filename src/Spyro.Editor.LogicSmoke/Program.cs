@@ -18,6 +18,8 @@ void Check(bool ok, string what) { checks++; if (!ok) { failed++; Console.WriteL
 if (args.Length >= 2 && args[0] == "--report") { Console.WriteLine(LogicChecker.Check(File.Exists(args[1]) ? LogicMap.Parse(File.ReadAllText(args[1])) : LogicMap.Load(args[1])).Report()); return 0; }
 if (args.Length == 5 && args[0] == "--s2-gems") return Spyro2Lab.Gems(args[1], args[2], args[3], float.Parse(args[4]));
 if (args.Length == 3 && args[0] == "--s2-walk") return Spyro2Lab.Walk(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--talisman-models") return Spyro2Lab.TalismanModels(args[1]);
+if (args.Length == 3 && args[0] == "--talismans") return Spyro2Lab.Talismans(args[1], args[2]);
 if (args.Length >= 2 && args[0] == "--audit") return LogicAuditLab.Run(args[1], args.Skip(2).ToArray());
 if (args.Length >= 1 && args[0] == "--s2-plan") return Spyro2GameFacts.Lab(args[1..]);
 if (args.Length >= 3 && args[0] == "--s2-reach") return Spyro2ReachLab.Run(args[1], args[2..].Select(int.Parse));

@@ -72,7 +72,7 @@ internal static class LitApartCases
         check(look.Texture(1) is { Floor: > 0, Wall: 0, Water: 0, Hot: 0 } && look.Texture(3) is { Hot: > 0 } && look.Roles[SurfaceRole.Ground] == 0 && look.Roles[SurfaceRole.Path] == 1
             && look.Roles[SurfaceRole.Lava] == 3 && TextureNature.MeasuredLiquid(look.Texture(1)!) == null,
             $"lit apart: the jobs and areas are measured as before (ground 0, path 1, lava 3; {string.Join(", ", look.Roles.Select(r => $"{r.Key} {r.Value}"))})");
-        check(Spyro2Looks.CurrentVersion == 3 && YearOfTheDragonLooks.CurrentVersion == 3,
-            "lit apart: Spyro 2's and Year of the Dragon's look libraries are of version 3, so libraries measured before are measured again");
+        check(Spyro2Looks.CurrentVersion == 4 && YearOfTheDragonLooks.CurrentVersion == 4,
+            "lit apart: Spyro 2's and Year of the Dragon's look libraries are of version 4, so libraries measured before are measured again");
     }
 }

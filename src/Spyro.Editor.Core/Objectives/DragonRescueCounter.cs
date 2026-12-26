@@ -37,6 +37,25 @@ internal static class DragonRescueCounter
         catch (InvalidDataException) { return new(null, null); }
     }
 
+    /// <summary>The same dragon as a small picture for a page (null without the disc): the counter's own colours, from the dark
+    /// gold of its shaded sides to its pale gleam, with the light from its front.</summary>
+    internal static HudPicture? Picture(UniversalSourceLibrary? library, int width, int height)
+    {
+        if (library == null || Posed(library.SharedModelPackage(DragonClass)) is not { } triangles) return null;
+        const int fine = 8;
+        int[] pixels = [.. Enumerable.Repeat(-1, fine * IconWidth * fine * IconHeight)];
+        var light = Vector3.Normalize(new(.75f, -.65f, .1f));
+        foreach (var triangle in triangles)
+        {
+            float shine = MathF.Pow(Math.Clamp(Vector3.Dot(triangle.Facing, light), 0, 1), 1.5f);
+            int Channel(int dark, int bright) => (int)(dark + (bright - dark) * shine) >> 3;
+            int colour = Channel(104, 248) | Channel(88, 224) << 5 | Channel(0, 112) << 10;
+            Vector3 Corner(Vector3 v) => new(fine * (v.X + .5f), fine * (v.Y + .5f), 0);
+            Fill(Corner(triangle.A), Corner(triangle.B), Corner(triangle.C), (x, y) => pixels[y * fine * IconWidth + x] = colour);
+        }
+        return new HudPicture(fine * IconWidth, fine * IconHeight, pixels).Shrunk(width, height);
+    }
+
     internal static bool ValidArt(ReadOnlySpan<byte> bytes) =>
         bytes.Length is >= PackedTriangleBytes and <= 2 * TrianglesPerPacket * PackedTriangleBytes &&
         bytes.Length % PackedTriangleBytes == 0;
@@ -44,12 +63,43 @@ internal static class DragonRescueCounter
     // The source is the player's original HUD model. Project its fixed rescue pose once at export.
     private static SourceArt Project(ReadOnlySpan<byte> model)
     {
-        if (model.Length < 16 || model[3] != 0xFF) return new(null, null);
+        if (Posed(model) is not { } triangles) return new(null, null);
+        // Remove fully covered and subpixel faces before reserving GPU packets.
+        int[] visible = new int[IconWidth * IconHeight];
+        Array.Fill(visible, -1);
+        for (int i = 0; i < triangles.Count; i++)
+        {
+            int face = i;
+            Fill(triangles[i].A, triangles[i].B, triangles[i].C, (x, y) => visible[y * IconWidth + x] = face);
+        }
+        var byCoverage = visible.Where(i => i >= 0).GroupBy(i => i).OrderByDescending(pixels => pixels.Count())
+            .Select(pixels => pixels.Key).ToArray();
+        byte[] PackFaces(IEnumerable<int> facesToPack) => facesToPack.Order().SelectMany(i => triangles[i].Pack()).ToArray();
+        byte[] icon = PackFaces(byCoverage);
+        byte[] singlePacket = PackFaces(byCoverage.Take(48));
+        return new(ValidArt(icon) ? icon : null, ValidArt(singlePacket) ? singlePacket : null);
+    }
+
+    // The pixels whose middles a face covers.
+    private static void Fill(Vector3 a, Vector3 b, Vector3 c, Action<int, int> pixel)
+    {
+        for (int y = (int)MathF.Min(a.Y, MathF.Min(b.Y, c.Y)); y < MathF.Max(a.Y, MathF.Max(b.Y, c.Y)); y++)
+            for (int x = (int)MathF.Min(a.X, MathF.Min(b.X, c.X)); x < MathF.Max(a.X, MathF.Max(b.X, c.X)); x++)
+            {
+                Vector3 p = new(x + .5f, y + .5f, 0);
+                if (Edge(a, b, p) >= 0 && Edge(b, c, p) >= 0 && Edge(c, a, p) >= 0) pixel(x, y);
+            }
+    }
+
+    // The model's faces towards the viewer in that pose, the farthest first (null: not that model).
+    private static List<Triangle>? Posed(ReadOnlySpan<byte> model)
+    {
+        if (model.Length < 16 || model[3] != 0xFF) return null;
         int vertices = model[0], faces = model[1];
         uint vertexAt = BinaryPrimitives.ReadUInt32LittleEndian(model[4..]);
         uint faceAt = BinaryPrimitives.ReadUInt32LittleEndian(model[12..]);
         if (vertices == 0 || faces == 0 || vertexAt < 16 || vertexAt + 3L * vertices > model.Length
-            || faceAt < 16 || faceAt + 8L * faces > model.Length) return new(null, null);
+            || faceAt < 16 || faceAt + 8L * faces > model.Length) return null;
         Vector3[] pose = new Vector3[vertices];
         float yaw = MathF.Tau * 8 / 256;
         for (int i = 0; i < vertices; i++)
@@ -63,7 +113,7 @@ internal static class DragonRescueCounter
         }
         float left = pose.Min(p => p.X), right = pose.Max(p => p.X);
         float top = pose.Min(p => p.Y), bottom = pose.Max(p => p.Y);
-        if (left >= right || top >= bottom) return new(null, null);
+        if (left >= right || top >= bottom) return null;
         for (int i = 0; i < vertices; i++)
         {
             var p = pose[i];
@@ -76,45 +126,27 @@ internal static class DragonRescueCounter
             uint word = BinaryPrimitives.ReadUInt32LittleEndian(model[((int)faceAt + 8 * i)..]);
             int a = (int)(word >> 23) & 127, b = (int)(word >> 16) & 127;
             int c = (int)(word >> 9) & 127, d = (int)(word >> 2) & 127;
-            if (Math.Max(Math.Max(a, b), Math.Max(c, d)) >= vertices) return new(null, null);
+            if (Math.Max(Math.Max(a, b), Math.Max(c, d)) >= vertices) return null;
             Add(pose[a], pose[b], pose[c]);
             if (c != d) Add(pose[b], pose[d], pose[c]);
         }
         triangles.Sort((a, b) => a.Depth.CompareTo(b.Depth));
-        // Remove fully covered and subpixel faces before reserving GPU packets.
-        int[] visible = new int[IconWidth * IconHeight];
-        Array.Fill(visible, -1);
-        for (int i = 0; i < triangles.Count; i++)
-        {
-            var (a, b, c, _) = triangles[i];
-            for (int y = (int)MathF.Min(a.Y, MathF.Min(b.Y, c.Y)); y < MathF.Max(a.Y, MathF.Max(b.Y, c.Y)); y++)
-                for (int x = (int)MathF.Min(a.X, MathF.Min(b.X, c.X)); x < MathF.Max(a.X, MathF.Max(b.X, c.X)); x++)
-                {
-                    Vector3 p = new(x + .5f, y + .5f, 0);
-                    if (Edge(a, b, p) >= 0 && Edge(b, c, p) >= 0 && Edge(c, a, p) >= 0)
-                        visible[y * IconWidth + x] = i;
-                }
-        }
-        var byCoverage = visible.Where(i => i >= 0).GroupBy(i => i).OrderByDescending(pixels => pixels.Count())
-            .Select(pixels => pixels.Key).ToArray();
-        byte[] PackFaces(IEnumerable<int> facesToPack) => facesToPack.Order().SelectMany(i => triangles[i].Pack()).ToArray();
-        byte[] icon = PackFaces(byCoverage);
-        byte[] singlePacket = PackFaces(byCoverage.Take(48));
-        return new(ValidArt(icon) ? icon : null, ValidArt(singlePacket) ? singlePacket : null);
+        return triangles;
 
         void Add(Vector3 a, Vector3 b, Vector3 c)
         {
             var normal = Vector3.Cross(b - a, c - a);
             if (normal.Z <= 0) return;
-            float light = Math.Clamp(Vector3.Dot(Vector3.Normalize(normal), new(.6f, -1.1f, -.2f)), 0, 1);
-            triangles.Add(new(a, b, c, (byte)(88 + (int)(102 * light))));
+            normal = Vector3.Normalize(normal);
+            float light = Math.Clamp(Vector3.Dot(normal, new(.6f, -1.1f, -.2f)), 0, 1);
+            triangles.Add(new(a, b, c, (byte)(88 + (int)(102 * light)), normal));
         }
     }
 
     private static float Edge(Vector3 a, Vector3 b, Vector3 p) =>
         (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
 
-    private readonly record struct Triangle(Vector3 A, Vector3 B, Vector3 C, byte Gold)
+    private readonly record struct Triangle(Vector3 A, Vector3 B, Vector3 C, byte Gold, Vector3 Facing)
     {
         internal float Depth => A.Z + B.Z + C.Z;
         internal byte[] Pack() =>

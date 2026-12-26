@@ -2,6 +2,7 @@
 """Repeatable source-free regression gate; never launches the editor or emulator."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from xml.sax.saxutils import escape
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -244,7 +247,7 @@ CORE_CASES = (
     # Spyro 2 Look and Game tabs (Core), no disc: level names (the game's font and widths, the two string pools, the
     # table), songs (the song table, the level bytes), skies (decoder, panorama, a level's sky replaced with its later
     # files and model registrations moved), Spyro's colours (parts of his 24 palettes), the edits file and its refusals.
-    ("Spyro2LookSmoke", "SPYRO2_LOOK_FREE_OK checks=108"),
+    ("Spyro2LookSmoke", "SPYRO2_LOOK_FREE_OK checks=133"),
     # Spyro 2 ground on a synthetic level (no disc): the terrain codec byte for byte, the view map (faces, corners, seams),
     # moves (collision and far meshes follow, sectors re-packed, triangles cut and re-filed), paints, water and kinds,
     # brushes, the edits file, refusals, the level writer with ground and objects.
@@ -252,7 +255,7 @@ CORE_CASES = (
     # Spyro 2 objects from other levels on synthetic overlays and levels (no disc): the class switches read, a class's
     # code followed, the brought code run on a test CPU (each class to its own code once, jump tables, the spawn wrapper,
     # two source levels chained), model faces, texture room, sounds, the edits file, a whole bring loaded as the game would.
-    ("Spyro2ObjectSmoke", "SPYRO2_OBJECTS_FREE_OK checks=84"),
+    ("Spyro2ObjectSmoke", "SPYRO2_OBJECTS_FREE_OK checks=132"),
     # New Level from Spyro 2 (a Spyro 2 level's ground as a Spyro the Dragon level) on synthetic Spyro 2 levels (no disc):
     # names, ground kinds, moving ranges, a whole import (Spyro 2's collision: drawn-only faces, undrawn walls and their
     # winding, a flat half of a quad; water, lava, deadly sinking ground; start where Spyro 2 starts), a trench start with
@@ -265,17 +268,17 @@ CORE_CASES = (
     # started: a new ground lists none of the level's moving sectors (and an old ground's list is taken out when written),
     # its collision an empty list of moving triangles where the level has one, and the executable's fall height of a
     # level given a new ground is lowered under its lowest point.
-    ("Spyro2CompilerSmoke", "SPYRO2_COMPILER_FREE_OK checks=151"),
+    ("Spyro2CompilerSmoke", "SPYRO2_COMPILER_FREE_OK checks=187"),
     # Spyro 2 objects in Spyro the Dragon levels on made-up models (no disc): the static-model reader (vertex packing,
     # corners, colours, textures, lit faces), the picture sheet (pictures and palettes beside the donor's own), the
     # converter over a made-up donor (its animations, frame counts, speeds, sounds and collision; frames shared), the gem's
     # shine model in the game's own simple-model grammar, the kinds table, the catalogue and its refusals.
-    ("Spyro2IntoSpyro1Smoke", "SPYRO2_INTO1_FREE_OK checks=143"),
+    ("Spyro2IntoSpyro1Smoke", "SPYRO2_INTO1_FREE_OK checks=174"),
     # See-through faces (water, glass, glows of levels from Spyro 2 and Year of the Dragon), no disc: the scene's SeeThrough
     # (JSON, refusals, saves), the compiled see-through bit and order, the texture slot's blend, the pictures' palettes
     # (never drawn, blended, solid; distance rows), the importers' see-through textures and merging, and levels without
     # see-through faces pinned byte for byte to the code before them.
-    ("SeeThroughSmoke", "SEE_THROUGH_FREE_OK checks=58"),
+    ("SeeThroughSmoke", "SEE_THROUGH_FREE_OK checks=61"),
     # Spyro 2 orbs and Year of the Dragon eggs as Spyro the Dragon collectibles (no disc): kinds, classes and catalogue
     # entries; their update (collected bit, the egg counted with the game's own six words so a spare place can take it);
     # the inventory's column with both kinds (gold models, the kind shown turning, found/placed per level and for the whole
@@ -284,12 +287,12 @@ CORE_CASES = (
     # every place Random Game can remake (each start-up form, with and without signs): an orb and an egg collected through
     # the level's save map are counted by the column after swimming, Return Home's route and Spyro's look take over the
     # level's update (the map's head kept in front; without it the column counts none: the Lofty Castle fault, 2026-11-22).
-    ("ObjectivesSmoke", "OBJECTIVES_FREE_OK checks=11596"),
+    ("ObjectivesSmoke", "OBJECTIVES_FREE_OK checks=12091"),
     # Spyro the Dragon objects in Spyro 2 on synthetic models and levels (no disc): Spyro 1 models read (deltas, quads,
     # textures, a gem's still model), Spyro 2 models written and read back by the game's decoder, palette stacks, the
     # edits file, a gem, a chest and a prop converted into a synthetic level, the host code run on a test CPU under the
     # new classes (own-class tests renamed, chained after objects from other Spyro 2 levels), refusals.
-    ("Spyro2FromSpyro1Smoke", "SPYRO2_FROM_SPYRO1_FREE_OK checks=91"),
+    ("Spyro2FromSpyro1Smoke", "SPYRO2_FROM_SPYRO1_FREE_OK checks=137"),
     # Spyro 2 as the objectives' host (no disc): Spyro the Dragon's dragons and Year of the Dragon's eggs as Spyro 2
     # collectibles: kinds and classes, the level percentage rule (core kinds exactly 100, at least 1 once anything is
     # found), the executable's code and table written into a release-like executable and read back, refusals; the code
@@ -297,7 +300,7 @@ CORE_CASES = (
     # (the game's own with the objectives counted in, put back after), the rows on the level page and the world page, and
     # the per-frame pass (touch box, collected bit, hidden when collected, sparkles, sound, eggs turning, registers kept),
     # the routine each level's overlay carries (copies the program into place, then on as the update went), texture gaps.
-    ("Spyro2ObjectivesSmoke", "SPYRO2_OBJECTIVES_FREE_OK checks=2587"),
+    ("Spyro2ObjectivesSmoke", "SPYRO2_OBJECTIVES_FREE_OK checks=2619"),
     # The fly-in like Spyro the Dragon's in Spyro 2 levels (Spyro2FlyIn; no disc): which levels are offered (ordinary
     # levels only) with words for the others, the switch kept in the project's edits, the update's return sent through
     # the program's routine (whole sectors, chained either way with the objectives' program, both still read back), and
@@ -313,7 +316,7 @@ CORE_CASES = (
     # with both games, Spyro the Dragon's creatures in Spyro 2's groups and a share of the treasure groups its gems and
     # chests holding the same gems (the level still adds up), taken out again by the next arrangement; on a new ground
     # (Random Level Here) everything placed afresh, enemies off the start, Spyro 2's shares along the walk.
-    ("Spyro2ScatterSmoke", "SPYRO2_SCATTER_FREE_OK checks=191"),
+    ("Spyro2ScatterSmoke", "SPYRO2_SCATTER_FREE_OK checks=284"),
     # Rebuilt retail slots: the kill height is lowered under the level's lowest face (never raised, never under 64), only
     # in the slot's own word; Start Blank survives in every slot (source-free; --source checks the real table and consumers).
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_FREE_OK checks=308"),
@@ -325,7 +328,7 @@ CORE_CASES = (
     # Emulator only (8 MB RAM): the scene-placement check's words and both loader hooks on a test CPU (2 MB mirror and
     # 8 MB), install refusals and recognition of its own patch, the split budget (the 2 MB arithmetic equal to the old
     # checks), the export scope and its sentence, the project setting, and the scene-address features refusing 8 MB.
-    ("ExtendedRamSmoke", "EXTENDED_RAM_FREE_OK checks=87"),
+    ("ExtendedRamSmoke", "EXTENDED_RAM_FREE_OK checks=93"),
     # The level window (world 7, ids 70-74): the shared executable-cave registry has no overlaps; the window's patch on a
     # synthetic executable (hooks, records, inventory, save layout, names), re-install and refusals; its routines run on
     # a test CPU (record swap, save, Load Game, New Game, names, doorway arrival, card offsets, page 7); the card menu.
@@ -341,18 +344,18 @@ CORE_CASES = (
     # truncated and too-large files refused.
     ("SkyModelSmoke", "SKY_MODEL_OK checks=59"),
     # Panoramas and sky models become native skies within the game's limits, facing the right way (not mirrored).
-    ("SkyImportSmoke", "SKY_IMPORT_FREE_OK checks=70"),
+    ("SkyImportSmoke", "SKY_IMPORT_FREE_OK checks=106"),
     # Doorways (Terrain > Doorways): the six shapes are openings the game can draw (<= 10 points, convex, anticlockwise),
     # their frames are whole-unit faces around them, shaped records hold the shape's opening before the original's sky
     # header and sky, an original doorway's record is written exactly as before, scene editing keeps frames with their
     # doorways, old scenes keep their fingerprint, the new world's doorways are refused by Create BIN in plain words.
-    ("DoorwaySmoke", "DOORWAY_FREE_OK checks=545"),
+    ("DoorwaySmoke", "DOORWAY_FREE_OK checks=548"),
     # The New World's doorway in one of the game's own homeworlds (NativeWorldEntrance): its sky (whole, the part near
     # the horizon within a size, one colour), the ground-kind, view-group and collision writers (entry triangles after
     # the flagged ones, the rest renumbered, every cell kept), the frame as one added sector, the way back's facts, the
     # saved placement (world-entrance.json) and refusals; Fix It For Me's search for what stops Create BIN (in halves, a few
     # Create BINs, not one part after another past an hour) and a built level's refusal naming that level (2026-11-29).
-    ("WorldEntranceSmoke", "WORLD_ENTRANCE_FREE_OK checks=80"),
+    ("WorldEntranceSmoke", "WORLD_ENTRANCE_FREE_OK checks=81"),
     # The balloonists' route with the project's new world on it (NativeBalloonTravel): the route and its refusals, a
     # balloonist's lines for every price, his decision code written for every place and run instruction by instruction
     # (a small MIPS interpreter) for every state of the game: the page he opens with, the byte he sets, what he leaves alone.
@@ -361,7 +364,7 @@ CORE_CASES = (
     # and where a balloonist is stood (open floor near the start, clear of water, doorways, objects and roofs); every
     # balloonist is a balloonist, and Create BIN refuses (with Fix It's repair) a homeworld a balloon lands in that has no
     # balloon, or a balloonist standing without his.
-    ("BalloonTravelSmoke", "BALLOON_TRAVEL_FREE_OK checks=2977"),
+    ("BalloonTravelSmoke", "BALLOON_TRAVEL_FREE_OK checks=2981"),
     # Random levels (no disc): every style, size and look made and compiled as Create BIN compiles it, reachability, the
     # game's limits, determinism, variety, doorways, the games' own scenery; both games' looks (made-up Spyro 2
     # measurements carried in spare texture slots or standing in, brought in on the Spyro 2 tab with their sky, mixes) and
@@ -387,31 +390,33 @@ CORE_CASES = (
     # its job gives way, no terrain face of any Spyro the Dragon look or made-up look drawn with a texture not for its
     # job (the old code drew hundreds), another game's level matching each face with its own texture for the job (the
     # old code matched thousands of every look's faces with its eye, window, trim or roof).
-    ("RandomLevelSmoke", "RANDOM_LEVEL_SMOKE_OK checks=2195"),
+    # (Its parts, RANDOM_LEVEL_PARTS, are the other sections: a run without --part makes them all in one go,
+    # RANDOM_LEVEL_SMOKE_OK with the sum of the parts' checks.)
+    ("RandomLevelSmoke", "RANDOM_LEVEL_PART_OK part=levels checks=783"),
     # Random Game (Create › Random Game…, no disc): the game's places and what each holds (80 dragons, 12 eggs, 12,000
     # treasure and Gnasty's Loot's 2,000), the places that always stay and why, one seed a place (the same game from the
     # same seed; a place's level the same whoever else is chosen; one made again another way alone), the game's choices
     # in every level, each kind's whole-game total (100% exactly, 120 with Gnasty's Loot), orbs and Year of the Dragon
     # eggs spread and capped, the record file, Spyro 2 as the host's seeds, and a few places' levels made twice; every
     # ordinary level made anew (the short start-up places too: 17 by default, 29 with everything that can be).
-    ("RandomGameSmoke", "RANDOM_GAME_FREE_OK checks=353"),
+    ("RandomGameSmoke", "RANDOM_GAME_FREE_OK checks=389"),
     # Progression maps and the checker (Spyro.Editor.Core/Logic, no disc): every need of the format, its words and its
     # JSON both ways, spheres, Moneybags' prices (paid when stuck, gems in hand against gems found), goals, blocks, a
     # deliberately broken random-level plan caught and a working one kept, a homeworld made anew; the shipped maps (Spyro
     # the Dragon, Spyro 2) without problems, the original games finishable to 100%, their gates as the games ask them.
-    ("LogicSmoke", "LOGIC_FREE_OK checks=258"),
+    ("LogicSmoke", "LOGIC_FREE_OK checks=300"),
     # Power-ups and power shrines (Spyro.Editor.Core/Powers, no disc): what each game can do, shrine requirement sets in
     # words and for the checker, Spyro 2's power-up gate settings and Create BIN's numbering of sets, the refusals, the
     # shrine program run instruction by instruction (dark below its set, given at it, powers kept for good), the overlay
     # routine, the checker with shrines, power-ups and metal boxes (only superflame opens them) on Spyro 2's map.
-    ("PowersSmoke", "POWERS_FREE_OK checks=160"),
+    ("PowersSmoke", "POWERS_FREE_OK checks=189"),
     # Supercharge ground in built levels and in the game's own levels (Tile Type…): which scenes and saved terrain edits
     # need Spyro's supercharge animations 25 and 45, the texture rectangles a face table draws from (every command shape,
     # merged rows and palettes, refusals), the plain refusals (--source compiles a New Level and a rebuilt Tree Tops with
     # and without supercharge ground and tampers with them, gives every original level the records or refuses it, and
     # runs Create BIN's object stage on Artisans and Dark Passage).
-    ("SuperchargeSmoke", "SUPERCHARGE_FREE_OK checks=68"),
-    ("HoverSmoke", "HOVER_FREE_OK checks=32"),
+    ("SuperchargeSmoke", "SUPERCHARGE_FREE_OK checks=77"),
+    ("HoverSmoke", "HOVER_FREE_OK checks=55"),
     # Swimming for levels made for Spyro 2 or Year of the Dragon (NativeSwimming): the swim-water kind, which levels swim,
     # the swim floors Create BIN compiles (off: the water that costs a life, byte for byte), the importer's marking, the
     # controller's code (his stroke and glide through his animation fields, never the game's tables; the camera's pitch,
@@ -419,7 +424,7 @@ CORE_CASES = (
     # Spyro 2's swims on Spyro's own body (NativeSwimAnimations): his frames written and read as the game reads them, Spyro 2's
     # moves carried onto another body, the five free ids, the controller choosing a swim and its late part playing it; --source
     # writes his 22 own animations anew, merges a stream of five into a level that swims and leaves the game's own levels alone.
-    ("SwimmingSmoke", "SWIM_FREE_OK checks=638"),
+    ("SwimmingSmoke", "SWIM_FREE_OK checks=672"),
     # New Game starting outside Artisans marks Artisans visited as a level is entered, so Load Game lists its saves.
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_FREE_OK checks=45"),
     # Spyro's look (Spyro 2's Spyro in Spyro's place, his moves in step with Spyro's): the setting, the refusals, the
@@ -437,11 +442,34 @@ CORE_CASES = (
     # Dragons in a new world (2.6): the game's dragon totals follow the dragons its levels hold (the table per level,
     # the completion percentage run instruction by instruction for 60-99 dragons, also after the egg thieves' and the
     # dragonfly eggs' routines, the doorway to Gnasty's Loot in both its forms, the limits), on made-up levels.
-    ("WorldDragonsSmoke", "WORLD_DRAGONS_FREE_OK checks=490"),
+    ("WorldDragonsSmoke", "WORLD_DRAGONS_FREE_OK checks=494"),
 )
 # Some source-aware executables expose an explicitly isolated source-free mode.
 # Never execute their fixture/materializer path as part of the default gate.
+RANDOM_LEVEL_PARTS = (  # section, checks; the longest first
+    ("levels", 783),
+    ("supercharge", 325),
+    ("paths", 201),
+    ("variety", 168),
+    ("grounding", 50),
+    ("branches", 133),  # with them the doorways' looks and platforms, and the objects set out in pieces (DoorwayStyle-, DoorCourt-, SetPieceCases)
+    ("kinds", 58),  # with them the level's outer edge (RimCases): no way out over it
+    ("texture-roles", 26),
+    ("textures-paths", 129),
+    ("true-levels", 29),
+    ("feel", 107),
+    ("insomniac", 69),
+    ("swim", 105),
+    ("cross-game", 58),
+    ("liquids", 24),
+    ("three-games", 81),
+    ("scenery", 58),
+    ("yotd-looks", 22),
+    ("paint", 51),
+    ("places", 47),  # real places: cut, stored, joined, shared over a Random Game; None = the level as it always was
+)
 CASE_ARGUMENTS = {
+    "RandomLevelSmoke": ["--part", "levels"],
     # This exact mode dispatches before workspace/cache/source initialization.
     # Do not invoke the broad, source-aware UI fixture as a default regression.
     "UiSmoke": ["--fresh-native-document-only"],
@@ -476,7 +504,7 @@ ADDITIONAL_CORE_CASES = (
     # nearest level offered, no disc-less object-library read; both games in the random windows (Random Level, Random
     # objects, Random Level Here, Random Objects); Random Level Here is Spyro the Dragon's Random Level window in the
     # Spyro 2 level's place (every choice, greyed-out ones with why, its objects and fill, its map and summary); a kind with no model gets a symbol.
-    ("UiSmoke", "SPYRO2_TAB_UI_OK checks=98", ["--spyro2-tab-ui"]),
+    ("UiSmoke", "SPYRO2_TAB_UI_OK checks=105", ["--spyro2-tab-ui"]),
     # Dragons and Year of the Dragon eggs on the Spyro 2 tab with a made-up game (no disc): a project's objectives listed by
     # name (apart from a talking statue), counted for the level and the whole game, Add Object's Collectibles › Objectives
     # refusing each with the disc it needs, nothing added, Take Away and the saved project.
@@ -506,6 +534,9 @@ ADDITIONAL_CORE_CASES = (
     # songs with why: no disc, no song place left), Look › Sky (a Spyro 2 sky, another Year of the Dragon level's, shown in
     # the view and by a sub-area), Create BIN given the other discs; the Spyro 2 tab's sky list with Year of the Dragon's.
     ("UiSmoke", "SONGS_SKIES_UI_OK checks=25", ["--songs-skies-ui"]),
+    # Brand-new songs: Look > Music > Make a new song on the three tabs with made-up games, a player that makes no sound and
+    # made-up recordings (no disc): Another One, The One Before, the songs heard so far, a WAV file, used, put back, refusals.
+    ("UiSmoke", "NEW_SONGS_UI_OK checks=39", ["--new-songs-ui"]),
     # Metal chests in Add Object (no disc): refused in plain words where the level has no supercharge ground, taken where
     # it has some; called a metal chest, with the chest's picture.
     ("UiSmoke", "SUPERCHARGE_UI_OK checks=5", ["--supercharge-ui"]),
@@ -519,12 +550,12 @@ ADDITIONAL_CORE_CASES = (
     # Create > Random Level Here on the Year of the Dragon tab with a made-up game (no disc): the Create menu and its refusals
     # in a window, the shared Random Level window in a Year of the Dragon level's place (every choice by the same name, what
     # Year of the Dragon can't do yet greyed out with why, swimming only where the level swims), the options it makes, Put Back.
-    ("UiSmoke", "YOTD_RANDOM_UI_OK checks=19", ["--yotd-random-ui"]),
+    ("UiSmoke", "YOTD_RANDOM_UI_OK checks=23", ["--yotd-random-ui"]),
     # Create > Random Objects... and Random Game... on the Year of the Dragon tab with a made-up game (no disc): the Create
     # menu, both refusing without the disc, the Random Game window (the hosts' choices by name, the 16 ordinary levels ticked
     # saying what each gets, the others greyed with why, what isn't randomized, the other games' objects/songs/skies needing
     # their discs, what Make Game and Make It Again ask for), the Random Objects window, Random Level Here's all three games.
-    ("UiSmoke", "YOTD_RANDOM_GAME_UI_OK checks=32", ["--yotd-random-game-ui"]),
+    ("UiSmoke", "YOTD_RANDOM_GAME_UI_OK checks=42", ["--yotd-random-game-ui"]),
     # The three game tabs are one shell (MainWindow.GameShell.cs), made-up Spyro 2 and Year of the Dragon games (no disc):
     # the same top bar (the game's name over LEVEL EDITOR, Find any command and its Cmd+K, Create, Save, Create BIN, the
     # export check's badge, the menu), Edit Map | Game Camera in one frame, Your game's frame and folding worlds, the large
@@ -537,7 +568,7 @@ ADDITIONAL_CORE_CASES = (
     # cannot do (saying why), Random Game... fourth on every tab and a Random Game card on Spyro the Dragon's Game tab; the
     # entries Spyro 2 and Year of the Dragon gained (Random Homeworld, Start Blank, Fill In, Restore Before Clear, Left Out
     # of the Game, New Level from Spyro the Dragon) run and say what they need; the blank ground; levels left out.
-    ("UiSmoke", "MENUS_UNIFIED_UI_OK checks=48", ["--menus-unified-ui"]),
+    ("UiSmoke", "MENUS_UNIFIED_UI_OK checks=49", ["--menus-unified-ui"]),
     # The owner's crash of 2026-11-24 and what came with its fix (no disc: a made-up Year of the Dragon game): background
     # work that fails is logged and said in one plain-words window and the editor keeps running (a task nobody waits for,
     # a second one, a cancelled one saying nothing, a step on the window's thread, a button's async handler, a guarded step);
@@ -552,77 +583,84 @@ ADDITIONAL_CORE_CASES = (
     # Year of the Dragon write side on a synthetic level (no disc): the edits file, object files (15 blocks, fix-ups, own
     # data) rebuilt byte for byte, moves, turns, gem values, removals, the start, copies from this area, another area and
     # another level, the refusals (model, level code, eggs, 255 objects, memory), the entry re-laid out, memory room, Add Object.
-    ("YearOfTheDragonImportSmoke", "YOTD_WRITE_FREE_OK checks=55", ["--write-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_WRITE_FREE_OK checks=56", ["--write-free"]),
     # Songs and skies of the other games (no disc): Year of the Dragon's song places (entries its code plays kept, shared songs,
     # the Sparx levels' song), interleave positions and channels, the 74-minute CD-R limit, the executable's music tables
     # written after the checksummed code; a level's sky replaced in its ground file (entry re-laid out, areas still read);
     # Spyro 2's look edits taking a Year of the Dragon sky; the edits files.
     ("YearOfTheDragonImportSmoke", "YOTD_SONGS_SKIES_FREE_OK checks=83", ["--songs-skies-free"]),
+    # Brand-new songs (no disc): the composer (the same number the same song, every mood's parts, nothing of a source song played
+    # over, notes that agree; Speedway 4142 and Ice 4116, 4117 and 4120 note for note and sample for sample), the sound from
+    # made-up recordings, the three games' song places.
+    ("YearOfTheDragonImportSmoke", "NEW_SONGS_FREE_OK checks=145", ["--new-songs-free"]),
     # Objects of Spyro the Dragon and Spyro 2 in Year of the Dragon (no disc): the kinds offered and refused, the free
     # classes, the edits file's "foreign" list, the record patch and the writer's patched copies (class, home, no model
     # check), the overlay's XORed class table, the plain-colour fallback, the frame radius in eighths.
-    ("YearOfTheDragonImportSmoke", "YOTD_FOREIGN_FREE_OK checks=44", ["--foreign-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_FOREIGN_FREE_OK checks=110", ["--foreign-free"]),
     # Spyro the Dragon's dragons and Spyro 2's orbs as Year of the Dragon collectibles (no disc): the kinds and edits, the
     # program at the end of a level's overlay (whole sectors, class table, table read back), the Atlas's seven hooks and
     # trampolines, and the program run on a test CPU: collecting (bit, sparkles, sound, put away; touch box edges), the level and
     # contents percentages against the editor's formula (117% release, exactly 100%, never 100% with one missing), the Atlas's
     # lines (one or two, gold when all found, below the epilogue hint), and the game's own behaviour without the program.
-    ("YearOfTheDragonImportSmoke", "YOTD_OBJECTIVES_FREE_OK checks=334", ["--objectives-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_OBJECTIVES_FREE_OK checks=1208", ["--objectives-free"]),
     # Random levels hosted in Year of the Dragon on a synthetic level (no disc): the ground file split and rebuilt, the
     # refusals, liquids and swimming pieces, a scene compiled (sectors, collision, kinds, fall height, open start), the main
     # area's objects placed afresh, the entry written (sub-areas and models kept), the edits file, limits, read-only discs.
-    ("YearOfTheDragonImportSmoke", "YOTD_RANDOM_FREE_OK checks=124", ["--random-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_RANDOM_FREE_OK checks=133", ["--random-free"]),
     # Year of the Dragon as a Random Game host and Random objects (no disc): the levels made anew and what each gets, the seeds,
     # the record file; objects re-laid over a level's own ground; the other games' kinds swapped in keeping the gems (and never
     # the eggs), taken back, fewer roles when the level has no room; songs and skies within the game's limits; a copied
     # creature taking its home along.
-    ("YearOfTheDragonImportSmoke", "YOTD_RANDOM_GAME_FREE_OK checks=49", ["--random-game-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_RANDOM_GAME_FREE_OK checks=89", ["--random-game-free"]),
     # Random homeworlds in Year of the Dragon (no disc): the executable's return places (where Spyro walks out to coming back
     # out of each level, by its slot, and back from the boss) read, written and refused as the game keeps them, written only
     # after the checked code; level ids and slots; a homeworld's doorways and boss place carried onto a new ground with the
     # people and gates at them and the return places; objects at one spot kept together; Random Game's "homeworlds too".
-    ("YearOfTheDragonImportSmoke", "YOTD_HOMEWORLDS_FREE_OK checks=28", ["--homeworlds-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_HOMEWORLDS_FREE_OK checks=30", ["--homeworlds-free"]),
     # Random homeworlds in Spyro 2 (no disc): the executable's return places (Exit Level) and load places (Load Game) read,
     # written (16-bit quarters read unsigned, 12-bit headings) and refused as the game keeps them, only those tables changed
     # at Create BIN; level ids, slots, doorway counts, bosses; the doorway table read and rewritten in place; doorways' ways
     # out and the rigid carry of their people and gates; star pads with their doorway objects; a synthetic homeworld compiled
     # with a doorway place: its own kind in the opening, its record rewritten (the table kept where the game's lay), the
     # return and load places on the new floor.
-    ("Spyro2CompilerSmoke", "SPYRO2_HOMEWORLDS_FREE_OK checks=69", ["--homeworlds-free"]),
+    ("Spyro2CompilerSmoke", "SPYRO2_HOMEWORLDS_FREE_OK checks=73", ["--homeworlds-free"]),
     # People who speak to Spyro as he arrives (no disc): Crystal Islands' people speak when he stands behind the line 256 units
     # in front of them, and a talk during the arrival leaves the level black with no pause menu; the game's test mirrored with
     # the emulator's numbers, a new ground turning them to face the start on every seed, Create BIN turning edited ones (old
     # edits and copies too) and refusing one too near the start. 2026-11-29: Lost Fleet's Crazy Ed walks up to Spyro on his
     # first arrival and Spyro waits for him: a new ground stands him near the start on a clear way (old edits moved at Create
     # BIN), and his treasure spot that hid an egg is left out so the egg lies to pick up.
-    ("YearOfTheDragonImportSmoke", "YOTD_ARRIVAL_TALK_FREE_OK checks=77", ["--arrival-talk-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_ARRIVAL_TALK_FREE_OK checks=131", ["--arrival-talk-free"]),
     # 2026-11-22: randomizer logic stage 2 (Year of the Dragon): sub-area doorways on new grounds, door code, checker.
     ("YearOfTheDragonImportSmoke", "YOTD_LOGIC_STAGE2_FREE_OK checks=64", ["--logic-stage2-free"]),
     # 2026-11-24: "everything new" (Year of the Dragon): task eggs to pick up, groups kept whole, the chase, the checker to 100%.
-    ("YearOfTheDragonImportSmoke", "YOTD_ALLNEW_FREE_OK checks=64", ["--allnew-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_ALLNEW_FREE_OK checks=123", ["--allnew-free"]),
     # Objects always stand on the floor (no disc): Spyro 2's tab (made-up hilly levels arranged by Random objects, Spyro the
     # Dragon's objects brought in, a placed talisman) and Year of the Dragon's (made-up grounds compiled into the synthetic
     # Sunny Villa, its gems on the floor, the other games' objects): outside the tolerance before the grounding pass, none after.
-    ("Spyro2ScatterSmoke", "SPYRO2_GROUNDING_FREE_OK checks=80", ["--grounding-free"]),
-    ("YearOfTheDragonImportSmoke", "YOTD_GROUNDING_FREE_OK checks=28", ["--grounding-free"]),
+    ("Spyro2ScatterSmoke", "SPYRO2_GROUNDING_FREE_OK checks=88", ["--grounding-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_GROUNDING_FREE_OK checks=60", ["--grounding-free"]),
     # Spyro 2 write side on synthetic level entries (no disc): the edits file, sub-file 3 rebuilt with its fix-up list
     # (moves, turns, gem values, removals that keep every object's number, copies with their own data, the start),
     # loaded as the game's loader would, the gem-total and object-number limits, the memory check, the WAD rebuild.
-    ("Spyro2LevelSmoke", "SPYRO2_WRITE_FREE_OK checks=384", ["--write-free"]),
+    ("Spyro2LevelSmoke", "SPYRO2_WRITE_FREE_OK checks=453", ["--write-free"]),
     # Spyro 2's extra homeworld (Spyro2NewWorld, no disc): plans and refusals, the edits file, the cave's code on a small
     # R3000 (films' and the new world's rows), the executable's tables, rows, names and Guidebook world on a synthetic one.
-    ("Spyro2LevelSmoke", "SPYRO2_NEW_WORLD_FREE_OK checks=180", ["--new-world-free"]),
+    ("Spyro2LevelSmoke", "SPYRO2_NEW_WORLD_FREE_OK checks=239", ["--new-world-free"]),
     # Year of the Dragon's extra homeworld (YearOfTheDragonNewWorld, no disc): plans, the edits file, ids and WAD rows, the
     # executable's tables and packed names on a synthetic one, nothing in the checked code changed.
-    ("YearOfTheDragonImportSmoke", "YOTD_NEW_WORLD_FREE_OK checks=85", ["--new-world-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_NEW_WORLD_FREE_OK checks=104", ["--new-world-free"]),
     ("UiSmoke", "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
     # What filming the 1.0 tutorial found (no disc): the welcome card's product name, texture-room refusal + Fix It, Spyro 2's
     # full-level note, the export check's fitting additions, a Random Game place short of dragons.
-    ("UiSmoke", "RELEASE_FIXES_UI_OK checks=41", ["--release-fixes-ui"]),
+    ("UiSmoke", "RELEASE_FIXES_UI_OK checks=42", ["--release-fixes-ui"]),
+    # Create BIN in the window a finished Random Game shows (Spyro the Dragon's and Spyro 2's tabs), Save Created Games To…
+    # (project, beside the editor, a folder; the folder gone), the finished game shown, Show Game File after a restart (no disc).
+    ("UiSmoke", "CREATED_GAMES_UI_OK checks=30", ["--created-games-ui"]),
     # What filming the 1.0.1 tutorial found (fixedit, no disc): the Edit dialog's Z box typed into as a person does, Return
     # to Entry across a group boundary the floor runs over (Stone Hill), with no floor under the start, stopped by a step
     # or a wall, Spyro 2's start; Look › Sky refusals in plain words; Add Object's words when the texture space is used up.
-    ("UiSmoke", "FIXEDIT_UI_OK checks=28", ["--fixedit-ui"]),
+    ("UiSmoke", "FIXEDIT_UI_OK checks=31", ["--fixedit-ui"]),
     ("UiSmoke", "PORTAL_ROUTE_UI_OK checks=18",
      ["--portal-routes-ui-only"]),
     # File ▾ › Level Links… on a throwaway project with no disc: doorways sent to levels (the way back follows), Return
@@ -630,7 +668,7 @@ ADDITIONAL_CORE_CASES = (
     # and the world reached by balloon (its sentence, the balloonist it lacks, no doorway back asked for).
     ("UiSmoke", "LEVEL_LINKS_UI_OK checks=41",
      ["--level-links-ui-only"]),
-    ("UiSmoke", "START_BLANK_UI_OK checks=27",
+    ("UiSmoke", "START_BLANK_UI_OK checks=28",
      ["--start-blank-ui-only"]),
     ("TownSquareLockedChestSmoke", "LOCKED_CHEST_BEHAVIOR_FREE_OK",
      ["--behavior-free"]),
@@ -659,7 +697,7 @@ ADDITIONAL_CORE_CASES = (
     # Create › Random Game… on a throwaway project with no disc: the window, its places (ordinary levels ticked, flights
     # and Gnasty's World greyed with why), each kind's whole-game total, the same seed making the planner's plan, the
     # ticks and choices in the plan, Make refused without the disc, a game made before offering one level again.
-    ("UiSmoke", "RANDOM_GAME_UI_OK checks=46",
+    ("UiSmoke", "RANDOM_GAME_UI_OK checks=268",
      ["--random-game-ui-only"]),
     ("UiSmoke", "LEVEL_PICKER_AUTOMATION_OK",
      ["--level-picker-automation-only"]),
@@ -701,6 +739,8 @@ ADDITIONAL_CORE_CASES = (
     # dragons spread, Return Home at the far end, the thief's run on the floor, exact gem totals, routes that fit.
     ("YearOfTheDragonImportSmoke", "LEVEL_FILL_FREE_OK checks=",
      ["--level-fill"]),
+    *(("RandomLevelSmoke", f"RANDOM_LEVEL_PART_OK part={name} checks={checks}", ["--part", name])
+      for name, checks in RANDOM_LEVEL_PARTS if name != "levels"),
     # A look's colours are its level's daylight (2026-12-10, no disc): a made-up level measured as Spyro 2's and Year of
     # the Dragon's looks are; its path lit only in a dark blue grotto (as Sunrise Spring Home's, which made the Random
     # Game's new Sunny Villa dark blue all over) is painted with the level's daylight, the rest keep their own colours,
@@ -715,25 +755,25 @@ SOURCE_QA_CASES = (
     ("DrawLoadSmoke", "DRAW_LOAD_SOURCE_OK checks=41", ["--source"]),
     # The 8 MB scene placement in the retail executable (read only), every retail level against both layouts, and Tree
     # Tops with imported enemies: refused with 2 MB, composed with 8 MB, named by the export step.
-    ("ExtendedRamSmoke", "EXTENDED_RAM_SOURCE_OK checks=89", ["--source"]),
+    ("ExtendedRamSmoke", "EXTENDED_RAM_SOURCE_OK checks=109", ["--source"]),
     # The level window installed into the retail executable and card menu (read only): USA preimages and caves, the
     # routines on the real executable, re-install, placement inside WAD.WAD and after the image.
     ("LevelWindowSmoke", "LEVEL_WINDOW_SOURCE_OK checks=134", ["--source"]),
     # Every retail sky drawn as a panorama and rebuilt from it within the game's limits, looking the same.
-    ("SkyImportSmoke", "SKY_IMPORT_SOURCE_OK checks=280", ["--source"]),
+    ("SkyImportSmoke", "SKY_IMPORT_SOURCE_OK checks=386", ["--source"]),
     # All 29 original homeworld doorways: written byte for byte as before; each shape keeps the original's sky.
-    ("DoorwaySmoke", "DOORWAY_SOURCE_OK checks=4403", ["--source"]),
+    ("DoorwaySmoke", "DOORWAY_SOURCE_OK checks=4405", ["--source"]),
     # The New World's doorway in each of the six homeworlds (read only): record, ground kind, entry triangles, objects,
     # memory in 2 MB (which sky fits) and 8 MB, refusals (second entrance, six doorways, map edge, textures), every shape
     # and size, after another object edit, deterministic bytes.
-    ("WorldEntranceSmoke", "WORLD_ENTRANCE_SOURCE_OK checks=229", ["--source"]),
+    ("WorldEntranceSmoke", "WORLD_ENTRANCE_SOURCE_OK checks=236", ["--source"]),
     # The game's own overlays (read only): the two balloonist routines are the same in the six homeworlds and Town
     # Square; changed for each of the six places the new world can take and run for every state of the route (the menu's
     # rows and names, the level each row flies to, the "ready to go" page), every balloonist's decision code in its
     # place, his own lines read back through the changed routine, the executable's part; why a landing level needs a
     # balloon (the take-off keeps only class 0x1A0's model aside, the loader clears what lies below the new level), and
     # each of the six balloonists naming his balloon and placed with it.
-    ("BalloonTravelSmoke", "BALLOON_TRAVEL_SOURCE_OK checks=7134", ["--source"]),
+    ("BalloonTravelSmoke", "BALLOON_TRAVEL_SOURCE_OK checks=7184", ["--source"]),
     ("DarkParticleHostSmoke", "DARK_PROJECTILE_ALL_HOST_OWNERSHIP_OK", []),
     ("FreshParticleBindingSmoke", "FRESH_OWNED_PARTICLE_BINDING_OK", []),
     # A New Level and an object from another level added to Town Square (its code wraps Town Square's, and the new level
@@ -862,8 +902,8 @@ SOURCE_QA_CASES = (
     ("YearOfTheDragonImportSmoke", "YOTD_IMPORT_DISC_OK", ["--disc-qa"]),
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_OK checks=172", ["--source"]),
     ("SuperchargeSmoke", "SUPERCHARGE_SOURCE_OK checks=160", ["--source"]),
-    ("HoverSmoke", "HOVER_SOURCE_OK checks=27", ["--source"]),
-    ("SwimmingSmoke", "SWIM_SOURCE_OK checks=330", ["--source"]),
+    ("HoverSmoke", "HOVER_SOURCE_OK checks=33", ["--source"]),
+    ("SwimmingSmoke", "SWIM_SOURCE_OK checks=376", ["--source"]),
     # New Game starting outside Artisans marks Artisans visited (Load Game lists its saves); Artisans: the game's own.
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_SOURCE_OK checks=69", ["--source"]),
     ("SpyroLookSmoke", "SPYRO_LOOK_SOURCE_OK checks=14", ["--source"]),
@@ -964,6 +1004,13 @@ def commit_stamp():
     except (OSError, subprocess.SubprocessError):
         return ""
     return "+" + head if len(head) == 40 else ""
+
+
+def pinned_stamp():
+    """'+<SourceRevisionId>' when the caller set that: MSBuild then stamps it instead of <HEAD>, so that a commit alone
+    does not make it compile every project again."""
+    pinned = os.environ.get("SourceRevisionId", "").strip()
+    return "+" + pinned if len(pinned) == 40 else ""
 
 
 def snapshot_folder(folder):
@@ -1105,12 +1152,16 @@ def parse_options(arguments=None):
                         help="Maximum seconds for each build or source-free test (default: 600).")
     parser.add_argument("--source-qa-timeout", type=int, default=1800,
                         help="Maximum seconds for the entire optional source-aware QA suite, not each nested test (default: 1800).")
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="Run up to this many source-free cases side by side, and build all projects in one parallel build (default: 1, one at a time). A case that fails beside others is run again alone, and that result counts.")
     parser.add_argument("--list", action="store_true", help="List selected cases without building.")
     options = parser.parse_args(arguments)
     if options.timeout <= 0:
         parser.error("--timeout must be positive")
     if options.source_qa_timeout <= 0:
         parser.error("--source-qa-timeout must be positive")
+    if options.jobs <= 0:
+        parser.error("--jobs must be positive")
     return options
 
 
@@ -1133,14 +1184,27 @@ def main():
     # Read only: the owner's real log folder is listed now and at the end, never written.
     real_logs = Path(real_editor_folders()[0])
     real_logs_before = snapshot_folder(real_logs)
-    run_marks = [str(ROOT), os.path.realpath(ROOT), str(output), os.path.realpath(output), commit_stamp()]
+    run_marks = [str(ROOT), os.path.realpath(ROOT), str(output), os.path.realpath(output), commit_stamp(),
+                 pinned_stamp()]
     results = []
+    started_checks = 0
+    results_lock = threading.Lock()
 
-    def execute(name, command, marker=None, timeout=None, deadline=None):
+    def write_summary():
+        (output / "summary.json").write_text(
+            json.dumps(results, indent=2) + "\n", encoding="utf-8")
+
+    def execute(name, command, marker=None, timeout=None, deadline=None, keep_failure=True):
+        """Runs one check in its own process, log and isolated folders (so checks can run side by side). With
+        keep_failure=False a failure is returned but not recorded: the caller runs the check again, alone."""
+        nonlocal started_checks
         command_timeout = options.timeout if timeout is None else timeout
         started = time.monotonic()
-        environment = isolated_child_environment(output / "isolated" / f"{len(results):03d}")
-        log = output / f"{len(results):03d}-{name}.log"
+        with results_lock:
+            index = started_checks
+            started_checks += 1
+        environment = isolated_child_environment(output / "isolated" / f"{index:03d}")
+        log = output / f"{index:03d}-{name}.log"
         passed = False
         detail = ""
         resolved_command = None
@@ -1171,13 +1235,43 @@ def main():
             passed = False
             detail = "missing success marker"
         elapsed = round(time.monotonic() - started, 2)
-        results.append(dict(name=name, passed=passed, detail=detail, seconds=elapsed,
-                            log=str(log), command=resolved_command))
-        print(f"{'PASS' if passed else 'FAIL'} {name} ({elapsed}s; {detail})", flush=True)
-        if not passed:
-            print("\n".join(contents.splitlines()[-20:]), flush=True)
-        (output / "summary.json").write_text(
-            json.dumps(results, indent=2) + "\n", encoding="utf-8")
+        with results_lock:
+            if not passed and not keep_failure:
+                print(f"AGAIN {name} ({elapsed}s; {detail}): failed beside other checks, runs again alone at the end; {log}", flush=True)
+                return False
+            results.append(dict(name=name, passed=passed, detail=detail, seconds=elapsed,
+                                log=str(log), command=resolved_command))
+            print(f"{'PASS' if passed else 'FAIL'} {name} ({elapsed}s; {detail})", flush=True)
+            if not passed:
+                print("\n".join(contents.splitlines()[-20:]), flush=True)
+            write_summary()
+        return passed
+
+    def build_together(projects):
+        """One MSBuild run for every project: MSBuild itself builds a shared project once, so nothing races. True only
+        when the whole build succeeded; otherwise each project is built (and reported) on its own as usual."""
+        solution = output / "all-projects.slnx"
+        solution.write_text("<Solution>\n" + "".join(f'  <Project Path="{escape(str(project), {chr(34): "&quot;"})}" />\n'
+                            for project in projects) + "</Solution>\n", encoding="utf-8")
+        log = output / "build-together.log"
+        started = time.monotonic()
+        with log.open("w", encoding="utf-8") as stream:
+            try:
+                process = run_owned_command(["dotnet", "build", str(solution), "--configuration", options.configuration,
+                                             "--nologo", "--verbosity", "minimal", f"-m:{options.jobs}", "-nodeReuse:false"],
+                                            cwd=ROOT, stdout=stream, timeout=max(options.timeout, 3600),
+                                            env=isolated_child_environment(output / "isolated" / "build"))
+                passed = process.returncode == 0
+            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                stream.write(str(error) + "\n")
+                passed = False
+        elapsed = round(time.monotonic() - started, 2)
+        print(f"{'PASS' if passed else 'AGAIN'} build of {len(projects)} projects together ({elapsed}s; {log})", flush=True)
+        if passed:
+            for project in projects:
+                results.append(dict(name="build-" + project.stem, passed=True, detail="built together", seconds=0.0,
+                                    log=str(log), command=None))
+            write_summary()
         return passed
 
     if not execute("python-runner-tests",
@@ -1203,11 +1297,17 @@ def main():
                 if options.build_all else required_projects)
     # Never race MSBuild writers against the shared Core/App output directories.
     build_results = {}
-    for project in dict.fromkeys(projects):
+    projects = list(dict.fromkeys(projects))
+    if options.jobs > 1 and build_together(projects):
+        build_results = {project: True for project in projects}
+    for project in projects:
+        if project in build_results:
+            continue
         build_results[project] = execute(
             "build-" + project.stem,
             ["dotnet", "build", str(project), "--configuration", options.configuration,
              "--nologo", "--verbosity", "minimal"])
+    runs = []
     for project, marker, arguments in cases:
         if not build_results.get(project, False):
             print(f"SKIP {project.stem}: build failed", flush=True)
@@ -1240,6 +1340,7 @@ def main():
             ("--level-links-ui-only",): "-level-links-ui",
             ("--high-value-gems-ui-only",): "-high-value-gems-ui",
             ("--release-fixes-ui",): "-release-fixes-ui",
+            ("--created-games-ui",): "-created-games-ui",
             ("--fixedit-ui",): "-fixedit-ui",
             ("--start-blank-ui-only",): "-start-blank-ui",
             ("--free-flight-ui-only",): "-free-flight-ui",
@@ -1249,6 +1350,8 @@ def main():
             ("--level-picker-automation-only",): "-level-picker-automation",
             ("--copy-project-in-ui-only",): "-copy-project-in-ui",
             ("--random-game-ui-only",): "-random-game-ui",
+            ("--new-songs-ui",): "-new-songs-ui",
+            ("--new-songs-free",): "-new-songs-free",
             ("--authored-mesh-only",): "-authored-mesh",
             ("--source-free-route-surfaces",): "-route-surfaces",
             ("--variable-data-free",): "-variable-data",
@@ -1264,11 +1367,24 @@ def main():
             ("--fresh-material-inspection-worker-only",): "-fresh-material-inspection-worker",
             ("--fresh-material-inspection-only",): "-fresh-material-inspection",
             ("--fresh-saved-research-ui",): "-fresh-saved-research",
-        }.get(tuple(arguments), "")
-        execute("run-" + project.stem + suffix,
-                ["dotnet", "run", "--project", str(project), "--configuration",
-                 options.configuration, "--no-build", "--no-restore"] +
-                (["--"] + arguments if arguments else []), marker)
+        }.get(tuple(arguments), "-" + arguments[1] if arguments[:1] == ["--part"] else "")
+        run = ("run-" + project.stem + suffix,
+               ["dotnet", "run", "--project", str(project), "--configuration",
+                options.configuration, "--no-build", "--no-restore"] +
+               (["--"] + arguments if arguments else []), marker)
+        if options.jobs == 1:
+            execute(*run)
+        else:
+            runs.append(run)
+    if runs:
+        # The long ones first, so none is left running alone at the end.
+        runs.sort(key=lambda run: "RandomLevelSmoke" not in run[0])
+        with ThreadPoolExecutor(max_workers=options.jobs) as pool:
+            passed = list(pool.map(lambda run: execute(*run, keep_failure=False), runs))
+        # The one-at-a-time run is the rule: a check that failed beside others counts as it does alone.
+        for run, ok in zip(runs, passed):
+            if not ok and execute(*run):
+                print(f"NOTE {run[0]} failed beside other checks and passed alone.", flush=True)
     identity_project = ROOT / "src/Spyro.Editor.UniversalIdentitySmoke/Spyro.Editor.UniversalIdentitySmoke.csproj"
     if identity_project in build_results:
         if build_results[identity_project]:

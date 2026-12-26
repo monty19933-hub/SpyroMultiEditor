@@ -138,6 +138,13 @@ public static class Spyro2Supercharge
         return c.Encode(labels);
     }
 
+    /// <summary>Takes out the metal boxes at the feet of <paramref name="runs"/>, the supercharge tracks of a ground that
+    /// goes (left in, they would stand wherever the next ground happens to be). A box anywhere else stays: a superflame
+    /// breaks it too. Returns how many went.</summary>
+    public static int TakeOutTrackBoxes(Spyro2LevelEdits edits, IReadOnlyList<SuperchargeGround.Run> runs) =>
+        edits.Imported?.Objects.RemoveAll(o => Powers.Spyro2Powers.IsMetalBox(o)
+            && runs.Any(r => MathF.Abs(o.Position.X - r.Chest.X) < 120 && MathF.Abs(o.Position.Y - r.Chest.Y) < 120)) ?? 0;
+
     /// <summary>The supercharge triangles of a new ground (its collision and kinds; none when it has no supercharge ground).</summary>
     public static List<SuperchargeGround.Triangle> Tracks(Spyro2NewGround? ground, Spyro2TerrainFile? release, string name)
     {
@@ -147,6 +154,23 @@ public static class Spyro2Supercharge
         var list = SuperchargeGround.Triangles(Spyro2Collision.Read(ground.Collision, 0, name), types);
         if (list.Count > MaxTriangles) list = [.. list.OrderByDescending(t => Math.Abs((t.X1 - t.X0) * (t.Y2 - t.Y0) - (t.X2 - t.X0) * (t.Y1 - t.Y0))).Take(MaxTriangles)];
         return list;
+    }
+
+    /// <summary>A level's four state hooks (<paramref name="own"/>) with the donor's for each and the first two words a
+    /// wrapper takes over: the hook's own, or the jump another program (the sinking's, the supercharge's) put there.</summary>
+    internal static List<SuperchargeProgram.Hook> HooksOf(byte[] overlay, uint[] own, int donorLevel, string name)
+    {
+        var from = Spyro2SinkDeath.Hooks[donorLevel];
+        var hooks = new List<SuperchargeProgram.Hook>();
+        for (int k = 0; k < 4; k++)
+        {
+            uint[] moved = [Word(overlay, own[k]), Word(overlay, own[k] + 4)];
+            bool jumped = moved[0] >> 26 == 2 && moved[1] == 0;
+            if (!jumped && (!moved.All(Spyro2SinkDeath.Movable) || moved[0] == 0))
+                throw new InvalidDataException($"{name}'s code does not start its state hooks the way the editor expects.");
+            hooks.Add(new(from[k], k == 0, own[k], moved));
+        }
+        return hooks;
     }
 
     /// <summary>The level's code with the program in whole sectors added at its end and each hook sent to its wrapper
@@ -162,17 +186,7 @@ public static class Spyro2Supercharge
         if (Carries(overlay)) return overlay;
         if (overlay.Length % 2048 != 0) throw new InvalidDataException($"{level.Name}'s code is not a whole number of sectors.");
         var own = Spyro2SinkDeath.Hooks[level.Index];
-        var from = Spyro2SinkDeath.Hooks[DonorLevel];
-        var hooks = new List<SuperchargeProgram.Hook>();
-        for (int k = 0; k < 4 && copy; k++)
-        {
-            uint[] moved = [Word(overlay, own[k]), Word(overlay, own[k] + 4)];
-            // The hook's own first words, or the jump another program (the sinking's) put there.
-            bool jumped = moved[0] >> 26 == 2 && moved[1] == 0;
-            if (!jumped && (!moved.All(Spyro2SinkDeath.Movable) || moved[0] == 0))
-                throw new InvalidDataException($"{level.Name}'s code does not start its state hooks the way the editor expects.");
-            hooks.Add(new(from[k], k == 0, own[k], moved));
-        }
+        var hooks = copy ? HooksOf(overlay, own, DonorLevel, level.Name) : [];
         uint at = Spyro2Overlay.Base + (uint)overlay.Length;
         uint? DonorWord(uint a) => a >= Spyro2Overlay.Base && a + 4 <= Spyro2Overlay.Base + (uint)donor.Length ? Word(donor, a) : null;
         // (A level with its own supercharge: the magic word and end mark only, so the routine is found and not added twice.)
@@ -198,16 +212,19 @@ public static class Spyro2Supercharge
     /// <summary>The level's data with Spyro's supercharge pieces (61, 25) from <paramref name="donor"/> (Hurricos' data) in
     /// its model list's slot 0 before the end word; the entry unchanged when it carries them; null when a list is not laid
     /// out as the game's.</summary>
-    public static byte[]? WithPieces(byte[] entry, byte[] donor, string name)
+    public static byte[]? WithPieces(byte[] entry, byte[] donor, string name) => WithPieces(entry, donor, name, DonorLevel, Pieces);
+
+    /// <summary>The level's data with Spyro's <paramref name="wanted"/> pieces from <paramref name="donorLevel"/>'s.</summary>
+    internal static byte[]? WithPieces(byte[] entry, byte[] donor, string name, int donorLevel, IReadOnlyList<int> wanted)
     {
         var subs = Spyro2LevelData.Subfile(entry, name);
         var regs = Spyro2Models.Registered(entry);
         if (regs.Count == 0 || regs[0].Class != 0 || regs[0].EntryOffset != subs[2].Offset) return null;
-        var dsubs = Spyro2LevelData.Subfile(donor, Spyro2Levels.All[DonorLevel].Name);
+        var dsubs = Spyro2LevelData.Subfile(donor, Spyro2Levels.All[donorLevel].Name);
         int o2 = subs[2].Offset, s2 = subs[2].Size;
         byte[] sub2 = entry.AsSpan(o2, s2).ToArray();
-        var (pieces, end) = SuperchargeProgram.Missing(sub2, 0, sub2.Length, donor.AsSpan(dsubs[2].Offset, dsubs[2].Size), 0, dsubs[2].Size, Pieces);
-        if (end < 0) return SinkProgram.Pieces(sub2, 0, sub2.Length) is { End: >= 0 } list && Pieces.All(id => list.Pieces.Any(p => p.Id == id)) ? entry : null;
+        var (pieces, end) = SuperchargeProgram.Missing(sub2, 0, sub2.Length, donor.AsSpan(dsubs[2].Offset, dsubs[2].Size), 0, dsubs[2].Size, wanted);
+        if (end < 0) return SinkProgram.Pieces(sub2, 0, sub2.Length) is { End: >= 0 } list && wanted.All(id => list.Pieces.Any(p => p.Id == id)) ? entry : null;
         for (int k = 4; k < Spyro2LevelData.Subfiles; k++)
             if (subs[k].Size != 0) return null;   // (no Spyro 2 level has more)
         int kept = Spyro2Memory.Kept(sub2);

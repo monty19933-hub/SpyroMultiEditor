@@ -51,6 +51,19 @@ internal static class HurtWaterChecks
         check(scene.CollisionFaces is { Count: 2 } wet && wet.All(c => c.Kind == AuthoredSurfaceKind.DeadlyWater && c.Vertices.All(v => v.X >= 1500 && v.Y >= 1300)),
             "hurt water: liquid ground no face covers (under see-through water) comes as collision of its kind");
         check(scene.Spawn.X is < 1100 or > 1200 || scene.Spawn.Y is < 1100 or > 1200, "hurt water: Spyro starts on dry floor");
+        // (2026-12-21) The colours a Spyro the Dragon level is lit with up close are the host's near ones, a triangle's corners in
+        // their places; its colours for the near distance the host's far ones. And a level of the other two games shown in the
+        // editor says its near colours are the ones up close.
+        ColorRgba[] close = [new(208, 186, 153), new(200, 180, 150), new(190, 170, 140), new(180, 160, 130)], distant = [new(82, 183, 85), new(80, 180, 83), new(76, 170, 80), new(72, 160, 76)];
+        var lit = new GeometryCandidate();
+        lit.Polygons.Add(new([new(0, 0), new(400, 0), new(400, 400), new(0, 400)], [500, 500, 500, 500], 1, 0, 0, "hp", new(100, 120, 90), nearColors: distant, farColors: close, nativeUntexturedSentinel: false, nativePrimitiveSemiTransparent: false, nativeTextureId: 1));
+        lit.Polygons.Add(new([new(400, 0), new(800, 0), new(800, 400)], [500, 500, 500], 1, 0, 1, "hp", new(100, 120, 90), nearColors: distant, farColors: close, cornerPointIndexes: [0, 0, 1, 2], nativeUntexturedSentinel: false, nativePrimitiveSemiTransparent: false, nativeTextureId: 1));
+        var hosted = Spyro2CrossoverScenes.FromSpyro1(lit, "Test level", 99).Surfaces;
+        check(hosted.Count == 2 && hosted[0].NearColors!.SequenceEqual(close) && hosted[0].FarColors!.SequenceEqual(distant) && hosted[1].NearColors!.SequenceEqual([close[0], close[2], close[3]]),
+            "whole Spyro the Dragon levels: lit up close by the colours the game lights them with up close, not by those for the near distance");
+        var own = SceneDocument.New("Own"); var viewed = own with { ViewOnlyGame = "Spyro 2" };
+        check(viewed.ProjectGeometry().Polygons.All(p => p.NearColorsLightCloseUp) && !own.ProjectGeometry().Polygons.Any(p => p.NearColorsLightCloseUp),
+            "a Spyro 2 or Year of the Dragon level shown in the editor is lit up close by its near colours, a Spyro the Dragon one by its far ones (as each game stores them)");
         var before = Spyro2CrossoverScenes.FromSpyro1(geometry, "Test level", 99);
         check(before.Surfaces.All(f => f.Kind is null) && before.CollisionFaces is null, "hurt water: without the level's liquid ground (as before 2026-11-29) no face had a kind");
 
@@ -68,6 +81,24 @@ internal static class HurtWaterChecks
         var sunkCol = Built(glimmer, sunk.Ground);
         check(sunk.Ground.Kinds is [[8], [0, 1, 0]] && sunk.Ground.FallHeight is null && deadly.All(p => At(sunkCol, p.X, p.Y, p.Z) is int i && sunkCol.KindByte(i) == (0xC0 | 1)),
             "drowning: a level without sinking ground is given deadly sinking ground after its own kind; every deadly liquid is that ground (Spyro sinks), no fall height");
+        // (2026-12-21) Each near face names the faces across its edges, so the game closes the hair-thin gap where one of two
+        // neighbours is cut into smaller pieces up close: Spyro 2's and Year of the Dragon's way of writing them.
+        List<byte[]> Written(Spyro2TerrainCompileResult of) =>
+            [.. Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(glimmer), "x"), of.Ground), "x").Sectors.Select(s => { byte[] b = new byte[s.StoredBytes]; s.Write(b); return b; })];
+        (int Shared, int Named) Neighbours(Spyro2TerrainCompileResult of) => Spyro.Editor.Core.Exporting.NativeFaceNeighbours.Count(Written(of), later: true);
+        var named = Neighbours(sunk); (int Shared, int Named) unnamed; Spyro2TerrainCompileResult older;
+        Spyro.Editor.Core.Exporting.NativeFaceNeighbours.Off = true; try { older = Compile(glimmer, scene); unnamed = Neighbours(older); } finally { Spyro.Editor.Core.Exporting.NativeFaceNeighbours.Off = false; }
+        check(named.Shared >= 8 && named.Named == named.Shared && unnamed.Shared == named.Shared && unnamed.Named == 0 && Spyro.Editor.Core.Exporting.NativeFaceNeighbours.Strays(Written(sunk), later: true) == 0,
+            $"new ground: every near face names the face across each edge they share ({named.Named} of {named.Shared}; the old way {unnamed.Named}), so no dashed lines show between them");
+        var kept = Neighbours(older); byte[] mine = [.. sunk.Ground.Sectors];
+        check(kept == named && ReferenceEquals(Spyro.Editor.Core.Exporting.NativeFaceNeighbours.Numbered(mine), mine),
+            $"new ground: ground kept in a project from before that gets them when its level is written ({kept.Named} of {kept.Shared}); ground that has them stays as it is");
+        // (2026-12-22) Which face is painted over which: the value the scene gives a face, in the bits where these two games' own faces have it.
+        IEnumerable<uint> Last(Spyro2TerrainCompileResult of) => Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(glimmer), "x"), of.Ground), "x").Sectors
+            .Select(s => { byte[] b = new byte[s.StoredBytes]; s.Write(b); return b; }).SelectMany(b => Enumerable.Range(0, b[22]).Select(i => BitConverter.ToUInt32(b, 28 + 4 * (b[16] + b[17] + b[20]) + 8 * (b[18] + b[21]) + 16 * i + 12)));
+        var plainOrder = Last(sunk).ToList(); var ordered = Last(Compile(glimmer, scene with { Surfaces = [.. scene.Surfaces.Select(f => f with { Order = 5 })] })).ToList();
+        check(plainOrder.Count > 0 && plainOrder.All(w => (w >> 7 & 7) == 0) && ordered.Count == plainOrder.Count && ordered.All(w => (w >> 7 & 7) == 5) && ordered.Select(w => w & ~0x380u).Order().SequenceEqual(plainOrder.Order()),
+            $"new ground: a face keeps how much farther than it is the game takes it for when it paints ({ordered.Count} faces), and nothing else about it changes");
         check(Spyro2SinkDeath.Wanted(Level, sunk.Ground) && sunk.Report.Notes.Any(n => n.Contains("sinks under the surface", StringComparison.Ordinal)),
             "drowning: Create BIN gives the level Spyro's sinking, and the report says he sinks and loses a life");
         check(Plain(sunkCol, 1550, 1150, 500) && Plain(sunkCol, 1050, 1050, 500) && (MathF.Abs(sunk.Start.X - 1150) > 50 || MathF.Abs(sunk.Start.Y - 1150) > 50),
@@ -129,6 +160,23 @@ internal static class HurtWaterChecks
             "drowning: in a level with burning ground only, the lava burns and the deadly water is deadly sinking ground (Spyro sinks)");
         var hold = Compile(hot, scene, new() { SinkEverywhere = false });
         check(At(Built(hot, hold.Ground), 1150, 1150, 500) is null && hold.Ground.FallHeight is > 0, "hurt water: with SinkEverywhere off the deadly water costs a life by the fall height");
+
+        // 4b. (2026-12-24, the owner: "there was a point that spyro was actually walking on water") A random level's liquids are
+        // not deadly on Easy and Medium. In a level without ground that takes them (Glimmer) they cost a life as well, none is
+        // plain ground; where the level sinks or swims Spyro they stay its own.
+        var mild = scene with { CollisionFaces = null, Surfaces = [.. scene.Surfaces.Where(f => f.Kind is not null || f.Vertices[0].Y < 1300).Select(f => f.Kind is null ? f : f with { Kind = f.Kind == AuthoredSurfaceKind.DeadlyOoze ? AuthoredSurfaceKind.Ooze : f.Vertices[0].X < 1200 ? AuthoredSurfaceKind.SwimWater : AuthoredSurfaceKind.Water })] };
+        (float X, float Y, float Z)[] wets = [(1150, 1150, 500), (1350, 1150, 500), (1150, 1350, 500)];
+        foreach (var water in new[] { Spyro2WaterRule.Swim, Spyro2WaterRule.Sink })
+        {
+            var gm = Compile(glimmer, mild, new() { Water = water }); var gc = Built(glimmer, gm.Ground);
+            check(wets.All(p => At(gc, p.X, p.Y, p.Z) is int i && gc.KindByte(i) == (0xC0 | 1)) && Plain(gc, 1050, 1050, 500) && Spyro2SinkDeath.Wanted(Level, gm.Ground)
+                && !gm.Report.Notes.Any(n => n.Contains("walks on it", StringComparison.Ordinal)), $"water ({water}): in a level without water of its own Spyro sinks in a random level's sea, whatever the difficulty; none of it is ground");
+        }
+        var sm = Built(shady, Compile(shady, mild, new() { Water = Spyro2WaterRule.Swim }).Ground);
+        check(wets.All(p => At(sm, p.X, p.Y, p.Z) is int i && (sm.KindByte(i) & 0x3F) == 1), "water: a level that sinks Spyro keeps its own sinking ground for liquids that are not deadly");
+        var im = Built(Synthetic.Entry(water: true), Compile(Synthetic.Entry(water: true), mild, new() { Water = Spyro2WaterRule.Swim }).Ground);
+        check(At(im, 1150, 1150, 500) is int pool && im.Triangle(pool).Water && At(im, 1350, 1150, 500) is int sea && im.Triangle(sea).Water && At(im, 1150, 1350, 500) is int mud && !im.Triangle(mud).Water && im.KindByte(mud) != Spyro2Collision.NoKind,
+            "water: a level Spyro swims in keeps its water to swim in; its ooze, which it has no ground for, sinks him");
 
         // 5. A level Spyro swims in, Spyro 2's rule (a random level made there): its lakes swim; deadly water never does.
         byte[] idol = Synthetic.Entry(water: true);

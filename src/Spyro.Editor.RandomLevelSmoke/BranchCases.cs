@@ -147,6 +147,36 @@ internal static class BranchCases
             && Math.Abs(Math.Abs(SpyroPlanner.Sin(fit.Axis)) - 1) < 0.02,
             $"arches: a made-up arch holds a doorway opening inside its own, its way through the thin way ({fit?.Shape.Id} x{fit?.Scale:0.00}, {fit?.Shape.Width * fit?.Scale:0} by {fit?.Shape.Height * fit?.Scale:0})");
         check(RealArches.Measure(wall) == null && RealArches.Measure(post) == null, "arches: a wall and a post hold no doorway");
+        // (2026-12-26: Sunrise Spring's arch, shut with a wooden door, stood in a room before an orb.)
+        var shut = Piece("s1:test:shut", arch.Faces.Concat(Box(-100, -10, 0, 100, 10, 240)));
+        check(RealArches.Leads(arch) && !RealArches.Leads(shut) && RealArches.Leads(shut with { Kind = SceneryKind.Statue }), "arches: one shut with a door leads nowhere, an open one and a statue may stand in a room");
+        // The opening is cut to the arch: from the front and from either side nothing of the level shows between stone and sky
+        // (2026-12-23: a hex gate's or a round top's opening left it showing in the corners). A round arch the same, in at most ten
+        // points, and one with thin legs; one with a narrow shaft over its way through, which no convex opening fills, keeps the shape that fits.
+        IEnumerable<SceneryFace> Round(int parts)
+        {
+            Vector3f P(double radius, int k, float y) => new((float)(radius * SpyroPlanner.Cos(Math.PI * k / parts)), y, (float)(120 + radius * SpyroPlanner.Sin(Math.PI * k / parts)));
+            for (int k = 0; k < parts; k++)
+            {
+                yield return Quad(P(100, k, -30), P(150, k, -30), P(150, k + 1, -30), P(100, k + 1, -30));
+                yield return Quad(P(150, k, 30), P(100, k, 30), P(100, k + 1, 30), P(150, k + 1, 30));
+                yield return Quad(P(100, k, 30), P(100, k, -30), P(100, k + 1, -30), P(100, k + 1, 30));
+                yield return Quad(P(150, k, -30), P(150, k, 30), P(150, k + 1, 30), P(150, k + 1, -30));
+            }
+        }
+        var rounded = Piece("s1:test:round", Box(-150, -30, 0, -100, 30, 120).Concat(Box(100, -30, 0, 150, 30, 120)).Concat(Round(16)));
+        var thin = Piece("s1:test:thin", Box(-104, -30, 0, -100, 30, 240).Concat(Box(100, -30, 0, 104, 30, 240)).Concat(Box(-104, -30, 240, 104, 30, 244)));
+        var shaft = Piece("s1:test:shaft", Box(-104, -30, 0, -100, 30, 160).Concat(Box(100, -30, 0, 104, 30, 160)).Concat(Box(-104, -30, 160, -20, 30, 164)).Concat(Box(20, -30, 160, 104, 30, 164))
+            .Concat(Box(-24, -30, 160, -20, 30, 400)).Concat(Box(20, -30, 160, 24, 30, 400)).Concat(Box(-24, -30, 400, 24, 30, 404)));
+        foreach (var (piece, name) in new[] { (arch, "square"), (rounded, "round"), (thin, "thin") })
+        {
+            var held = RealArches.Measure(piece);
+            if (held?.Cut is not { } cut) { check(false, $"arches: a {name} arch has an opening cut to it"); continue; }
+            var was = new[] { -40, 0, 40 }.Select(v => ArchSheet.See(held, ArchSheet.Fitted(held), v)).ToList(); var now = new[] { -40, 0, 40 }.Select(v => ArchSheet.See(held, cut, v)).ToList();
+            check(cut.Count <= DoorwayShapes.MaxOutlinePoints && DoorwayShapes.Check(cut) == null && was.All(v => v.Open > 500 && v.Gap > 0.05 * v.Open) && now.All(v => v.Open > 500 && v.Gap == 0),
+                $"arches: no gap between a {name} arch's stone and the sky ({string.Join(", ", now.Select(v => v.Gap))} of {string.Join(", ", now.Select(v => v.Open))}; the shape that fits left {string.Join(", ", was.Select(v => v.Gap))}), in {cut.Count} points");
+        }
+        check(RealArches.Measure(shaft) is { Cut: null, Shape: not null }, "arches: where no convex opening fills it, an arch keeps the shape that fits");
         if (fit != null)
         {
             // Stood round a doorway at (5000, 4000) on the floor at 600, Spyro walking in along +x: its legs either side of
@@ -162,6 +192,7 @@ internal static class BranchCases
         var library = new SceneryLibrary { Spyro1Levels = ["artisans"], Pictures = pictures, Pieces = [arch, wall, post] };
         var carriers = new PictureCarriers([.. Enumerable.Range(0, 60).Select(k => (10 + 2 * (k % 30), 100 + k))], Path.Combine(temp, "arch-pictures"));
         RandomLevelResult? home = null;
+        DoorwayStyles.Off = true; // (as before each doorway had the look of the level behind it: DoorwayStyleCases below)
         for (long seed = 8200; seed < 8212 && home == null; seed++)
         {
             var o = new RandomLevelOptions { Seed = seed, Style = LevelStyle.Valley, Size = LevelSize.Medium, Theme = "artisans", Doorways = 5, SceneryFrom = SceneryFrom.ThisGame };
@@ -169,7 +200,7 @@ internal static class BranchCases
             if (r.Doorways.Count >= 4) home = r;
         }
         check(home != null, "arches: a homeworld with its doorways");
-        if (home == null) return;
+        if (home == null) { DoorwayStyles.Off = false; return; }
         check(home.Doorways.All(d => d.Arch == "an arch of Artisans (Spyro the Dragon)" && d.Shape == fit?.Shape.Id && Math.Abs(d.Scale - fit.Scale) < 0.001)
             && home.Report.RealScenery.GetValueOrDefault("arch (Spyro the Dragon)") >= home.Doorways.Count && !home.Report.MadeScenery.ContainsKey("doorway arch"),
             $"arches: every doorway stands in the games' own arch, its opening the one that fits ({string.Join(", ", home.Doorways.Select(d => $"{d.Shape} x{d.Scale:0.00}"))})");
@@ -181,14 +212,24 @@ internal static class BranchCases
         var ids = built.Surfaces.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         check(added.Count == destinations.Length && built.Portals!.All(p => p.Shape == fit?.Shape.Id && (p.FrameFaces ?? []).All(f => !ids.Contains(f))),
             $"arches: the doorways are built with the opening that fits and no made frame ({added.Count} of {destinations.Length}; {string.Join(" ", problems)})");
+        check(fit?.Cut is { } own && built.Portals!.All(p => p.Opening is { } o && o.Count == own.Count && o.Zip(own).All(q => Math.Abs(q.First.U - q.Second.U) < 0.06 && Math.Abs(q.First.V - q.Second.V) < 0.06)),
+            "arches: each doorway keeps the opening cut to its arch");
+        var first = built.Portals![0]; var again = System.Text.Json.JsonSerializer.Deserialize<SceneDocument>(built.Serialize())!;
+        again.Validate();
+        check(again.Serialize().AsSpan().SequenceEqual(built.Serialize())
+            && SceneDoorways.Find(SceneDoorways.Update(built, first.DestinationLevelId, first with { Heading = (first.Heading + 64) & 255 }), first.DestinationLevelId)!.Opening != null
+            && SceneDoorways.Find(SceneDoorways.Update(built, first.DestinationLevelId, first with { Shape = "hex-gate" }), first.DestinationLevelId)!.Opening == null,
+            "arches: saved, read back and turned a doorway keeps it; another shape takes its place");
         // Without an arch that fits, the made frames, counted; the level's bridges are made too, counted.
         var plain = RandomLevelGenerator.Generate(new RandomLevelOptions { Seed = 8200, Style = LevelStyle.Valley, Size = LevelSize.Medium, Theme = "artisans", Doorways = 5, SceneryFrom = SceneryFrom.ThisGame },
             catalog, carriers, compile: false, scenery: new SceneryLibrary { Spyro1Levels = ["artisans"], Pictures = pictures, Pieces = [wall, post] });
         check(plain.Doorways.Count > 0 && plain.Doorways.All(d => d.Arch == null) && plain.Report.MadeScenery.GetValueOrDefault("doorway arch") == plain.Doorways.Count,
             $"arches: with no arch that fits, the doorways' frames are made, counted ({plain.Report.MadeScenery.GetValueOrDefault("doorway arch")} of {plain.Doorways.Count})");
+        DoorwayStyles.Off = false;
         var islands = RandomLevelGenerator.Generate(new RandomLevelOptions { Seed = 8300, Style = LevelStyle.Islands, Size = LevelSize.Medium, Theme = "artisans", Bridges = true, SceneryFrom = SceneryFrom.ThisGame },
             catalog, carriers, compile: false, scenery: library);
         int bridges = islands.Report.Counts.GetValueOrDefault("bridge") + islands.Report.Counts.GetValueOrDefault("river with a bridge") + islands.Report.Counts.GetValueOrDefault("marsh with a boardwalk");
         check(islands.Report.MadeScenery.GetValueOrDefault("bridge") == bridges, $"bridges: the level's bridges are made ones, counted ({islands.Report.MadeScenery.GetValueOrDefault("bridge")} of {bridges})");
+        DoorwayStyleCases.Run(catalog, arch, library, carriers, check);
     }
 }

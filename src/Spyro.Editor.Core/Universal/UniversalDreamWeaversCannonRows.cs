@@ -18,8 +18,12 @@ namespace Spyro.Editor.Core.Universal;
 /// partner fools whose call timers it restarts (0x80084460/0x8008449C; -1 for none).</item>
 /// <item>The gunner (+0x34 = 1) switches to state 0x1E on its first update and from then on keeps 0x5DC units behind
 /// the cannon, opposite Spyro, turning the cannon (yaw +0x46 through 0x80038EE0) to point away from itself - at Spyro
-/// (0x80080C50). Nothing else turns the cannon except its own shot at a calling fool (0x8007FDF8). Spyro cannot turn
-/// it: the barrel keeps the heading it had when the gunner was defeated.</item>
+/// (0x80080C50). Its own shot at a calling fool turns it too (0x8007FDF8).</item>
+/// <item>Once the gunner is dead Spyro turns the cannon himself: within 0x4E2 units, behind the barrel (more than 0x50/256
+/// off its heading) with his flank to it (0x8007F7B0), it sets contact flag 0x1000 (0x8007F624); after 0x1E ticks with the
+/// camera behind the barrel, walking sideways is state 26 and turns barrel and Spyro together (0x80040268, 0x80047468).
+/// That state plays his animation 27, which only Peace Keepers and Dream Weavers have
+/// (<see cref="UniversalPlayerStateRequests"/>).</item>
 /// </list>
 /// The cannon and its gunner are one required pair (<see cref="Capture"/>). A fool is linked to a cannon only when the
 /// cannon is in its linked group (<see cref="Bind"/>); a fool without one never calls (+0x3C = 0, which every store to

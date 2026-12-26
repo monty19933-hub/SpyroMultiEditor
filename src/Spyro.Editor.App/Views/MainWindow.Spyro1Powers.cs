@@ -153,42 +153,62 @@ public sealed partial class MainWindow
         var shrineEntry = PowerEntries(lib).First(e => e.ClassId == Spyro1Powers.ShrineClass);
         var chestEntry = entries.FirstOrDefault(e => e.ClassId == Spyro.Editor.Core.Generation.SuperchargeRules.Spyro1MetalChestClass);
         int gates = 0;
-        foreach (var made in record.Made.Where(m => m.Made && !KeptOwnLevel(m)).OrderBy(m => m.LevelId).ToList())
+        // One level in three, taken in a chance order: a level with no room for one hands its turn on to the next.
+        var levels = record.Made.Where(m => m.Made && !KeptOwnLevel(m)).OrderBy(m => m.LevelId).ToList();
+        int wanted = PowerPlaces.Wanted(levels.Count);
+        List<string> full = [];
+        foreach (var made in levels.Select(m => (Made: m, Order: rng.Next())).OrderBy(x => x.Order).Select(x => x.Made).ToList())
         {
-            if (rng.Next(3) != 0) continue;
+            if (gates >= wanted) break;
             if (_retailCatalog.FindByKey(Spyro.Editor.Core.Generation.RandomGameSlots.Find(made.LevelId)?.Key ?? "") is not { } def || !await OpenLevelForRandomGameAsync(def)) continue;
-            int creatures = _currentMobys.Count(m => !m.IsRemoved && IsSpyro1Creature(m));
-            int enemies = Math.Min(creatures, rng.Next(1, 4));
-            var start = _freshSceneDocument?.Spawn ?? default;
-            double a = rng.NextDouble() * Math.PI * 2;
-            var at = new Vector3f(start.X + (float)(Math.Cos(a) * 160), start.Y + (float)(Math.Sin(a) * 160), start.Z);
+            // Measured as the level was made and as Create BIN holds it: to a PlayStation's 2 MB, whatever the memory setting.
+            using var playStation = GameRam.Use(GameMemoryMode.PlayStation2MB);
+            var foes = _currentMobys.Where(m => !m.IsRemoved && IsSpyro1Creature(m)).Select(m => m.Position).ToList();
+            int enemies = Math.Min(foes.Count, rng.Next(1, 4));
+            var taken = _currentMobys.Where(m => !m.IsRemoved).Select(m => m.Position).ToList();
+            // A place on the way for the power-up, and for the metal chest it is for.
+            var scene = _freshSceneDocument;
+            if (chestEntry == null || scene == null || await Task.Run(() => PowerPlaces.Find(PowerPlaces.Cells(scene), foes, [scene.Spawn, .. taken], enemies, rng)) is not var (at, chestAt))
+            {
+                full.Add(def.DisplayName); EditorDiagnostics.RecordAction($"{def.DisplayName}: no power-up", "no place on its way for one and the chest it is for");
+                continue;
+            }
             _pendingSpyro1Power = new Spyro1PowerSettings(false, Spyro1Powers.DefaultSeconds, enemies);
             var added = (await AddUniversalMobyAtAsync(lib, gateEntry, gateEntry.Default, at, 0)).ToList();
             _pendingSpyro1Power = null;
-            if (added.Count == 0) { notes.Add($"{def.DisplayName}: no power-up ({_statusText.Text})"); continue; }
-            bool chest = false;
-            if (chestEntry != null)
+            if (added.Count == 0) { full.Add(def.DisplayName); EditorDiagnostics.RecordAction($"{def.DisplayName}: no power-up", _statusText.Text ?? ""); continue; }
+            var chest = await AddUniversalMobyAtAsync(lib, chestEntry, chestEntry.Default, chestAt, 0);
+            added.AddRange(chest);
+            // The chest holds one of the level's own gems: the game's treasure stays what it was (Gnasty's Loot's last
+            // vortex opens at exactly 14,000, so not one gem may be added).
+            Moby? given = null;
+            if (chest.FirstOrDefault(m => m.TreasureValue > 0) is { } holder)
             {
-                var chestAt = new Vector3f(at.X + (float)(Math.Cos(a + 0.9) * 140), at.Y + (float)(Math.Sin(a + 0.9) * 140), at.Z);
-                var c = await AddUniversalMobyAtAsync(lib, chestEntry, chestEntry.Default, chestAt, 0);
-                added.AddRange(c); chest = c.Count > 0;
+                var loose = _currentMobys.Where(m => m is { IsRemoved: false, IsGemLike: true, IsChestContent: false, IsHighValueGem: false } && m.TreasureValue > 0).ToList();
+                if (PowerPlaces.BoxGem([.. loose.Select(m => (m.Position, m.TreasureValue))], chestAt) is int k && GemValue.Known.FirstOrDefault(g => g.Value == loose[k].TreasureValue) is { Value: > 0 } gem &&
+                    (holder.TreasureValue == gem.Value || ApplyReward(holder, gem)))
+                {
+                    given = loose[k];
+                    given.IsRemoved = true;
+                }
             }
-            // Measured as Create BIN measures it: the chest goes first when the level is too full, then the power-up.
-            for (int tries = 0; tries < 2; tries++)
+            // Measured as Create BIN measures it: a level too full for both has neither (a power-up with nothing to use it on
+            // is of no use).
+            var (used, error, room) = await RandomGameModelSlotsAsync();
+            if (chest.Count == 0 || given == null || error != null || !(used <= RandomGameModelSlots && room >= RandomGamePlayStationMargin))
             {
-                if (await RandomGameModelSlotsAsync() is var (used, error, room) && error == null && used <= RandomGameModelSlots && room >= RandomGamePlayStationMargin) break;
-                var drop = chest ? added.Where(m => m.ClassId == Spyro.Editor.Core.Generation.SuperchargeRules.Spyro1MetalChestClass).ToList() : added;
-                foreach (var m in drop) RemoveAddedSpyro1Object(m);
-                added.RemoveAll(drop.Contains);
-                if (!chest) { notes.Add($"{def.DisplayName}: no power-up (no room left for it)"); break; }
-                chest = false;
+                if (given != null) given.IsRemoved = false;
+                foreach (var m in added) RemoveAddedSpyro1Object(m);
+                full.Add(def.DisplayName); EditorDiagnostics.RecordAction($"{def.DisplayName}: no power-up", error ?? (given == null ? "no loose gem for its chest to hold" : "no room left for it and the chest it is for"));
+                await SaveFreshSceneAsync();
+                continue;
             }
-            if (added.Count == 0) { await SaveFreshSceneAsync(); continue; }
             await SaveFreshSceneAsync();
             gates++;
             placements.Add(new($"powerup.{def.Key}", def.Key, PowerKind.Superflame, false, Enemies: enemies));
-            if (chest) placements.Add(new($"box.{def.Key}", def.Key, PowerKind.Superflame, false) { Lock = true });
+            placements.Add(new($"box.{def.Key}", def.Key, PowerKind.Superflame, false) { Lock = true });
         }
+        if (gates < wanted && full.Count > 0) notes.Add($"No room for one in {string.Join(", ", full)}");
         // The shrine in the sixth homeworld: the project's new world.
         var home = PowerShrineHomes.For(PowerGame.Spyro1);
         int shrines = 0;

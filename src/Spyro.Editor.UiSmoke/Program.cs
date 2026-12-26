@@ -233,6 +233,14 @@ if (args.Length >= 5 && args[0] == "--spyro2-place-edit")
     return 0;
 }
 
+if (args.Length is 3 or 4 && args[0] == "--old-library-lab")
+{
+    // --old-library-lab <s1|s2|y3> <level|game> [cancel|quit|kill], the project as SPYRO_EDITOR_WORKSPACE (OldLibraryLab).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    OldLibraryLab.Run(args[1], args[2], args.Length > 3 ? args[3] : null);
+    return 0;
+}
+
 if (args.Length >= 4 && args[0] == "--spyro2-random-game")
 {
     // --spyro2-random-game <out folder> <Spyro 2 disc> <Spyro the Dragon disc> [seed] [level indexes, comma separated]: the
@@ -309,6 +317,15 @@ if (args.Contains("--yotd-edit-ui", StringComparer.Ordinal))
     // --yotd-edit-ui: editing on the Year of the Dragon tab with a made-up game (no disc).
     HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
     YotdEditUiCases.Run();
+    return 0;
+}
+
+if (args.Length >= 1 && args[0] == "--new-songs-ui")
+{
+    // --new-songs-ui [pictures folder]: Look › Music › "Make a new song…" on the three tabs with made-up games, a player that makes
+    // no sound and made-up recordings (no disc).
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    NewSongsUiCases.Run(args.Length > 1 ? args[1] : null);
     return 0;
 }
 
@@ -493,6 +510,21 @@ if (args.Contains("--release-fixes-ui", StringComparer.Ordinal))
 {
     if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --release-fixes-ui");
     ReleaseFixesUiCases.Run();
+    return 0;
+}
+
+if (args.Contains("--created-games-ui", StringComparer.Ordinal))
+{
+    if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --created-games-ui");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    CreatedGamesUiCases.Run();
+    return 0;
+}
+
+if (args.Length == 3 && args[0] == "--created-games-lab")
+{
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    CreatedGamesUiCases.Lab(args[1], args[2]);
     return 0;
 }
 

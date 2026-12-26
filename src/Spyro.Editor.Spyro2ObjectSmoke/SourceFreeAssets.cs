@@ -86,11 +86,124 @@ internal static partial class SourceFree
         byte[] full = new byte[0x80000];
         Array.Fill(full, (byte)1);
         Check(new Spyro2TextureSpace(full).Find(1, 1, 64, 1) is null, "texture room: a full half has no room");
+        // The pictures an object file's header names and only the game's own code draws; Summer Forest's places, measured: the
+        // sparkles, the round shadow (its corners are blank: a brought texture there shows as torn dark patches), the sparks.
+        byte[] objects = new byte[0x40];
+        uint[] words = [0x41FC8000, 0x8039FF1F, 0x41FDA020, 0x8059BF3F, 0x41FEC020, 0x8039DF27];
+        for (int k = 0; k < words.Length; k++) BinaryPrimitives.WriteUInt32LittleEndian(objects.AsSpan(0x14 + 4 * k), words[k]);
+        var named = Spyro2TextureSpace.HeaderPictures(objects, 0x14);
+        Check(named.SequenceEqual([(64, 384, 8, 128), (448, 263, 16, 1), (72, 416, 8, 32), (464, 263, 16, 1), (72, 448, 2, 32), (480, 263, 16, 1)]),
+            "texture room: the sparkles, the round shadow and the sparks, each with its palette");
+        var level = new Spyro2TextureSpace(new byte[0x80000]);
+        Check(level.Free(78, 416, 2, 4), "texture room: the shadow's blank corner looks free on its own");
+        level.MarkHeaderPictures(objects);
+        Check(!level.Free(78, 416, 2, 4) && !level.Free(72, 448, 2, 32) && !level.Free(464, 263, 16, 1) && level.Free(74, 448, 2, 32) && level.Free(80, 384, 8, 128),
+            "texture room: no brought texture goes into the shadow, the places beside it stay free");
+        Check(Spyro2TextureSpace.HeaderPictures(objects.AsSpan(0, 0x28), 0x14).Count == 0, "texture room: an object file without a whole header names no picture");
+        ScreenPictures();
         // A block must not cross a page: 4-bit pictures stay within 64 halfwords of their page's left edge.
         var narrow = new Spyro2TextureSpace(new byte[0x80000]);
         narrow.Mark(0, 0, 511, 511);
         narrow.Mark(0, 0, 0, 0);
         Check(narrow.Find(4, 4, 64, 1) is null, "texture room: nothing free, nothing found");
+    }
+
+    /// <summary>The pictures the game's own code draws on the screen: every level's file holds the counters at the same places
+    /// (the gem's six turns: 48 halfwords from row 317, 20 rows), and their edge rows are blank. A new ground's 256-colour palettes,
+    /// one row each, went there and showed as lines of dots above and below the gem (Fracture Hills, up to 1.0.4).</summary>
+    private static void ScreenPictures()
+    {
+        const int Level = 18;
+        void Paint(byte[] v, int x, int y, int w, int h) { for (int r = y; r < y + h; r++) v.AsSpan((r * 512 + x) * 2, w * 2).Fill(1); }
+        // A level's half with only the rows named left blank: the gem without its first and last rows, and the map's lower half.
+        byte[] Half(params int[] blank)
+        {
+            byte[] v = new byte[0x80000];
+            for (int y = 0; y < 512; y++) if (!blank.Contains(y)) Paint(v, 0, y, 512, 1);
+            return v;
+        }
+        var naive = new Spyro2TextureSpace(Half(317, 336));
+        Check(naive.Find(256, 1, 512, 16) == (0, 336), "screen pictures: the gem's blank last row looks free on its own");
+        var ground = new Spyro2TextureSpace(Half(317, 336));
+        ground.MarkScreenPictures(Level, []);
+        Check(ground.Find(256, 1, 512, 16) is { X: >= 48 } beside && beside.Y is 317 or 336 && !ground.Free(0, 317, 48, 1) && !ground.Free(47, 336, 1, 1) && ground.Free(64, 317, 448, 1),
+            "screen pictures: a ground's palette stays out of the gem's rows, the room beside it is used");
+        var rows = new Spyro2TextureSpace(Half([.. Enumerable.Range(470, 42)]));
+        rows.MarkScreenPictures(Level, []);
+        Check(rows.Find(16, 8, 64, 16) is { X: >= 64 } && !rows.Free(0, 470, 32, 42) && rows.Free(64, 470, 448, 42), "screen pictures: the level's map keeps its blank parts");
+        // The picture beside a task's "1/6" (owner, 2026-12-22: Glimmer's gem lamp with garbled corners), right of the map; four levels count nothing.
+        Check(!rows.Free(32, 472, 1, 1) && !rows.Free(63, 511, 1, 1), "screen pictures: the pictures of the level's own tasks keep their blank corners");
+        var towers = new Spyro2TextureSpace(Half([.. Enumerable.Range(470, 42)]));
+        towers.MarkScreenPictures(5, []);
+        Check(towers.Free(32, 470, 32, 42) && !towers.Free(0, 470, 32, 42), "screen pictures: a level whose code counts no task keeps no room for another level's pictures");
+        // The sparks and glows its terrain file lists: found by their layout wherever they lie, their blank corners kept.
+        byte[] terrain = new byte[4000];
+        for (int i = 0; i < terrain.Length; i++) terrain[i] = (byte)(i * 7 + 3);
+        for (int k = 0; k < 7; k++)
+        {
+            int at = 1608 + 12 * k;
+            BinaryPrimitives.WriteUInt32LittleEndian(terrain.AsSpan(at), (uint)(0x00080000 | 40 + k));
+            BinaryPrimitives.WriteUInt32LittleEndian(terrain.AsSpan(at + 4), (uint)(100 << 22 | 48 << 16 | 96 << 8 | 128));       // corner 128, 96; palette 768, 100
+            BinaryPrimitives.WriteUInt32LittleEndian(terrain.AsSpan(at + 8), (uint)(0x1D << 16 | 127 << 8 | 159));                // corner 159, 127; page 832, 256
+        }
+        Check(Spyro2TextureSpace.ParticlePictures(terrain) is [(352, 352, 8, 32), (256, 100, 16, 1)] && Spyro2TextureSpace.ParticlePictures(terrain.AsSpan(0, 1650)).Count == 0,
+            "screen pictures: the sparks' list is read from the terrain file, and a few words alike are not one");
+        byte[] glow = Half([.. Enumerable.Range(352, 32)]);
+        Paint(glow, 0, 352, 352, 32); Paint(glow, 356, 360, 1, 8); Paint(glow, 360, 352, 152, 32);
+        Spyro2TextureSpace sparks = new(glow), sparksLast = new(glow) { ScreenPicturesLast = true };
+        sparks.MarkScreenPictures(Level, terrain);
+        sparksLast.MarkScreenPictures(Level, terrain);
+        Check(sparks.Find(4, 4, 64, 4) is null && sparksLast.Find(4, 4, 64, 4) == (352, 380), "screen pictures: a glow's blank corners are kept, and taken only before a level is refused");
+        // Objects of other levels and games: the map's blank parts only when nothing else is free, the counters' after those.
+        byte[] tight = Half([317, .. Enumerable.Range(500, 8)]);
+        Paint(tight, 32, 500, 480, 8); Paint(tight, 48, 317, 464, 1);
+        var never = new Spyro2TextureSpace(tight);
+        never.MarkScreenPictures(Level, []);
+        Check(never.Find(16, 8, 512, 16) is null && never.Find(16, 1, 512, 16) is null && never.FreeHalfwords == 0, "screen pictures: a ground never takes them");
+        var last = new Spyro2TextureSpace(tight) { ScreenPicturesLast = true };
+        last.MarkScreenPictures(Level, []);
+        Check(last.Find(16, 8, 512, 16) == (0, 500) && last.Find(16, 1, 512, 16) == (0, 507), "screen pictures: an object takes the map's room before a level is refused");
+        last.Mark(0, 432, 31, 511);
+        // What another level left in the file (the words only a speedway shows) goes before the counters; never in a speedway itself.
+        Check(last.Find(16, 1, 512, 16) == (32, 431) && never.Find(16, 1, 512, 16) is null, "screen pictures: another level's leftover words are given up before a counter's corners");
+        var racing = new Spyro2TextureSpace(tight) { ScreenPicturesLast = true };
+        racing.MarkScreenPictures(7, []); racing.Mark(0, 432, 31, 511);
+        Check(racing.Find(16, 1, 512, 16) == (0, 317), "screen pictures: a speedway's own words are not given up");
+        last.Mark(32, 384, 63, 431);
+        Check(last.Find(16, 1, 512, 16) == (0, 317) && last.Copy().Find(16, 1, 512, 16) == (0, 317), "screen pictures: and the counters' only after that");
+        // A picture the level's file does not hold keeps nothing.
+        var none = new Spyro2TextureSpace(new byte[0x80000]);
+        none.MarkScreenPictures(Level, []);
+        Check(none.FreeHalfwords == 512 * 512, "screen pictures: a level's file without them keeps no room for them");
+        byte[] words = new byte[0x80000];
+        Paint(words, 32, 390, 32, 2);
+        Spyro2TextureSpace speedway = new(words), plain = new(words);
+        speedway.MarkScreenPictures(7, []);
+        plain.MarkScreenPictures(Level, []);
+        Check(!speedway.Free(40, 400, 8, 8) && plain.Free(40, 400, 8, 8), "screen pictures: the words only a speedway shows are kept in the speedways");
+        // A picture nothing the editor knows of reads (the game's own code or Spyro draws it): its blank corners stay; a palette's row keeps nothing.
+        byte[] round = Half([.. Enumerable.Range(64, 32)]);
+        Paint(round, 0, 64, 512, 32);
+        for (int y = 64; y < 96; y++) round.AsSpan((y * 512 + 200) * 2, 8 * 2).Clear();
+        Paint(round, 202, 64, 4, 32); Paint(round, 200, 70, 8, 20);
+        for (int y = 64; y < 68; y++) round.AsSpan(y * 512 * 2, 64 * 2).Clear();
+        Spyro2TextureSpace known = new(round), unknown = new(round), later = new(round) { ScreenPicturesLast = true };
+        unknown.KeepUnknown(); later.KeepUnknown();
+        Check(known.Find(2, 6, 512, 2) == (200, 90) && unknown.Find(2, 6, 512, 2) is null && later.Find(2, 6, 512, 2) == (200, 90), "screen pictures: an unknown picture's blank corners are kept, and taken only before a level is refused");
+        Check(unknown.Find(16, 1, 512, 16) is null, "screen pictures: the blank rows of an unknown picture too");
+        byte[] row = Half([.. Enumerable.Range(64, 16)]);
+        Paint(row, 0, 64, 256, 1);
+        var plainRow = new Spyro2TextureSpace(row);
+        plainRow.KeepUnknown();
+        Check(plainRow.Find(8, 8, 512, 8) is { Y: 72 }, "screen pictures: a palette's row keeps no room beside it");
+        byte[] idle = new byte[0x80000];
+        Paint(idle, 32, 390, 32, 20);
+        Spyro2TextureSpace here = new(idle), elsewhere = new(idle);
+        here.MarkScreenPictures(7, []); here.KeepUnknown();
+        elsewhere.MarkScreenPictures(Level, []); elsewhere.KeepUnknown();
+        Check(!here.Free(40, 412, 8, 8) && elsewhere.Free(40, 412, 8, 8), "screen pictures: another level's words left in a file keep nothing");
+        Check(Spyro2TextureSpace.ScreenPalettes.Append(Spyro2TextureSpace.TaskPictures).All(p => p.X >= 0 && p.X + p.W <= 64 && p.Y >= 256 && p.Y + p.H <= 512), "screen pictures: the task pictures and the palettes lie in their page");
+        Check(Spyro2TextureSpace.CounterPictures.All(p => p.X >= 0 && p.X + p.W <= 64 && p.Y >= 256 && p.Y + p.H <= 432), "screen pictures: the counters lie in their own page");
     }
 
     /// <summary>A sub-file 1 that ends with a sound table of <paramref name="count"/> descriptors (sample i at 0x100 x i).</summary>

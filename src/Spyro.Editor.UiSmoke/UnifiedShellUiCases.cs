@@ -240,5 +240,5 @@ internal static class UnifiedShellUiCases
     private static object? Invoke(object target, string name, params object[] args) => target.GetType().GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(target, args);
     private static T Find<T>(Control root, string name) where T : Control => root.GetLogicalDescendants().OfType<T>().Distinct().Single(c => c.Name == name);
     private static void Pump() { Dispatcher.UIThread.RunJobs(); }
-    private static void Wait(Func<bool> predicate, int seconds = 20) { var until = DateTime.UtcNow.AddSeconds(seconds); while (!predicate()) { Pump(); if (DateTime.UtcNow > until) throw new TimeoutException(); Thread.Sleep(5); } Pump(); }
+    private static void Wait(Func<bool> predicate, int seconds = 20) { var limit = new WaitLimit(seconds); while (!predicate()) { Pump(); if (limit.Over) throw new TimeoutException(limit.ToString()); Thread.Sleep(5); } Pump(); }
 }

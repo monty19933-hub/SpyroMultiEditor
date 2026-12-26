@@ -92,7 +92,6 @@ static class SourceFree
         HatchHumLoop();
         RescueMesh();
         TalismanPass();
-        Badges();
         Overlay();
         Pictures();
         Edits();
@@ -366,7 +365,7 @@ static class SourceFree
         const int nameX = 238;
         var (code, labels) = Spyro2ObjectiveExe.Program([], Spyro2ObjectiveExe.TestBase, hatchCamera: true, hatchNameX: nameX);
         var (_, ordinary) = Spyro2ObjectiveExe.Program([], Spyro2ObjectiveExe.TestBase);
-        Check(new[] { "Percent", "RightRow", "LeftRow", "WorldRow", "Complete", "Dragons", "Table" }
+        Check(new[] { "Percent", "RightRow", "LeftRow", "WorldRow", "Complete", "Mark", "Table" }
             .All(label => labels[label] == ordinary[label]), "the egg camera leaves the Guidebook entries at the same positions");
 
         Cpu Prepare(Func<Cpu, bool> blocked, uint openingYaw = 0, uint openingX = 3200,
@@ -566,6 +565,84 @@ static class SourceFree
         Check(Restored(leaving), "a level load discards a suspended hatch shot");
     }
 
+    /// <summary>Spyro stands off from the egg or the crystal while its scene plays (2026-12-21): both are touched 420 units off, where
+    /// his head is already in them, and his run carried him right through the crystal.</summary>
+    static void SceneStandOff()
+    {
+        const uint actor = 0x80100000, position = Spyro2ObjectiveExe.Spyro, kind = 0x8006AB94;
+        var plain = Spyro2ObjectiveExe.Program([], Spyro2ObjectiveExe.TestBase, sceneTurn: true);
+        var (code, labels) = Spyro2ObjectiveExe.Program([], Spyro2ObjectiveExe.TestBase, sceneTurn: true, standOff: true);
+        Check(!plain.Labels.ContainsKey("SceneTurnSpyroStandOff") && code.Length > plain.Words.Length
+            && new[] { "Percent", "RightRow", "LeftRow", "WorldRow", "Complete", "Text", "Table", "PassDragon", "PassHatch" }.All(l => labels[l] == plain.Labels[l]),
+            "the stand-off goes after the program, whose entry points stay");
+        // The floor: its height at a place (null: none) and its kind there.
+        Cpu Setup(int cls, int state, int dx, int dy, Func<int, int, (int Z, int Kind)?> floor)
+        {
+            var cpu = new Cpu();
+            cpu.Put(Spyro2ObjectiveExe.TestBase, code);
+            cpu.Put(actor + 0x0C, new uint[] { 40000, 30000, 8000 });
+            cpu.SetWord(actor + 0x36, (uint)cls);
+            cpu.SetByte(actor + 0x48, (byte)state);
+            cpu.Put(position, new uint[] { (uint)(40000 + dx), (uint)(30000 + dy), 8356 });
+            cpu.SetWord(Spyro2ObjectiveExe.ForwardSpeed, 9000); cpu.SetWord(Spyro2ObjectiveExe.ForwardSpeedTarget, 4608);
+            cpu.Handlers[0x8001BA20] = m => (uint)Math.Sqrt(Math.Pow((int)m.Word(m.Regs[4]), 2) + Math.Pow((int)m.Word(m.Regs[4] + 4), 2));
+            cpu.Handlers[0x8003EE84] = m =>
+            {
+                int z = (int)m.Word(m.Regs[4] + 8);
+                if (floor((int)m.Word(m.Regs[4]) - 40000, (int)m.Word(m.Regs[4] + 4) - 30000) is not { } f || f.Z > z || f.Z < z - (int)m.Regs[5]) return 0;
+                m.SetWord(kind, (uint)f.Kind);
+                return (uint)f.Z;
+            };
+            return cpu;
+        }
+        (int X, int Y) At(Cpu cpu) => ((int)cpu.Word(position) - 40000, (int)cpu.Word(position + 4) - 30000);
+        static double Off((int X, int Y) p) => Math.Sqrt((double)p.X * p.X + (double)p.Y * p.Y);
+        void Frame(Cpu cpu) { cpu.Regs[4] = actor; cpu.Call(labels["SceneTurnSpyro"]); }
+        static (int Z, int Kind)? Flat(int x, int y) => (8000, 0xFF);
+
+        foreach (var (name, cls, state, mark) in new[] { ("a hatching egg", Spyro2Objectives.EggClass, EggHatchAppearance.State + 1, SceneFacing.EggMark),
+            ("a freed dragon", Spyro2Objectives.DragonClass, DragonRescueAppearance.State + 1, SceneFacing.DragonMark) })
+        {
+            var cpu = Setup(cls, state, -380, 170, Flat);
+            double before = Off(At(cpu)), largest = 0;
+            int frames = 0;
+            Frame(cpu);
+            Check(cpu.Word(Spyro2ObjectiveExe.ForwardSpeed) == 0 && cpu.Word(Spyro2ObjectiveExe.ForwardSpeedTarget) == 0, $"{name}: Spyro's run no longer carries him in");
+            for (; frames < 40; frames++)
+            {
+                double now = Off(At(cpu)); largest = Math.Max(largest, now - before); before = now;
+                Frame(cpu);
+                if (Off(At(cpu)) == now) break;
+            }
+            var end = At(cpu);
+            Check(Off(end) >= mark - 34 && Off(end) <= mark && frames < 25, $"{name}: Spyro steps back to his mark ({Off(end):0} of {mark} in {frames} frames)");
+            Check(largest <= 129 && Math.Abs(Math.Atan2(end.Y, end.X) - Math.Atan2(170, -380)) < 0.03, $"{name}: straight away from it, at most a run's speed ({largest:0})");
+            var over = Setup(cls, state, 0, 0, Flat);
+            for (int i = 0; i < 40; i++) Frame(over);
+            Check(Off(At(over)) >= mark - 34, $"{name}: also from right over it");
+            var ledge = Setup(cls, state, -400, 0, (x, y) => x < -700 ? null : (8000, 0xFF));
+            for (int i = 0; i < 40; i++) Frame(ledge);
+            Check(At(ledge).X is < -400 and > -700, $"{name}: Spyro stops short of an edge ({-At(ledge).X} of 700)");
+            ledge.SetWord(Spyro2ObjectiveExe.ForwardSpeedTarget, 4608);
+            Frame(ledge);
+            Check(ledge.Word(Spyro2ObjectiveExe.ForwardSpeedTarget) == 4608, $"{name}: and can walk there");
+            var lava = Setup(cls, state, -400, 0, (x, y) => (8000, x < -600 ? 3 : 0xFF));
+            for (int i = 0; i < 40; i++) Frame(lava);
+            Check(At(lava).X > -600, $"{name}: never onto ground that is not plain (water, lava)");
+            var square = Setup(cls, state, -400, 0, (x, y) => (8000, 0x3F));
+            for (int i = 0; i < 40; i++) Frame(square);
+            Check(Off(At(square)) >= mark - 34, $"{name}: plain ground without the two flag bits is plain too");
+            var step = Setup(cls, state, -400, 0, (x, y) => (x < -600 ? 8600 : 8000, 0xFF));
+            for (int i = 0; i < 40; i++) Frame(step);
+            Check(At(step).X > -600, $"{name}: nor into a higher step");
+        }
+        var saved = Setup(Spyro2Objectives.EggClass, 0, -400, 0, Flat);
+        Frame(saved);
+        var gone = Setup(Spyro2Objectives.EggClass, 0xFD, -400, 0, Flat);
+        Frame(gone);
+        Check(At(saved).X == -400 && At(gone).X == -400, "Spyro is only moved while a scene plays");
+    }
+
     /// <summary>Spyro turns to the dragon or hatching egg in every scene variant (SceneFacing, 2026-12-06): the old code turned
     /// him only from the full rescue camera's shot, so a short, portrait or voice-only rescue and a hatch without its camera
     /// left him facing the way he ran (often past the crystal, the dragon behind him).</summary>
@@ -582,7 +659,7 @@ static class SourceFree
         {
             var (code, labels) = flags();
             var (_, ordinary) = Spyro2ObjectiveExe.Program([], Spyro2ObjectiveExe.TestBase);
-            Check(new[] { "Percent", "RightRow", "LeftRow", "WorldRow", "Complete", "Dragons", "Table", "PassDragon", "PassHatch" }
+            Check(new[] { "Percent", "RightRow", "LeftRow", "WorldRow", "Complete", "Mark", "Table", "PassDragon", "PassHatch" }
                 .All(label => labels[label] == ordinary[label]), $"{name}: the turn keeps the Guidebook entry points");
             Cpu Setup(int cls, int state)
             {
@@ -636,6 +713,7 @@ static class SourceFree
             Turn(loaded);
             Check(done.Word(heading) == 2048 && loaded.Word(heading) == 2048, $"{name}: no turn outside a scene");
         }
+        SceneStandOff();
         Check(!Spyro2ObjectiveExe.Program([], Spyro2ObjectiveExe.TestBase).Labels.ContainsKey("SceneTurnSpyro"),
             "a level without dragons or eggs carries no turn");
     }
@@ -647,7 +725,7 @@ static class SourceFree
         uint[] nativePose = [612, 613, 614, 0x00100000, 0xBABE0000];
         var (code, labels) = Spyro2ObjectiveExe.Program([], Spyro2ObjectiveExe.TestBase, rescueCamera: true);
         var (_, ordinary) = Spyro2ObjectiveExe.Program([], Spyro2ObjectiveExe.TestBase);
-        Check(new[] { "Percent", "RightRow", "LeftRow", "WorldRow", "Complete", "Dragons", "Table" }
+        Check(new[] { "Percent", "RightRow", "LeftRow", "WorldRow", "Complete", "Mark", "Table" }
             .All(label => labels[label] == ordinary[label]), "the optional camera preserves the Guidebook and objective table entry points");
 
         Cpu Setup()
@@ -712,7 +790,7 @@ static class SourceFree
         SceneTurn();
         var walking = Setup();
         Start(walking);
-        walking.SetWord(Spyro2ObjectiveExe.Spyro, 6800);
+        walking.SetWord(Spyro2ObjectiveExe.Spyro, 8000);
         Tick(walking, DragonRescueAppearance.State + 28);
         Check(Restored(walking), "moving away releases the rescue camera");
         var interrupted = Setup();
@@ -1378,7 +1456,7 @@ static class SourceFree
         uint[] scratch = [.. Enumerable.Range(1, 14).Select(i => (uint)(123 * i))];
         var (words, labels) = Spyro2ObjectiveExe.Program(Placed, Spyro2ObjectiveExe.TestBase, hatchAudio: true, shortRescueCamera: true);
         var (_, ordinary) = Spyro2ObjectiveExe.Program(Placed, Spyro2ObjectiveExe.TestBase, hatchAudio: true);
-        Check(new[] { "Count", "RightRow", "LeftRow", "WorldRow", "Percent", "Complete", "Dragons" }
+        Check(new[] { "Count", "RightRow", "LeftRow", "WorldRow", "Percent", "Complete", "Mark" }
             .All(key => labels[key] == ordinary[key]), "the short rescue view leaves every Guidebook entry point in place");
         var autumn = Spyro2ObjectiveExe.Program(
             [new(9, 164, Spyro2ObjectiveKind.Dragon), new(9, 165, Spyro2ObjectiveKind.YotdEgg)],
@@ -1580,7 +1658,7 @@ static class SourceFree
         cpu.Put(Spyro2ObjectiveExe.TestBase, Spyro2ObjectiveExe.Program(placed ?? Placed, Spyro2ObjectiveExe.TestBase).Words);
         cpu.Put(Spyro2ObjectiveExe.GamePercentFunction, patched.AsSpan(Spyro2ObjectiveExe.Offset(Spyro2ObjectiveExe.GamePercentFunction), 4 * Spyro2ObjectiveExe.GamePercentWords));
         cpu.SetWord(Spyro2ObjectiveExe.Pointer, Spyro2ObjectiveExe.TestBase);
-        foreach (uint f in new[] { Spyro2ObjectiveExe.DrawText, Spyro2ObjectiveExe.DrawElement, Spyro2ObjectiveExe.PlaySound, 0x80070000u, 0x80071000u }) cpu.Stubs[f] = null;
+        foreach (uint f in new[] { Spyro2ObjectiveExe.DrawText, Spyro2ObjectiveExe.DrawElement, Spyro2ObjectiveExe.PlaySound, Spyro2ObjectiveExe.AddPrimitive, 0x80070000u, 0x80071000u }) cpu.Stubs[f] = null;
         return cpu;
     }
 
@@ -1781,6 +1859,43 @@ static class SourceFree
             "the memory kept for the dragons and eggs' code is what it takes in a level (two sectors)");
         Check(Enumerable.Range(1, Spyro2Spyro1Import.LeanSteps - 1).All(k => Spyro2Spyro1Import.LeanTriangles(Spyro2Objectives.Dragon, k) > Spyro2Spyro1Import.LeanTriangles(Spyro2Objectives.Dragon, k + 1)
             && Spyro2Spyro1Import.LeanTriangles(Spyro2Objectives.Egg, k) > Spyro2Spyro1Import.LeanTriangles(Spyro2Objectives.Egg, k + 1)), "each simpler step keeps fewer triangles");
+        Check(new[] { Spyro2Spyro1Import.DragonShapes, Spyro2Spyro1Import.EggShapes }.All(shapes => shapes[0].Pictures && shapes.Zip(shapes.Skip(1)).All(p => p.First.Worth > p.Second.Worth && !p.Second.Pictures))
+            && Spyro2Spyro1Import.DragonShapes[^1].Worth == Spyro2Spyro1Import.WorthNow(egg: false, 28) && Spyro2Spyro1Import.EggShapes[^1].Worth > Spyro2Spyro1Import.WorthNow(egg: true, 17),
+            "the dragon's and the egg's shapes go from the whole one down to what the tightest levels had");
+        // An egg of a tip, five rings of six corners and a tip, each face in a colour of its own.
+        List<(int X, int Y, int Z)> shell = [(0, 0, -120)];
+        foreach (var (z, r) in new[] { (-100, 40), (-60, 80), (0, 100), (50, 80), (90, 40) })
+            for (int side = 0; side < 6; side++) shell.Add(((int)Math.Round(r * Math.Cos(side * Math.PI / 3)), (int)Math.Round(r * Math.Sin(side * Math.PI / 3)), z + side % 2));
+        shell.Add((0, 0, 110));
+        List<Spyro1Face> scales = [];
+        void Scale(int a, int b, int c) { byte shade = (byte)(60 + 3 * scales.Count % 150); scales.Add(new([new(a, shade, 90, 200, 0, 0), new(b, shade, 90, 200, 0, 0), new(c, shade, 90, 200, 0, 0)], false, false, 0, 0)); }
+        for (int side = 0; side < 6; side++)
+        {
+            int next = (side + 1) % 6;
+            Scale(0, 1 + side, 1 + next); Scale(31, 25 + next, 25 + side);
+            for (int ring = 0; ring < 4; ring++) { int p = 1 + 6 * ring + side, q = 1 + 6 * ring + next; Scale(p, p + 6, q); Scale(q, p + 6, q + 6); }
+        }
+        var whole = new Spyro1Model([new([[.. shell]], [-1], 64, scales)], [], null, false);
+        var three = EggMesh.WithRings(whole, [0, 2, 4])?.Animations[0];
+        Check(three is { VertexCount: 20, Faces.Count: 36 }
+            && three.Faces.SelectMany(f => f.Corners).GroupBy(c => c.Vertex).All(g => g.Select(c => (c.R, c.G, c.B)).Distinct().Count() == 1)
+            && three.Faces.SelectMany(f => Enumerable.Range(0, 3).Select(i => (f.Corners[i].Vertex, f.Corners[(i + 1) % 3].Vertex))) is var sides
+            && sides.Distinct().Count() == 108 && sides.All(e => sides.Contains((e.Item2, e.Item1))),
+            "an egg of fewer rings is still closed all round, with one colour at each corner");
+        var five = EggMesh.WithSides(whole, [0, 2, 4], 5)?.Animations[0];
+        double Way(Spyro1Animation a, Spyro1Face f)
+        {
+            var (p, q, t) = (a.Frames[0][f.Corners[0].Vertex], a.Frames[0][f.Corners[1].Vertex], a.Frames[0][f.Corners[2].Vertex]);
+            var (u, v) = ((X: q.X - p.X, Y: q.Y - p.Y, Z: q.Z - p.Z), (X: t.X - p.X, Y: t.Y - p.Y, Z: t.Z - p.Z));
+            return (u.Y * v.Z - u.Z * v.Y) * (double)p.X + (u.Z * v.X - u.X * v.Z) * (double)p.Y + (u.X * v.Y - u.Y * v.X) * (double)p.Z;
+        }
+        Check(five is { VertexCount: 17, Faces.Count: 30 } && five.Faces.SelectMany(f => Enumerable.Range(0, 3).Select(i => (f.Corners[i].Vertex, f.Corners[(i + 1) % 3].Vertex))) is var edges
+            && edges.Distinct().Count() == 90 && edges.All(e => edges.Contains((e.Item2, e.Item1)))
+            && five.Faces.All(f => Way(five, f) > 0 == Way(whole.Animations[0], scales[0]) > 0)
+            && five.Frames[0].Skip(6).Take(5).All(v => Math.Abs(Math.Sqrt(v.X * v.X + v.Y * v.Y) - 100) < 3), "an egg of fewer sides is closed, faces out and is as wide as before");
+        Check(EggMesh.WithRings(whole)?.Animations[0] is { VertexCount: 32, Faces.Count: 60 } && EggMesh.WithRings(whole, [0, 5]) == null
+            && EggMesh.WithRings(whole with { Animations = [whole.Animations[0] with { Frames = [[.. shell.Take(31), (5, 5, 91)]] }] }) == null,
+            "an egg that is not made of rings, or of fewer, is left to the other way of making it simpler");
     }
 
     /// <summary>The game's level percentage (0x8003CCB4) worked out from memory as the game does it.</summary>
@@ -1799,60 +1914,86 @@ static class SourceFree
 
     static void Rows()
     {
+        const uint frame = 0x80140000;
         var labels = Spyro2ObjectiveExe.Program([.. Placed], Spyro2ObjectiveExe.TestBase).Labels;
         byte[] patched = Spyro2ObjectiveExe.Patch(Exe(), Placed);
         var cpu = Load(patched);
         SetBit(cpu, 1, 218); SetBit(cpu, 0, 201);
-        string Row(int level, int kinds = 3) { cpu.Regs[4] = (uint)level; cpu.Regs[5] = (uint)kinds; cpu.Call(labels["Row"]); return cpu.Regs[2] == 0 ? "" : cpu.Text(labels["Text"]); }
-        Check(Row(1) == "Dragons 1/2  Eggs 0/1", "Glimmer's row: " + Row(1));
-        Check(Row(1, 1) == "Dragons 1/2" && Row(1, 2) == "Eggs 0/1", "one kind at a time");
-        Check(Row(0) == "Dragons 0/1  Eggs 1/2", "Summer Forest's row: " + Row(0));
-        Check(Row(28) == "Eggs 0/1" && Row(28, 1) == "", "only the kinds present: " + Row(28));
-        Check(Row(5) == "" && cpu.Regs[2] == 0, "a level without any has no row");
-        Check(Row(-1) == "Dragons 1/3  Eggs 1/4", "the whole game's row: " + Row(-1));
-        IEnumerable<(string Text, uint X, uint Y)> Drawn() => cpu.Calls.Select((c, i) => (c, i)).Where(x => x.c.At == Spyro2ObjectiveExe.DrawText).Select(x => (cpu.CallTexts[x.i], x.c.A1, x.c.A2));
+        const int step = Spyro2ObjectiveExe.RowStep, left = Spyro2ObjectiveExe.LeftMiddle, right = Spyro2ObjectiveExe.RightMiddle;
+        // A row: each kind's picture (its place on the page and on the sheet) with its count beside it.
+        string Draw(Cpu c, Action call, bool room = true)
+        {
+            c.Calls.Clear(); c.CallTexts.Clear();
+            c.SetWord(Spyro2FlyIn.PrimitivePointer, frame); c.SetWord(Spyro2FlyIn.PrimitivePointer + 4, frame + (room ? 4096u : 39u));
+            call();
+            return GuidebookRow.Read(c.Calls.Select((k, i) => (k.At, k.A0, (int)k.A1, (int)k.A2, c.CallTexts[i])), c.Word, c.Word(Spyro2FlyIn.PrimitivePointer), frame,
+                Spyro2ObjectiveExe.AddPrimitive, Spyro2ObjectiveExe.DrawText, Spyro2ObjectiveExe.NumberY, Spyro2ObjectiveExe.SmallNumberY);
+        }
+        string Rows(int level, int middle, int y) => Draw(cpu, () =>
+        {
+            (cpu.Regs[4], cpu.Regs[5], cpu.Regs[6], cpu.Regs[7]) = ((uint)level, (uint)middle, (uint)y, 0);
+            cpu.Call(labels["Rows"]);
+        });
+        var level0 = Spyro2ObjectiveExe.LevelPictures; var whole = Spyro2ObjectiveExe.WorldPictures;
+        Check(Rows(1, 150, 60) == GuidebookRow.Text(level0, 150 - step, 60, step, "1/2", "0/1"), "Glimmer's row: " + Rows(1, 150, 60));
+        Check(Rows(28, 150, 60) == GuidebookRow.Text(level0, 150 - step / 2, 60, step, null, "0/1"), "one kind alone stands in the middle: " + Rows(28, 150, 60));
+        Check(Rows(5, 150, 60) == "", "a level without any has no row");
+        Check(Rows(-1, 150, 60) == GuidebookRow.Text(whole, 150 - step, 60, step, "1/3", "1/4"), "the whole game's row, from the world page's own sheet: " + Rows(-1, 150, 60));
+        Check(cpu.Calls.Where(c => c.At == Spyro2ObjectiveExe.DrawText).All(c => c.A3 == Spyro2ObjectiveExe.TextColour && c.Arg5 == 0), "the counts are in the Guidebook's small font and colour");
+        string bare = Draw(cpu, () => { (cpu.Regs[4], cpu.Regs[5], cpu.Regs[6], cpu.Regs[7]) = (1, 150, 60, 0); cpu.Call(labels["Rows"]); }, room: false);
+        Check(bare == $"{150 - step + GuidebookIcons.NumberX},{60 + Spyro2ObjectiveExe.NumberY}:1/2 {150 + GuidebookIcons.NumberX},{60 + Spyro2ObjectiveExe.NumberY}:0/1", "a frame without room for the pictures keeps the counts: " + bare);
 
-        // Glimmer (3 orbs): its two lines go in the row after its orbs on the right.
+        // Glimmer (3 orbs): its row goes after its orbs on the right.
         void Level(Cpu c, int level, int kind, int orbs) { c.SetWord(Spyro2ObjectiveExe.GuideLevel, (uint)level); c.SetByte(Spyro2ObjectiveExe.LevelKinds + (uint)level, (byte)kind); c.SetByte(Spyro2ObjectiveExe.OrbCounts + (uint)level, (byte)orbs); }
+        string Both(Cpu c) => Draw(c, () => { c.Call(labels["RightRow"]); c.Call(labels["LeftRow"]); });
         Level(cpu, 1, 11, 3);
-        cpu.Calls.Clear(); cpu.CallTexts.Clear(); cpu.Call(labels["RightRow"]);
-        uint low = (uint)(Spyro2ObjectiveExe.RightY0 + 3 * Spyro2ObjectiveExe.RightStep);
-        Check(Drawn().SequenceEqual([("Dragons 1/2", (uint)Spyro2ObjectiveExe.RightX, low - Spyro2ObjectiveExe.LineStep), ("Eggs 0/1", (uint)Spyro2ObjectiveExe.RightX, low)])
-            && cpu.Calls.All(c => c.A3 == Spyro2ObjectiveExe.TextColour && c.Arg5 == 0), "Glimmer's lines on the right after its orbs: " + string.Join(" | ", Drawn()));
-        cpu.Calls.Clear(); cpu.CallTexts.Clear(); cpu.Call(labels["LeftRow"]);
-        Check(cpu.Calls.Count == 0, "nothing on Glimmer's left half");
-        // Summer Forest (4 orbs: no free row on the right): one line at the foot of the left half.
+        Check(Both(cpu) == GuidebookRow.Text(level0, right - step, Spyro2ObjectiveExe.RightY0 + 3 * Spyro2ObjectiveExe.RightStep, step, "1/2", "0/1"), "Glimmer's row on the right after its orbs: " + Both(cpu));
+        // Summer Forest (4 orbs: no free row on the right): a small row on the left half, under the level's name.
         Level(cpu, 0, 10, 4);
-        cpu.Calls.Clear(); cpu.CallTexts.Clear(); cpu.Call(labels["RightRow"]);
-        Check(cpu.Calls.Count == 0, "nothing after a homeworld's 4 orbs");
-        cpu.Calls.Clear(); cpu.CallTexts.Clear(); cpu.Call(labels["LeftRow"]);
-        Check(Drawn().SequenceEqual([("Dragons 0/1  Eggs 1/2", (uint)Spyro2ObjectiveExe.LeftX, (uint)Spyro2ObjectiveExe.LeftY)]), "four orbs: one line at the foot of the left half: " + string.Join(" | ", Drawn()));
-        // Ripto's Arena (no orbs, one kind): its line in the first row on the right.
+        Check(Both(cpu) == GuidebookRow.Text(level0, left - step, Spyro2ObjectiveExe.LeftY, step, "0/1", "1/2", small: true), "four orbs: a small row under the level's name: " + Both(cpu));
+        // Ripto's Arena (no orbs, one kind; the boss's picture fills the right half): on the left too.
         Level(cpu, 28, 66, 0);
-        cpu.Calls.Clear(); cpu.CallTexts.Clear(); cpu.Call(labels["RightRow"]); cpu.Call(labels["LeftRow"]);
-        Check(Drawn().SequenceEqual([("Eggs 0/1", (uint)Spyro2ObjectiveExe.RightX, (uint)Spyro2ObjectiveExe.RightY0)]), "one kind: one line: " + string.Join(" | ", Drawn()));
-        // A speedway (its right half laid out lower): the left half's foot.
+        Check(Both(cpu) == GuidebookRow.Text(level0, left - step / 2, Spyro2ObjectiveExe.LeftY, step, null, "0/1", small: true), "a boss: a small row under the level's name: " + Both(cpu));
+        // One orb on the right: the row goes after it.
+        Level(cpu, 28, 21, 1);
+        Check(Both(cpu) == GuidebookRow.Text(level0, right - step / 2, Spyro2ObjectiveExe.RightY0 + Spyro2ObjectiveExe.RightStep, step, null, "0/1"), "one orb: the row after it on the right: " + Both(cpu));
+        // A speedway (its right half laid out lower): the left half.
         Level(cpu, 28, 25, 1);
-        cpu.Calls.Clear(); cpu.CallTexts.Clear(); cpu.Call(labels["RightRow"]); cpu.Call(labels["LeftRow"]);
-        Check(Drawn().SequenceEqual([("Eggs 0/1", (uint)Spyro2ObjectiveExe.LeftX, (uint)Spyro2ObjectiveExe.LeftY)]), "a speedway: the left half's foot: " + string.Join(" | ", Drawn()));
+        Check(Both(cpu) == GuidebookRow.Text(level0, left - step / 2, Spyro2ObjectiveExe.LeftY, step, null, "0/1", small: true), "a speedway: a small row under the level's name: " + Both(cpu));
         // A level without objectives (Winter Tundra's first) draws nothing.
         Level(cpu, 21, 51, 3);
-        cpu.Calls.Clear(); cpu.CallTexts.Clear(); cpu.Call(labels["RightRow"]); cpu.Call(labels["LeftRow"]);
-        Check(cpu.Calls.Count == 0, "a level without objectives draws nothing on either half");
-        // The world page: Return drawn as asked, then the whole game's row 37 above it (one line: it fits).
-        cpu.Calls.Clear(); cpu.CallTexts.Clear(); cpu.Regs[4] = 92; cpu.Regs[5] = 202; cpu.Regs[6] = 4; cpu.Regs[7] = 0;
-        cpu.Call(Spyro2ObjectiveExe.Trampolines().Labels["TWorldRow"]);
-        Check(cpu.Calls.Count == 2 && cpu.Calls[0] is { At: Spyro2ObjectiveExe.DrawElement, A0: 92, A1: 202, A2: 4, A3: 0 }, "the world page's Return is drawn as the game asked");
-        Check(Drawn().SequenceEqual([("Dragons 1/3  Eggs 1/4", (uint)Spyro2ObjectiveExe.WorldX, (uint)(202 - Spyro2ObjectiveExe.WorldAbove))]), "the whole game's row above Select");
-        // A bigger game: two lines.
-        var many = Enumerable.Range(0, 40).Select(i => new Spyro2ObjectivePlaced(1 + i % 20, 100 + i, (Spyro2ObjectiveKind)(i % 2))).ToArray();
-        var big = Load(Spyro2ObjectiveExe.Patch(Exe(), many));
-        big.Put(Spyro2ObjectiveExe.TestBase, Spyro2ObjectiveExe.Program([.. many], Spyro2ObjectiveExe.TestBase).Words);
-        big.Regs[4] = 92; big.Regs[5] = 182; big.Regs[6] = 4;
-        big.Call(Spyro2ObjectiveExe.Trampolines().Labels["TWorldRow"]);
-        var lines = big.Calls.Select((c, i) => (c, i)).Where(x => x.c.At == Spyro2ObjectiveExe.DrawText).Select(x => (big.CallTexts[x.i], x.c.A2)).ToList();
-        Check(lines.SequenceEqual([("Dragons 0/20", (uint)(182 - Spyro2ObjectiveExe.WorldAbove - Spyro2ObjectiveExe.LineStep)), ("Eggs 0/20", (uint)(182 - Spyro2ObjectiveExe.WorldAbove))]), "a long whole-game row splits into two lines: " + string.Join(" | ", lines));
+        Check(Both(cpu) == "" && cpu.Calls.Count == 0, "a level without objectives draws nothing on either half");
+        // The world page: Return drawn as asked, then the whole game's row above Select.
+        string World(Cpu c, uint y) => Draw(c, () => { (c.Regs[4], c.Regs[5], c.Regs[6], c.Regs[7]) = (92, y, 4, 0); c.Call(Spyro2ObjectiveExe.Trampolines().Labels["TWorldRow"]); });
+        string world = World(cpu, 202);
+        Check(cpu.Calls[0] is { At: Spyro2ObjectiveExe.DrawElement, A0: 92, A1: 202, A2: 4, A3: 0 }, "the world page's Return is drawn as the game asked");
+        Check(world == GuidebookRow.Text(whole, Spyro2ObjectiveExe.WorldMiddle - step, 202 - Spyro2ObjectiveExe.WorldAbove, step, "1/3", "1/4"), "the whole game's row above Select: " + world);
+        // A full game: the counts stay beside their pictures and off the other kind's.
+        var many = Enumerable.Range(0, Spyro2ObjectiveExe.MaxObjectives).Select(i => new Spyro2ObjectivePlaced(1 + i / 2 % 20, 10 + i, (Spyro2ObjectiveKind)(i % 2))).ToArray();
+        var big = Load(Spyro2ObjectiveExe.Patch(Exe(), many), many);
+        foreach (var o in many) SetBit(big, o.Level, o.Bit);
+        Check(World(big, 182) == GuidebookRow.Text(whole, Spyro2ObjectiveExe.WorldMiddle - step, 182 - Spyro2ObjectiveExe.WorldAbove, step, $"{many.Length / 2}/{many.Length / 2}", $"{many.Length / 2}/{many.Length / 2}")
+            && GuidebookIcons.NumberX + 5 * 10 <= step, "a full game's row: " + World(big, 182));
+
+        // The pages: the pictures go where every page has nothing, and only there.
+        byte[] pages = new byte[Spyro2ObjectiveExe.Pages * 2 * Spyro2ObjectiveExe.PageWords * Spyro2ObjectiveExe.PageRows];
+        byte[] block = GuidebookIcons.Block(new HudPicture(25, 18, [.. Enumerable.Repeat(0x1F, 450)]), new HudPicture(22, 18, [.. Enumerable.Repeat(0x3E0, 396)]));
+        byte[] drawn = Spyro2ObjectiveExe.WithPictures(pages, block);
+        int Texel(int page, GuidebookIcons.Place place, int u, int v)
+        {
+            int word = (place.Y - Spyro2ObjectiveExe.PageY + v) * Spyro2ObjectiveExe.PageWords + place.X - Spyro2ObjectiveExe.PageX + u / 4;
+            int index = drawn[page * 2 * Spyro2ObjectiveExe.PageWords * Spyro2ObjectiveExe.PageRows + 2 * word + u % 4 / 2] >> 4 * (u & 1) & 15;
+            int row = (place.Y - Spyro2ObjectiveExe.PageY + GuidebookIcons.Height) * Spyro2ObjectiveExe.PageWords + place.X - Spyro2ObjectiveExe.PageX;
+            return index == 0 ? -1 : BinaryPrimitives.ReadUInt16LittleEndian(drawn.AsSpan(page * 2 * Spyro2ObjectiveExe.PageWords * Spyro2ObjectiveExe.PageRows + 2 * (row + index)));
+        }
+        Check(Enumerable.Range(0, 32).All(p => (p == 0 ? whole : level0) is var at && Texel(p, at, 5, 0) == -1 && Texel(p, at, 6, 0) == 0x1F && Texel(p, at, 30, 17) == 0x1F
+            && Texel(p, at, 31, 0) == -1 && Texel(p, at, 41, 9) == 0x3E0 && Texel(p, at, 62, 17) == 0x3E0 && Texel(p, at, 63, 17) == -1), "each page holds both pictures against their slots' right edges");
+        Check(drawn.Zip(pages).Count(b => b.First != b.Second) == Spyro2ObjectiveExe.Pages * block.Count(b => b != 0), "and nothing else on it changes");
+        pages[5 * 2 * 256 * 96 + (level0.Y - 128 + 3) * 512 + 2 * (level0.X - 512)] = 1;
+        Check(Throws(() => Spyro2ObjectiveExe.WithPictures(pages, block)), "a page with something there is refused");
     }
+
+    static bool Throws(Action action) { try { action(); return false; } catch (InvalidDataException) { return true; } }
 
     static void Pass(CrossoverHatchling hatchling)
     {
@@ -2121,43 +2262,6 @@ static class SourceFree
         Check(keep.Regs[16] == 0x1234 && keep.Regs[17] == 0x5678 && keep.Regs[18] == 0x9ABC && keep.Regs[29] == Cpu.Stack, "s0-s2 and sp are kept");
     }
 
-    static void Badges()
-    {
-        const uint start = 0x80100000, text = 0x80120000, frame = 0x80140000;
-        foreach (bool third in new[] { false, true })
-        {
-            uint cursor = third ? 0x8006C744 : Spyro2FlyIn.PrimitivePointer;
-            uint draw = third ? Spyro.Editor.Core.YearOfTheDragon.YearOfTheDragonObjectiveCode.DrawText : Spyro2ObjectiveExe.DrawText;
-            uint add = third ? GuidebookIcons.ThirdLink : GuidebookIcons.SecondLink;
-            string other = third ? "Orbs 1/2" : "Eggs 3/4";
-            foreach (var (label, count) in new[] { ("Dragons 0/2", 1), (other, 1), ("Dragons 2/2 " + other, 2) })
-            foreach (bool room in new[] { true, false })
-            {
-                var cpu = new Cpu();
-                cpu.Put(start, GuidebookIcons.Program(start, third));
-                cpu.Put(text, System.Text.Encoding.ASCII.GetBytes(label + "\0"));
-                cpu.SetWord(cursor, frame); cpu.SetWord(cursor + 4, frame + (room ? 4096u : 16u));
-                cpu.Stubs[draw] = null; cpu.Stubs[add] = null;
-                cpu.Regs[4] = text; cpu.Regs[5] = 84; cpu.Regs[6] = 120; cpu.Regs[7] = 8;
-                cpu.Call(start);
-                Check(cpu.Calls.Last() == (draw, text, 84u, 120u, 8u, 0u) && cpu.Regs[29] == Cpu.Stack, "guidebook text and its stack survive");
-                int submits = 8 * count, bytes = 192 * count;
-                Check(cpu.Calls.Count == (room ? 1 + submits : 1) && cpu.Word(cursor) == frame + (room ? bytes : 0), "guidebook frame budget");
-                if (!room) continue;
-                uint at = frame;
-                for (int i = 0; i < submits; i++)
-                {
-                    uint tl = cpu.Word(at + 8), tr = cpu.Word(at + 12), bl = cpu.Word(at + 16), br = cpu.Word(at + 20);
-                    Check(cpu.Calls[i].At == add && cpu.Word(at) >> 24 == 5 && cpu.Word(at + 4) >> 24 == 0x28, "animated page needs individual flat quads");
-                    Check(tr > tl && bl > tl && br - bl == tr - tl && (tl & 65535) >= 84 - 14 * count && (br & 65535) < 84 &&
-                        tl >> 16 >= 120 && br >> 16 <= 131, "quad fits the line");
-                    at += cpu.Word(at) >> 24 == 5 ? 24u : 40u;
-                }
-                Check(at == cpu.Word(cursor), "native page turn stops exactly at the frame cursor");
-            }
-        }
-    }
-
     static void Overlay()
     {
         const uint ret = Spyro2Overlay.Base + 0x100, objects = 0x80180000, chain = 0x80071230;
@@ -2172,12 +2276,8 @@ static class SourceFree
         uint routine = Spyro2Overlay.Base + 0x404, blob = routine + 48;
         var (words, labels) = Spyro2ObjectiveExe.Program([.. Placed], blob);
         Check(added.Length == (0x404 + 48 + 4 * words.Length + 2047) / 2048 * 2048 && Spyro2ObjectiveExe.OverlayBytes(Placed) > 48 + 4 * words.Length, "the routine (12 words) and the program go after the overlay, from a word boundary; the overlay stays whole sectors");
-        uint icon = blob + 4 * (uint)words.Length;
-        uint[] badges = GuidebookIcons.Program(icon, third: false);
-        Check(Enumerable.Range(0, words.Length).All(i => BinaryPrimitives.ReadUInt32LittleEndian(added.AsSpan(0x434 + 4 * i)) ==
-            (blob + 4 * i == labels["GuideDraw"] ? 0x0C000000u | (icon >> 2 & 0x3FFFFFF) : words[i])) &&
-            badges.Select((w, i) => BinaryPrimitives.ReadUInt32LittleEndian(added.AsSpan(0x434 + 4 * (words.Length + i))) == w).All(ok => ok),
-            "the program is assembled at its address and only the draw call goes to the badges in the extra room");
+        Check(Enumerable.Range(0, words.Length).All(i => BinaryPrimitives.ReadUInt32LittleEndian(added.AsSpan(0x434 + 4 * i)) == words[i])
+            && added.AsSpan(0x434 + 4 * words.Length).IndexOfAnyExcept((byte)0) < 0, "the program is assembled at its address, and nothing follows it");
         Check(added.AsSpan(0, 0x100).SequenceEqual(plain.AsSpan(0, 0x100)) && added.AsSpan(0x104, 0x2FD).SequenceEqual(plain.AsSpan(0x104, 0x2FD)), "the rest of the overlay is untouched");
         Check(BinaryPrimitives.ReadUInt32LittleEndian(added.AsSpan(0x100)) == (0x08000000u | (routine >> 2 & 0x3FFFFFF)), "the update returns through the routine");
         var back = Spyro2ObjectiveExe.Read(added, ret);
@@ -2186,7 +2286,7 @@ static class SourceFree
 
         var stock = new byte[0x1800];
         BinaryPrimitives.WriteUInt32LittleEndian(stock.AsSpan(0x100), 0x03E00008);
-        BinaryPrimitives.WriteUInt32LittleEndian(stock.AsSpan(0x123C), 0x03E00008);
+        BinaryPrimitives.WriteUInt32LittleEndian(stock.AsSpan(0x12BC), 0x03E00008);
         int tight = Spyro2ObjectiveExe.BaseOverlayGrowth(stock, stock, 2, talisman: false);
         int withTalisman = Spyro2ObjectiveExe.BaseOverlayGrowth(stock, stock, 2, talisman: true);
         byte[] edited = (byte[])stock.Clone();
@@ -2216,7 +2316,7 @@ static class SourceFree
         cpu.SetWord(Spyro2ObjectiveExe.GuideLevel, 1); cpu.SetByte(Spyro2ObjectiveExe.LevelKinds + 1, 11); cpu.SetByte(Spyro2ObjectiveExe.OrbCounts + 1, 3);
         cpu.Stubs[Spyro2ObjectiveExe.DrawText] = null;
         cpu.Calls.Clear(); cpu.CallTexts.Clear(); cpu.Call(Spyro2ObjectiveExe.Trampolines().Labels["TRightRow"]);
-        Check(cpu.CallTexts.SequenceEqual(["Dragons 0/2", "Eggs 0/1"]) && cpu.Calls.All(c => c.At == Spyro2ObjectiveExe.DrawText), "the Guidebook's lines come from the level's own program: " + string.Join(" | ", cpu.CallTexts));
+        Check(cpu.CallTexts.SequenceEqual(["0/2", "0/1"]) && cpu.Calls.All(c => c.At == Spyro2ObjectiveExe.DrawText), "the Guidebook's row comes from the level's own program: " + string.Join(" | ", cpu.CallTexts));
 
         // An overlay whose update goes on to the code other objects brought: the routine goes there after.
         byte[] chained = Spyro2ObjectiveExe.AddToOverlay(Synthetic(0x08000000u | (chain >> 2 & 0x3FFFFFF)), ret, Placed, 1);
@@ -2293,7 +2393,9 @@ static class SourceFree
         Check(create.Contains("case Spyro2ProblemsChoice.FixIt:") && create.Contains("await FixSpyro2RandomGameForMeAsync();") && fitting.Contains("await RemakeSpyro2RandomGameLevelAsync(disc, level, fill);"),
             "Create BIN offers Fix It For Me for a Random Game made before, which makes its levels fit (made again where need be)");
         string powers = Read("Spyro.Editor.App", "Views", "MainWindow.Powers.cs");
-        Check(powers.Split("Spyro2RefusalCarrying(disc, level,").Length - 1 >= 2 && powers.Contains("Spyro2RefusalCarrying(disc, tundra,"),
+        // (The gate and the box together, by the same measure that makes room for them.)
+        int putIn = powers.IndexOf("Spyro2PowerRoom(disc, level, Spyro2Edits.FromJson(", StringComparison.Ordinal);
+        Check(putIn > 0 && powers.Contains("return Spyro2RefusalCarrying(disc, level, edits, new(ShrineSets: 1));") && powers.Contains("Spyro2RefusalCarrying(disc, tundra,"),
             "a power-up, its metal box and the shrines go in only where Create BIN would make the level with them (the whole level measured, not only the kind)");
         string flyIn = fitting[Math.Max(0, fitting.IndexOf("GiveSpyro2FlyInAsync(", StringComparison.Ordinal))..];
         Check(flyIn.Contains("Spyro2RefusalCarrying(disc, level, copy)"), "a fly-in goes in only where Create BIN would make the level with it");

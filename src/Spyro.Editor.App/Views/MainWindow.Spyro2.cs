@@ -54,6 +54,8 @@ public interface ISpyro2Source
     Spyro.Editor.Core.Spyro2.Spyro2Disc? Disc { get; }
     /// <summary>Builds the game with the changes; returns the CUE file's path.</summary>
     Task<string> BuildAsync(Spyro.Editor.Core.Spyro2.Spyro2Edits edits, string outputBin, CancellationToken token);
+    /// <summary>What the player should know of the game made last (" " before each sentence; "": nothing).</summary>
+    string BuildNotes => "";
 }
 
 public partial class MainWindow
@@ -239,6 +241,7 @@ public partial class MainWindow
         ShellMenuWords.LeftOut => (Func<Task>)ShowSpyro2LeftOutAsync,
         ShellMenuWords.CrossoverHatchling => (Func<Task>)ProjectCommandOn(_spyro2Status, ChooseCrossoverHatchlingAsync),
         ShellMenuWords.ShowGameFile => (Func<Task>)(() => { ShowSpyro2Game(); return Task.CompletedTask; }),
+        ShellMenuWords.CreatedGamesFolder => (Func<Task>)ProjectCommandOn(_spyro2Status, ChooseCreatedGamesFolderAsync),
         ShellMenuWords.ClearProject => (Func<Task>)ProjectCommandOn(_spyro2Status, ClearEntireProjectAsync),
         ShellMenuWords.ProjectData => (Func<Task>)ProjectCommandOn(_spyro2Status, ShowProjectDataAsync),
         ShellMenuWords.CheckUpdates => (Func<Task>)ShowUpdatesAsync,
@@ -367,7 +370,7 @@ public partial class MainWindow
             var edits = _spyro2Edits.Find(level.Index);
             string tag = string.Join(" · ", new[]
             {
-                edits is { IsEmpty: false } ? edits.NewGround != null ? "new ground" : "edited" : null,
+                edits is { IsEmpty: false } ? edits.NewGround != null ? NewGroundTag(source.Disc != null ? Spyro2GameNameOf(level) : name, name) : "edited" : null,
                 level.Kind is "Level" ? null : level.Kind.ToLowerInvariant(),
             }.Where(t => t != null));
             string tip = (current ? $"{name} is open." : $"Open {name}.") + (name != level.Name ? $" The game calls it {level.Name}." : "");

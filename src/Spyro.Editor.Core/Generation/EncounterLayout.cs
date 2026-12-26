@@ -45,6 +45,111 @@ internal static class EncounterLayout
         return (spacing, partners);
     }
 
+    /// <summary>What an area is: as far as Spyro takes in at once from its middle.</summary>
+    internal const float AreaReach = 900;
+
+    /// <summary>Which enemy stands at which of the places found for them (the place's number to the enemy's), so that an area
+    /// belongs to one kind, two where areas meet, as in the games' own levels: there three in five enemies have their own
+    /// kind beside them. The places stay as they are; enemies of different kinds change places while that leaves fewer
+    /// unlike neighbours, or while it brings a kind nearer the part of the way where the level has it
+    /// (<paramref name="along"/>: the places', <paramref name="home"/>: the enemies', 0 to 1).</summary>
+    internal static int[] Territories(IReadOnlyList<Vector3f> sites, IReadOnlyList<int> kinds, IReadOnlyList<double> along, IReadOnlyList<double> home, Func<int, int, bool> fits, double ownKind = 1)
+    {
+        int n = sites.Count;
+        int[] who = [.. Enumerable.Range(0, n)];
+        if (n < 3 || kinds.Distinct().Count() < 2) return who;
+        // How much two places have to do with each other: all of it side by side, nothing an area apart.
+        var near = new double[n, n];
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < i; j++)
+            {
+                float x = sites[i].X - sites[j].X, y = sites[i].Y - sites[j].Y, z = 2 * (sites[i].Z - sites[j].Z);
+                near[i, j] = near[j, i] = Math.Max(0, 1 - Math.Sqrt(x * x + y * y + z * z) / AreaReach);
+            }
+        double Unlike(int site, int kind, int but)
+        {
+            double sum = 0;
+            for (int k = 0; k < n; k++) if (k != site && k != but && kinds[who[k]] != kind) sum += near[site, k];
+            return sum;
+        }
+        for (int round = 0; round < 40; round++)
+        {
+            double best = -1e-6; int a = -1, b = -1;
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < i; j++)
+                {
+                    int p = who[i], q = who[j];
+                    if (kinds[p] == kinds[q]) continue;
+                    double now = Unlike(i, kinds[p], j) + Unlike(j, kinds[q], i) + 0.6 * (Math.Abs(along[i] - home[p]) + Math.Abs(along[j] - home[q]));
+                    double then = Unlike(i, kinds[q], j) + Unlike(j, kinds[p], i) + 0.6 * (Math.Abs(along[i] - home[q]) + Math.Abs(along[j] - home[p]));
+                    if (then - now < best && fits(q, i) && fits(p, j)) { best = then - now; a = i; b = j; }
+                }
+            if (a < 0) break;
+            (who[a], who[b]) = (who[b], who[a]);
+        }
+        // Not one kind alone everywhere, though: a second kind stands in where two areas meet, till no more of the enemies have
+        // their own kind beside them than in the games.
+        for (int round = 0; round < n; round++)
+        {
+            double share = OwnKindShare(sites, [.. who.Select(e => kinds[e])]);
+            if (share <= ownKind) break;
+            double best = 0; int a = -1, b = -1;
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < i; j++)
+                {
+                    int p = who[i], q = who[j];
+                    if (kinds[p] == kinds[q] || !fits(q, i) || !fits(p, j)) continue;
+                    (who[i], who[j]) = (q, p);
+                    // (As near to it as one change of places comes, from either side.)
+                    double gain = Math.Abs(share - ownKind) - Math.Abs(OwnKindShare(sites, [.. who.Select(e => kinds[e])]) - ownKind);
+                    // (The nearest of the other area, not one from the level's far end; at most two kinds to an area.)
+                    double worth = gain / (0.15 + Math.Abs(along[i] - along[j])) * (KindsAbout(i) > 2 || KindsAbout(j) > 2 ? 0.2 : 1);
+                    (who[i], who[j]) = (p, q);
+                    if (gain > 1e-6 && worth > best) { best = worth; a = i; b = j; }
+                }
+            if (a < 0) break;
+            (who[a], who[b]) = (who[b], who[a]);
+        }
+        return who;
+
+        int KindsAbout(int site) => Enumerable.Range(0, n).Where(k => near[site, k] > 0 || k == site).Select(k => kinds[who[k]]).Distinct().Count();
+    }
+
+    /// <summary>Of the (up to two) nearest enemies about each within an area, how many are of its own kind (0 to 1; 1 when none has
+    /// another about it). Measured over the games' own levels: Spyro 2 0.59, Year of the Dragon 0.75 (the middle level).</summary>
+    internal static double OwnKindShare(IReadOnlyList<Vector3f> sites, IReadOnlyList<int> kinds)
+    {
+        int own = 0, all = 0;
+        for (int i = 0; i < sites.Count; i++)
+            foreach (var (_, k) in Enumerable.Range(0, sites.Count).Where(k => k != i).Select(k => (D: Gap3(sites[i], sites[k]), k)).Where(x => x.D <= AreaReach).OrderBy(x => x.D).ThenBy(x => x.k).Take(2))
+            {
+                all++;
+                if (kinds[k] == kinds[i]) own++;
+            }
+        return all == 0 ? 1 : own / (double)all;
+
+        static float Gap3(Vector3f a, Vector3f b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z));
+    }
+    internal const double OwnKindBeside2 = 0.59, OwnKindBeside3 = 0.75;
+
+    /// <summary>The same where the enemies' kinds are still to be chosen: the number of the kind (the first is met first) each
+    /// place's area belongs to. Areas grow from places far apart from each other, the first nearest the start.</summary>
+    internal static int[] Areas(IReadOnlyList<Vector3f> sites, Vector3f start, int kinds)
+    {
+        static float Apart(Vector3f a, Vector3f b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + 4 * (a.Z - b.Z) * (a.Z - b.Z));
+        var hearts = new List<Vector3f>();
+        if (sites.Count == 0) return [];
+        hearts.Add(sites.MinBy(p => Apart(p, start)));
+        while (hearts.Count < kinds)
+        {
+            var next = sites.MaxBy(p => hearts.Min(h => Apart(p, h)));
+            if (hearts.Min(h => Apart(next, h)) < AreaReach) break;
+            hearts.Add(next);
+        }
+        hearts = [.. hearts.OrderBy(h => Apart(h, start))];
+        return [.. sites.Select(p => Enumerable.Range(0, hearts.Count).MinBy(k => Apart(p, hearts[k])))];
+    }
+
     /// <summary>How many creatures can guard an approach instead of treasure,
     /// and how many of those can fight side by side. Ignore stacked actors.</summary>
     internal static (int Count, int Pairs) ApproachCounts(IReadOnlyList<Vector3f> enemies,

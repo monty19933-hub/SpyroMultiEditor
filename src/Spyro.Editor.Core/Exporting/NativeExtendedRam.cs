@@ -151,6 +151,14 @@ public static class NativeExtendedRam
         return fits;
     }
 
+    /// <summary>Counts the levels of the project's new world too (name, data entry, copy buffer): they go in after
+    /// <see cref="ApplyForExport"/>, so Create BIN once said a game played on a normal PlayStation setup, or left them out of
+    /// the levels that need 8 MB, when one of them locked up there as it loaded.</summary>
+    public static void RecordWorldLevels(IEnumerable<(string Name, byte[] Data, uint CopyBuffer)> levels)
+    {
+        if (GameRam.Extended) GameRam.Current?.RecordAlso([.. levels.Where(l => !GameRam.FitsPlayStation(new UniversalLevelData(l.Data), l.CopyBuffer)).Select(l => l.Name)]);
+    }
+
     /// <summary>The refusal of the first level of <paramref name="fits"/> that <paramref name="must"/> holds to a
     /// PlayStation's 2 MB (level id: the words for it) and that does not fit it (null: none).</summary>
     public static InvalidDataException? OverPlayStation(IEnumerable<LevelFit> fits, IReadOnlyDictionary<int, string> must) =>

@@ -179,7 +179,7 @@ public static class Spyro2Powers
 
     /// <summary>The program and its tables, put together to run at <paramref name="at"/>, and its labels. Pass(a0 = the
     /// level's object count as written) runs once a frame after the level's update.</summary>
-    internal static (uint[] Words, IReadOnlyDictionary<string, uint> Labels) Program(IReadOnlyList<PowerNeeds> sets, IReadOnlyList<Spyro2ObjectivePlaced> objectives, uint at)
+    internal static (uint[] Words, IReadOnlyDictionary<string, uint> Labels) Program(IReadOnlyList<PowerNeeds> sets, IReadOnlyList<Spyro2ObjectivePlaced> objectives, uint at, bool superfly = true)
     {
         var asm = new NativeCaveAssembler();
         var c = asm.Code("Pass");
@@ -194,6 +194,8 @@ public static class Spyro2Powers
         c.Andi("t2", "t1", 1 << Bit(PowerKind.Invincibility)).Beqz("t2", "KeepSuperfly").Nop();
         c.LuiHi("t0", InvincibleFlag).LoLoad(0x28, "t3", "t0", InvincibleFlag);
         c.Label("KeepSuperfly");
+        // (A level whose code can't fly Spyro: superfly stays off there, or the game stops when he glides; Spyro2Superfly.)
+        if (!superfly) c.B("Shrines").Nop();
         c.Andi("t2", "t1", 1 << Bit(PowerKind.Superfly)).Beqz("t2", "Shrines").Nop();
         c.LuiHi("t0", SuperflyOn).LoLoad(0x2B, "t3", "t0", SuperflyOn);
         c.LuiHi("t0", SuperflyTime).LoLoad(0x23, "t4", "t0", SuperflyTime).Nop().Slti("t5", "t4", 90).Beqz("t5", "KeepCeiling").Li("t4", 90);
@@ -293,7 +295,7 @@ public static class Spyro2Powers
     /// (<paramref name="updateReturn"/>: the release overlay's jr ra, which other edits — brought code, the dragons and
     /// eggs' program — may have made a jump) sent through the editor's routine: run the pass, then do what that
     /// instruction did. Grown by whole 2,048-byte sectors (the level's data loads straight after it).</summary>
-    public static byte[] AddToOverlay(byte[] overlay, uint updateReturn, IReadOnlyList<PowerNeeds> sets, IReadOnlyList<Spyro2ObjectivePlaced> objectives, int levelObjects)
+    public static byte[] AddToOverlay(byte[] overlay, uint updateReturn, IReadOnlyList<PowerNeeds> sets, IReadOnlyList<Spyro2ObjectivePlaced> objectives, int levelObjects, bool superfly = true)
     {
         if (levelObjects is < 1 or > 0x7FFF) throw new InvalidDataException($"A level with {levelObjects} placed objects is not laid out as the game's.");
         uint ret = BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan((int)(updateReturn - Spyro2Overlay.Base)));
@@ -301,7 +303,7 @@ public static class Spyro2Powers
         if (ret != 0x03E00008 && !jump) throw new InvalidDataException("A level's program does not end its update as the editor expects.");
         int at = (overlay.Length + 3) & ~3;
         uint routine = Spyro2Overlay.Base + (uint)at, blob = routine + 4 * RoutineWords;
-        var (words, labels) = Program(sets, objectives, blob);
+        var (words, labels) = Program(sets, objectives, blob, superfly);
         var asm = new NativeCaveAssembler();
         var c = asm.Code("Routine");
         c.Addiu("sp", "sp", -24).Sw("ra", 16, "sp").Jal(labels["Pass"]).Li("a0", levelObjects);
@@ -321,7 +323,7 @@ public static class Spyro2Powers
 
     /// <summary>The bytes the program adds to a level's overlay (before rounding to sectors).</summary>
     public static int OverlayBytes(IReadOnlyList<PowerNeeds> sets, IReadOnlyList<Spyro2ObjectivePlaced> objectives) =>
-        4 * (RoutineWords + Program(sets, objectives, 0x80078000).Words.Length);
+        4 * (RoutineWords + Program(sets, objectives, 0x80078000, superfly: false).Words.Length);
 
     /// <summary>Every level's overlay with the program (when the game holds any shrine), by WAD entry; refuses a level left
     /// without the memory for it. <paramref name="replaced"/>: the entries other edits rewrote (their overlays already carry
@@ -340,7 +342,7 @@ public static class Spyro2Powers
             byte[] entry = replaced.TryGetValue(level.DataEntry, out var e) ? e : Spyro2Levels.ReadEntry(disc, level);
             var subs = Spyro2LevelData.Subfile(entry, level.Name);
             int objectCount = Spyro2LogicFile.Parse(entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), level.Name).ObjectCount;
-            byte[] added = AddToOverlay(overlay, Spyro2Overlay.Parse(level, release).UpdateReturn, sets, objectives, objectCount);
+            byte[] added = AddToOverlay(overlay, Spyro2Overlay.Parse(level, release).UpdateReturn, sets, objectives, objectCount, Spyro2Superfly.CanFly(level, overlay));
             int room = Spyro2Memory.Room(exe, shared, added.Length, level, entry);
             if (room < Spyro2LevelWriter.MemoryMargin)
             {

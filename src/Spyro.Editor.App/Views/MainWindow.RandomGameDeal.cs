@@ -11,10 +11,15 @@ namespace Spyro.Editor.App.Views;
 /// of its disc), else its look's own.</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The game's levels dealt (by place), the looks loaded first when another game's looks are asked for.</summary>
-    internal async Task<Dictionary<int, RandomGameDeal.Dealt>> DealRandomGameAsync(RandomGameOptions options, IReadOnlyList<(int Place, RandomLevelOptions Options)> levels)
+    /// <summary>What a Random Game says from the press on Make until its first level is begun.</summary>
+    internal const string RandomGameChoosingWords = "Random Game: choosing level types, terrain and music…";
+
+    /// <summary>The game's levels dealt (by place), the looks loaded first when another game's looks are asked for:
+    /// <paramref name="measuring"/> is told each one measured (the first time only, some seconds in all).</summary>
+    internal async Task<Dictionary<int, RandomGameDeal.Dealt>> DealRandomGameAsync(RandomGameOptions options, IReadOnlyList<(int Place, RandomLevelOptions Options)> levels,
+        Action<string>? measuring = null)
     {
-        var looks = options.Sources != null || UsesCrossGameLooks(new RandomLevelOptions { Looks = options.Looks }) ? await RandomLevelLooksAsync() : null;
+        var looks = options.Sources != null || UsesCrossGameLooks(new RandomLevelOptions { Looks = options.Looks }) ? await RandomLevelLooksAsync(measuring == null ? null : new Progress<string>(measuring)) : null;
         return RandomGameDeal.Deal(options, levels, looks).ToDictionary(d => d.Place);
     }
 

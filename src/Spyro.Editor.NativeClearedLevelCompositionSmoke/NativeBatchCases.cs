@@ -48,7 +48,7 @@ internal static class NativeBatchCases
                     int[] lv=[(int)(low>>26),(int)(low>>20&63),(int)(low>>14&63),(int)(low>>8&63)];
                     int[] li=[(int)(lc>>26),(int)(lc>>20&63),(int)(lc>>14&63),(int)(lc>>8&63)];
                     var native=hv.Select(n=>Decode(hpv,n)).ToArray();int[] packet=[0,1,3,2];
-                    check(hv.All(n=>n<v)&&hc.All(n=>n<c)&&hv[2]!=hv[3]&&Word(mesh,hpf+16*j+8)==0&&Word(mesh,hpf+16*j+12)==0,"native quad indices and material/near-clip flags");
+                    check(hv.All(n=>n<v)&&hc.All(n=>n<c)&&hv[2]!=hv[3]&&(Word(mesh,hpf+16*j+8)&255)==0&&(Word(mesh,hpf+16*j+12)&255)==0,"native quad indices and material/near-clip flags"); // (the rest of both words names the faces across its edges)
                     check(packet.Select(n=>native[n]).SequenceEqual(lv.Select(n=>Decode(s+28,n))),"LP and HP native packet strip corners agree");
                     double Area(int a,int b,int d)=>(native[b].X-native[a].X)*(native[d].Y-native[a].Y)-(native[b].Y-native[a].Y)*(native[d].X-native[a].X);
                     check(Area(0,1,3)<0&&Area(2,1,3)>0,"HP native NCLIP triples retain established upward triangle winding");
@@ -81,7 +81,7 @@ internal static class NativeBatchCases
         for(int i=0;i<wideSectors;i++)
         {
             int s=4+(int)Word(wide,8+4*i),f=wide[s+22],at=s+28+4*wide[s+23]+4*wide[s+20]+8*wide[s+21];wideFaces+=f;
-            check(Enumerable.Range(0,f).All(j=>Word(wide,at+16*j+8)==255&&Word(wide,at+16*j+12)==128),"batched direct lattice retains FF/HQ-disable flags on every triangle");
+            check(Enumerable.Range(0,f).All(j=>(Word(wide,at+16*j+8)&255)==255&&(Word(wide,at+16*j+12)&255)==128),"batched direct lattice retains FF/HQ-disable flags on every triangle");
         }
         check(wideFaces==128&&wideSectors<128,"wide direct terrain safely batches beyond former 127 one-face-sector limit");
         foreach(var p in new[]{new Vector3f[]{new(1000,1000,522),new(1240,1000,522),new(1240,1240,526),new(1000,1240,522)},new Vector3f[]{new(1000,1000,522),new(1240,1000,522),new(1100,1100,522),new(1000,1240,522)}})

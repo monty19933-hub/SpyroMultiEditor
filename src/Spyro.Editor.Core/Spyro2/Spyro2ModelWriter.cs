@@ -212,9 +212,12 @@ public static class Spyro2ModelWriter
             for (int i = 0; i < colourCount; i++) { var c = i < far.Count ? far[i] : far.LastOrDefault(); data.AddRange([c.Item1, c.Item2, c.Item3, 0]); }
         }
         var animColours = new List<(int Near, int Far)>();
+        var tinted = new Dictionary<object, (int, int)>(ReferenceEqualityComparer.Instance);
         foreach (var anim in anims)
         {
             if (anim.Recolour is not { } recolour) { animColours.Add((nearColoursAt, farColoursAt)); continue; }
+            // (Poses that share a tint share its colours.)
+            if (tinted.TryGetValue(recolour, out var had)) { animColours.Add(had); continue; }
             int n0 = data.Count;
             for (int i = 0; i < colourCount; i++) { var c = recolour(i < near.Count ? near[i] : near[^1]); data.AddRange([c.R, c.G, c.B, 0]); }
             int f0 = n0;
@@ -223,7 +226,7 @@ public static class Spyro2ModelWriter
                 f0 = data.Count;
                 for (int i = 0; i < colourCount; i++) { var c = recolour(i < far.Count ? far[i] : far.LastOrDefault()); data.AddRange([c.R, c.G, c.B, 0]); }
             }
-            animColours.Add((n0, f0));
+            animColours.Add(tinted[recolour] = (n0, f0));
         }
         // Vertices: one base-step table and one stream for the whole model; each distinct frame (the same frame array
         // shown by several animations, a pose held for several frames) is stored once and every animation names it.

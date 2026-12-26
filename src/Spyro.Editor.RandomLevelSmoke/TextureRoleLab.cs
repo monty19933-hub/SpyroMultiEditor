@@ -246,7 +246,7 @@ internal static class TextureRoleLab
                     var (role, hosted) = shown.TryGetValue(k, out var got) ? got : (TextureRoles.RoleOf(texture), false);
                     a++;
                     if (role == TextureRole.Unknown) { u++; continue; }
-                    if (TextureRoles.For(j, natural).Contains(role)) continue;
+                    if (TextureRoles.For(j, natural).Contains(role) || !hosted && j is SurfaceRole.Path or SurfaceRole.Paving && TextureRoles.IsWalkedStone(texture)) continue;
                     if (hosted && TextureRoles.HostedLast(j).Contains(role)) { h++; continue; }
                     w++;
                     if (TextureRoles.IsOnePurpose(role) || role is TextureRole.Edge or TextureRole.Liquid) s++;

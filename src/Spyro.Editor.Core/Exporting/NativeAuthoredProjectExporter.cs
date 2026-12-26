@@ -23,9 +23,9 @@ public static class NativeAuthoredProjectExporter
         IReadOnlyDictionary<int,IReadOnlyList<NativePortalReturnClass>>? retailReturnClasses=null,
         Spyro.Editor.Core.Crash.CrashWarpedDisc? crash=null,Spyro.Editor.Core.Music.YearOfTheDragonDisc? yotd=null,
         NewWorldDocument? world=null,IReadOnlyList<NativeNewWorldExport.WorldLevel>? worldLevels=null,WorldEntranceDocument? worldEntrance=null,
-        bool allowNoBuiltLevels=false,Spyro.Editor.Core.Spyro2.Spyro2Disc? spyro2=null,IReadOnlyCollection<int>? projectSongs=null)
+        bool allowNoBuiltLevels=false,Spyro.Editor.Core.Spyro2.Spyro2Disc? spyro2=null,SpyroGameMusic? gameMusic=null)
     {
-        // Songs from other games (projectSongs: the whole game's, the saved retail edits' too) share Spyro's two free song places.
+        // Songs from other games and brand-new ones share Spyro's free song places (gameMusic: the whole game's music, the saved retail edits' too).
         // The staged disc images are working copies; remove them whether the export succeeds or fails.
         string scratch=Path.Combine(ExportScratchSpace.AggregateRoot(workspace),Guid.NewGuid().ToString("N"));
         try
@@ -37,7 +37,7 @@ public static class NativeAuthoredProjectExporter
             if(worldStart!=null)startLevelId=10;
             if(world==null||worldLevels is not {Count:>0})
                 return await ExportCoreAsync(donors,catalog,scenes,japanese,outputImage,workspace,startLevelId,scratch,token,requireCurrent,
-                    stagedRetailImage,retailEggs,retailSignLevels,retailNames,flight,portalRoutes,retailReturnClasses,crash,yotd,withWorld:allowNoBuiltLevels,spyro2:spyro2,projectSongs:projectSongs);
+                    stagedRetailImage,retailEggs,retailSignLevels,retailNames,flight,portalRoutes,retailReturnClasses,crash,yotd,withWorld:allowNoBuiltLevels,spyro2:spyro2,gameMusic:gameMusic);
             // With a new world the game is made beside the output first and the world goes in last (its levels after the
             // game's, the level window over the finished executable); only the complete image is published, so a world
             // that fails leaves the previous BIN as it was.
@@ -48,7 +48,7 @@ public static class NativeAuthoredProjectExporter
             try
             {
                 await ExportCoreAsync(donors,catalog,scenes,japanese,staged,workspace,startLevelId,scratch,token,requireCurrent,
-                    stagedRetailImage,retailEggs,retailSignLevels,retailNames,flight,portalRoutes,retailReturnClasses,crash,yotd,withWorld:true,spyro2:spyro2,projectSongs:projectSongs);
+                    stagedRetailImage,retailEggs,retailSignLevels,retailNames,flight,portalRoutes,retailReturnClasses,crash,yotd,withWorld:true,spyro2:spyro2,gameMusic:gameMusic);
                 requireCurrent?.Invoke();
                 await NativeNewWorldExport.ApplyAsync(donors,catalog,world,worldLevels,staged,Path.Combine(scratch,"world"),
                     UniversalMobyExport.SpecialProvider(japanese,donors,crash,yotd),token,worldStart,worldEntrance);
@@ -66,6 +66,19 @@ public static class NativeAuthoredProjectExporter
         finally{ExportScratchSpace.Delete(scratch);}
     }
 
+    /// <summary>The songs of a game, in the order asked for. A brand-new song is made from its number alone, with sounds it reads for
+    /// itself, and a whole new game has one a level: they are made side by side.</summary>
+    internal static CustomMusicSlots.EncodedSong[] EncodeSongs(IReadOnlyList<MusicTrackEntry> tracks,Func<MusicTrackEntry,CustomMusicSlots.EncodedSong> encode,CancellationToken token)
+    {
+        var songs=new CustomMusicSlots.EncodedSong[tracks.Count];
+        int[] made=[..Enumerable.Range(0,songs.Length).Where(i=>Spyro.Editor.Core.Music.NewSongs.NewSong.Of(tracks[i].TrackId)!=null)];
+        for(int i=0;i<songs.Length;i++)if(!made.Contains(i))songs[i]=encode(tracks[i]);
+        try{Parallel.ForEach(made,new ParallelOptions{MaxDegreeOfParallelism=4,CancellationToken=token},i=>songs[i]=encode(tracks[i]));}
+        // (Said as one after the other would say it: the refusal itself.)
+        catch(AggregateException e){System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerExceptions[0]).Throw();}
+        return songs;
+    }
+
     private static async Task<string> ExportCoreAsync(UniversalSourceLibrary donors,LevelCatalog catalog,
         IReadOnlyList<NativeAuthoredExportScene> scenes,UniversalJapaneseSource? japanese,string outputImage,
         string workspace,int startLevelId,string scratch,CancellationToken token,Action? requireCurrent,
@@ -74,7 +87,7 @@ public static class NativeAuthoredProjectExporter
         NativeFreeFlightCompositionPlan? flight,PortalRouteDocument? portalRoutes,
         IReadOnlyDictionary<int,IReadOnlyList<NativePortalReturnClass>>? retailReturnClasses,
         Spyro.Editor.Core.Crash.CrashWarpedDisc? crash,Spyro.Editor.Core.Music.YearOfTheDragonDisc? yotd,bool withWorld=false,
-        Spyro.Editor.Core.Spyro2.Spyro2Disc? spyro2=null,IReadOnlyCollection<int>? projectSongs=null)
+        Spyro.Editor.Core.Spyro2.Spyro2Disc? spyro2=null,SpyroGameMusic? gameMusic=null)
     {
         if(scenes.Count==0&&!withWorld)throw new InvalidDataException("No authored scenes were selected for export.");
         // ID65 is source-issued through Town's initializer. Composing two
@@ -105,7 +118,9 @@ public static class NativeAuthoredProjectExporter
         byte[] exe=baseline.Exe.ToArray();
         // The free song place of every song from another game in the game (the same as the retail stage gave its own).
         var songPlaces=LevelMusicPatchExporter.ForeignSongPlaces(baseline.Path,
-            scenes.Select(s=>MusicTrackCatalog.FindAny(s.Document.MusicTrack)).OfType<MusicTrackEntry>().Where(t=>t.CustomSlot!=null),projectSongs);
+            scenes.Select(s=>MusicTrackCatalog.FindAny(s.Document.MusicTrack)).OfType<MusicTrackEntry>().Where(t=>t.CustomSlot!=null),gameMusic);
+        // Brand-new songs are made from the user's untouched discs (the staged image's tracks may be written over already).
+        var newSongs=new Spyro.Editor.Core.Music.NewSongs.NewSongDiscs(donors.ImagePath,spyro2?.ImagePath,yotd?.ImagePath);
         Dictionary<int,byte[]> replacements=[];
         Dictionary<int,IReadOnlyList<NativePortalReturnClass>> returnClasses=retailReturnClasses?.ToDictionary(p=>p.Key,p=>p.Value)??[];
         List<(int LevelIndex,int Row,int Colour)> eggs=retailEggs?.ToList()??[];
@@ -187,7 +202,7 @@ public static class NativeAuthoredProjectExporter
                 }
                 var title=TextTargetCatalog.CreateDefault().FindForLevel(target)??throw new InvalidDataException("Missing retail title slot.");
                 names.Add(new(title,doc.Name));
-                var music=LevelMusicPatchExporter.BuildBatchPlan(donors.ImagePath,"", "",[new(target,doc.MusicTrack)],songPlaces);
+                var music=LevelMusicPatchExporter.BuildBatchPlan(donors.ImagePath,"", "",[new(target,doc.MusicTrack)],songPlaces,gameMusic);
                 foreach(var patch in music.Patches)
                 {
                     int old=BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(patch.ExeFileOffset));
@@ -207,9 +222,9 @@ public static class NativeAuthoredProjectExporter
         exe=NativeClearedTitleDemos.Prepare(donors.Disc.Exe,exe,rebuilt);
         // Songs from other games (Crash 3's, Year of the Dragon's, Spyro 2's): made once, their loop marks set in the executable here, their audio
         // written into every image this export writes.
-        var songs=scenes.Select(s=>MusicTrackCatalog.FindAny(s.Document.MusicTrack)).OfType<MusicTrackEntry>()
-            .Where(t=>t.CustomSlot!=null).DistinctBy(t=>t.TrackId)
-            .Select(t=>CustomMusicSlots.Encode(t,crash,baseline.Path,yotd,spyro2,songPlaces[t.TrackId])).ToArray();
+        var songs=EncodeSongs([..scenes.Select(s=>MusicTrackCatalog.FindAny(s.Document.MusicTrack)).OfType<MusicTrackEntry>()
+            .Where(t=>t.CustomSlot!=null).DistinctBy(t=>t.TrackId)],
+            t=>CustomMusicSlots.Encode(t,crash,baseline.Path,yotd,spyro2,songPlaces[t.TrackId],newSongs),token);
         foreach(var song in songs)CustomMusicSlots.PatchEndTable(exe,baseline.Path,song);
         if(scenes.Any(s=>NativeSubdivisionQueueGuard.Needed(s.Document)))NativeSubdivisionQueueGuard.PatchExe(exe);
         // Every level built here bounds its terrain's share of the frame's draw buffer (retail levels draw as before).
@@ -233,17 +248,20 @@ public static class NativeAuthoredProjectExporter
                 foreach(var identity in identities)UniversalNativeLayoutStore.Bind(workspace,identity.Key,identity.Prefix);
             }
             string hash=await compilation.ExportAsync(donors,fresh.Placements,japanese,outputImage,workspace,catalog,token,
-                RequirePublication,stage,eggs,signs,names,startLevelId==65,startLevelId,portalRoutes,returnClasses,crash,yotd);
+                RequirePublication,stage,eggs,signs,names,startLevelId==65,startLevelId,portalRoutes,returnClasses,crash,yotd,identities.Select(i=>i.Key).ToHashSet());
             return hash;
         }
         NativeClearedRetailBinding.ApplyNewGameStart(donors.Disc.Exe,exe,startLevelId);
-        UniversalSpecialBehaviors.PatchExeCave(exe,donors.Disc.Exe,signs.Count>0,eggs,eggs.Count>0?japanese?.InventoryEggModel():null);
+        byte[]? pictures=Objectives.PickupPictures.ForGame(donors,yotd,eggs.Select(e=>e.Colour));
+        if(pictures!=null)replacements[Objectives.PickupPictures.WadEntry]=Objectives.PickupPictures.Append(baseline.EntryBytes,donors.Disc.EntryBytes,pictures);
+        UniversalSpecialBehaviors.PatchExeCave(exe,donors.Disc.Exe,signs.Count>0,eggs,eggs.Count>0?japanese?.InventoryEggModel():null,pictures!=null);
         Powers.Spyro1Powers.ApplyForExport(exe,scenes.SelectMany(s=>s.Placements).Where(p=>!p.Retired).Select(p=>p.SpecialId));
         exe=LevelTextPatchExporter.ComposeStagedExecutable(stage,exe,names);
-        UniversalEggUnlocks.PatchOverlays(catalog,donors.Disc.EntryBytes,baseline.EntryBytes,replacements,UniversalSpecialBehaviors.CountedInColumn(eggs));
+        UniversalEggUnlocks.PatchOverlays(catalog,donors.Disc.EntryBytes,baseline.EntryBytes,replacements,UniversalSpecialBehaviors.CountedInColumn(eggs),
+            identities.Select(i=>i.Key).ToHashSet());
         if(signs.Count>0)UniversalMobyExport.RequireSignMarkersOnlyIn(exe,catalog,signs,
             entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry));
-        if(flight?.Enabled==true)throw new InvalidDataException("Experimental flight cannot be merged into a rebuilt retail slot.");
+        if(flight?.Enabled==true)throw new InvalidDataException("Fly Anywhere cannot be on in a game with levels made anew: they do not have its movements. Untick Fly Anywhere on the Game tab, then use Create BIN again.");
         if(portalRoutes?.HasEdits==true)NativePortalRouteComposer.Apply(donors,catalog,exe,replacements,baseline.EntryBytes,portalRoutes,
             returnClasses:returnClasses);
         // The game's egg totals follow the egg thieves its levels hold.
@@ -254,11 +272,17 @@ public static class NativeAuthoredProjectExporter
         foreach(var(entry,animations) in supercharged)animations.RequireDestination(replacements[entry]);
         // Emulator (8 MB RAM): the scenes load in the extra memory; every level is checked against that layout.
         NativeHover.ApplyForExport(exe);
+        // Gnasty's Loot made anew: no flying there without the flight's animations.
+        NativeLootGlide.ApplyForExport(exe,targets.Select(t=>t.LevelId));
+        // A hit in the moment a dragon's rescue begins no longer leaves him without a doorway that takes him.
+        NativeStandingHealth.ApplyForExport(exe);
         // Hover's wing flap in every level that lacks it (before the memory checks below measure the levels).
         await NativeHoverFlap.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,catalog.Levels,token);
         await NativeSpyroLook.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,catalog.Levels,token);   // Spyro's look
         // Spyro 2's swims on Spyro's own body in the levels that swim (not where the look draws Spyro 2's Spyro).
         await NativeSwimAnimations.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,catalog.Levels,token);
+        // A balloon's model waits where no homeworld loads, however large the one it flies to is.
+        NativeBalloonModelRoom.ApplyForExport(replacements,baseline.EntryBytes,donors.Disc.EntryBytes,catalog.Levels);
         NativeExtendedRam.ApplyForExport(exe,entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry),catalog.Levels,donors.Disc);
         // Spyro's colours (Game Settings): every level, the title screen and the cutscenes.
         NativeSpyroColours.ApplyForExport(replacements,baseline.EntryBytes);

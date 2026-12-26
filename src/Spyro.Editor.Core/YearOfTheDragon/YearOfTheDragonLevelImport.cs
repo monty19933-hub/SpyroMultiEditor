@@ -235,6 +235,7 @@ public static class YearOfTheDragonLevelImport
     internal sealed record Piece(int Sector, int Index, Vector3f[] Points, ColorRgba[] Near, ColorRgba[] Far, int Texture, bool TwoSided, bool FrontReversed)
     {
         public AuthoredSurfaceKind? Kind { get; set; }
+        public int Order { get; init; }
         public string Key => string.Join(";", Points.Select(p => $"{p.X},{p.Y},{p.Z}").Order(StringComparer.Ordinal));
     }
 
@@ -598,7 +599,7 @@ public static class YearOfTheDragonLevelImport
                 var a = points[0]; var b = points[1]; var c = points[2];
                 float nx = (b.Y - a.Y) * (c.Z - a.Z) - (b.Z - a.Z) * (c.Y - a.Y), ny = (b.Z - a.Z) * (c.X - a.X) - (b.X - a.X) * (c.Z - a.Z), nz = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
                 if (nx == 0 && ny == 0 && nz == 0) { collinear++; continue; }
-                var piece = new Piece(sector.Number, i, points, [.. corners.Select(k => f.Near[k])], [.. corners.Select(k => f.Far[k])], f.Texture, f.TwoSided, f.FrontReversed);
+                var piece = new Piece(sector.Number, i, points, [.. corners.Select(k => f.Near[k])], [.. corners.Select(k => f.Far[k])], f.Texture, f.TwoSided, f.FrontReversed) { Order = f.Order };
                 bool whole = corners.Length == (f.Triangle ? 3 : 4);
                 if (whole) pieces.Add(piece); else repairs.Add((piece, f));
             }

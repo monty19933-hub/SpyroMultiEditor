@@ -64,6 +64,7 @@ public sealed partial class MainWindow
             {
                 Gems = reach.Gems == reach.AllGems ? null : reach.Gems,
                 PeopleOff = level.IsHomeworld ? [] : stillOff,
+                Waiting = reach.Waiting,
                 Carried = Spyro2Rewards.NativeTasks(level, edits),
             };
             EditorDiagnostics.RecordAction($"Spyro 2 Random Game logic: {level.Name}: gems reached {reach.Gems}/{reach.AllGems}, people off the walk {reach.PeopleOff.Count} ({string.Join(", ", stillOff)} stay)");
@@ -87,9 +88,9 @@ public sealed partial class MainWindow
     {
         var (data, write) = Spyro2Export.Preview(disc, level, edits, library);
         Spyro2Export.CheckGems(write);
-        if (Spyro2Scatter.ArrivalConflict(data.Start, data.Objects) is { } actor)
+        if (Spyro2Scatter.ArrivalConflict(disc, data) is { } actor)
             throw new InvalidDataException($"{Spyro2Classes.Find(actor.Class).Name} is too close to the start in {level.Name}.");
-        Spyro2Rewards.CheckRoute(level, edits, data);
+        Spyro2Rewards.CheckRoute(level, edits, data, write.Entry);
     }
 
     private static Spyro2Reach ReachSpyro2NewGround(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits edits, Spyro.Editor.Core.Universal.UniversalSourceLibrary? library)
@@ -106,27 +107,34 @@ public sealed partial class MainWindow
     /// that now have a new ground leave it unfinishable.</summary>
     internal string? Spyro2RandomGameRefusal(Spyro2Edits edits)
     {
-        bool campaign = RandomGameRecord.Read(_workspace.RootPath, "spyro2") != null;
+        var record = RandomGameRecord.Read(_workspace.RootPath, "spyro2");
+        bool campaign = record != null;
         var layouts = edits.Levels.Where(l => l.NewGround is { IsEmpty: false } ground &&
             (campaign || ground.CheckCompletion)).Select(l => l.Level).ToList();
         if (!campaign && layouts.Count == 0) return null;
         return Spyro2GameLogic.Refusal(layouts,
             l => Spyro2Rewards.Placed(edits.LevelOf(l), edits.Find(l)), edits.NewWorld,
-            keepRewards: true,
-            carried: l => Spyro2Rewards.NativeTasks(edits.LevelOf(l), edits.Find(l)));
+            keepRewards: Spyro2GameLogic.KeepsEveryReward(record?.Spyro2Settings, layouts.Select(l => edits.Find(l)!.NewGround!)),
+            carried: l => Spyro2Rewards.Carried(edits.LevelOf(l), edits.Find(l)));
     }
 
     /// <summary>How many times an all-new game's level is made again from another seed when a reward finds no spot on it.</summary>
     internal const int Spyro2RewardRemakes = 2;
 
+    /// <summary>The same for one level. A homeworld must have a way back to the return place of every doorway, all on one ground,
+    /// and about four in ten of its layouts fail that: with two remakes one game in eight kept the old homeworld (Autumn Plains,
+    /// eight seeds), so it may try more often. A layout takes about ten seconds.</summary>
+    internal static int Spyro2RemakesOf(Spyro2Level level) => level.IsHomeworld ? 6 : Spyro2RewardRemakes;
+
     /// <summary>A game with reachable rewards after its levels are made: on each new ground, people and gems Spyro's walk doesn't reach
     /// moved onto it, then the orbs and talisman its tasks can't give placed as collectibles (Spyro2Rewards); the game
     /// checked for every boss, Dragon Shores and 100%. One level again (<paramref name="only"/>): only its rewards are
     /// placed afresh. A level where a reward finds no spot even with the rules eased is made again from another seed
-    /// (<paramref name="remake"/>, at most <see cref="Spyro2RewardRemakes"/> times) before the game says so. Saves the route
+    /// (<paramref name="remake"/>, at most <see cref="Spyro2RemakesOf"/> times) before the game says so; one with places from the
+    /// games then once more without them, rather than lose its new ground to them. Saves the route
     /// and the placed rewards. A custom selection can keep its original terrain if a reward still has no spot.</summary>
     private async Task<(RandomGameRecord Record, Spyro2GamePlan Plan)> CheckSpyro2RewardsAsync(Spyro2Disc disc, RandomGameRecord record, int? only,
-        bool everything, Func<Spyro2Level, RandomGameRecord, Task<RandomGameRecord>>? remake = null)
+        bool everything, Func<Spyro2Level, RandomGameRecord, bool, Task<RandomGameRecord>>? remake = null)
     {
         var library = Spyro2Spyro1Library();
         var real = new Dictionary<int, Spyro2NewGroundLogic>();
@@ -141,6 +149,7 @@ public sealed partial class MainWindow
                 List<Spyro2RewardRow> placed;
                 List<string> noRoom;
                 int again = 0;
+                bool landOnly = false;
                 while (true)
                 {
                     _spyro2Status.Text = $"Random Game: {level.Name}'s new ground — what Spyro reaches, and the rewards its tasks can't give…";
@@ -161,6 +170,7 @@ public sealed partial class MainWindow
                     }
                     List<string> stillOff = level.IsHomeworld ? [] : [.. reach.PeopleOff.Select(o => Spyro2Classes.Find(o.Thing.Class).Name).Distinct()];
                     (placed, noRoom) = await PlaceSpyro2RewardsAsync(disc, level, stillOff, record.Seed);
+                    noRoom.AddRange(reach.Waiting.Select(t => $"{t} waits for something that is not there"));
                     if (reach.GemsOffValue > 0) noRoom.Add($"{reach.GemsOffValue} gems off the return route");
                     if (noRoom.Count == 0 && edits.NewGround?.CheckCompletion == true)
                     {
@@ -172,13 +182,18 @@ public sealed partial class MainWindow
                     }
                     if (movable.Count > 0 && noRoom.Count == 0)
                         notes.Add($"Moved {Count(movable.Count, "object", "objects")} onto reachable ground.");
-                    if (noRoom.Count == 0 || remake is null || again >= Spyro2RewardRemakes) break;
+                    if (noRoom.Count == 0 || remake is null || landOnly) break;
+                    if (again >= Spyro2RemakesOf(level))
+                    {
+                        if (record.Made.FirstOrDefault(m => m.LevelId == level.Index)?.Places is not { Count: > 0 }) break;
+                        landOnly = true;
+                    }
                     // A missing reward, blocked return or unsafe start can all require a reroll.
                     again++;
                     string reason = string.Join(", ", noRoom).TrimEnd('.');
-                    notes.Add($"Retried with a new seed. Previous layout issue — {reason}.");
+                    notes.Add($"{(landOnly ? "Made without places from the games" : "Retried with a new seed")}. Previous layout issue — {reason}.");
                     EditorDiagnostics.RecordAction($"Spyro 2 Random Game (everything new): {level.Name} retry {again} — {reason}");
-                    record = await remake(level, record);
+                    record = await remake(level, record, landOnly);
                     if (_spyro2Edits.Find(level.Index) is not { NewGround: not null } remade) { noRoom = [.. noRoom.Select(n => $"{n} (made again, it kept its own ground)")]; placed = []; break; }
                     edits = remade;
                 }
@@ -208,6 +223,7 @@ public sealed partial class MainWindow
             {
                 Gems = reached.Gems == reached.AllGems ? null : reached.Gems,
                 PeopleOff = level.IsHomeworld ? [] : [.. reached.PeopleOff.Select(o => Spyro2Classes.Find(o.Thing.Class).Name).Distinct()],
+                Waiting = reached.Waiting,
                 Placed = Spyro2Rewards.Placed(level, final),
                 Carried = Spyro2Rewards.NativeTasks(level, final),
             };

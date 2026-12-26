@@ -238,8 +238,27 @@ public static class Spyro2NewWorld
     public const uint LevelCases = 0x8006D268, NoCase = 0x8006FA90;
     public const int FirstCaseId = 10, CaseCount = 57;
 
-    /// <summary>The loading overlay (WAD entry 1) calling the cave where it stores the level index, and its level switch
-    /// sending each new place to its template's case (<see cref="LevelCases"/>: the template's code is the place's).</summary>
+    /// <summary>Where the loading overlay works out a level's film (0x80073E48: on a first visit, and with a0 = 1 as a level
+    /// is won): its number is a byte by level index (0x80064914; the second film's one more), its place WAD row 96 + number,
+    /// and a film without a size is none. Places 29-31 hold the opening films' numbers (36, 41, 46), which New Game needs, so
+    /// the new world's levels began with one of those, its people drawn with the level's own pictures.</summary>
+    public const uint FilmLookup = 0x80073EAC;
+    /// <summary>The first film's level id, and the first of the opening films' numbers (the levels' own end at 35).</summary>
+    public const int FirstFilmId = 70, FirstOpeningFilm = 36;
+
+    /// <summary>The film's number (v0) for the level going to (0x80066F90), in the room of the game's own twelve words: for a
+    /// film's id the game's count (0x80067118) is added and kept at a1, as before; a level's id with an opening film's
+    /// number takes the way of a film without a size (returns 0: no film). Uses at, v1 and a3 (all set again after it).</summary>
+    public static uint[] FilmLookupCode() =>
+    [
+        Lui(1, 0x8006), Lw(3, 0x6F90, 1), Sltiu(7, 2, FirstOpeningFilm), Slti(3, 3, FirstFilmId),   // 0  v1 = a level's id? a3 = its own film?
+        Bne(3, 0, 5), 0,                                                                            // 4  a level: to 10
+        Lw(3, 0x7118, 1), Addiu(7, 0, 1), Addu(2, 2, 3), Sw(2, 0, 5),                               // 6  a film: its part
+        Beq(7, 0, 10), 0,                                                                           // 10 none: to 21 (return 0)
+    ];
+
+    /// <summary>The loading overlay (WAD entry 1) calling the cave where it stores the level index, starting no opening film
+    /// before a new level (<see cref="FilmLookupCode"/>), and its level switch sending each new place to its template's case (<see cref="LevelCases"/>: the template's code is the place's).</summary>
     public static byte[] HookLoadingOverlay(byte[] overlay, Spyro2NewWorldPlan? plan = null)
     {
         int at = (int)(LevelStore - LoadingOverlayBase);
@@ -248,6 +267,12 @@ public static class Spyro2NewWorld
         byte[] result = (byte[])overlay.Clone();
         BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(at), Jal(Code));
         BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(at + 4), 0);
+        int film = (int)(FilmLookup - LoadingOverlayBase);
+        uint Word(int k) => BinaryPrimitives.ReadUInt32LittleEndian(result.AsSpan(film + 4 * k));
+        if (overlay.Length < film + 92 || Word(3) != Slti(2, 2, FirstFilmId) || Word(11) != Sw(2, 0, 5) || Word(22) != Addu(2, 0, 0))
+            throw new InvalidDataException("This Spyro 2 disc's loading code differs from the USA release's where it starts a level's film.");
+        uint[] lookup = FilmLookupCode();
+        for (int k = 0; k < lookup.Length; k++) BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(film + 4 * k), lookup[k]);
         if (plan is not null)
         {
             int Case(int id) => (int)(LevelCases - LoadingOverlayBase) + 4 * (id - FirstCaseId);
@@ -498,6 +523,7 @@ public static class Spyro2NewWorld
     private static uint Lw(int rt, int off, int rs) => I(35, rs, rt, off);
     private static uint Lbu(int rt, int off, int rs) => I(36, rs, rt, off);
     private static uint Addiu(int rt, int rs, int imm) => I(9, rs, rt, imm);
+    internal static uint Slti(int rt, int rs, int imm) => I(10, rs, rt, imm);
     private static uint Sltiu(int rt, int rs, int imm) => I(11, rs, rt, imm);
     /// <summary>Branches by instruction count from the delay slot's successor (offset = target − (pc + 4), in words).</summary>
     private static uint Beq(int rs, int rt, int words) => I(4, rs, rt, words);

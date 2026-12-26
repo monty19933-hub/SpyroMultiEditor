@@ -1310,6 +1310,7 @@ public sealed partial class EditorViewport : Control
             {
                 Spyro.Editor.Core.Primitives.ColorRgba legacyNear = polygon.TextureVisualEdit?.Corners[slot].NearColor ?? polygon.NearColors[slot];
                 Spyro.Editor.Core.Primitives.ColorRgba legacyFar = polygon.TextureVisualEdit?.Corners[slot].FarColor ?? polygon.FarColors[slot];
+                if (polygon.NearColorsLightCloseUp) (legacyNear, legacyFar) = (legacyFar, legacyNear);
                 int ir0 = NativeTerrainDepthCueIr0(rawDepths[slot]);
                 Spyro.Editor.Core.Primitives.ColorRgba actual = NativeTerrainDepthCueColor(legacyNear, legacyFar, rawDepths[slot]);
                 cornerCount++;
@@ -2777,6 +2778,7 @@ public sealed partial class EditorViewport : Control
         }
 
         List<ProjectedTerrainFace> terrainFaces = new();
+        List<ProjectedTerrainFace> nearFaces = new();
         bool useStaticNativeLod = UsesNativeTerrainDistanceLod(geometry);
         bool useFlyGameViewVisibility = UsesFlyGameViewHighDetailVisibility(geometry);
         bool useNativeDistanceLod = useStaticNativeLod || useFlyGameViewVisibility;
@@ -2861,7 +2863,11 @@ public sealed partial class EditorViewport : Control
             }
 
             if (projected.Count != count || projected.Count < 3)
+            {
+                if (projected.Count > 0 && projected.Count < count && NearGroundFace(bounds, index, polygon) is { } near)
+                    nearFaces.Add(near);
                 continue;
+            }
 
             Point[] points = projected.Select(point => point.Screen).ToArray();
             if (!IntersectsBounds(points, visibleBounds))
@@ -2961,11 +2967,13 @@ public sealed partial class EditorViewport : Control
             Math.Max(0, visibleTerrainFaceCount - fullMaterialFaceCount),
             forcedFullMaterialFaceCount,
             partiallyFullMaterialSectorCount);
+        NearGroundFacesForTesting = nearFaces.Count;
         bool usedNativeBoundedCompositor = TryDrawNativeTerrainBoundedFrame(
             context,
             bounds,
             geometry,
             terrainFaces,
+            nearFaces,
             lowDetailFaces,
             useFlyGameViewVisibility ? highDetailGroup.Sectors : null,
             useFlyGameViewVisibility ? highDetailGroup.GroupIndex : -1);
@@ -2990,7 +2998,8 @@ public sealed partial class EditorViewport : Control
         foreach (ProjectedTerrainSideWall wall in OrderFlyTerrainSideWallsForDrawing(terrainSideWalls))
             DrawTerrainSideWallPreview(context, wall);
 
-        IReadOnlyList<ProjectedTerrainFace> orderedTerrainFaces = OrderFlyTerrainFacesForDrawing(terrainFaces);
+        IReadOnlyList<ProjectedTerrainFace> orderedTerrainFaces = OrderFlyTerrainFacesForDrawing(
+            usedNativeBoundedCompositor || nearFaces.Count == 0 ? terrainFaces : [.. terrainFaces, .. nearFaces]);
         if (!usedNativeBoundedCompositor &&
             useFlyGameViewVisibility &&
             highDetailGroup.Sectors is { } foregroundSectors)
@@ -3007,6 +3016,17 @@ public sealed partial class EditorViewport : Control
         TerrainBatch? flyBatch = usedNativeBoundedCompositor ? null : BeginTerrainBatch();
         foreach (ProjectedTerrainFace face in orderedTerrainFaces)
         {
+            if (face.NearCorners != null)
+            {
+                bool nearSelected = IsTerrainFaceSelected(face.Index), nearEdited = MarksEdited(face.Polygon);
+                Color nearColor = TerrainDisplayColor(face.Polygon, geometry);
+                DrawNearGround(context, flyBatch, bounds, face,
+                    nearSelected ? Color.FromArgb(224, 216, 189, 82)
+                        : nearEdited ? BlendColor(nearColor, TerrainPatchSafetyColor(TerrainPatchSafetyFor(face.Polygon)), 0.38)
+                        : TerrainFlyFillColor(nearColor, face.Polygon),
+                    nearSelected ? 0.48 : nearEdited ? 0.22 : 0);
+                continue;
+            }
             if (!face.IsAddCopySourcePreview)
                 _screenTerrainFaces.Add(new ScreenTerrainFace(face.Index, face.Points, face.Depth, face.Polygon.AvgZ));
             Color color = TerrainDisplayColor(face.Polygon, geometry);
@@ -3018,7 +3038,7 @@ public sealed partial class EditorViewport : Control
             }
 
             bool selected = IsTerrainFaceSelected(face.Index);
-            bool edited = face.Polygon.IsTerrainEdited;
+            bool edited = MarksEdited(face.Polygon);
             bool simplifyInteractiveMaterial = interactiveFullMaterialFaces != null &&
                 !interactiveFullMaterialFaces.Contains(face.Index) &&
                 !selected &&
@@ -3098,6 +3118,9 @@ public sealed partial class EditorViewport : Control
             }
         }
         FlushTerrainBatch(context, flyBatch);
+        // The outlines and handles below are for whole faces only.
+        if (nearFaces.Count > 0)
+            orderedTerrainFaces = orderedTerrainFaces.Where(face => face.NearCorners == null).ToArray();
 
         // Game Camera is the source-faithful material view. Repainting every
         // terrain edge after the opaque fills lets outlines from occluded far
@@ -3544,7 +3567,7 @@ public sealed partial class EditorViewport : Control
             }
 
             bool selected = IsTerrainFaceSelected(face.Index);
-            bool edited = polygon.IsTerrainEdited;
+            bool edited = MarksEdited(polygon);
             TerrainPatchSafetyKind safety = TerrainPatchSafetyFor(polygon);
             Color fillColor = selected
                 ? Color.FromArgb(214, 216, 189, 82)
@@ -3680,7 +3703,7 @@ public sealed partial class EditorViewport : Control
             return 0;
         if (face.Index == _selectedTerrainIndex)
             return 70;
-        if (face.Polygon.IsTerrainEdited)
+        if (MarksEdited(face.Polygon))
             return 60;
         if (face.Polygon.IsTerrainRemoved)
             return 58;
@@ -3942,7 +3965,7 @@ public sealed partial class EditorViewport : Control
             return 0;
         if (face.Index == _selectedTerrainIndex)
             return 50;
-        if (face.Polygon.IsTerrainEdited)
+        if (MarksEdited(face.Polygon))
             return 44;
         if (face.Polygon.IsTerrainRemoved)
             return 42;
@@ -4421,6 +4444,10 @@ public sealed partial class EditorViewport : Control
     {
         return _mobyFilter?.Invoke(moby) ?? true;
     }
+
+    /// <summary>Whether a changed tile is drawn as one: in the plain editor only while working on the ground, as its legend says
+    /// (a built level's water and ramps are changed tiles too, and their outlines lay over the level on every tab).</summary>
+    private bool MarksEdited(TerrainPolygon polygon) => polygon.IsTerrainEdited && (!PlainLabels || IsTerrainVisualFocusActive());
 
     private bool IsTerrainVisualFocusActive()
     {
@@ -9618,6 +9645,22 @@ public sealed partial class EditorViewport : Control
         return (forwardHorizontal * Math.Cos(camera.Pitch)) + (dz * Math.Sin(camera.Pitch));
     }
 
+    /// <summary>A place as the camera sees it: to its right, up from its middle and ahead of it.</summary>
+    private static (double Right, double Up, double Depth) FlyCameraSpace(FlyCamera camera, double viewX, double viewY, double z)
+    {
+        double dx = viewX - camera.X;
+        double dy = viewY - camera.Y;
+        double dz = z - camera.Z;
+        double sinYaw = Math.Sin(camera.Yaw);
+        double cosYaw = Math.Cos(camera.Yaw);
+        double forwardHorizontal = (cosYaw * dx) + (sinYaw * dy);
+        double sinPitch = Math.Sin(camera.Pitch);
+        double cosPitch = Math.Cos(camera.Pitch);
+        return ((-sinYaw * dx) + (cosYaw * dy),
+            (dz * cosPitch) - (forwardHorizontal * sinPitch),
+            (forwardHorizontal * cosPitch) + (dz * sinPitch));
+    }
+
     private static bool TryProjectFly(
         Rect bounds,
         FlyCamera camera,
@@ -9626,18 +9669,8 @@ public sealed partial class EditorViewport : Control
         double z,
         out ProjectedPoint point)
     {
-        double dx = viewX - camera.X;
-        double dy = viewY - camera.Y;
-        double dz = z - camera.Z;
-        double sinYaw = Math.Sin(camera.Yaw);
-        double cosYaw = Math.Cos(camera.Yaw);
-        double forwardHorizontal = (cosYaw * dx) + (sinYaw * dy);
-        double right = (-sinYaw * dx) + (cosYaw * dy);
-        double sinPitch = Math.Sin(camera.Pitch);
-        double cosPitch = Math.Cos(camera.Pitch);
-        double depth = (forwardHorizontal * cosPitch) + (dz * sinPitch);
-        double vertical = (dz * cosPitch) - (forwardHorizontal * sinPitch);
-        if (depth <= 48)
+        (double right, double vertical, double depth) = FlyCameraSpace(camera, viewX, viewY, z);
+        if (depth <= FlyNearDepth)
         {
             point = default;
             return false;
@@ -10431,7 +10464,7 @@ public sealed partial class EditorViewport : Control
         {
             // One command per outline colour (a level's ground kinds are many edited faces of one kind of edit).
             foreach (var group in faces
-                .Where(face => !face.IsAddCopySourcePreview && (IsTerrainFaceSelected(face.Index) || face.Polygon.IsTerrainEdited))
+                .Where(face => !face.IsAddCopySourcePreview && (IsTerrainFaceSelected(face.Index) || MarksEdited(face.Polygon)))
                 .GroupBy(face => IsTerrainFaceSelected(face.Index)
                     ? (Colour: Color.FromRgb(255, 236, 127), Width: flyView ? 2.2 : 2.4)
                     : (Colour: TerrainPatchSafetyPenColor(TerrainPatchSafetyFor(face.Polygon)), Width: 1.9)))
@@ -10444,7 +10477,7 @@ public sealed partial class EditorViewport : Control
                 continue;
 
             bool selected = IsTerrainFaceSelected(face.Index);
-            bool edited = face.Polygon.IsTerrainEdited;
+            bool edited = MarksEdited(face.Polygon);
             if (!selected && !edited)
                 continue;
 
@@ -11405,7 +11438,9 @@ public sealed partial class EditorViewport : Control
         Spyro.Editor.Core.Primitives.ColorRgba graded = _flyCameraIsOverview
             ? gradedLegacyNear
             : _useNativeTerrainDepthCue
-                ? NativeTerrainDepthCueColor(gradedLegacyNear, gradedLegacyFar, cameraDepth)
+                ? polygon.NearColorsLightCloseUp
+                    ? NativeTerrainDepthCueColor(gradedLegacyFar, gradedLegacyNear, cameraDepth)
+                    : NativeTerrainDepthCueColor(gradedLegacyNear, gradedLegacyFar, cameraDepth)
                 : gradedLegacyNear;
         return Color.FromArgb(
             (byte)Math.Min(graded.A, fallback.A),
@@ -12363,7 +12398,8 @@ public sealed partial class EditorViewport : Control
         IReadOnlyList<Point> Points,
         double Depth,
         bool IsAddCopySourcePreview = false,
-        IReadOnlyList<double>? CameraDepths = null);
+        IReadOnlyList<double>? CameraDepths = null,
+        IReadOnlyList<NearCorner>? NearCorners = null);
     private sealed record ProjectedLowDetailTerrainFace(
         LowDetailTerrainPolygon Polygon,
         IReadOnlyList<Point> RawPoints,

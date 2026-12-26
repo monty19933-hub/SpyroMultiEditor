@@ -23,6 +23,8 @@ public static class Spyro2OrbLook
 {
     internal const int HudIncrementAt = 36, HudSlideOutAt = 87, HudDuration = 98;
     internal const int HudOpeningYaw = 32, HudYawPerUpdate = 4, HudTilt = 12;
+    /// <summary>The row of the orb's middle that the slide's steps count up from.</summary>
+    internal const int HudHiddenY = 238;
     internal static ReadOnlySpan<byte> HudSlideIn => [5, 10, 15, 20, 25, 30, 35, 40, 38, 37, 40, 39, 40];
     internal static ReadOnlySpan<byte> HudSlideOut => [43, 44, 43, 41, 38, 34, 29, 23, 16, 8, 0];
 
@@ -72,23 +74,27 @@ public static class Spyro2OrbLook
     /// <summary>The turn, upward velocity and gravity per 30 Hz simulation update.</summary>
     public const int Turn = 8, Velocity = 40, Gravity = 3;
     internal const int Landing = 27, Phases = 29, StateOffset = 0x48;
-    /// <summary>Summer Forest's pickup emits four golden streaks per update for twelve updates.</summary>
+    /// <summary>The updates the orb's pickup lasts, and the sparks an update where a level has only the game's own.</summary>
     public const int PickupFlashTicks = 12, PickupFlashSparks = 4;
-    // Each trail rests at its origin on the pickup update, then moves sixteen times before it retires.
-    internal const int PickupTrailLife = 16, PickupTrailSamples = 6, PickupTrailSlots = 32,
-        PickupGold = 0x40E0E0, PickupDirections = 32;
+    /// <summary>The burst when an orb is picked up, measured in Summer Forest's memory in the middle of one: four comets an
+    /// update until there are 32. Each rests where the orb was, moves sixteen times and is gone; its tail joins its last six
+    /// places to the end.</summary>
+    internal const int CometCount = 32, CometLife = 16, CometSamples = 6, CometUpdates = CometLife + CometCount / 4;
+    /// <summary>The star's light and the tail's at its head (blue, green, red; the tail's is one step up so that five equal
+    /// steps end in black), and a sixth of the tail's half height at the head over the distance, in 256ths of a pixel.</summary>
+    internal const int CometStar = 0x0B5683, CometGold = 0x40E0E0, CometTail = CometGold + 0x010101, CometGlow = 0x70000;
     private const int PickupSpeed = 50;
     internal const int ContactRadius = 512;
 
     internal static byte[] PickupVelocities()
     {
-        byte[] result = new byte[4 * PickupDirections];
+        byte[] result = new byte[4 * CometCount];
         double goldenAngle = Math.PI * (3 - Math.Sqrt(5));
-        for (int i = 0; i < PickupDirections; i++)
+        for (int i = 0; i < CometCount; i++)
         {
-            // Interleave the latitudes so the first four trails already fan out across the pickup.
+            // Interleave the latitudes so the first four comets already fan out across the pickup.
             int latitude = (i % 4) * 8 + i / 4;
-            double z = 1 - (2.0 * latitude + 1) / PickupDirections;
+            double z = 1 - (2.0 * latitude + 1) / CometCount;
             double ring = Math.Sqrt(1 - z * z);
             double angle = latitude * goldenAngle;
             result[4 * i] = Component(ring * Math.Cos(angle));

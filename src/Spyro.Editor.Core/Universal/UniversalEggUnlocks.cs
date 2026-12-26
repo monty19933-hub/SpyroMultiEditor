@@ -36,8 +36,10 @@ public static class UniversalEggUnlocks
         UniversalMips.EncodeI(4,2,0,(int)((0x8008077C-(EndingAddress+20))/4)),
         UniversalMips.EncodeI(9,0,2,17)]);
 
+    /// <param name="rebuilt">The levels made anew. One has neither gate: a new Gnasty's World has its own doorways, and
+    /// the bonus ending belongs to the vortex of the game's own Gnasty's Loot.</param>
     public static void PatchOverlays(LevelCatalog catalog, Func<int,byte[]> originalEntry,
-        Func<int,byte[]> currentEntry, IDictionary<int,byte[]> replacements, int eggCount)
+        Func<int,byte[]> currentEntry, IDictionary<int,byte[]> replacements, int eggCount, IReadOnlySet<string>? rebuilt=null)
     {
         if (eggCount==0) return;
         if (eggCount<1 || eggCount>UniversalSpecialBehaviors.MaxDragonflyEggs)
@@ -46,6 +48,7 @@ public static class UniversalEggUnlocks
         Patch("gnastysloot",EndingAddress,EndingSourceSha256,EndingGate());
         void Patch(string key,uint address,string expected,byte[] code)
         {
+            if (rebuilt?.Contains(key)==true) return;
             var level=catalog.FindByKey(key) ?? throw new InvalidDataException($"Missing native bonus destination '{key}'.");
             int entry=level.SourceWadEntry-1,offset=checked((int)(address-UniversalOverlay.Base));
             var original=originalEntry(entry);

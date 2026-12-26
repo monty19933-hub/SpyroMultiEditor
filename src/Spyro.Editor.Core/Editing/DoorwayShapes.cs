@@ -22,6 +22,14 @@ public sealed record DoorwayFrameFace(Vector3f[] Corners, DoorwayFramePart Part,
 public sealed record DoorwayShape(string Id, string Name, string Description, IReadOnlyList<(double U, double V)> Opening,
     double FrameWidth, double FrameDepth, bool Keystone, bool Bases, bool Lintel)
 {
+    /// <summary>How far the frame's outer edge swells over its sloping sides (a round back over a gabled opening), at size 1.</summary>
+    public double Bulge { get; init; }
+    /// <summary>How far the frame's top stands over the opening's in the middle (a steep point), and how far its posts lean out at
+    /// the foot, at size 1; the opening is as it was.</summary>
+    public double Peak { get; init; }
+    public double Splay { get; init; }
+    /// <summary>Blocks along the top of the ledge, like a castle's wall.</summary>
+    public bool Merlons { get; init; }
     public override string ToString() => Name;
     /// <summary>The opening's width and height at size 1 (editor units).</summary>
     public double Width => Opening.Max(p => p.U) - Opening.Min(p => p.U);
@@ -63,6 +71,59 @@ public static class DoorwayShapes
     public static IReadOnlyList<DoorwayShape> All { get; } = [StoneArch, PointedArch, SquareGate, RoundRing, WideArch, HexGate, TallArch, GableGate, SlantedGate];
 
     public static DoorwayShape? Find(string? id) => All.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal));
+
+    /// <summary>The shape of a doorway as it stands in a level: its own opening where it has one (<see cref="AuthoredPortal.Opening"/>),
+    /// else its shape's; null: the original doorway's.</summary>
+    public static DoorwayShape? Of(AuthoredPortal portal) =>
+        portal.Opening is { Count: > 0 } own ? (Find(portal.Shape) ?? StoneArch) with { Opening = [.. own.Select(p => (p.U / portal.SizeScale, p.V / portal.SizeScale))] } : Find(portal.Shape);
+
+    /// <summary>The same shapes for Spyro 2's and Year of the Dragon's homeworlds, whose doorway records hold exactly five
+    /// points: bottom right, right side, top, left side, bottom left. A round top is a gable under a round-backed frame. All are
+    /// as wide at the foot and as high as one another: each doorway keeps the release's own (<see cref="Sized"/>), and nowhere
+    /// is one narrower than the doorway was.</summary>
+    public static IReadOnlyList<DoorwayShape> Five { get; } =
+    [
+        FivePoint(StoneArch, 64, 126) with { Bulge = 14 },
+        FivePoint(PointedArch, 64, 118) with { Peak = 44, Keystone = false },
+        FivePoint(SquareGate, 64, 174),
+        FivePoint(RoundRing, 100, 88) with { Bulge = 18 },
+        FivePoint(WideArch, 86, 118) with { Bulge = 16, FrameWidth = 28 },
+        FivePoint(HexGate, 104, 92),
+        FivePoint(TallArch, 64, 148) with { Bulge = 20, FrameWidth = 26 },
+        FivePoint(GableGate, 64, 118),
+        FivePoint(SlantedGate, 64, 172) with { Splay = 30 },
+        FivePoint(SquareGate, 64, 170) with { Id = "five-castle-gate", Name = "Castle Gate", FrameWidth = 32, Merlons = true },
+    ];
+
+    public static DoorwayShape? FindFive(string? id) => Five.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal));
+
+    private static DoorwayShape FivePoint(DoorwayShape like, double side, double sideHeight) =>
+        like with { Id = "five-" + like.Id, Opening = [(64, 0), (side, sideHeight), (0, 186), (-side, sideHeight), (-64, 0)] };
+
+    /// <summary>The narrowest (half its width at the shoulders) and lowest a doorway of the later two games' new homeworlds is made:
+    /// Year of the Dragon has some of 65 and 79 wide let into a building, lost on a platform of their own.</summary>
+    private const double LeastShoulder = 64, LeastHeight = 144;
+
+    /// <summary>A five-point shape for a doorway of the release: at least as wide and as high as <paramref name="own"/> all the
+    /// way up, with all of its opening inside. (Until 2026-12-25 as wide as it at the foot only: Spyro 2's openings are 92 wide
+    /// there and 150 at the shoulders, so a shape with straight sides was 92 wide all the way up, and a level's name, written
+    /// across the opening, ran in behind the posts: "GRAND PLA".)</summary>
+    public static DoorwayShape Sized(DoorwayShape shape, DoorwayShape own)
+    {
+        if (Generation.DoorCourt.On)
+        {
+            double ownSide = own.Opening[1].U, ownUp = own.Opening[1].V, tall = Math.Max(own.Height, LeastHeight), wanted = Math.Max(ownSide, LeastShoulder);
+            double k = Math.Max(own.Opening[0].U / shape.Opening[0].U, wanted / shape.Opening[1].U), low = shape.Opening[0].U * k, wide = Math.Max(low, shape.Opening[1].U * k), up = shape.Opening[1].V * tall / shape.Height;
+            double there = ownUp >= up ? wide * (tall - ownUp) / (tall - up) : low + (wide - low) * ownUp / up;
+            if (there < ownSide) up = ownUp;
+            return shape with { Opening = [(low, 0), (wide, up), (0, tall), (-wide, up), (-low, 0)] };
+        }
+        double foot = own.Opening[0].U, height = own.Height, side = Math.Max(foot, shape.Opening[1].U * foot / shape.Opening[0].U), at = shape.Opening[1].V * height / shape.Height;
+        // (Its own corner outside: the sides go up to it.)
+        double ownAt = own.Opening[1].V;
+        if (at < ownAt && side * (height - ownAt) / (height - at) < own.Opening[1].U) at = ownAt;
+        return shape with { Opening = [(foot, 0), (side, at), (0, height), (-side, at), (-foot, 0)] };
+    }
 
     /// <summary>Jambs <paramref name="spring"/> high, then a half ellipse <paramref name="halfWidth"/> wide and
     /// <paramref name="rise"/> high in <paramref name="segments"/> steps.</summary>
@@ -145,6 +206,21 @@ public static class DoorwayShapes
         return null;
     }
 
+    /// <summary>How far the blocks at the foot of the posts stand out from them.</summary>
+    internal const double BaseProud = 6;
+
+    /// <summary>A doorway's sky ends on the far edge of its made frame's inner sides, this much behind the stone (the corners of both are
+    /// rounded). The games paint a face by how far its middle is and the sky by the middle of its opening, and split a near face into
+    /// pieces that are each painted for themselves. In the middle of the frame, as until 2026-12-25, the sky was painted over the pieces
+    /// behind it, and the opening had steps in its edge. Where one ends as the other begins, as in the games' own doorways, neither covers
+    /// the other from any side, whichever is painted first.</summary>
+    internal const float SkyEdge = 1;
+
+    /// <summary>The same for Spyro the Dragon, which moves each corner of a doorway's sky two pixels outwards before it paints it
+    /// (USA 0x80051920): a unit inside the stone, so that it ends on it from where Spyro mostly sees it. A unit past it, the sky covered up to
+    /// five units of the farther doorways' posts, again with steps.</summary>
+    internal const float SkyEdgeSpyro1 = -1;
+
     /// <summary>The frame of a doorway: a border <see cref="DoorwayShape.FrameWidth"/> wide around every side of the opening
     /// but the floor, <see cref="DoorwayShape.FrameDepth"/> to each side of it, mitred at the corners and cut into pieces
     /// about two and a half widths long (each scene face shows its texture once), with a keystone, footings and a ledge as
@@ -195,6 +271,8 @@ public static class DoorwayShapes
             }
             outer[k] = (inner[k].U + dir.U * w, inner[k].V + dir.V * w);
         }
+        if (shape.Peak > 0) outer[n / 2] = (outer[n / 2].U, outer[n / 2].V + shape.Peak * scale);
+        if (shape.Splay > 0) { outer[0] = (outer[0].U + shape.Splay * scale, outer[0].V); outer[n - 1] = (outer[n - 1].U - shape.Splay * scale, outer[n - 1].V); }
         // The posts reach below the floor, along their own slope (a slanting side stays on its edge).
         double footing = PostFooting * scale;
         foreach (var (k, next) in new[] { (0, 1), (n - 1, n - 2) })
@@ -211,11 +289,18 @@ public static class DoorwayShapes
             double len = Math.Sqrt(Math.Pow(i1.U - i0.U, 2) + Math.Pow(i1.V - i0.V, 2));
             int pieces = Math.Max(1, (int)Math.Round(len / (2.5 * w)));
             var normal = normals[k];
+            double bulge = Math.Abs(normal.V) > 0.1 ? shape.Bulge * scale : 0;
+            if (bulge > 0) pieces = Math.Max(3, pieces);
             for (int q = 0; q < pieces; q++)
             {
                 (double U, double V) L((double U, double V) a, (double U, double V) b, double t) => (a.U + (b.U - a.U) * t, a.V + (b.V - a.V) * t);
                 double t0 = q / (double)pieces, t1 = (q + 1) / (double)pieces;
                 var a0 = L(i0, i1, t0); var a1 = L(i0, i1, t1); var b0 = L(o0, o1, t0); var b1 = L(o0, o1, t1);
+                if (bulge > 0)
+                {
+                    double s0 = 4 * bulge * t0 * (1 - t0), s1 = 4 * bulge * t1 * (1 - t1);
+                    b0 = (b0.U + normal.U * s0, b0.V + normal.V * s0); b1 = (b1.U + normal.U * s1, b1.V + normal.V * s1);
+                }
                 Quad(DoorwayFramePart.Face, light, Dir(0, 0, -1), P(a0.U, a0.V, -depth), P(b0.U, b0.V, -depth), P(b1.U, b1.V, -depth), P(a1.U, a1.V, -depth));
                 Quad(DoorwayFramePart.Face, light, Dir(0, 0, 1), P(a0.U, a0.V, depth), P(b0.U, b0.V, depth), P(b1.U, b1.V, depth), P(a1.U, a1.V, depth));
                 Quad(DoorwayFramePart.Side, normal.V > 0.5 ? top : light, Dir(normal.U, normal.V, 0),
@@ -240,7 +325,7 @@ public static class DoorwayShapes
         // opening, so their faces never lie on the post's).
         if (shape.Bases)
         {
-            double proud = 6 * scale, height = 22 * scale, inset = 2 * scale;
+            double proud = BaseProud * scale, height = 22 * scale, inset = 2 * scale;
             double right = opening[0].U, left = opening[^1].U;
             Box(right - inset, right + w + proud, -footing, height, depth + proud, bottom: false);
             Box(left - w - proud, left + inset, -footing, height, depth + proud, bottom: false);
@@ -254,8 +339,12 @@ public static class DoorwayShapes
         // A ledge across the top of a gate, wider than its posts.
         if (shape.Lintel)
         {
-            double topV = opening.Max(p => p.V) + w, reach = opening.Max(p => p.U) + w + 10 * scale;
+            // (Over a five-point top, a little higher in its middle, it lies on the corners and takes the middle in.)
+            double topV = n == 5 ? Math.Min(outer[1].V, outer[3].V) - scale : opening.Max(p => p.V) + w, reach = opening.Max(p => p.U) + w + 10 * scale;
             Box(-reach, reach, topV, topV + 12 * scale, depth + 6 * scale, bottom: true);
+            if (shape.Merlons)
+                foreach (int k in new[] { -1, 0, 1 })
+                    Box(k * (reach - 14 * scale) - 14 * scale, k * (reach - 14 * scale) + 14 * scale, topV + 12 * scale, topV + 36 * scale, depth, bottom: false);
         }
         return faces;
     }

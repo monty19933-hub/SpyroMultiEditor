@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Spyro.Editor.Core.Diagnostics;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Spyro2;
@@ -26,6 +27,28 @@ public sealed partial class MainWindow
         ("Spyro 1 and 2, always mixed", SceneryFrom.BothGames),
         ("All three games, always mixed", SceneryFrom.AllGames),
     ];
+
+    /// <summary>The "Places from the games" choices: whole rooms of the games' levels, joined by new land.</summary>
+    internal static readonly (PlacesMix Places, string Label)[] PlaceChoices =
+    [
+        (PlacesMix.Many, "Many: most of the level is places from the games"),
+        (PlacesMix.Some, "Some: a place or two, the rest is new land"),
+        (PlacesMix.None, "None: all new land"),
+    ];
+    internal const string PlaceChoiceNote =
+        "Whole courts, squares, gardens and halls from all three games' levels, with their own walls, floors and colours, joined in a new " +
+        "layout by new land. They come from your own discs. A level whose places can't be joined is made of new land, and says so.";
+    /// <summary>What a new Random Level or Random Game starts with.</summary>
+    internal const PlacesMix UsualPlaces = PlacesMix.None;
+    /// <summary>The tabs whose windows offer places: none yet. The ground beside a place can still have a gap Spyro falls through.</summary>
+    internal static bool PlacesOffered(SceneryGame host) => OfferPlacesForTesting;
+    /// <summary>For the labs that go on testing places: every window offers them.</summary>
+    internal static bool OfferPlacesForTesting { get; set; }
+    private static int PlaceChoiceIndex(PlacesMix places) => Math.Max(0, Array.FindIndex(PlaceChoices, c => c.Places == places));
+    private static PlacesMix ChosenPlaces(ComboBox box) => PlaceChoices[Math.Clamp(box.SelectedIndex, 0, PlaceChoices.Length - 1)].Places;
+    /// <summary>The places of the ground made last (<see cref="StoodPlace.Id"/>), for a Random Game's record.</summary>
+    private List<string>? _lastGroundPlaces;
+    private static List<string>? PlacesOf(RandomLevelResult made) => made.Report.Places.Count == 0 ? null : [.. made.Report.Places.Select(p => p.Id).Distinct()];
 
     internal const string SceneryChoiceNote =
         "The games' own houses, huts, towers, temples, trees, rocks and crystals, taken from their levels on your discs " +

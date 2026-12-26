@@ -42,8 +42,27 @@ internal sealed class NativeId65FreshDiscSource
 
     internal void RequireRawSector(int lba, ReadOnlySpan<byte> bytes) => RequireSector(_index, lba, bytes);
 
-    internal static Task<NativeId65FreshDiscSource> CaptureAsync(Stream original, CancellationToken token) =>
-        CaptureCoreAsync(original, null, token);
+    private sealed record Taken(WholeDiscHash.Key File, NativeId65FreshDiscSource Source);
+    private static volatile Taken? _last;
+
+    /// <summary>The snapshot of a disc file is taken once: nothing in it can change, so the next level built from the same
+    /// unchanged file (<see cref="WholeDiscHash"/>) gets the same one. Any other stream is captured in full.</summary>
+    internal static async Task<NativeId65FreshDiscSource> CaptureAsync(Stream original, CancellationToken token)
+    {
+        if (original is null || original.GetType() != typeof(FileStream)) return await CaptureCoreAsync(original!, null, token);
+        var file = (FileStream)original;
+        token.ThrowIfCancellationRequested();
+        RequireReadableOriginalLength(file);
+        var before = WholeDiscHash.KeyOf(file);
+        if (_last is { } last && last.File == before)
+        {
+            await RequireWholeOriginalAsync(file, token);
+            return last.Source;
+        }
+        var source = await CaptureCoreAsync(file, null, token);
+        if (WholeDiscHash.KeyOf(file) == before) _last = new(before, source);
+        return source;
+    }
 
     // The test hook shares the actual issuer. It cannot submit metadata/digests,
     // bypass the original SHA, or change the production path-based API.
@@ -136,6 +155,13 @@ internal sealed class NativeId65FreshDiscSource
     internal static async Task RequireWholeOriginalAsync(Stream source, CancellationToken token)
     {
         RequireReadableOriginalLength(source);
+        if (source.GetType() == typeof(FileStream))
+        {
+            if (await WholeDiscHash.OfAsync((FileStream)source, token) != OriginalSha256)
+                throw new InvalidDataException("Fresh-disc original source changed at a complete freshness boundary.");
+            RequireActualEof(source, token);
+            return;
+        }
         byte[] buffer = new byte[256 * SectorByteLength];
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         source.Position = 0;

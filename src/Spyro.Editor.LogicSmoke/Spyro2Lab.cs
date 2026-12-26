@@ -7,6 +7,81 @@ using Spyro.Editor.Core.Spyro2;
 /// every person stands on that walk.</summary>
 static class Spyro2Lab
 {
+    /// <summary>--talisman-models &lt;Spyro 2 disc&gt;: the model a level's person hands over (the executable's table of classes), its size, and what a card would take;
+    /// on a disc made with the editor, how much of its picture is the placed talisman's too.</summary>
+    public static int TalismanModels(string discPath)
+    {
+        // A card's picture as its faces show it (upright squares of texels), 64 x 48.
+        static ushort[] Shown(Spyro2Models models, int cls)
+        {
+            var a = models.Animations(models.Find(cls)!)[0]; var v = a.Frames[0]; var picture = new ushort[64 * 48];
+            int y0 = v.Min(p => p.Y), y1 = v.Max(p => p.Y), z0 = v.Min(p => p.Z), z1 = v.Max(p => p.Z); int wide = cls == 248 ? Spyro2TalismanModel.Width : Spyro2TalismanModel.GivenWidth, high = cls == 248 ? Spyro2TalismanModel.Height : Spyro2TalismanModel.GivenHeight;
+            foreach (var f in a.Faces.Where(f => f.Texture != null))
+            {
+                var t = f.Texture!; int u0 = t.Uv.Min(p => p.U), v0 = t.Uv.Min(p => p.V), size = (int)Math.Round((t.Uv.Max(p => p.U) - u0 + 1) / 8.0) * 8;
+                int left = (int)Math.Round((f.Vertices.Min(i => v[i].Y) + wide / 2.0) * 64 / wide), top = (int)Math.Round((f.Vertices.Min(i => v[i].Z) + (cls == 248 ? high : high / 2.0)) * 48 / high);
+                int px = (t.Page & 15) * 64 - 512, py = (t.Page >> 4 & 1) * 256;
+                ushort Half(int x, int y) => BitConverter.ToUInt16(models.Vram, (y * 512 + x) * 2);
+                for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
+                    if (left + x is >= 0 and < 64 && top + y is >= 0 and < 48) picture[(top + y) * 64 + left + x] = Half(t.ClutX - 512 + (Half(px + (u0 + x) / 4, py + v0 + y) >> (4 * ((u0 + x) & 3)) & 15), t.ClutY);
+            }
+            return picture;
+        }
+        var disc = new Spyro2Disc(discPath, verifyRelease: false); var steps = Spyro2Models.ShiftTable(disc.Executable());
+        foreach (var level in Spyro2Levels.All.Take(29))
+        {
+            var models = Spyro2Models.Parse(level, disc.WadEntry(level.DataEntry), disc.Executable()); int given = disc.Executable()[0x800648F4 - 0x80010000 + 0x800 + level.Index];
+            if (models.Find(given) is not { } m) { if (Spyro2TalismanModel.TalismanLevels.Contains(level.Index)) Console.WriteLine($"{level.Index} {level.Name}: none"); continue; }
+            var animations = m.Animated ? models.Animations(m) : [];
+            var f = animations.Count > 0 ? animations[0].Frames[0] : []; string card = "";
+            if (!m.Animated && Spyro2TalismanModel.Picture(disc, level) is { } own)
+                card = string.Join(" ", Enum.GetValues<Spyro2ThemedTalisman.Theme>().Select(t => { var spec = Spyro2TalismanModel.Spec(Spyro2ThemedTalisman.Make(own, t, null), (x, y) => (8, x * 16, y * 16), 0, given: true); return Spyro2ModelWriter.Write(spec, steps).Length; }));
+            Console.WriteLine($"{level.Index} {level.Name}: slot {m.Slot}, {m.Length} bytes, count {m.Count}, {(animations.Count > 0 ? $"{animations[0].Frames.Count} frames, {animations[0].Faces.Count} faces, x {f.Min(v => v.X)}..{f.Max(v => v.X)} y {f.Min(v => v.Y)}..{f.Max(v => v.Y)} z {f.Min(v => v.Z)}..{f.Max(v => v.Z)}" : "")}; cards {card}");
+            if (m.Animated)
+            {
+                var mine = Shown(models, given); string placed = "";
+                if (models.Find(248) is { Animated: true }) { var other = Shown(models, 248); placed = $", {mine.Zip(other).Count(p => p.First == p.Second)} of 3072 as the placed one's"; }
+                Console.WriteLine($"   its picture: {mine.Count(c => (c & 0x7FFF) != 0)} texels drawn{placed}");
+            }
+        }
+        return 0;
+    }
+
+    /// <summary>--talismans &lt;Spyro 2 disc&gt; &lt;out folder&gt;: every theme's talisman (Spyro2ThemedTalisman) for each level that has one, with a
+    /// level of that look's own wall in the plate: the Guidebook's picture (g) and the card's in the level (c), and the game's own.</summary>
+    public static int Talismans(string discPath, string folder)
+    {
+        var disc = new Spyro2Disc(discPath); Directory.CreateDirectory(folder);
+        void Save(string name, IEnumerable<ushort> colours, int w = 64, int h = 48) => Spyro.Editor.Core.Editing.TerrainTexturePngWriter.WriteRgbaAsync(Path.Combine(folder, name + ".png"), w, h,
+            [.. colours.Select(c => new Spyro.Editor.Core.Editing.Rgba32((byte)((c & 31) * 255 / 31), (byte)((c >> 5 & 31) * 255 / 31), (byte)((c >> 10 & 31) * 255 / 31), (byte)((c & 0x7FFF) == 0 ? 0 : 255)))]).GetAwaiter().GetResult();
+        // The pause screen's two small pictures, side by side (hollow, talisman).
+        static IEnumerable<ushort> PausePair(byte[] entry)
+        {
+            ushort Half(int x, int y) => BitConverter.ToUInt16(entry, 0x80800 + (y * 192 + x) * 2);
+            return from y in Enumerable.Range(0, 32) from x in Enumerable.Range(0, 80) let u = x < 40 ? 216 + x : 136 + x select Half(160 + (Half(128 + u / 4, y) >> 4 * (u & 3) & 15), x < 40 ? 60 : 61);
+        }
+        int[] walls = [1, 19, 22, 10, 11, 4, 22, 23, 3, 12];
+        foreach (var theme in Enum.GetValues<Spyro2ThemedTalisman.Theme>())
+        {
+            var wall = Spyro2Levels.All[walls[(int)theme]];
+            var pattern = Spyro2ThemedTalisman.Pattern(wall, Spyro2Levels.ReadEntry(disc, wall));
+            Console.WriteLine($"{theme}: the wall of {wall.Name}{(pattern == null ? ", no pattern" : "")}");
+            foreach (int level in Spyro2TalismanModel.TalismanLevels)
+            {
+                if (Spyro2TalismanModel.Picture(disc, Spyro2Levels.All[level]) is not { } own) continue;
+                var made = Spyro2ThemedTalisman.Make(own, theme, pattern); var (texels, palette) = Spyro2TalismanModel.FourBit(Spyro2ThemedTalisman.Make(own, theme, pattern, card: true));
+                if (theme == 0) Save($"{level:00}-own", own);
+                Save($"{level:00}-{theme}-g", made);
+                Save($"{level:00}-{theme}-c", Enumerable.Range(0, 64 * 48).Select(i => palette[texels[i / 2] >> 4 * (i & 1) & 15]));
+                var paused = Spyro2ThemedTalisman.OnPauseScreen(Spyro2Levels.ReadEntry(disc, Spyro2Levels.All[level]), own, theme, pattern);
+                Save($"{level:00}-{theme}-p", PausePair(paused), 80, 32);
+                if (theme == 0) Save($"{level:00}-own-p", PausePair(Spyro2Levels.ReadEntry(disc, Spyro2Levels.All[level])), 80, 32);
+                if (level == 1) Console.WriteLine($"  {made.Distinct().Count()} colours");
+            }
+        }
+        return 0;
+    }
+
     /// <summary>--s2-gems: a level's gems by where they lie (a line: x or y against a value), for splitting a homeworld's gems
     /// between its halves.</summary>
     public static int Gems(string discPath, string levelName, string axis, float value)

@@ -171,7 +171,7 @@ internal sealed class NativeFreeFlightImageComposition
     {
         using FileStream image = new(SourceImagePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (image.Length != NativeMobySourceInventory.OriginalImageByteLength ||
-            Convert.ToHexStringLower(await SHA256.HashDataAsync(image, cancellationToken)) != NativeMobySourceInventory.OriginalImageSha256 ||
+            await WholeDiscHash.OfAsync(image, cancellationToken) != NativeMobySourceInventory.OriginalImageSha256 ||
             image.Position != image.Length || image.Length != NativeMobySourceInventory.OriginalImageByteLength)
             throw new InvalidDataException("Flight source BIN changed its complete original identity.");
     }

@@ -178,11 +178,63 @@ foreach (var (heading, scale) in new[] { (0, 1f), (197, 1f), (64, 1.5f), (13, 0.
     Check(Math.Abs(covered - opening) <= opening * 0.03 + 40, $"{shape.Name}: the entry triangles cover the whole opening ({covered:0} of {opening:0})");
 }
 
+// A doorway with an opening of its own, cut to the arch it stands in: the record holds that one, as it is whatever the shape's size,
+// and Spyro's way in and out stays the one of the shape that fits inside it.
+{
+    DoorwayPoint[] cut = [new(70, 0), new(96.5f, 60), new(80, 190), new(0, 240), new(-90, 200), new(-70, 0)];
+    var portal = new AuthoredPortal(14, new(3680, 2624, 1481), 0) { Shape = "hex-gate", Scale = 1.1f, Opening = cut };
+    var (record, triggers, _) = NativeHubPortals.PlaceRecord(template, portal);
+    Check(I(record, 4) == 6 && Enumerable.Range(0, 6).All(i => I(record, 0x20 + 12 * i) == 3680 * 16 && I(record, 0x24 + 12 * i) == 2624 * 16 + (int)Math.Round(cut[i].U * 16) && I(record, 0x28 + 12 * i) == 1481 * 16 + (int)Math.Round(cut[i].V * 16)),
+        "a doorway's own opening is written as it is");
+    Check(record.AsSpan(0x20 + 72, 20).SequenceEqual(fakeStub) && record.AsSpan(0x20 + 92).SequenceEqual(fakeSky) && triggers.Max(t => new[] { t.A.Z, t.B.Z, t.C.Z }.Max()) == 1481 + 240
+        && NativeHubPortals.OpeningHeight(portal) == NativeHubPortals.OpeningHeight(portal with { Opening = null }), "the sky follows it, the entry triangles fill it, and Spyro's way in and out is the shape's");
+}
+
+// ---- The sky in a doorway ends where its frame's inner sides end, on their far edge: neither covers the other from any side (the game
+// paints a face by how far its middle is: in the middle of the frame, the sky was painted over the posts' inner sides, whose edges had
+// steps). In a games' own arch it ends where that arch's innermost stone ends.
+{
+    var slab = new AuthoredMaterial(10, 5);
+    int wrong = 0; string first = "";
+    foreach (var shape in DoorwayShapes.All)
+    foreach (var (heading, scale) in new[] { (0, 1f), (197, 1.25f), (64, 1.5f), (107, 0.8f) })
+    {
+        var portal = new AuthoredPortal(14, new(3680, 2624, 1481), heading) { Shape = shape.Id, Scale = scale == 1 ? null : scale, FaceMaterial = slab, SideMaterial = slab };
+        var scene = SceneDoorways.Add(SceneDocument.New("SKY") with { Surfaces = [], TargetBinding = new SceneTargetBinding("artisans", 10, 10, 9, UniversalSourceLibrary.OriginalUsaSha256, 174) }, portal);
+        var (fx, fy) = DoorwayShapes.Facing(heading);
+        (double U, double D, double V) At(double x, double y, double z) => (-(x - 3680) * fy + (y - 2624) * fx, (x - 3680) * fx + (y - 2624) * fy, z - 1481);
+        List<(double U, double D, double V)> Sky(byte[] r) => [.. Enumerable.Range(0, I(r, 4)).Select(i => At(I(r, 0x20 + 12 * i) / 16.0, I(r, 0x24 + 12 * i) / 16.0, I(r, 0x28 + 12 * i) / 16.0))];
+        var frame = scene.Surfaces.SelectMany(s => s.Vertices).Select(v => At(v.X, v.Y, v.Z)).ToList();
+        var (record, _, _) = NativeHubPortals.PlaceRecord(template, portal);
+        byte[] middle = record;
+        record = NativeHubPortals.SkyAtFarEdge(record, scene, portal);
+        var sky = Sky(record);
+        // (A unit inside the stone: the game itself paints the sky two pixels larger.)
+        bool good = sky.Max(p => p.U) < DoorwayShapes.Opening(shape, scale).Max(p => p.U) - 0.8 && sky.All(p => Math.Abs(p.D - shape.FrameDepth * scale) < 0.2 && (p.V < 1 ? p.V > -1 : frame.Any(f => Math.Abs(f.U - p.U) <= 2.2 && Math.Abs(f.D - p.D) <= 1.2 && Math.Abs(f.V - p.V) <= 2.2)))
+            && record.AsSpan(0, 0x20).SequenceEqual(middle.AsSpan(0, 0x20)) && record.AsSpan(0x20 + 12 * sky.Count).SequenceEqual(middle.AsSpan(0x20 + 12 * sky.Count));
+        // The same stone as a games' own arch, the opening cut to it a little too large: the sky is cut to the stone
+        // (and ends under a keystone, which hangs up to nine units into the opening).
+        var arch = portal with { Opening = [.. DoorwayShapes.Opening(shape, scale).Select(p => new DoorwayPoint((float)(p.U * 1.06), (float)(p.V * 1.03)))] };
+        var (cut, _, _) = NativeHubPortals.PlaceRecord(template, arch);
+        var trimmed = Sky(NativeHubPortals.SkyAtFarEdge(cut, scene, arch));
+        double worst = trimmed.Count == 0 ? 99 : trimmed.Where(p => p.V > 1).Max(p => sky.Zip(sky.Skip(1)).Min(e =>
+        {
+            double du = e.Second.U - e.First.U, dv = e.Second.V - e.First.V, t = Math.Clamp(((p.U - e.First.U) * du + (p.V - e.First.V) * dv) / (du * du + dv * dv), 0, 1);
+            return Math.Sqrt(Math.Pow(p.U - e.First.U - du * t, 2) + Math.Pow(p.V - e.First.V - dv * t, 2));
+        }));
+        good &= trimmed.Count is >= 4 and <= 10 && Math.Abs(trimmed[0].V) < 0.1 && Math.Abs(trimmed[^1].V) < 0.1 && trimmed.All(p => p.D >= shape.FrameDepth * scale - 1 && p.D <= frame.Max(f => f.D) + 0.5) && worst < 10;
+        // With no stone round it, it stays in the middle.
+        good &= NativeHubPortals.SkyAtFarEdge(cut, scene with { Surfaces = [] }, arch).AsSpan().SequenceEqual(cut);
+        if (!good) { wrong++; if (first == "") first = $"{shape.Id} heading {heading} size {scale}: sky {sky[0].D:0.0} of {shape.FrameDepth * scale:0.0}, as an arch {trimmed.Count} points at {trimmed.FirstOrDefault().D:0.0}, {worst:0.0} off | {string.Join(" ", sky.Select(p => $"{p.U:0},{p.V:0}"))} | {string.Join(" ", trimmed.Select(p => $"{p.U:0},{p.V:0}"))}"; }
+    }
+    Check(wrong == 0, $"a doorway's sky ends on the far edge of its frame, or of the innermost stone of a games' own arch, and is cut to it ({wrong} wrong; {first})");
+}
+
 // ---- Old scenes: a doorway saved before shapes reads, validates and writes back byte for byte.
 var binding = new SceneTargetBinding("artisans", 10, 10, 9, UniversalSourceLibrary.OriginalUsaSha256, 174);
 var plain = SceneDocument.New("LOST FLEET") with { TargetBinding = binding, Portals = [new AuthoredPortal(11, new(4064, 3200, 1472), 14), new AuthoredPortal(15, new(4064, 2816, 1480), 236)] };
 string oldJson = System.Text.Encoding.UTF8.GetString(plain.Serialize());
-Check(oldJson.Contains("\"Portals\": [") && !oldJson.Contains("Shape") && !oldJson.Contains("FrameFaces") && !oldJson.Contains("Scale") && !oldJson.Contains("FaceMaterial"),
+Check(oldJson.Contains("\"Portals\": [") && !oldJson.Contains("Shape") && !oldJson.Contains("FrameFaces") && !oldJson.Contains("Opening") && !oldJson.Contains("Scale") && !oldJson.Contains("FaceMaterial"),
     "a doorway without a shape writes only what it always did");
 var reread = JsonSerializer.Deserialize<SceneDocument>(oldJson)!;
 reread.Validate();

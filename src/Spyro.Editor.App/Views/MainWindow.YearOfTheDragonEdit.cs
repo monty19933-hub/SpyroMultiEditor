@@ -548,6 +548,7 @@ public partial class MainWindow
         IReadOnlyList<YotdAddChoice> shown = [];
         async Task Fill()
         {
+            list.Tag = new object();
             if (areaPick.SelectedIndex is >= 0 and var pickedList && pickedList < lists)
             {
                 shown = []; foreignShown = []; powersShown = [];
@@ -625,7 +626,8 @@ public partial class MainWindow
 
     internal async Task CreateYotdBinAsync()
     {
-        if (_yotdSource == null || _yotdBuilding || _yotdRandomGameBusy || !SaveYotdEdits()) return;
+        if (_yotdRandomGameBusy) { _yotdStatus.Text = "Wait for Random Game to finish before creating a BIN."; return; }
+        if (_yotdSource == null || _yotdBuilding || !SaveYotdEdits()) return;
         // Objects half in the ground, floating, or straddling a slope or an edge: said in plain words, with Fix It.
         if (!await CheckYotdGroundingBeforeCreateAsync()) return;
         var source = _yotdSource;
@@ -653,6 +655,7 @@ public partial class MainWindow
             SetYotdCheck(problems);
             if (problems.Count > 0)
             {
+                EditorDiagnostics.RecordWarning("Year of the Dragon: Create BIN stopped", string.Join(" ", problems.Take(8)));
                 _yotdStatus.Text = "Create BIN stopped: " + problems[0] + (problems.Count > 1 ? $" (and {problems.Count - 1} more)" : "");
                 // Whose own changes stop it: offered to be left out (as Spyro the Dragon's Fix It leaves out what stops it).
                 var blame = await Task.Run(() => YotdBlame(edits));
@@ -671,17 +674,21 @@ public partial class MainWindow
             _yotdStatus.Text = "Making your Year of the Dragon game…";
             string output = Path.Combine(YotdOutputFolderForTesting ?? EnsureUserOutputDirectory(), "Spyro - Year of the Dragon - Edited.bin");
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-            string cue = await source.BuildAsync(edits, output, CancellationToken.None);
+            var (cue, told) = await source.MakeAsync(edits, output, CancellationToken.None);
+            string where = "";
+            if (YotdOutputFolderForTesting == null) (cue, where) = await PutCreatedGameAwayAsync(cue);
             _yotdLastCue = cue;
             int areas = edits.Areas.Count(a => !a.IsEmpty), looks = edits.Looks.Count(l => !l.IsEmpty);
             string what = string.Join(" and ", new[] { areas > 0 ? $"your changes to {areas} area{(areas == 1 ? "" : "s")}" : null, looks > 0 ? $"{looks} level{(looks == 1 ? "'s" : "s'")} music or sky" : null }.OfType<string>());
             _yotdStatus.Text = (areas == 0 && looks == 0
                 ? $"Made {Path.GetFileName(cue)}: no changes yet, so it is the game as it is. Open the CUE file in your emulator."
                 : $"Made {Path.GetFileName(cue)} with {what}. Open the CUE file in your emulator.") +
-                (leftOut > 0 ? $" {leftOut} level{(leftOut == 1 ? " is" : "s are")} left out as the game has {(leftOut == 1 ? "it" : "them")} (☰ › Left Out of the Game…)." : "");
+                (leftOut > 0 ? $" {leftOut} level{(leftOut == 1 ? " is" : "s are")} left out as the game has {(leftOut == 1 ? "it" : "them")} (☰ › Left Out of the Game…)." : "") + string.Concat(told.Select(t => $" {t}.")) + where;
+            if (YotdOutputFolderForTesting == null) RevealCreatedGame(cue);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
+            EditorDiagnostics.RecordException("creating the Year of the Dragon game", e);
             _yotdStatus.Text = "Create BIN stopped: " + e.Message;
         }
         finally { _yotdBuilding = false; RefreshYotdActions(); }
@@ -694,16 +701,5 @@ public partial class MainWindow
         return b;
     }
 
-    private void ShowYotdGame()
-    {
-        if (_yotdLastCue is not { } cue || !File.Exists(cue)) { _yotdStatus.Text = "That game file is no longer there. Use Create BIN to make it again."; RefreshYotdActions(); return; }
-        try
-        {
-            var start = OperatingSystem.IsMacOS() ? new System.Diagnostics.ProcessStartInfo("open") { UseShellExecute = false, ArgumentList = { "-R", cue } }
-                : OperatingSystem.IsWindows() ? new System.Diagnostics.ProcessStartInfo("explorer.exe") { UseShellExecute = false, Arguments = "/select,\"" + cue + "\"" }
-                : new System.Diagnostics.ProcessStartInfo("xdg-open") { UseShellExecute = false, ArgumentList = { Path.GetDirectoryName(cue)! } };
-            System.Diagnostics.Process.Start(start);
-        }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { _yotdStatus.Text = "The game file is at " + cue; }
-    }
+    private void ShowYotdGame() => _yotdStatus.Text = ShowCreatedGame(_yotdLastCue, "Spyro - Year of the Dragon - Edited.cue");
 }

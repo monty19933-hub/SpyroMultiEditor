@@ -4,6 +4,42 @@ using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Universal;
 
+if (args.Length == 5 && args[0] == "--export-scene")
+{
+    // --export-scene <scene.json> <disc> <repo> <out.bin>: a level already laid out (its place in the scene), built again as it is.
+    var scene = SceneDocument.Read(args[1]);
+    // (A homeworld with its balloonist, as --export-random stands him.)
+    var levels = LevelCatalog.Load(args[3]);
+    var ballooned = scene.Portals is { Count: > 0 } && scene.TargetBinding is { } home ? Balloonist(scene, args[2], levels, levels.FindByKey(home.LevelKey)!) : null;
+    await Export(scene, args[2], levels, Path.GetFullPath(args[4]), scene.TargetBinding?.LevelId ?? 65, ballooned);
+    return 0;
+}
+if (args.Length >= 7 && args[0] == "--places-maps") return PlacesLab.Maps(args);
+if (args.Length >= 2 && args[0] == "--places-traps") return PlacesLab.Traps(args);
+if (args.Length >= 4 && args[0] is "--water-built" or "--water-built-y3") return PlacesLab.WaterBuilt(args);
+if (args.Length == 8 && args[0] == "--water-made") return PlacesLab.WaterMade(args);
+if (args.Length >= 9 && args[0] == "--doorways") return PlacesLab.Doorways(args);
+if (args.Length >= 6 && args[0] == "--layout") return PlacesLab.Layout(args);
+if (args.Length >= 9 && args[0] == "--returns") return PlacesLab.Returns(args);
+if (args.Length == 3 && args[0] == "--doors-behind") return PlacesLab.DoorsBehind(args);
+if (args.Length >= 2 && args[0] == "--rim-walls") return RimLab.Run(args);
+if (args.Length >= 11 && args[0] == "--places-level") return PlacesLab.Level(args);
+if (args.Length >= 7 && args[0] == "--places-keep") return PlacesLab.Keep(args);
+if (args.Length >= 7 && args[0] == "--places-falls") return PlacesLab.FallsOf(args);
+if (args.Length >= 7 && args[0] == "--places-deals") return PlacesLab.Deals(args);
+if (args.Length == 2 && args[0] == "--places-facing") return PlacesLab.Facing(args[1]);
+if (args.Length is 3 or 4 or 5 && args[0] == "--places-game") return PlacesLab.Game(args);
+if (args.Length >= 7 && args[0] == "--places-try") return PlacesLab.Try(args);
+if (args.Length >= 7 && args[0] == "--places-audit") return PlacesLab.Audit(args);
+if (args.Length >= 7 && args[0] == "--places-pieces") return PlacesLab.Pieces(args);
+if (args.Length >= 8 && args[0] == "--places-faces") return PlacesLab.Faces(args);
+if (args.Length >= 8 && args[0] == "--places-rim") return PlacesLab.Rim(args);
+if (args.Length >= 8 && args[0] == "--places-holes") return PlacesLab.CutHoles(args);
+if (args.Length >= 7 && args[0] == "--places-score") return PlacesLab.Score(args);
+if (args.Length >= 8 && args[0] == "--places-review") return PlacesLab.Review(args);
+if (args.Length >= 7 && args[0] == "--places-cards") return PlacesLab.Cards(args);
+if (args.Length >= 7 && args[0] == "--places-vram") return await PlacesLab.Vram(args);
+if (args.Length >= 7 && args[0] == "--places-find") return PlacesLab.Find(args);
 if (args.Length == 2 && args[0] == "--opening-routes") return OpeningCases.Sample(LevelCatalog.Load(args[1]));
 if (args.Length == 1 && args[0] == "--campaign-looks")
 {
@@ -29,6 +65,28 @@ if (args.Length == 1 && args[0] == "--lit-apart-cases")
     Console.WriteLine(failed == 0 ? $"LIT_APART_CASES_OK checks={count}" : $"LIT_APART_CASES_FAILED failures={failed} checks={count}");
     return failed == 0 ? 0 : 1;
 }
+// --paint-study <repo> <out folder> <level> ...: how random levels are painted and lit beside the games' own (PaintLab).
+if (args.Length >= 4 && args[0] == "--paint-bands") return PaintLab.WriteBands(args[1], args[2], args[3..]);
+// --pits <level.scene.json>...: ground Spyro can get to and never leave (PitLab). --dump writes such a file with RANDOM_SCENE.
+if (args.Length >= 2 && args[0] == "--pits") return Spyro.Editor.RandomLevelSmoke.PitLab.Run(args[1..]);
+// --distant <out folder> <level.scene.json>...: a level's distant copy made part by part and together (DistantLab).
+if (args.Length >= 3 && args[0] == "--distant") return Spyro.Editor.RandomLevelSmoke.DistantLab.Run(args[1..]);
+if (args.Length >= 4 && args[0] == "--paint-study")
+{
+    PaintLab.ExportS1 = async (made, file) =>
+    {
+        string disc = Environment.GetEnvironmentVariable("PAINT_S1")!;
+        var catalog = LevelCatalog.Load(args[1]);
+        foreach (var p in made.Pictures) await TerrainTexturePngWriter.WriteRgbaAsync(p.Path, 64, 64, p.Pixels);
+        var target = catalog.FindByKey("stonehill")!;
+        int prefix = new UniversalLevelData(UniversalDiscImage.Read(disc).EntryBytes(target.SourceWadEntry)).Scene().RowCount;
+        await Export(made.Scene with { TargetBinding = new(target.Key, target.LevelId, target.SourceWadEntry, target.SourceWadEntry - 1, UniversalSourceLibrary.OriginalUsaSha256, prefix) }, disc, catalog, file, target.LevelId);
+    };
+    return PaintLab.Run(args[1], args[2], args[3..]);
+}
+if (args.Length == 2 && args[0] == "--paint-shades") return PaintLab.WriteShades(args[1]);
+if (args.Length == 2 && args[0] == "--paint-liquids") return PaintLab.Liquids(args[1]);
+if (args.Length == 2 && args[0] == "--paint-y3-room") return PaintLab.Room(args[1]);
 if (args.Length is 5 or 6 or 7 && args[0] == "--fingerprint")
 {
     // A level's fingerprint in a process of its own (the gate compares it with the one made in the gate's process).
@@ -85,6 +143,8 @@ if (args.Length >= 6 && args[0] == "--dump")
     Spyro.Editor.Core.Generation.TextureNature.LiquidRuleOff = Environment.GetEnvironmentVariable("LIQUID_RULE") == "off";
     var r = Spyro.Editor.Core.Generation.RandomLevelGenerator.Generate(options, catalog, dumpCarriers, compile: Environment.GetEnvironmentVariable("RANDOM_NO_COMPILE") != "1", source: source, scenery: RandomLevelCases.Scenery(), looks: RandomLevelCases.Looks());
     Console.WriteLine($"{watch.ElapsedMilliseconds} ms: {r.Report.Summary}");
+    // RANDOM_SCENE=<file>: the level itself too, as a project keeps it.
+    if (Environment.GetEnvironmentVariable("RANDOM_SCENE") is { Length: > 0 } scenePath) await r.Scene.SaveAsync(scenePath);
     Console.WriteLine("draw: " + r.Report.DrawPlan);
     foreach (var note in r.Report.Notes) Console.WriteLine("note: " + note);
     Console.WriteLine($"scenery: real {string.Join(", ", r.Report.RealScenery.Select(x => $"{x.Key}={x.Value}"))}; made {string.Join(", ", r.Report.MadeScenery.Select(x => $"{x.Key}={x.Value}"))}; why {string.Join(", ", r.Report.MadeWhy.Select(x => $"{x.Key}={x.Value}"))}");
@@ -278,13 +338,14 @@ if (args.Length >= 2 && args[0] == "--variety")
     return failed == 0 ? 0 : 1;
 }
 // Gate (no disc): [repo root] [--maps <folder>] [--seeds N]
-if (args.Length == 0 || args[0] is not ("--tree-gallery" or "--capture-probe" or "--prop-faces" or "--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts" or "--scenery-library" or "--scenery-sheet" or "--scenery-why" or "--scenery-why2" or "--scenery-cases" or "--spyro2-random" or "--scenery-still" or "--spyro2-looks" or "--yotd-looks" or "--swim-cases" or "--scatter-scene" or "--kind-cases" or "--yotd-look-cases" or "--path-cases" or "--insomniac-s2-real" or "--insomniac-s2-ours" or "--insomniac-placer" or "--insomniac-cases" or "--branch-cases" or "--supercharge-cases" or "--arch-fits" or "--repin" or "--coherence-real" or "--coherence" or "--route-study" or "--texture-path-cases" or "--look-roles" or "--three-shares" or "--natural-rate" or "--yotd-layout-stats" or "--three-cases" or "--replay-looks" or "--cross-game-cases" or "--liquid-rate" or "--liquid-cases" or "--true-cases" or "--feel-cases" or "--texture-study" or "--role-rate" or "--role-cases"))
+if (args.Length == 0 || args[0] is not ("--scenery-counts" or "--tree-gallery" or "--capture-probe" or "--prop-faces" or "--props" or "--cuts" or "--fingerprint" or "--variety" or "--walk-to" or "--dump" or "--static-textures" or "--catalog" or "--calibration" or "--export" or "--surface-kinds" or "--dump-exe" or "--dump-textures" or "--export-random" or "--check-themes" or "--doorway-facts" or "--balloon-facts" or "--scatter-facts" or "--model-colours" or "--thief-colours" or "--sky-below" or "--chest-facts" or "--scenery-library" or "--scenery-sheet" or "--scenery-why" or "--scenery-why2" or "--scenery-cases" or "--spyro2-random" or "--scenery-still" or "--spyro2-looks" or "--yotd-looks" or "--swim-cases" or "--scatter-scene" or "--kind-cases" or "--yotd-look-cases" or "--path-cases" or "--insomniac-s2-real" or "--insomniac-s2-ours" or "--insomniac-placer" or "--insomniac-cases" or "--branch-cases" or "--supercharge-cases" or "--arch-fits" or "--repin" or "--coherence-real" or "--coherence" or "--route-study" or "--texture-path-cases" or "--look-roles" or "--three-shares" or "--natural-rate" or "--yotd-layout-stats" or "--three-cases" or "--replay-looks" or "--cross-game-cases" or "--liquid-rate" or "--liquid-cases" or "--true-cases" or "--feel-cases" or "--texture-study" or "--role-rate" or "--role-cases"))
 {
     string repo = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : Directory.GetCurrentDirectory();
     string? maps = args.SkipWhile(a => a != "--maps").Skip(1).FirstOrDefault();
     int seeds = int.TryParse(args.SkipWhile(a => a != "--seeds").Skip(1).FirstOrDefault(), out int s) ? s : 2;
     string? only = args.SkipWhile(a => a != "--style").Skip(1).FirstOrDefault();
-    return await RandomLevelCases.Run(repo, maps, seeds, only);
+    string? part = args.SkipWhile(a => a != "--part").Skip(1).FirstOrDefault();
+    return await RandomLevelCases.Run(repo, maps, seeds, only, part);
 }
 if (args.Length == 2 && args[0] == "--look-roles") return StudyReport.Run(args[1], () => ThreeGamesLab.LookRoles(args[1]));
 if (args.Length == 2 && args[0] == "--texture-study") return TextureRoleLab.Study(args[1]);
@@ -383,17 +444,34 @@ if (args.Length == 2 && args[0] == "--kind-cases")
     return failed == 0 ? 0 : 1;
 }
 if (args.Length == 2 && args[0] == "--repin") return BranchCases.Repin(LevelCatalog.Load(args[1]));
-if (args.Length == 2 && args[0] == "--arch-fits")
+if (args.Length is 2 or 3 && args[0] == "--arch-fits")
 {
-    // --arch-fits <scenery library folder>: every reviewed arch, and the doorway opening it holds (RealArches).
+    // --arch-fits <scenery library folder> [picture]: every reviewed arch, and the doorway opening it holds (RealArches); the picture
+    // shows those a doorway of Spyro the Dragon can stand in, with the opening that fits and the one cut to them (ArchSheet).
+    List<Spyro.Editor.Core.Generation.RealArches.Fit> held = [];
     var library = Spyro.Editor.Core.Generation.SceneryLibrary.Load(args[1]) ?? throw new InvalidDataException("No scenery library there.");
-    foreach (var piece in library.Pieces.Where(p => p.Kind == Spyro.Editor.Core.Generation.SceneryKind.Arch && p.Reviewed).OrderBy(p => p.Id, StringComparer.Ordinal))
+    foreach (var found in library.Pieces.Where(p => p.Kind == Spyro.Editor.Core.Generation.SceneryKind.Arch && p.Reviewed).OrderBy(p => p.Id, StringComparer.Ordinal))
     {
-        var fit = Spyro.Editor.Core.Generation.RealArches.Measure(piece);
+        // (As the generator stands it: its legs let into the ground.)
+        var piece = Spyro.Editor.Core.Generation.RealArches.Footed(found) ?? found;
+        var fit = Spyro.Editor.Core.Generation.RealArches.Measure(piece); if (fit != null) held.Add(fit); var own = Spyro.Editor.Core.Generation.RealArches.Measure(piece, five: true);
         Console.WriteLine($"{piece.Id} {piece.LevelName} ({Spyro.Editor.Core.Generation.SceneryLibrary.GameName(piece.Game)}) {piece.Faces.Count} faces r {piece.Radius:0} h {piece.Height:0}: " +
-            (fit == null ? "no doorway" : $"{fit.Shape.Id} x{fit.Scale:0.00} ({fit.Shape.Width * fit.Scale:0} wide, {fit.Shape.Height * fit.Scale:0} high), way through {fit.Axis * 180 / Math.PI:0} deg"));
+            (fit == null ? "no doorway" : $"{fit.Shape.Id} x{fit.Scale:0.00} ({fit.Shape.Width * fit.Scale:0} wide, {fit.Shape.Height * fit.Scale:0} high), way through {fit.Axis * 180 / Math.PI:0} deg") +
+            (fit == null ? "" : $" | cut: {(fit.Cut == null ? "none" : string.Join(" ", fit.Cut.Select(o => $"{o.U:0},{o.V:0}")))}; the level shows in {string.Join("/", new[] { -40, 0, 40 }.Select(v => ArchSheet.See(fit, ArchSheet.Fitted(fit), v)).Select(v => $"{100.0 * v.Gap / Math.Max(1, v.Open):0}"))} % of it with the shape, {string.Join("/", new[] { -40, 0, 40 }.Select(v => ArchSheet.See(fit, fit.Cut ?? ArchSheet.Fitted(fit), v)).Select(v => $"{100.0 * v.Gap / Math.Max(1, v.Open):0.0}"))} % with the cut") +
+            (fit == null ? "" : $" | sky: {Sky(fit, 10)}") + (own == null ? "" : $" | sky of five: {Sky(own, 5)}") +
+            $" | five points: {(own == null ? "none" : string.Join(" ", own.Shape.Opening.Take(3).Select(o => $"{o.U:0},{o.V:0}")))} | {Spyro.Editor.Core.Generation.DoorwayStyles.LookOf(piece)}, {piece.Pictures.Count} pictures" + (Spyro.Editor.Core.Generation.RealArches.Footed(piece) is not { } footed ? ", its legs end in the air" : footed.Id != piece.Id ? $", let {piece.Height - footed.Height:0} into the ground" : ""));
     }
+    if (args.Length == 3 && held.Count > 0) await ArchSheet.Draw(held, args[2]);
     return 0;
+
+    // Where the sky in a doorway in this arch would end (ArchSky), as the arch stands in a level.
+    static string Sky(Spyro.Editor.Core.Generation.RealArches.Fit fit, int points)
+    {
+        double ax = Math.Cos(fit.Axis), ay = Math.Sin(fit.Axis);
+        var stone = fit.Piece.Faces.Select(f => f.Corners.Select(c => (-ay * c.X + ax * c.Y - fit.U, ax * c.X + ay * c.Y - fit.D, c.Z - Spyro.Editor.Core.Generation.RealArches.Sink)).ToArray());
+        IReadOnlyList<(double U, double V)> opening = points > 5 && fit.Cut is { } cut ? cut : [.. fit.Shape.Opening.Select(o => (o.U * fit.Scale, o.V * fit.Scale))];
+        return Spyro.Editor.Core.Generation.ArchSky.Measure(stone, opening, points, exactly: points == 5) is not { } sky ? "NOT MEASURED" : $"{sky.Back:0} back, {string.Join(" ", sky.Outline.Select(o => $"{o.U:0},{o.V:0}"))}";
+    }
 }
 if (args.Length == 2 && args[0] == "--supercharge-cases")
 {
@@ -517,6 +595,7 @@ if (args.Length >= 2 && args[0] == "--scenery-cases")
     Console.WriteLine($"SCENERY_CASES {count - failed}/{count}");
     return failed == 0 ? 0 : 1;
 }
+if (args.Length == 2 && args[0] == "--scenery-counts") return SceneryLab.Counts(args[1]);
 if (args.Length >= 3 && args[0] == "--scenery-why2")
     return SceneryWhy2.Run(args[1], args[2], [.. args.Skip(3).Select(int.Parse)]);
 if (args.Length >= 3 && args[0] == "--scenery-why")
@@ -537,7 +616,7 @@ if (args.Length >= 4 && args[0] == "--calibration")
 if (args.Length >= 5 && args[0] == "--export")
 {
     var catalog = LevelCatalog.Load(args[3]);
-    await Export(SceneDocument.Read(args[1]), args[2], catalog, args[4]);
+    var saved = SceneDocument.Read(args[1]); await Export(saved, args[2], catalog, args[4], saved.TargetBinding?.LevelId ?? 65);
     return 0;
 }
 if (args.Length >= 6 && args[0] == "--sky-below")
@@ -593,12 +672,29 @@ if (args.Length >= 7 && args[0] == "--export-random")
         Difficulty = Enum.TryParse<Spyro.Editor.Core.Generation.LevelDifficulty>(Environment.GetEnvironmentVariable("RANDOM_DIFFICULTY"), out var hard) ? hard : Spyro.Editor.Core.Generation.LevelDifficulty.Medium,
         Swimming = Environment.GetEnvironmentVariable("RANDOM_SWIM") switch { "1" => true, "0" => false, _ => null },
     };
+    // RANDOM_PLACE of a homeworld: with a doorway to each of its levels, as the editor's Random Level makes it.
+    List<string> leads = Environment.GetEnvironmentVariable("RANDOM_PLACE") is { Length: > 0 } homeKey && catalog.FindByKey(homeKey) is { } homeLevel && homeLevel.LevelId % 10 == 0
+        ? [.. Spyro.Editor.Core.Scene.HomeworldPortalControlCatalog.ForLevel(homeKey).OrderBy(d => d.DestinationLevelId).Select(d => catalog.Levels.First(l => l.LevelId == d.DestinationLevelId).DisplayName)] : [];
+    if (leads.Count > 0) options = options with { Doorways = leads.Count, DoorwayLooks = Spyro.Editor.Core.Generation.RandomGameSlots.Behind(leads) };
     string output = Path.GetFullPath(args[6]);
     Spyro.Editor.Core.Generation.PictureCarriers? carriers = null;
     // RANDOM_SCENERY / RANDOM_LOOK_CACHE: the games' own trees and rocks (Spyro 2's need texture slots for their pictures).
     var scenery = RandomLevelCases.Scenery();
     options = options with { SceneryFrom = RandomLevelCases.SceneryFromEnvironment() };
     options = RandomLevelCases.TextureAndPathChoices(options);
+    // RANDOM_PLACES=<place>,<place>...: laid out from these places (PlacesLab.Deal; RANDOM_PLACES_DISCS=<spyro2>,<yotd>); or
+    // Many, Some: dealt by the generator from the kept places, as the editor does.
+    if (Enum.TryParse<Spyro.Editor.Core.Generation.PlacesMix>(Environment.GetEnvironmentVariable("RANDOM_PLACES"), true, out var mix))
+    {
+        options = options with { Places = mix };
+        scenery = Spyro.Editor.Core.Generation.SceneryLibrary.Load(Spyro.Editor.Core.Generation.SceneryLibrary.FolderIn(Environment.GetEnvironmentVariable("RANDOM_LOOK_CACHE")!)) ?? scenery;
+    }
+    else if (Environment.GetEnvironmentVariable("RANDOM_PLACES") is { Length: > 0 } placeNames && scenery != null)
+    {
+        var others = (Environment.GetEnvironmentVariable("RANDOM_PLACES_DISCS") ?? "-,-").Split(',');
+        var (deal, full) = PlacesLab.Deal(scenery, Environment.GetEnvironmentVariable("RANDOM_LOOK_CACHE")!, args[4], others[0], others[1], args[5], placeNames.Split(','));
+        options = options with { GivenPlaces = deal }; scenery = full;
+    }
     bool spyro2Scenery = scenery != null && options.SceneryFrom != Spyro.Editor.Core.Generation.SceneryFrom.ThisGame && scenery.Pieces.Any(p => p.Game != Spyro.Editor.Core.Generation.SceneryGame.SpyroTheDragon);
     // RANDOM_LOOKS / RANDOM_LOOK_GAMES: Spyro 2's looks (a look "spyro2:<level>" or "mix:<a>+<b>" as the theme argument);
     // their pictures ride in carrier slots.
@@ -633,6 +729,15 @@ if (args.Length >= 7 && args[0] == "--export-random")
     await result.Scene.SaveAsync(Path.ChangeExtension(output, ".scene.json"));
     await File.WriteAllTextAsync(Path.ChangeExtension(output, ".report.json"), System.Text.Json.JsonSerializer.Serialize(result.Report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     await TerrainTexturePngWriter.WriteRgbaAsync(Path.ChangeExtension(output, ".map.png"), result.MapWidth, result.MapHeight, result.Map);
+    if (result.Report.Places.Count > 0) PlacesLab.Route(result, Path.ChangeExtension(output, ".route.json"));
+    // RANDOM_NO_DISC=1: the very level that would be written, told and drawn (PlacesLab.Draw), and no disc.
+    if (Environment.GetEnvironmentVariable("RANDOM_NO_DISC") == "1")
+    {
+        Console.WriteLine($"{result.Report.Faces} faces, {result.Materials.Count} materials");
+        foreach (var p in result.Report.Places) Console.WriteLine($"place: {p.Id} at {p.At.X:0},{p.At.Y:0},{p.At.Z:0}");
+        PlacesLab.Draw(result, scenery, catalog, Environment.GetEnvironmentVariable("RANDOM_LOOK_CACHE")!, Path.ChangeExtension(output, null));
+        return 0;
+    }
     // RANDOM_PLACE=<level key>: in that Spyro the Dragon level's place (New Game starts there), as Random Level in the
     // editor puts it; a level with lakes to swim in needs one (the new level slot cannot swim).
     if (Environment.GetEnvironmentVariable("RANDOM_PLACE") is { Length: > 0 } place)
@@ -640,8 +745,14 @@ if (args.Length >= 7 && args[0] == "--export-random")
         var target = catalog.FindByKey(place) ?? throw new ArgumentException("Unknown level " + place);
         int prefix = new UniversalLevelData(UniversalDiscImage.Read(args[4]).EntryBytes(target.SourceWadEntry)).Scene().RowCount;
         var placed = result.Scene with { TargetBinding = new(target.Key, target.LevelId, target.SourceWadEntry, target.SourceWadEntry - 1, UniversalSourceLibrary.OriginalUsaSha256, prefix) };
+        if (result.Doorways.Count > 0)
+        {
+            var (built, added, problems) = SceneDoorways.AddAll(placed, result.Doorways, SceneDoorways.Destinations(placed, catalog), Spyro.Editor.Core.Generation.LevelThemes.DoorwayShape(result.Report.ObjectsLevel), result.DoorwayMaterial!);
+            Console.WriteLine($"doorways: {string.Join("; ", built.Portals!.Zip(result.Doorways).Select(d => $"{d.First.DestinationLevelId} {d.First.Shape} x{d.First.SizeScale:0.00} at {d.First.Position} heading {d.First.Heading}, {d.Second.Arch ?? "made"}"))} {string.Join(" ", problems)}");
+            placed = built;
+        }
         await placed.SaveAsync(Path.ChangeExtension(output, ".scene.json"));
-        await Export(placed, args[4], catalog, output, target.LevelId);
+        await Export(placed, args[4], catalog, output, target.LevelId, leads.Count > 0 ? Balloonist(placed, args[4], catalog, target) : null);
         return 0;
     }
     await Export(result.Scene, args[4], catalog, output);
@@ -1018,15 +1129,26 @@ if (args.Length >= 3 && args[0] == "--chest-facts")
 Console.Error.WriteLine("usage: --calibration <disc> <repo> <out.bin> | --export <scene.json> <disc> <repo> <out.bin>");
 return 2;
 
-static async Task Export(SceneDocument scene, string disc, LevelCatalog catalog, string output, int start = 65)
+// A homeworld's own balloonist with his balloon (Create BIN asks for them), where Fix It For Me stands him.
+static IReadOnlyList<UniversalMobyPlacement> Balloonist(SceneDocument scene, string disc, LevelCatalog catalog, LevelDefinition home)
+{
+    var spot = Spyro.Editor.Core.Editing.WorldAccess.BalloonistSpot(scene) ?? throw new InvalidDataException("no place for the balloonist");
+    var lib = new UniversalSourceLibrary(disc, catalog);
+    var data = lib.Get(home.Key).Data;
+    int row = Enumerable.Range(0, data.Scene().RowCount).First(r => UniversalBalloonistRows.IsBalloonist(System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Row(r).AsSpan(0x36))));
+    return UniversalPlacementGroups.Expand(lib.Get, new UniversalMobyPlacement(home.Key, row, (int)(spot.Position.X * 16), (int)(spot.Position.Y * 16), (int)(spot.Position.Z * 16), spot.Yaw, EditorId: Guid.NewGuid().ToString("N")));
+}
+static async Task Export(SceneDocument scene, string disc, LevelCatalog catalog, string output, int start = 65, IReadOnlyList<UniversalMobyPlacement>? objects = null)
 {
     var materials = scene.Surfaces.Select(s => s.Material).OfType<AuthoredMaterial>().Distinct().ToList();
     byte[] bundle = NativeAuthoredMesh.Compile(scene, materials);
     Console.WriteLine($"compiled: {scene.Surfaces.Count} faces, {materials.Count} materials, {bundle.Length:N0} bytes, sectors {NativeAuthoredMeshRenderer.LastReport}, draw {NativeAuthoredMeshRenderer.LastDrawPlan?.Describe()}");
+    var (shared, named) = NativeFaceNeighbours.Count(NativeAuthoredMeshRenderer.LastSectors);
+    Console.WriteLine($"neighbours: {named} of {shared} shared edges name the face across ({100.0 * named / Math.Max(1, shared):0.0}%)");
     output = Path.GetFullPath(output);
     string work = Path.Combine(Path.GetDirectoryName(output)!, "export-work");
     Directory.CreateDirectory(work);
     var donors = new UniversalSourceLibrary(disc, catalog);
-    string hash = await NativeAuthoredProjectExporter.ExportAsync(donors, catalog, [new(scene, [])], null, output, work, start);
+    string hash = await NativeAuthoredProjectExporter.ExportAsync(donors, catalog, [new(scene, objects ?? [])], null, output, work, start);
     Console.WriteLine($"exported {output} sha256 {hash}");
 }

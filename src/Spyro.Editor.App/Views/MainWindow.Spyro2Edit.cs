@@ -371,7 +371,9 @@ public partial class MainWindow
 
     internal async Task CreateSpyro2BinAsync()
     {
-        if (_spyro2Source == null || _spyro2Building || _spyro2RandomGameBusy || !SaveSpyro2Edits()) return;
+        if (_spyro2RandomGameBusy) { _spyro2Status.Text = "Wait for Random Game to finish before creating a BIN."; return; }
+        if (_spyro2Source == null || _spyro2Building || !SaveSpyro2Edits()) return;
+        EditorDiagnostics.RecordAction("Spyro 2: Create BIN", $"{_spyro2Edits.Levels.Count(l => !l.IsEmpty)} levels changed");
         NoteSpyro2Spyro1Disc();
         // Objects half in the ground, floating, or straddling a slope or an edge: said in plain words, with Fix It.
         if (!await CheckSpyro2GroundingBeforeCreateAsync()) return;
@@ -392,6 +394,7 @@ public partial class MainWindow
             SetSpyro2Check(problems);
             if (problems.Count > 0)
             {
+                EditorDiagnostics.RecordWarning("Spyro 2: Create BIN stopped", string.Join(" ", problems.Take(8)));
                 _spyro2Status.Text = "Create BIN stopped: " + problems[0] + (problems.Count > 1 ? $" (and {problems.Count - 1} more)" : "");
                 // Whose own changes stop it: offered to be left out (as Spyro the Dragon's Fix It leaves out what stops it).
                 var blame = await Task.Run(() => Spyro2Blame(source, edits, tagged));
@@ -414,15 +417,19 @@ public partial class MainWindow
             _spyro2Status.Text = "Making your Spyro 2 game…";
             string output = Path.Combine(Spyro2OutputFolderForTesting ?? EnsureUserOutputDirectory(), "Spyro 2 - Edited.bin");
             string cue = await source.BuildAsync(edits, output, CancellationToken.None);
+            string where = "";
+            if (Spyro2OutputFolderForTesting == null) (cue, where) = await PutCreatedGameAwayAsync(cue);
             _spyro2LastCue = cue;
             int levels = _spyro2Edits.Levels.Count(l => !l.IsEmpty);
             _spyro2Status.Text = (levels == 0
                 ? $"Made {Path.GetFileName(cue)}: no changes yet, so it is the game as it is. Open the CUE file in your emulator."
                 : $"Made {Path.GetFileName(cue)} with your changes to {levels} level{(levels == 1 ? "" : "s")}. Open the CUE file in your emulator.") +
-                (leftOut > 0 ? $" {leftOut} level{(leftOut == 1 ? " is" : "s are")} left out as the game has {(leftOut == 1 ? "it" : "them")} (☰ › Left Out of the Game…)." : "");
+                (leftOut > 0 ? $" {leftOut} level{(leftOut == 1 ? " is" : "s are")} left out as the game has {(leftOut == 1 ? "it" : "them")} (☰ › Left Out of the Game…)." : "") + source.BuildNotes + where;
+            if (Spyro2OutputFolderForTesting == null) RevealCreatedGame(cue);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
+            EditorDiagnostics.RecordException("creating the Spyro 2 game", e);
             _spyro2Status.Text = "Create BIN stopped: " + e.Message;
         }
         finally { _spyro2Building = false; RefreshSpyro2Actions(); }
@@ -488,7 +495,7 @@ public partial class MainWindow
             content.Children.Add(new TextBlock
             {
                 TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(ModernMutedInk),
-                Text = "Fix It For Me makes your random game's levels fit: a level Create BIN refuses loses its power-up or its fly-in, or is made again from its next seed (its rewards, dragons and eggs placed again), and Create BIN goes on.",
+                Text = "Fix It For Me makes your random game's levels fit: a level Create BIN refuses loses an object of another level that would stop the game there, its power-up or its fly-in, or is made again from its next seed (its rewards, dragons and eggs placed again), and Create BIN goes on.",
             });
             var fix = NewButton("Fix It For Me"); fix.Name = "Spyro2FixItButton";
             fix.Click += (_, _) => { choice = Spyro2ProblemsChoice.FixIt; shown?.Close(); };
@@ -515,16 +522,5 @@ public partial class MainWindow
         return choice;
     }
 
-    private void ShowSpyro2Game()
-    {
-        if (_spyro2LastCue is not { } cue || !File.Exists(cue)) { _spyro2Status.Text = "That game file is no longer there. Use Create BIN to make it again."; RefreshSpyro2Actions(); return; }
-        try
-        {
-            var start = OperatingSystem.IsMacOS() ? new System.Diagnostics.ProcessStartInfo("open") { UseShellExecute = false, ArgumentList = { "-R", cue } }
-                : OperatingSystem.IsWindows() ? new System.Diagnostics.ProcessStartInfo("explorer.exe") { UseShellExecute = false, Arguments = "/select,\"" + cue + "\"" }
-                : new System.Diagnostics.ProcessStartInfo("xdg-open") { UseShellExecute = false, ArgumentList = { Path.GetDirectoryName(cue)! } };
-            System.Diagnostics.Process.Start(start);
-        }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { _spyro2Status.Text = "The game file is at " + cue; }
-    }
+    private void ShowSpyro2Game() => _spyro2Status.Text = ShowCreatedGame(_spyro2LastCue, "Spyro 2 - Edited.cue");
 }

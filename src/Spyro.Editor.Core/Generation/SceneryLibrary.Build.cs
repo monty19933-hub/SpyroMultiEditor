@@ -26,11 +26,15 @@ public static class SceneryLibraryMaking
         bool spyro2 = inputs.Spyro2Disc is { } d && File.Exists(d), yotd = inputs.YearOfTheDragonDisc is { } d3 && File.Exists(d3);
         if (known != null && spyro1.All(l => known.Spyro1Levels.Contains(l.Key, StringComparer.OrdinalIgnoreCase)) && (!spyro2 || known.Spyro2Levels.Count > 0)
             && (!yotd || known.YearOfTheDragonLevels.Count > 0))
-            return known;
+        {
+            PlaceStore.Keep(folder, known, catalog, inputs, progress, token);
+            return SceneryLibrary.Load(folder) ?? known;
+        }
         if (spyro1.Count == 0 && !spyro2 && !yotd) return known;
         var made = SceneryLibrary.Build(catalog, inputs, progress, token, out var pictures);
         made.Save(folder, pictures);
-        return made;
+        PlaceStore.Keep(folder, made, catalog, inputs, progress, token);
+        return SceneryLibrary.Load(folder) ?? made;
     }
 }
 
@@ -209,7 +213,7 @@ public sealed partial class SceneryLibrary
             // the game's doubled corner is the texture's bottom; a built triangle shows top left, bottom left, bottom right).
             int[] order = f.Corners.Length == 4 ? [2, 3, 0, 1] : [2, 0, 1];
             var corners = order.Select(k => f.Corners[k]).ToArray();
-            faces.Add(new(corners, f.TextureId, [.. order.Select(k => f.Near[k])], f.TwoSided, f.Flip, solid(f.Corners)));
+            faces.Add(new(corners, f.TextureId, [.. order.Select(k => f.Near[k])], f.TwoSided, f.Flip, solid(f.Corners)) { Order = f.Order });
         }
         return faces;
     }

@@ -193,6 +193,27 @@ Check(ownLevel != null, "Dream Weavers composes its own fool: " + ownError);
 var ownProps = new UniversalLevelData(ownLevel!.LevelData).CaptureRow(Key, ownLevel.NewRowIndices[0]).Properties;
 Check(I(ownProps, 0x40) == 26 && I(ownProps, 0x3C) == 11000, "the own-level copy still calls row 26, the native cannon");
 
+// 9. Creatures with a partner of another level (UniversalPartnerRows), composed into Town Square with its rows taken out.
+{
+    UniversalMobyPlacement At(string level, int row, int slot, string? group = null) => new(level, row, 60000 + slot * 1024, 50000, 25600, EditorId: "partner" + slot, PersistentSlot: slot) { LinkGroupId = group };
+    foreach (var (level, row, offset) in new[] { ("artisans", 32, 0x08), ("peacekeepers", 2, 0x44), ("treetops", 7, 0x00), ("wizardpeak", 18, 0x0C) })
+    {
+        var from = lib.Get(level).Data;
+        Check(UniversalPartnerRows.Of(from, from.CaptureRow(level, row)).Any(p => p.Word.Offset == offset), $"{level} row {row} names a partner at +0x{offset:X2}");
+    }
+    int[] gone = [.. Enumerable.Range(0, tsRows)];
+    int[] Words(int offset, out int[] to, params UniversalMobyPlacement[] creatures)
+    {
+        var (made, why) = tsHost.DryRun(lib, creatures, removedRows: gone);
+        Check(made != null, $"Town Square composes {creatures[0].SourceLevelKey} row {creatures[0].SourceRowIndex}, whose partner is elsewhere: {why}");
+        var data = new UniversalLevelData(made!.LevelData); to = [.. made.NewRowIndices];
+        return [.. to.Select(row => I(data.CaptureRow("townsquare", row).Properties, offset))];
+    }
+    Check(Words(0x08, out _, At("artisans", 32, 0))[0] == -1 && Words(0x0C, out _, At("wizardpeak", 18, 0))[0] == -1, "alone, one whose program looks for nobody names nobody");
+    Check(Words(0x44, out var gunnerAt, At("peacekeepers", 2, 0))[0] == gunnerAt[0] && Words(0x00, out var boyAt, At("treetops", 7, 0))[0] == boyAt[0], "any other names itself");
+    Check(Words(0x08, out var twoAt, At("artisans", 29, 0, "two"), At("artisans", 30, 1, "two")).SequenceEqual([twoAt[1], twoAt[0]]), "two that came together name each other");
+}
+
 File.WriteAllText(report, JsonSerializer.Serialize(new
 {
     checks,

@@ -388,6 +388,9 @@ public static class LevelScatter
     /// <summary>The way out stands at least this far from the start as the crow flies where the level allows (the game's
     /// nearest Return Home is 1,119 units from the start).</summary>
     public const float ExitFromStart = 1100;
+    /// <summary>An egg or orb lies at least this far from the start as the crow flies where the level allows (the other two games' new
+    /// levels keep theirs 1,000 away, too).</summary>
+    public const float RewardFromStart = 1000;
 
     /// <summary>The enemies a level of this treasure has in the game, more or fewer by the difficulty.</summary>
     public static int EnemiesFor(int treasure, LevelDifficulty difficulty) => Math.Clamp((int)Math.Round(Math.Max(0, treasure) / 100.0 * difficulty switch
@@ -397,6 +400,10 @@ public static class LevelScatter
 
     /// <summary>The animals for Sparx (a level of the game has about five): plenty when easy, none in Kaizo.</summary>
     public static int AnimalsFor(LevelDifficulty difficulty) => difficulty switch { LevelDifficulty.Easy => 8, LevelDifficulty.Hard => 3, LevelDifficulty.Kaizo => 0, _ => 5 };
+
+    /// <summary>Which of a level's kinds of enemy lives where: for each place, the number of the kind its area belongs to (the
+    /// first is met first), so an area has one kind, two where areas meet.</summary>
+    public static int[] CreatureAreas(IReadOnlyList<Vector3f> places, Vector3f start, int kinds) => EncounterLayout.Areas(places, start, kinds);
 
     /// <summary>What a kind of chest, or an enemy, gives in the game: gems and how often (of a hundred).</summary>
     private static IReadOnlyList<(int Gems, double Weight)> Gives(Kind kind) => kind switch
@@ -862,12 +869,34 @@ public static class LevelScatter
                 }
                 bool deep = LevelFeel.On;
                 var along = Along(cells, deep ? DragonsDeep : DragonsAlong);
-                if (Pick(cells, c => along(c) * open[c] * (deep ? 1 : open[c]) * (OnWay(point[c]) ? 0.35 : 1)) is not { } spot) { notes.Add($"Only room for {n} of {request.Dragons} dragons."); break; }
+                LevelFill.FloorGrid.Place? PickDragon() => Pick(cells, c => along(c) * open[c] * (deep ? 1 : open[c]) * (OnWay(point[c]) ? 0.35 : 1));
+                if (PickDragon() is not { } spot) { notes.Add($"Only room for {n} of {request.Dragons} dragons."); break; }
+                // (A statue whose scene stands Spyro far off, up to 417 units, can find no floor there whichever way it faces:
+                // a spot where it does then, anywhere if none of these has one.)
+                if (n < request.RescueStages.Count && !Stands(spot))
+                {
+                    var stage = request.RescueStages[n];
+                    var picked = spot;
+                    var here = cells.Where(MayStand).ToList();
+                    cells = here.Count > 0 ? here : [.. order.Where(c => open[c] >= 4 && Clear(point[c], 300) && MayStand(c))];
+                    along = Along(cells, deep ? DragonsDeep : DragonsAlong);
+                    for (int tries = 0; ; tries++)
+                    {
+                        if (tries == 16 || PickDragon() is not { } other) { spot = picked; break; }
+                        if (Stands(spot = other)) break;
+                        cells.Remove(other);
+                    }
+                    bool MayStand(LevelFill.FloorGrid.Place c) => Enumerable.Range(0, 32).Any(i => stage.Stands(8 * i, (dx, dy) => Level(point[c], dx, dy)));
+                }
+                bool Level(Vector3f at, float dx, float dy) => grid.Floors(at.X + dx, at.Y + dy).Any(f => f.Plain && Math.Abs(f.Z - at.Z) <= 26);
+                bool Stands(LevelFill.FloorGrid.Place c) => request.RescueStages[n].Stands(Turned(point[c], LevelFill.Facing(point[c], roomOf.GetValueOrDefault(c)?.EntryPoint ?? spawn)),
+                    (dx, dy) => Level(point[c], dx, dy));
                 var room = roomOf.GetValueOrDefault(spot);
                 if (room != null) freed.Add(room);
                 var centre = point[spot];
                 var dragon = Put(Kind.Dragon, centre, room?.EntryPoint ?? spawn);
-                if (n < request.RescueStages.Count)
+                if (n < request.RescueStages.Count) items[^1] = dragon with { Yaw = Turned(centre, dragon.Yaw) };
+                int Turned(Vector3f centre, int preferred)
                 {
                     bool Walk(float dx, float dy)
                     {
@@ -882,7 +911,7 @@ public static class LevelScatter
                         return !grid.Floors(at.X, at.Y).Any(f => f.Z >= at.Z - 12 && f.Z <= at.Z + 120) &&
                             upright.Open(new(at.X, at.Y, at.Z - 40), true);
                     }
-                    items[^1] = dragon with { Yaw = request.RescueStages[n].Fit(dragon.Yaw, Walk, View) };
+                    return request.RescueStages[n].Fit(preferred, Walk, View);
                 }
                 rows -= 3;
             }
@@ -1516,12 +1545,12 @@ public static class LevelScatter
             for (int n = 0; n < request.Eggs && rows > 0; n++)
             {
                 double target = request.Eggs == 1 ? 0.78 : 0.27 + 0.65 * n / (request.Eggs - 1);
-                bool Award(IEnumerable<LevelFill.FloorGrid.Place> candidates, float space, float spread)
+                bool Award(IEnumerable<LevelFill.FloorGrid.Place> candidates, float space, float spread, float fromStart)
                 {
                     double Score(LevelFill.FloorGrid.Place c) =>
                         rewards.NextDouble() * 0.14 + (high.Contains(c) || perch.Contains(c) ? 0.09 : 0) -
                         Math.Abs(walk[c] / (double)walkReach - target);
-                    foreach (var c in candidates.Where(c => open[c] >= 1 && Dist2(point[c], spawn) >= 350 * 350 &&
+                    foreach (var c in candidates.Where(c => open[c] >= 1 && Dist2(point[c], spawn) >= fromStart * fromStart &&
                         OffDoorways(point[c]) && OffTracks(point[c], 170) && picked.All(p => Dist2(point[c], p) >= spread * spread))
                         .OrderByDescending(Score))
                     {
@@ -1536,7 +1565,9 @@ public static class LevelScatter
                     }
                     return false;
                 }
-                if (Award(preferred, 270, 530) || Award(order, 240, 440) || Award(order, 190, 300)) continue;
+                // Something to go and find: not in view of the start where the level has room (an orb lay five seconds' walk ahead of it).
+                if (Award(preferred, 270, 530, RewardFromStart) || Award(order, 240, 440, RewardFromStart) || Award(preferred, 270, 530, 700) || Award(order, 240, 440, 700) ||
+                    Award(preferred, 270, 530, 350) || Award(order, 240, 440, 350) || Award(order, 190, 300, 350)) continue;
                 notes.Add($"Room for {n} of {request.Eggs} collectible eggs or orbs with a clear approach.");
                 break;
             }
@@ -1581,6 +1612,7 @@ public static class LevelScatter
         }
         foreach (var (i, value) in reward) items[i] = items[i] with { Reward = value };
         int loose = total - Given();
+        HashSet<int> looseGems = []; // (Gems that mark no way, side way's end or climb, by their place in the plan: SetPieces lays them out.)
         if (loose > 0 && rows > 0)
         {
             // As many loose gems as the game has for that much: mostly reds and greens, a little over two apiece.
@@ -1697,6 +1729,7 @@ public static class LevelScatter
             // them, and each has its reward.)
             bool every = LevelFeel.On;
             if (every) RewardEnds();
+            stageMarks.Add(("ends", places.Count));
             // The trails (laid out before the game's arrangements, which kept clear of them), while the treasure has gems for them.
             foreach (var run in trailRuns)
             {
@@ -1704,6 +1737,7 @@ public static class LevelScatter
                 int id = groups++;
                 foreach (var p in run) places.Add((p, 1.3, id));
             }
+            stageMarks.Add(("trails", places.Count));
 
             // Before whole groups use the last few gems, pay a small number
             // of otherwise empty climbs. Keep the authored trails intact. A
@@ -1731,6 +1765,7 @@ public static class LevelScatter
                     singles--;
                 }
             }
+            stageMarks.Add(("tops", places.Count));
 
             // The gems of the game's own arrangements first, a whole group at a time while the treasure has gems for
             // them (their places are kept for them already).
@@ -1888,12 +1923,76 @@ public static class LevelScatter
             var weights = places.Select(Hard).ToList();
             var groupIds = places.Select(q => q.Group).ToList();
             var values = Values(weights, groupIds, loose, rnd, trail);
-            for (int i = 0; i < places.Count; i++) if (values[i] > 0) { gems.Add((places[i].P, values[i])); hardness.Add(weights[i]); groupOf.Add(groupIds[i]); }
+            string StageOf(int place) => stageMarks.First(s => place < s.Upto).Stage;
+            for (int i = 0; i < places.Count; i++)
+                if (values[i] > 0)
+                {
+                    if (StageOf(i) is "arranged" or "random" or "filler" && !underwaterGemGroups.Contains(groupIds[i])) looseGems.Add(gems.Count);
+                    gems.Add((places[i].P, values[i])); hardness.Add(weights[i]); groupOf.Add(groupIds[i]);
+                }
             if (places.Count > 0 && values.Sum() != loose && loose <= 25 * places.Count) notes.Add($"The treasure comes to {Given() + values.Sum()}, not {total}.");
         }
         else if (total > 0 && rows <= 0) notes.Add("The level has no save rows left for gems.");
         rows -= gems.Count;
         taken.AddRange(gems.Select(g => g.Item1));
+        // On a generated level the loose gems, the chests and the enemies are set out in pieces that belong to their rooms (SetPieces),
+        // but for the trails, the treasure at the ends of side ways and climbs, and what has a place of its own. Where they do not all
+        // find room, all stand as they stood.
+        if (SetPieces.On && scene.Design is { Count: > 0 }) Pieces();
+        void Pieces()
+        {
+            var ground = ScenePieces.Floor(scene);
+            var survey = ground.Survey(spawn, requireReturn: true);
+            if (survey.Order.Count == 0) return;
+            var itemOf = new Dictionary<SetPieces.Thing, int>(); var gemOf = new Dictionary<SetPieces.Thing, int>();
+            List<SetPieces.Thing> things = [];
+            for (int i = 0; i < items.Count; i++)
+                if (items[i] is { Route: null, Guide: false } item && (item.Kind == Kind.Enemy || Chests.Contains(item.Kind) && item.Kind is not (Kind.MetalChest or Kind.LockedChest or Kind.LifeChest)))
+                {
+                    var thing = new SetPieces.Thing(item.Position, (int)item.Kind, item.Kind == Kind.Enemy ? SetPieces.Role.Enemy : SetPieces.Role.Holder);
+                    itemOf[thing] = i; things.Add(thing);
+                }
+            foreach (int i in looseGems.Order())
+            {
+                var thing = new SetPieces.Thing(gems[i].Item1, -1, SetPieces.Role.Gem);
+                gemOf[thing] = i; things.Add(thing);
+            }
+            var (itemsWere, gemsWere, takenWas, groupsWere) = (items.ToList(), gems.ToList(), taken.ToList(), groupOf.ToList());
+            int groupBase = groupOf.DefaultIfEmpty(-1).Max() + 1;
+            var doors = (scene.Portals ?? []).Select(d => { var (fx, fy) = DoorwayShapes.Facing(d.Heading); return (d.Position, Math.Atan2(-fy, -fx)); }).ToList();
+            bool all = new SetPieces(survey, request.Seed) { Doors = doors, Opening = (p => Dist2(p, spawn) < 450 * 450, 2, false) }.Compose(things,
+                thing => taken.Remove(gemOf.TryGetValue(thing, out int g) ? gems[g].Item1 : items[itemOf[thing]].Position),
+                (thing, at) => Accessible(at) && OffTracks(at, 150) && thing.Role switch
+                {
+                    SetPieces.Role.Gem => Clear(at, 84, small: true),
+                    SetPieces.Role.Holder => (thing.Piece == "door" || OffDoorways(at)) && Clear(at, 92),
+                    _ => OffDoorways(at) && Dist2(at, spawn) >= startGap * startGap && Clear(at, 118),
+                },
+                thing =>
+                {
+                    if (gemOf.TryGetValue(thing, out int g)) { gems[g] = (thing.At, gems[g].Item2); groupOf[g] = groupBase + thing.Group; }
+                    else
+                    {
+                        var item = items[itemOf[thing]];
+                        var facing = thing.Role == SetPieces.Role.Enemy ? survey.Arrival(thing.At) : thing.Toward ?? spawn;
+                        items[itemOf[thing]] = item with { Position = thing.At, Yaw = LevelFill.Facing(thing.At, facing) };
+                    }
+                    taken.Add(thing.At);
+                }, ClearWalk);
+            if (!all)
+            {
+                items.Clear(); items.AddRange(itemsWere); gems.Clear(); gems.AddRange(gemsWere); taken.Clear(); taken.AddRange(takenWas);
+                groupOf.Clear(); groupOf.AddRange(groupsWere);
+            }
+            else if (gems.Count > 0)
+            {
+                // The gems' colours afresh, one to a piece, to the same total.
+                int sum = gems.Sum(g => g.Item2);
+                var values = Values(hardness, groupOf, sum, new(request.Seed ^ 0x434F4C), trail);
+                if (values.Sum() == sum && values.All(v => v > 0)) for (int i = 0; i < gems.Count; i++) gems[i] = (gems[i].Item1, values[i]);
+            }
+            foes.Clear(); foes.AddRange(items.Where(i => i.Kind == Kind.Enemy).Select(i => i.Position));
+        }
 
         // Scenery last, where nothing else stands, each kind the way the game's levels have it (measured over them:
         // study/objects2.py and the props table): flowers and grass in little clusters on open ground and by the walls,

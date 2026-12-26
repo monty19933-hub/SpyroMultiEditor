@@ -219,7 +219,7 @@ public sealed class YearOfTheDragonTerrainFile
     {
         byte[] kinds = ground.Kinds is { } brought ? Spyro2TerrainCompiler.KindBlock([.. brought.Select(k => new Spyro2GroundKindRecord(k[0], [.. k.Skip(1)]))]) : KindBlock;
         byte[] textures = ground.TextureBlock ?? TextureBlock;
-        byte[] head = [.. textures, .. ground.Sectors, .. kinds, .. Spyro2TerrainCompiler.EmptyBlock5(AnimationBlock), .. Words];
+        byte[] head = [.. textures, .. Exporting.NativeFaceNeighbours.Numbered(ground.Sectors), .. kinds, .. Spyro2TerrainCompiler.EmptyBlock5(AnimationBlock), .. Words];
         byte[] collision = CollisionInModels ? EmptySlot : ground.Collision;
         // A homeworld's doorway table (in the rest, after the sky) stays at least as far into the file as the game's own: walking
         // into a doorway the game goes on drawing the destination's sky from that table while the level loads over the
@@ -331,6 +331,11 @@ public sealed class YotdNewGround
     /// <summary>Own-data words changed on this ground, per change [object, word, value] (a homeworld doorway that no longer
     /// waits for a piece of the old ground).</summary>
     public List<int[]>? OwnWords { get; set; }
+    /// <summary>What the level's own chests beside baskets, vases and bottles are worth (<see cref="YearOfTheDragonHolders"/>: each opens here by
+    /// the player's own moves or its key, its gems lie round it, and the finished level is checked for that; the sum it is held to is read from
+    /// the player's disc, so a kind named later never makes this one stale); null: a ground made
+    /// before 2026-12-23, whose chests are made to open but whose gems lie where they were put.</summary>
+    public int? HolderGems { get; set; }
     /// <summary>What became of the level's tasks, in words (for the Random Game's window).</summary>
     public List<string>? TaskWords { get; set; }
     /// <summary>A homeworld's pieces kept whole on the new ground ("vehicle", "portal": the way to the Sorceress, "chase":
@@ -358,6 +363,16 @@ public sealed class YotdNewGround
 
     /// <summary>Automatic tint underneath generated terrain. Absent for an open void.</summary>
     public ColorRgba? FloorTint { get; set; }
+
+    /// <summary>The open water's colour as the level draws it from afar, for the sky from the horizon down to where that water ends
+    /// (<see cref="Sky.NativeSkyBelow"/>). Null: none, or a ground made before 2026-12-22.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ColorRgba? SeaTint { get; set; }
+
+    /// <summary>The ground's tint goes on under the level to straight below, and may grow the ground's file by a sector
+    /// (<see cref="Sky.NativeSkyBelow"/>). Null: a ground made before 2026-12-23, whose tint stays as it was.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TintWhole { get; set; }
 
     [JsonIgnore] public bool IsEmpty => Sectors.Length == 0;
 }
@@ -402,6 +417,11 @@ public sealed record YotdTerrainCompileOptions
     /// level's texture memory for a level that drowns Spyro (null: Create BIN looks for room then). The disc's compile reads
     /// it when this is null.</summary>
     public (ushort[] Pixels, ushort[] Clut)? Spray { get; init; }
+    /// <summary>Bring the scene's own pictures into the level (2026-12-21), in the place of the pictures only its old main
+    /// ground drew; false: as before, the level's own textures nearest in colour.</summary>
+    public bool OwnPictures { get; init; } = true;
+    /// <summary>A scene texture's picture (<see cref="Spyro2TerrainCompileOptions.MaterialPicture"/>); null: picture files only.</summary>
+    public Func<AuthoredMaterial, Spyro2TexturePicture?>? MaterialPicture { get; init; }
 }
 
 /// <summary>One of a homeworld's doorways to its levels as the game has it: its number (the ground kind's parameter: the
@@ -588,6 +608,18 @@ public static class YearOfTheDragonTerrainCompiler
         return [.. list.OrderBy(d => d.Param)];
     }
 
+    /// <summary>The doorway (its number) each doorway marker belongs to: the one that leads to the level the marker's own first
+    /// word (<paramref name="own"/>) names, else the nearest. (By nearness alone, as until 2026-12-23, Evening Lake's Honey
+    /// Speedway marker, its name and the eggs it needs, went to Bentley's Outpost's doorway and its own had none.)</summary>
+    internal static Dictionary<int, int> MarkerDoorways(IReadOnlyList<YotdAreaObject> objects, IReadOnlyList<YotdDoorway> doors, YearOfTheDragonTerrainFile file, IReadOnlyDictionary<int, int[]> own)
+    {
+        Dictionary<int, int> of = [];
+        foreach (var o in objects.Where(o => o.Class == DoorwayMarker))
+            of[o.Index] = ((own.TryGetValue(o.Index, out var w) && w.Length > 0 ? doors.FirstOrDefault(d => d.Record >= 0 && file.PortalLevel(d.Record) == w[0]) : null)
+                ?? doors.MinBy(d => (d.Centre.X - o.Position.X) * (d.Centre.X - o.Position.X) + (d.Centre.Y - o.Position.Y) * (d.Centre.Y - o.Position.Y) + (d.Centre.Z - o.Position.Z) * (d.Centre.Z - o.Position.Z))!).Param;
+        return of;
+    }
+
     /// <summary>A doorway's opening the size of its own (its record's outline: width, height at the sides, height of the
     /// apex), as a five-point gable like the game's (<see cref="DoorwayShapes.GableGate"/>'s order: bottom right, up,
     /// apex, down, bottom left); a gable gate's when the record is unknown.</summary>
@@ -612,19 +644,105 @@ public static class YearOfTheDragonTerrainCompiler
         for (int i = 0; i < doors.Count; i++)
         {
             var spot = spots[i];
-            var shape = OpeningShape(doors[i]);
+            var shape = ShapeAt(doors[i], spot);
             var material = spot.Face ?? scene.Surfaces.FirstOrDefault(f => f.Material != null)?.Material;
             int k = 0;
-            foreach (var f in DoorwayShapes.Frame(shape, 1, spot.Position, spot.Heading))
-                added.Add(new AuthoredSurface($"yotd-door{doors[i].Param}-frame{k++}", f.Corners, f.Shade, f.Part == DoorwayFramePart.Face ? material : spot.Side ?? material));
+            foreach (var f in spot.Arch != null ? [] : DoorwayShapes.Frame(shape, 1, spot.Position, spot.Heading))
+                added.Add(new AuthoredSurface($"yotd-door{doors[i].Param}-frame{k++}", f.Corners, (f.Part == DoorwayFramePart.Face ? spot.Tint : spot.TintSide ?? spot.Tint) is { } tint ? DoorwayStyles.Under(f.Shade, tint) : f.Shade, f.Part == DoorwayFramePart.Face ? material : spot.Side ?? material));
             var outline = DoorwayShapes.OutlineInLevel(shape, 1, spot.Position, spot.Heading).Select(p => new Vector3f(MathF.Round((float)p.X), MathF.Round((float)p.Y), MathF.Round((float)p.Z))).ToList();
-            // The opening is the doorway (unseen: the game draws the destination's sky through it from the doorway table).
-            for (int t = 1; t + 1 < outline.Count; t++)
-                walls.Add(new AuthoredCollisionFace([outline[0], outline[t], outline[t + 1]], AuthoredSurfaceKind.Portal(0, doors[i].Param)));
+            // The opening is the doorway (unseen: the game draws the destination's sky through it from the doorway table), its
+            // triangles in both turns: one turn meets Spyro only from one side. With the other turn missing he was taken 23 units
+            // past the opening, and the game, which sends him away from the side he is on, turned him right round.
+            foreach (var (a, b, c) in Exporting.NativeHubPortals.EntryTriangles(outline))
+                walls.Add(new AuthoredCollisionFace([a, b, c], AuthoredSurfaceKind.Portal(0, doors[i].Param)));
             float top = outline.Max(p => p.Z);
             openings[doors[i].Param] = (new Vector3f(spot.Position.X, spot.Position.Y, MathF.Round((spot.Position.Z + top) / 2)), (spot.Heading + 128) & 0xFF, outline);
         }
         return (scene with { Surfaces = [.. scene.Surfaces, .. added], CollisionFaces = [.. scene.CollisionFaces ?? [], .. walls] }, openings);
+    }
+
+    /// <summary>The shape a doorway stands in at a place of a new ground.</summary>
+    private static DoorwayShape ShapeAt(YotdDoorway door, DoorwaySpot spot)
+    {
+        // (Since 2026-12-22 each in a shape and colour of the look behind it, as wide to walk into and as high as the release's
+        // doorway; or in one of the games' own arches, which stands in the level already: DoorwayStyles.)
+        var shape = OpeningShape(door);
+        return !DoorwayStyles.On ? shape : spot.Opening ?? (DoorwayShapes.FindFive(spot.Shape) is { } styled ? DoorwayShapes.Sized(styled, shape) : shape);
+    }
+
+    /// <summary>The outline as the game's doorway table has it, in its place: on the far edge of the made frame's inner sides
+    /// (<see cref="DoorwayShapes.SkyEdge"/>), or of the innermost stone of the games' own arch it stands in
+    /// (<see cref="ArchSky"/>; where that can't be measured, past the arch and a little larger there). What Spyro walks into stays in
+    /// the middle, where everything round a doorway is measured from.</summary>
+    internal static IReadOnlyList<Vector3f> Drawn(IReadOnlyList<Vector3f> outline, YotdDoorway door, DoorwaySpot spot, SceneDocument scene)
+    {
+        if (!DoorCourt.On) return outline;
+        if (spot.Arch != null)
+        {
+            var (gx, gy) = DoorwayShapes.Facing(spot.Heading); var at = spot.Position;
+            (double U, double D, double V) Local(Vector3f p) => (-(p.X - at.X) * gy + (p.Y - at.Y) * gx, (p.X - at.X) * gx + (p.Y - at.Y) * gy, p.Z - at.Z);
+            if (ArchSky.Measure(scene.Surfaces.Select(s => s.Vertices.Select(Local).ToArray()), [.. outline.Select(p => (Local(p).U, Local(p).V))], outline.Count, exactly: true) is { } arch)
+                return [.. arch.Outline.Select(p => DoorwayShapes.Place(at, spot.Heading, p.U, p.V, arch.Back)).Select(p => new Vector3f((float)p.X, (float)p.Y, (float)p.Z))];
+        }
+        var (back, wide, high) = (spot.Back, spot.Larger.Wide, spot.Larger.High);
+        if (spot.Arch == null)
+        {
+            var shape = ShapeAt(door, spot);
+            back = (float)shape.FrameDepth;
+            wide = high = DoorwayShapes.SkyEdge;
+        }
+        var (fx, fy) = DoorwayShapes.Facing(spot.Heading);
+        float foot = outline.Min(p => p.Z), mx = (outline[0].X + outline[^1].X) / 2, my = (outline[0].Y + outline[^1].Y) / 2;
+        return [.. outline.Select(p =>
+        {
+            float across = (p.X - mx) * (float)-fy + (p.Y - my) * (float)fx, aside = MathF.Abs(across) < 4 ? 0 : MathF.Sign(across) * wide;
+            return new Vector3f(MathF.Round(p.X + back * (float)fx - aside * (float)fy), MathF.Round(p.Y + back * (float)fy + aside * (float)fx), p.Z > foot + 4 ? MathF.Round(p.Z + high) : p.Z);
+        })];
+    }
+
+    /// <summary>Where a doorway's name is written: over the middle of the opening at the height it had, as far out in front of it as
+    /// it was, or clear of the front of whatever frames the opening here (a made frame, a games' own arch). The games write a level's
+    /// name across its doorway, wider than the opening when it is long ("CRYSTAL GLACIER"), so it must hang in front of the posts.</summary>
+    internal static Vector3f NamePlace(SceneDocument scene, (Vector3f At, int Heading, IReadOnlyList<Vector3f> Outline) opening, Vector3f name)
+    {
+        const float half = 112, low = 20, high = 140, most = 80, clear = 8;
+        var o = opening.Outline;
+        float bx = (o[0].X + o[^1].X) / 2, by = (o[0].Y + o[^1].Y) / 2, bz = MathF.Min(o[0].Z, o[^1].Z);
+        double way = opening.Heading / 128.0 * Math.PI;
+        float fx = (float)Math.Cos(way), fy = (float)Math.Sin(way), front = Math.Max(0, (name.X - bx) * fx + (name.Y - by) * fy);
+        foreach (var s in scene.Surfaces)
+        {
+            var v = s.Vertices;
+            if (v.Length < 3 || v.All(p => MathF.Abs(p.X - bx) > 400 || MathF.Abs(p.Y - by) > 400)) continue;
+            for (int t = 1; t + 1 < v.Length; t++)
+                for (int i = 0; i <= 6; i++)
+                    for (int j = 0; i + j <= 6; j++)
+                    {
+                        float a = i / 6f, b = j / 6f;
+                        float x = v[0].X + a * (v[t].X - v[0].X) + b * (v[t + 1].X - v[0].X) - bx, y = v[0].Y + a * (v[t].Y - v[0].Y) + b * (v[t + 1].Y - v[0].Y) - by, z = v[0].Z + a * (v[t].Z - v[0].Z) + b * (v[t + 1].Z - v[0].Z) - bz;
+                        float ahead = x * fx + y * fy;
+                        if (z >= low && z <= high && ahead > front - clear && ahead <= most && MathF.Abs(x * fy - y * fx) <= half) front = ahead + clear;
+                    }
+        }
+        return new(MathF.Round(bx + front * fx), MathF.Round(by + front * fy), name.Z);
+    }
+
+    /// <summary>The stone arch of the way home: one in every ordinary level of the game, none in its homeworlds.</summary>
+    public const int HomeArch = 0x0B6;
+
+    /// <summary>An open, flat clearing toward the end of the way for a level's way home, where no room has a stage for it.</summary>
+    private static Vector3f? LateClearing(Spyro2ScatterSurvey survey, IReadOnlyList<Vector3f> taken, Func<Vector3f, bool> allowed)
+    {
+        foreach (int open in new[] { 4, 3, 2 })
+        {
+            var spot = survey.Order.Where(c => survey.Depth(c) >= 0.55 && survey.Openness(c) >= open && survey.Floor.IsPlain(c) && survey.Floor.IsLevel(c))
+                .OrderByDescending(survey.Depth).Select(survey.Floor.Point)
+                .Where(p => allowed(p) && !survey.Floor.NearDoorway(p, 200) && !survey.Floor.WallNear(p, 96) &&
+                    taken.All(q => MathF.Abs(q.Z - p.Z) > 200 || (q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y) >= 230 * 230))
+                .Select(p => (Vector3f?)p).FirstOrDefault();
+            if (spot is not null) return spot;
+        }
+        return null;
     }
 
     /// <summary>The class of the friend a friend's own level is played as (Sheila 0x039, Sgt. Byrd 0x059, Bentley 0x00F,
@@ -686,6 +804,7 @@ public static class YearOfTheDragonTerrainCompiler
         byte[] exe = disc.Executable();
         int room = YearOfTheDragonMemory.Room(exe, disc.WadEntry(0), disc.WadEntry(level.WadEntry + 1).Length, level, entry);
         options ??= new();
+        scene = NoneWalkedOn(scene, entry, Terrain(level, entry), options);
         if (options.LiquidStandIn is null) options = options with { LiquidStandIn = LiquidStandIns(disc) };
         if (options.Spray is null && options.KeepDeadly && options.SinkEverywhere && Spyro2.HurtWater.Deadly(scene))
         {
@@ -694,6 +813,9 @@ public static class YearOfTheDragonTerrainCompiler
         }
         return Compile(level, entry, scene, options, room, FallHeight(exe, level), exe);
     }
+
+    private static SceneDocument NoneWalkedOn(SceneDocument scene, byte[] entry, YearOfTheDragonTerrainFile file, YotdTerrainCompileOptions options) => options.KeepDeadly
+        ? Spyro2.HurtWater.NoneWalkedOn(scene, file.Kinds, options.Water == Spyro2WaterRule.Swim && Swims(entry, file)) : scene;
 
     /// <summary>Where a liquid brought into a Year of the Dragon level without one of the kind comes from: Sunny Villa's
     /// see-through water (texture 0), Molten Crater's lava (67), Charmed Ridge's ooze (50).</summary>
@@ -727,8 +849,11 @@ public static class YearOfTheDragonTerrainCompiler
 
     /// <summary>The level's half of texture memory for textures a new ground brings: nothing of the level's is reused (every
     /// area's textures, models and own pictures stay where they are).</summary>
-    internal static Spyro2TerrainPictures TexturePictures(YearOfTheDragonLevel level, byte[] entry, YearOfTheDragonAreaData main)
+    /// <param name="keep">With this (2026-12-21), the pictures only the old main ground drew are given up for the new ground's own;
+    /// the level's textures in it stay, as does every texture one of its sub-areas draws.</param>
+    internal static Spyro2TerrainPictures TexturePictures(YearOfTheDragonLevel level, byte[] entry, YearOfTheDragonAreaData main, IEnumerable<int>? keep = null)
     {
+        var reuse = keep == null ? null : Enumerable.Range(0, main.Textures.Count).Except(keep).ToHashSet();
         var subs = YearOfTheDragonAreaData.Subfiles(entry, level.Name);
         List<byte[]> models = [];
         List<YotdTerrainTexture> kept = [];
@@ -737,12 +862,23 @@ public static class YearOfTheDragonTerrainCompiler
         {
             YearOfTheDragonAreaData d;
             try { d = a.Main ? main : YearOfTheDragonAreaData.Parse(a, entry); }
-            catch (InvalidDataException) { continue; }
+            catch (InvalidDataException) { reuse = null; continue; }
             models.AddRange(d.Models.Where(m => m.Slot > 0 && m.Class != 0 && m.Length > 4).Select(m => d.ModelBlock.AsSpan(m.Offset, m.Length).ToArray()));
+            if (!a.Main && reuse != null)
+            {
+                // (Every area has the level's own list of textures: those its faces draw stay.)
+                bool same = d.Textures.Count == main.Textures.Count && d.Textures.Zip(main.Textures).All(t => t.First.Quads.SequenceEqual(t.Second.Quads));
+                var drawn = d.Sectors.SelectMany(s => s.NearFaces).Select(f => (int)f.Texture).ToHashSet();
+                if (same) reuse.ExceptWith(drawn);
+                else reuse = null;
+            }
             if (!a.Main) kept.AddRange(d.Textures);
             if (YearOfTheDragonForeignWriter.AreaPicture(entry, subs, a) is { } pic) reserved.Add(pic);
+            reserved.AddRange(YearOfTheDragonForeignWriter.SpritePictures(entry, subs, a));
         }
-        return new Spyro2TerrainPictures(main.Vram, main.Textures, kept, models, reserved);
+        // (The areas' lists are the main area's: what is given up is not kept for them either.)
+        if (reuse != null) kept.Clear();
+        return new Spyro2TerrainPictures(main.Vram, main.Textures, kept, models, reserved, reuse);
     }
 
     /// <summary>The compile on a level's data entry (<paramref name="memoryRoom"/>: the bytes the level leaves free, null:
@@ -755,6 +891,7 @@ public static class YearOfTheDragonTerrainCompiler
         var subs = YearOfTheDragonAreaData.Subfiles(entry, name);
         byte[] terrain = entry.AsSpan(subs[1].Offset, subs[1].Size).ToArray();
         var file = Terrain(level, entry);
+        scene = NoneWalkedOn(scene, entry, file, options);
         var data = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(level, 0), entry);
         List<string> notes = [];
 
@@ -773,12 +910,9 @@ public static class YearOfTheDragonTerrainCompiler
             if (spots.Count < doors.Count)
                 throw new InvalidDataException($"{name} has {doors.Count} doorways to its levels and the random level has room for {spots.Count}: make it again (another seed or a larger size) with its doorways.");
             (scene, var openings) = WithDoorways(scene, doors, spots);
-            foreach (var o in data.Objects.Where(o => o.Class == DoorwayMarker))
-            {
-                var door = doors.MinBy(d => (d.Centre.X - o.Position.X) * (d.Centre.X - o.Position.X) + (d.Centre.Y - o.Position.Y) * (d.Centre.Y - o.Position.Y) + (d.Centre.Z - o.Position.Z) * (d.Centre.Z - o.Position.Z))!;
-                pinned[o.Index] = (openings[door.Param].At, openings[door.Param].Heading);
-            }
-            foreach (var d in doors.Where(d => d.Record >= 0)) outlines[d.Record] = openings[d.Param].Outline;
+            foreach (var (marker, door) in MarkerDoorways(data.Objects, doors, file, YearOfTheDragonEverythingNew.OwnWords(entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), name, 1)))
+                pinned[marker] = (Generation.DoorCourt.On ? NamePlace(scene, openings[door], openings[door].At) : openings[door].At, openings[door].Heading);
+            for (int i = 0; i < doors.Count; i++) if (doors[i].Record >= 0) outlines[doors[i].Record] = Drawn(openings[doors[i].Param].Outline, doors[i], spots[i], scene);
             // Where Spyro comes back out of each level (and from the boss), and the people and gates at the doorways, move
             // with them (YearOfTheDragonHomeworlds: the game keeps the return places in its executable).
             if (executable is null) throw new InvalidDataException($"{name}'s doorways need the game's executable (where Spyro comes back out of its levels).");
@@ -857,6 +991,7 @@ public static class YearOfTheDragonTerrainCompiler
         Spyro2TerrainPictures? pictures = null;
         (uint UvPalette, uint UvPage)? sprayWords = null;
         Dictionary<Spyro2TerrainCompiler.Face, int> materialTexture;
+        var brought = new Dictionary<string, int>();
         // Liquids are liquids (2026-11-24): the new ground's water (swum or not), lava and ooze take only the level's own
         // liquid of their kind (its see-through water too, as the level draws it), measured as the looks measure the level's
         // textures; no other face takes a liquid. (Rule off: as before, liquids the level's nearest solid texture.)
@@ -877,14 +1012,51 @@ public static class YearOfTheDragonTerrainCompiler
                 .Select(k => (Kind: k, Picture: standIn(k))).Where(s => s.Picture is not null).ToList() : [];
             // (A level that will drown Spyro: the splash's spray sprite, 1 KB, used where the level has no spray of its own.)
             bool spray = options.Spray is not null && options.KeepDeadly && options.SinkEverywhere && faces.Any(f => f.Kind is { Type: 0, Param1: not 0 });
-            if (wanted.Count > 0 || spray)
+            // (2026-12-25) The game's own water only adds a little light to the bed under it. A pond that costs a life has no bed, so
+            // under it lay the lower sky, which has the colour of the grass: in Clover Downs Spyro died on what looked like lawn. The
+            // new ground's own water, a solid picture, comes for such a pond.
+            var bare = options.OwnPictures && LevelPaint.On
+                ? Spyro2TerrainCompiler.BareLiquids(faces, k => textures.LiquidTextures(k).Any(t => !data.Textures[t].SeeThrough)) : [];
+            var provider = options.MaterialPicture ?? Spyro2TerrainCompiler.DefaultPictures();
+            void Start(IEnumerable<int>? keep)
             {
-                pictures = TexturePictures(level, entry, data);
+                pictures = TexturePictures(level, entry, data, keep);
                 if (spray && options.Spray is { } sprite) sprayWords = pictures.PlaceSprite(sprite.Pixels, sprite.Clut);
-                Spyro2TerrainCompiler.BringStandIns(pictures, textures, wanted, name, notes);
+                if (bare.Count > 0) Spyro2TerrainCompiler.BringPictures(pictures, textures, faces, brought, m => bare.Contains(Spyro2TerrainCompiler.TextureMatch.Key(m)), provider, name, [], sparing: true);
+                var still = Spyro2TerrainCompiler.TextureMatch.LiquidsOf(faces).Where(f => f.Value != null && (f.Key.Material is not { } m || !brought.ContainsKey(Spyro2TerrainCompiler.TextureMatch.Key(m)))).Select(f => f.Value!.Value).ToHashSet();
+                Spyro2TerrainCompiler.BringStandIns(pictures, textures, [.. wanted.Where(w => still.Contains(w.Kind))], name, notes);
             }
-            materialTexture = textures.Assign(faces, options.MaterialColour);
+            // (2026-12-21) The ground's own pictures, as a Spyro 2 level takes them, in the place of those only the level's old main
+            // ground drew. The level's own textures the scene names, its liquids and its see-through textures stay.
+            bool Own(AuthoredMaterial m) => m.SourceWadEntry == level.WadEntry && m.TextureId >= 0 && m.TextureId < data.Textures.Count && !data.Textures[m.TextureId].SeeThrough &&
+                (m.Image is null || Path.GetFileName(m.Image).StartsWith("s3-", StringComparison.Ordinal));
+            var liquidKeys = faces.Where(f => f.Material != null && (Spyro1Liquids.IsHostLiquid(f.Material) || TextureNature.LiquidOf(f.Kind) != null)).Select(f => Spyro2TerrainCompiler.TextureMatch.Key(f.Material!)).ToHashSet();
+            var scenery = faces.Select(f => f.Material).OfType<AuthoredMaterial>().Where(m => !liquidKeys.Contains(Spyro2TerrainCompiler.TextureMatch.Key(m))).DistinctBy(Spyro2TerrainCompiler.TextureMatch.Key).ToList();
+            Dictionary<Spyro2TerrainCompiler.Face, int>? withPictures = null;
+            if (options.OwnPictures && LevelPaint.On && scenery.Count > 0)
+            {
+                int before = notes.Count;
+                try
+                {
+                    var own = scenery.Where(Own).ToList();
+                    Start([.. own.Select(m => m.TextureId), .. Enumerable.Range(0, data.Textures.Count).Where(t => data.Textures[t].SeeThrough || t < liquidKinds.Length && liquidKinds[t] != null || liquid.Contains(t))]);
+                    foreach (var m in own) brought[Spyro2TerrainCompiler.TextureMatch.Key(m)] = m.TextureId;
+                    var bringing = scenery.Where(m => !Own(m)).Select(Spyro2TerrainCompiler.TextureMatch.Key).ToHashSet();
+                    Spyro2TerrainCompiler.BringPictures(pictures!, textures, faces, brought, m => bringing.Contains(Spyro2TerrainCompiler.TextureMatch.Key(m)), provider, name, notes, sparing: true);
+                    withPictures = textures.Assign(faces, options.MaterialColour, brought, pictures!.Clobbered);
+                }
+                catch (InvalidDataException)
+                {
+                    // The level had no rock or ground left for what did not come: every texture the level's own, as before.
+                    notes.RemoveRange(before, notes.Count - before);
+                    brought.Clear(); pictures = null; sprayWords = null;
+                    textures = Textures(data, liquid, liquidKinds);
+                }
+            }
+            if (withPictures == null && (wanted.Count > 0 || spray || bare.Count > 0)) Start(null);
+            materialTexture = withPictures ?? textures.Assign(faces, options.MaterialColour, brought, pictures?.Clobbered);
         }
+        faces = Spyro2TerrainCompiler.Repaint(faces, materialTexture, textures, options.MaterialColour, brought, -1);
         var liquidFaces = textures.LiquidFaces(materialTexture);
         if (!TextureNature.LiquidOff && Spyro2TerrainCompiler.TextureMatch.LiquidNote(liquidFaces, name) is { } liquidNote) notes.Add(liquidNote);
 
@@ -897,12 +1069,14 @@ public static class YearOfTheDragonTerrainCompiler
             throw new InvalidDataException($"The ground for {name} has {total:N0} faces; Year of the Dragon's largest level has {MaxFaces:N0}. Use a smaller or simpler level.");
         List<byte[]> sectorBytes = [];
         int cache = 1;
+        var afar = Spyro2TerrainCompiler.Together(groups, materialTexture, textures);
         foreach (var g in groups)
         {
-            var (bytes, _) = Spyro2TerrainCompiler.EncodeSector(g, materialTexture, textures, cache, name);
+            var (bytes, _) = Spyro2TerrainCompiler.EncodeSector(g, materialTexture, textures, cache, name, afar[sectorBytes.Count]);
             sectorBytes.Add(bytes);
             cache += g.Count;
         }
+        Exporting.NativeFaceNeighbours.Write(sectorBytes, later: true);
         // The common header (its length alone): no piece of the new ground is moved by the level's code. Icy Peak's header
         // names one piece of its own ground (sector 135, moved with its group-0 machinery by its code at 0x80087640, which
         // walks the list by its count): with the empty header that code moves nothing (as Spyro 2's Aquaria Towers).
@@ -915,12 +1089,18 @@ public static class YearOfTheDragonTerrainCompiler
         var holes = Spyro2.HurtWater.Holes(faces, scene.CollisionFaces, kinds.For, name, notes);
         var (collision, floors) = Spyro2TerrainCompiler.Collision(faces, scene.CollisionFaces, groups, kinds.For, name, notes, holes);
 
+        // A homeworld: the floor Spyro can walk on from where he comes back out of a doorway.
+        var returnFloor = homeReturns is null ? null : YearOfTheDragonNewGroundObjects.FloorOf(collision, kinds.Kinds);
+        var returnWalk = returnFloor is not null && (floors.Below(openAt.X, openAt.Y, openAt.Z + 8) ?? floors.Nearest(openAt.X, openAt.Y)) is { } first
+            ? returnFloor.Walk(new Vector3f(first.X, first.Y, first.Z + Spyro2TerrainCompiler.SpyroHeight), requireReturn: true) : [];
+
         var ground = new YotdNewGround
         {
             Name = options.Name ?? scene.Name, Level = level.Index, Against = Convert.ToHexStringLower(SHA256.HashData(terrain)),
             Sectors = sectorBlock, Collision = collision.Build(), Faces = total, Triangles = collision.Count, Portals = portals,
             RewardSites = RewardLandmarks.FromScene(scene),
             FloorTint = Spyro2TerrainCompiler.FloorTint(scene, materialTexture, textures),
+            SeaTint = Spyro2TerrainCompiler.SeaTint(scene, materialTexture, textures), TintWhole = true,
             TextureBlock = pictures is { Patches.Count: > 0 } ? pictures.TextureBlock(file.TextureBlock) : null,
             Pictures = pictures is { Patches.Count: > 0 } ? [.. pictures.Patches] : null,
             Spray = sprayWords is { } sw ? [(int)sw.UvPalette, (int)sw.UvPage] : null,
@@ -930,10 +1110,13 @@ public static class YearOfTheDragonTerrainCompiler
                 (x, y, z) => floors.Below(x, y, z), name),
             Returns = homeReturns is null ? null : [.. homeReturns.Select(r =>
             {
-                // On the new floor there (the return place stands as high over it as the old one over its floor); where the
-                // game's own, carried with its doorway, has no floor under it or leaves the game's space, straight out in front.
+                // On the new floor there (the return place stands as high over it as the old one over its floor); where Spyro could
+                // not walk on from the game's own, carried with its doorway (no floor, the doorway's own steps, a boulder), in front.
                 var q = TurnPoint(r.At with { Z = r.At.Z + lift }, turns, dx, dy);
                 static bool Inside(Vector3f p) => p.X > 0 && p.Y > 0 && p.X * 4 < short.MaxValue && p.Y * 4 < short.MaxValue && p.Z * 4 < short.MaxValue;
+                bool Walks(Vector3f p) => Inside(p) && floors.Below(p.X, p.Y, p.Z + 48) is { } g && MathF.Abs(g.Z + r.Above - p.Z) < 96 &&
+                    returnFloor!.Under(p with { Z = g.Z + r.Above }, 24, 96) is { } cell && returnWalk!.ContainsKey(cell);
+                if (Spyro2.Spyro2Homeworlds.Reached(q, TurnPoint(r.Front with { Z = r.Front.Z + lift }, turns, dx, dy), ((r.Heading + 64 * turns) & 0xFF) / 128.0 * Math.PI, Walks) is var (reached, _)) q = reached;
                 if (!Inside(q) || floors.Below(q.X, q.Y, q.Z + 48) is not { } f || MathF.Abs(f.Z + r.Above - q.Z) >= 96)
                 {
                     q = TurnPoint(r.Front with { Z = r.Front.Z + lift }, turns, dx, dy);
@@ -964,12 +1147,10 @@ public static class YearOfTheDragonTerrainCompiler
         if (!options.EverythingNew)
             takenOut.AddRange(data.Objects.Where(o => YearOfTheDragonEverythingNew.ThiefClasses.Contains(o.Class))
                 .Select(YearOfTheDragonEverythingNew.ThiefWithoutRoute));
-        // These two inset grilles belong to the sides of the original pavilion.
-        // They have no posts of their own and would stand in mid-air on new ground.
-        // Match only the two decorative records, never the mission actors or portals.
-        if (level.Index == 1)
-            foreach (var grille in data.Objects.Where(o => o.Index is 115 or 119 && o.Class == 0x15B))
-                takenOut.Add(new(grille.Index, grille.Class, "Villa grille", "its original supporting wall is gone"));
+        // What only the old ground gave a reason: hung on its walls, closed its openings, worked over it, lived in its water.
+        var oldThings = YearOfTheDragonOldThings.On(level, data.Objects).Where(o => takenOut.All(t => t.Index != o.Index)).ToList();
+        takenOut.AddRange(oldThings);
+        if (oldThings.Count > 0) notes.Add($"{oldThings.Count} things that only {name}'s own ground gave a reason are put away (hung on its walls, shut its openings, worked over it, took hold of Spyro there or lived in its water).");
         var leftOut = takenOut.Select(t => t.Index).ToHashSet();
         foreach (int i in leftOut) { pins.Remove(i); attachedObjects.Remove(i); subDoorPeople.Remove(i); }
 
@@ -983,6 +1164,10 @@ public static class YearOfTheDragonTerrainCompiler
         var groundFloor = YearOfTheDragonNewGroundObjects.FloorOf(collision, kinds.Kinds);
         if (subDoorPeople.Count > 0)
             YearOfTheDragonSubDoorways.StandAttachedPeople(groundFloor, startAt, ground.SubDoors!, subDoorPeople, pins, name);
+        if (attachedObjects.Count > 0)
+            YearOfTheDragonTalkGround.StandAttached(data, entry, groundFloor, startAt, attachedObjects, pins,
+                [(startAt, 344), .. (ground.SubDoors ?? []).Select(d => (new Vector3f(d[1] / 16f, d[2] / 16f, d[3] / 16f), 180f)),
+                    .. (ground.Returns ?? []).Select(d => (new Vector3f(d[1] / 16f, d[2] / 16f, d[3] / 16f), 180f))]);
         Spyro2ScatterSurvey? groundSurvey = null;
         if (options.EverythingNew && doors.Count > 0)
         {
@@ -1019,41 +1204,67 @@ public static class YearOfTheDragonTerrainCompiler
             notes.AddRange(takenOut.Where(o => YearOfTheDragonEverythingNew.ThiefClasses.Contains(o.Class)).Select(o => $"The egg thief is left out ({o.Why})."));
         ground.ThiefChases = chases.Count > 0 ? [.. chases] : null;
 
-        // Sunny Villa's mayor names the one Rhynoc he is waiting for in his own
-        // data. Keep that link, his arch and the final fight in the same clearing.
-        // Molten Crater ends with a simple conversation with the chief.
+        // The end of the level: the arch of the way home in the last room, seen from the last stretch of the way, and beside it
+        // whoever stood by it on the level's own ground (they thank Spyro and hand him the level's first egg). Whoever greeted
+        // Spyro near the start does so again. In the game's nineteen levels with an arch its speaker stands 90 to 310 from it on
+        // the same floor, and the one at the start 170 to 380 from Spyro, ahead and to one side.
+        // Sunny Villa's mayor also names the one Rhynoc he is waiting for in his own data: keep that link, his arch and the
+        // final fight in the same clearing.
         Spyro2ScatterSurvey? finishSurvey = null;
-        if (LevelFeel.On && level.Index is 1 or 3)
+        // Whoever has a place by now came with it (a doorway's people, a homeworld's machines, the egg thieves on their course).
+        var carried = pins.Keys.ToHashSet();
+        if (LevelFeel.On && doors.Count == 0)
         {
-            var free = data.Objects.Where(o => !leftOut.Contains(o.Index) && !pins.ContainsKey(o.Index)).ToList();
-            var words = YearOfTheDragonEverythingNew.OwnWords(mainLogic, name, 11);
-            var speaker = level.Index == 1
-                ? free.FirstOrDefault(o => o.Class == 0xF9 && words.TryGetValue(o.Index, out var row) &&
-                    free.Any(r => r.Index == row[10] && r.Class == 0xEE))
-                : free.FirstOrDefault(o => o.Class == 0xE5 && o.Index == 92);
-            if (speaker != null)
+            bool Free(int i) => !leftOut.Contains(i) && !pins.ContainsKey(i);
+            var talkers = YearOfTheDragonTalkGround.People(data, entry).Select(p => p.Person).Where(p => Free(p.Index)).ToList();
+            var spots = YearOfTheDragonTalkGround.Spots(data, entry, groundFloor, startAt);
+            static float Flat(Vector3f a, Vector3f b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+            void Stage(int index, Vector3f at, Vector3f look)
+            {
+                pins[index] = (at, Spyro2Scatter.Facing(at, look));
+                attachedObjects.Add(index);
+            }
+            bool Allowed(Vector3f at) => !YearOfTheDragonSubDoorways.InApproach(ground.SubDoors, at, 112);
+            if (data.Objects.FirstOrDefault(o => o.Class == HomeArch && Free(o.Index)) is { } arch)
             {
                 finishSurvey = groundFloor.Survey(startAt, requireReturn: true);
-                if (finishSurvey.FindFinish([.. pins.Values.Select(p => p.Item1)],
-                    at => !YearOfTheDragonSubDoorways.InApproach(ground.SubDoors, at, 112)) is { } finish)
+                var speaker = talkers.Where(o => MathF.Abs(o.Position.Z - arch.Position.Z) <= 64 && Flat(o.Position, arch.Position) <= 620)
+                    .MinBy(o => Flat(o.Position, arch.Position));
+                int? rhynoc = level.Index == 1 && speaker is not null && YearOfTheDragonEverythingNew.OwnWords(mainLogic, name, 11).TryGetValue(speaker.Index, out var row)
+                    && data.Objects.Any(o => o.Index == row[10] && o.Class == 0xEE && Free(o.Index)) ? row[10] : null;
+                if (finishSurvey.FindFinish([.. pins.Values.Select(p => p.Item1)], Allowed) is { } finish)
                 {
-                    void Stage(int index, Vector3f at, Vector3f look)
-                    {
-                        pins[index] = (at, Spyro2Scatter.Facing(at, look));
-                        attachedObjects.Add(index);
-                    }
-                    Stage(speaker.Index, finish.Speaker, finish.Guard);
-                    if (level.Index == 1)
-                    {
-                        Stage(words[speaker.Index][10], finish.Guard, finish.Approach);
-                        if (free.FirstOrDefault(o => o.Class == 0xB6 && Math.Abs(o.Position.X - speaker.Position.X) < 200 &&
-                            Math.Abs(o.Position.Y - speaker.Position.Y) < 200) is { } arch)
-                            Stage(arch.Index, finish.Gate, finish.Approach);
-                        notes.Add("The mayor and the Rhynoc he watches share a clearing near the end of the walk.");
-                    }
-                    else notes.Add("The chief stands in a clearing near the end of the walk.");
+                    Stage(arch.Index, finish.Gate, finish.Approach);
+                    if (speaker is not null) Stage(speaker.Index, finish.Speaker, finish.Guard);
+                    if (rhynoc is int foe) Stage(foe, finish.Guard, finish.Approach);
+                    notes.Add(rhynoc is not null ? "The mayor and the Rhynoc he watches share a clearing near the end of the walk."
+                        : level.Index == 3 ? "The chief stands in a clearing near the end of the walk."
+                        : "The way home stands in the last room, seen from the last stretch of the way.");
                 }
-                else throw new InvalidDataException($"{name} needs a clear approach to its final egg giver. Try a different layout.");
+                else if (rhynoc is not null || level.Index == 3)
+                    throw new InvalidDataException($"{name} needs a clear approach to its final egg giver. Try a different layout.");
+                else if (LateClearing(finishSurvey, [.. pins.Values.Select(p => p.Item1)], Allowed) is { } late)
+                {
+                    // No room has a stage for both: a clearing toward the end of the way, the speaker beside it.
+                    Stage(arch.Index, late, finishSurvey.Arrival(late));
+                    var places = new Spyro2NewPlaces(groundFloor, startAt, heading, finishSurvey);
+                    foreach (var p in pins.Values) places.Take(p.Item1, 110);
+                    if (speaker is not null && places.Closer(late, p => Allowed(p) && spots(speaker, p)) is { } beside)
+                    { pins[speaker.Index] = beside; attachedObjects.Add(speaker.Index); }
+                    notes.Add("The way home stands in a clearing toward the end of the way.");
+                }
+            }
+            // (A friend's own level has the friend ahead of the start, and Lost Fleet someone who walks up to Spyro.)
+            if (FriendClass(level) is null && YearOfTheDragonArrivalWalk.Class(level.Index) is null &&
+                talkers.Where(o => Free(o.Index) && Flat(o.Position, data.Start) <= 420 && MathF.Abs(o.Position.Z - data.Start.Z) <= 130)
+                    .MinBy(o => Flat(o.Position, data.Start)) is { } greeter)
+            {
+                finishSurvey ??= groundFloor.Survey(startAt, requireReturn: true);
+                var places = new Spyro2NewPlaces(groundFloor, startAt, heading, finishSurvey);
+                foreach (var p in pins.Values) places.Take(p.Item1, 110);
+                double angle = Math.Atan2(greeter.Position.Y - data.Start.Y, greeter.Position.X - data.Start.X) - data.StartHeading / 128.0 * Math.PI;
+                if (places.Greeter(Math.IEEERemainder(angle, 2 * Math.PI), Math.Max(230, Flat(greeter.Position, data.Start)), p => Allowed(p) && spots(greeter, p)) is { } spot)
+                { pins[greeter.Index] = spot; attachedObjects.Add(greeter.Index); }
             }
         }
 
@@ -1070,8 +1281,19 @@ public static class YearOfTheDragonTerrainCompiler
         var stacked = doors.Count > 0 ? YearOfTheDragonHomeworlds.Stacks(data.Objects, pins.Keys.Concat(leftOut).ToHashSet()) : [];
         var linked = pins.Keys.Concat(stacked.Keys).Concat(stacked.Values).Distinct().Order().ToList();
         ground.LinkedObjects = linked.Count == 0 ? null : linked;
+        // The eggs its tasks can't give any more get their places first, each in its own part of the level (before 2026-12-23 they
+        // took what the others had left); gems then lead there and enemies stand before them.
+        List<(int Egg, Vector3f At, int Heading)> LayEggs(IReadOnlyList<YotdPlacement> around) =>
+            YearOfTheDragonNewGroundObjects.PlaceTaskEggs(YearOfTheDragonNewGroundObjects.FloorOf(collision, kinds.Kinds), startAt, [.. plan.Eggs.Select(e => e.Egg)], around,
+                ground.SubDoors?.Select(r => new Vector3f(r[1] / 16f, r[2] / 16f, r[3] / 16f)).ToList() ?? [], options.Seed, name, notes, ground.RewardSites, ground.SubDoors, chases);
+        int eggWords = notes.Count;
+        var laidFirst = options.EverythingNew && LevelFeel.On && plan.Eggs.Count > 0
+            ? LayEggs([.. pins.Select(p => new YotdPlacement(p.Key, data.Objects[p.Key].Class, YearOfTheDragonNewGroundObjects.Role(data.Objects[p.Key]), p.Value.Item1, p.Value.Item2, false)),
+                .. runClear.Select(p => new YotdPlacement(-1, 0, "fixed", p, 0, false))]) : null;
         var placed = YearOfTheDragonNewGroundObjects.Place([.. data.Objects.Where(o => !stacked.ContainsKey(o.Index) && !leftOut.Contains(o.Index))], groundFloor, startAt, heading, options.Seed, name, notes,
-            FriendClass(level), pins, level.Index, ground.RewardSites, reserved: runClear, survey: finishSurvey ?? groundSurvey, subDoors: ground.SubDoors, chases: chases, sourceStart: data.Start);
+            FriendClass(level), pins, level.Index, ground.RewardSites, reserved: runClear, survey: finishSurvey ?? groundSurvey, subDoors: ground.SubDoors, chases: chases, sourceStart: data.Start,
+            canTalk: YearOfTheDragonTalkGround.Spots(data, entry, groundFloor, startAt), rewards: laidFirst?.Select(e => e.At).ToList(),
+            rewardsLater: () => { laidFirst = null; notes.RemoveRange(eggWords, 1); });
         placed = [.. placed.Select(p => attachedObjects.Contains(p.Index) ? p with { PlacesFollow = true } : p)];
         foreach (var (follower, leader) in stacked)
         {
@@ -1080,6 +1302,9 @@ public static class YearOfTheDragonTerrainCompiler
             placed.Add(new(follower, f.Class, YearOfTheDragonNewGroundObjects.Role(f), new(lead.Position.X + f.Position.X - l.Position.X, lead.Position.Y + f.Position.Y - l.Position.Y, lead.Position.Z + f.Position.Z - l.Position.Z),
                 (f.Heading + lead.Heading - l.Heading) & 0xFF, true));
         }
+        // What belongs to a chest: its gems round it, a locked one's key and front within reach (YearOfTheDragonHolders).
+        placed = YearOfTheDragonHolders.Settle(placed, data.Objects, mainLogic, name, level.Index, () => finishSurvey ?? groundSurvey ?? groundFloor.Survey(startAt, requireReturn: true), notes);
+        ground.HolderGems = YearOfTheDragonHolders.Worth(data.Objects);
         List<int[]> ownWords = [.. sceneWords, .. plan.OwnWords.Select(w => new[] { w.Index, w.Word, w.Value })];
         // Moneybags' chase (Midnight Mountain) runs over the new ground from where it now stands.
         if (options.EverythingNew && doors.Count > 0 && data.Objects.FirstOrDefault(o => o.Class == YearOfTheDragonEverythingNew.ChaseClass) is { } chase
@@ -1094,13 +1319,13 @@ public static class YearOfTheDragonTerrainCompiler
             }
             else notes.Add($"{name}: Moneybags' chase found no run on this ground.");
         }
+        placed = YearOfTheDragonNewGroundObjects.OverFloor(placed, groundFloor, name, i => carried.Contains(i) || stacked.ContainsKey(i));
         if (options.EverythingNew)
         {
             ground.Together = together.Count > 0 ? together : null;
             if (plan.Eggs.Count > 0)
             {
-                var yards = ground.SubDoors?.Select(r => new Vector3f(r[1] / 16f, r[2] / 16f, r[3] / 16f)).ToList() ?? [];
-                var laid = YearOfTheDragonNewGroundObjects.PlaceTaskEggs(YearOfTheDragonNewGroundObjects.FloorOf(collision, kinds.Kinds), startAt, [.. plan.Eggs.Select(e => e.Egg)], placed, yards, options.Seed, name, notes, ground.RewardSites, ground.SubDoors, chases);
+                var laid = laidFirst ?? LayEggs(placed);
                 ground.TaskEggs = YearOfTheDragonEverythingNew.Rows(laid, name);
             }
             ground.Eggs = [.. plan.Lying.Except(chases.Select(c => c.EggNumber)).Concat(plan.Eggs.Select(e => e.Egg)).Distinct().Order()];

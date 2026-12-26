@@ -131,7 +131,10 @@ public static class SceneDoorways
                     float size = (float)Math.Clamp(spot.Scale, DoorwayShapes.MinScale, DoorwayShapes.MaxScale);
                     var front = spot.Face ?? material; var sides = spot.Side ?? spot.Face ?? material;
                     var built = Add(scene, new AuthoredPortal(destination.LevelId, spot.Position, spot.Heading)
-                    { Shape = own.Id, Scale = Math.Abs(size - 1) < 0.01f ? null : size, FaceMaterial = front, SideMaterial = sides });
+                    {
+                        Shape = own.Id, Scale = Math.Abs(size - 1) < 0.01f ? null : size, FaceMaterial = front, SideMaterial = sides,
+                        Opening = spot.Arch != null && spot.Opening is { } cut ? [.. cut.Opening.Select(p => new DoorwayPoint((float)p.U, (float)p.V))] : null,
+                    });
                     // One of the games' own arches stands round it in the level: no made frame of its own (its frame faces are
                     // left out, as faces the user took away are).
                     if (spot.Arch != null)
@@ -181,6 +184,8 @@ public static class SceneDoorways
         if (changed.DestinationLevelId != destination && portals.Any(p => p.DestinationLevelId == changed.DestinationLevelId))
             throw new InvalidDataException("This level already has a doorway to that level.");
         changed = changed with { Position = Whole(changed.Position) };
+        // (Another shape or size chosen: that shape's opening, no longer the one cut to the arch it stood in.)
+        if (changed.Opening != null && (changed.Shape != old.Shape || Math.Abs(changed.SizeScale - old.SizeScale) > 0.001)) changed = changed with { Opening = null };
         var surfaces = scene.Surfaces.ToList();
         var oldIds = old.FrameFaces ?? [];
         var oldGeometry = FrameGeometry(old, original);

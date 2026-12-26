@@ -16,8 +16,14 @@ public sealed record YotdLevelWriteResult(YearOfTheDragonLevel Level, byte[] Ent
     /// <see cref="YearOfTheDragonForeignWriter"/>), and what those objects brought.</summary>
     public byte[]? Overlay { get; init; }
     internal int[] DragonflyBits { get; init; } = [];
+    /// <summary>What the main area's own chests are worth on the player's disc (<see cref="YearOfTheDragonHolders.Worth"/>), when it has a new ground.</summary>
+    internal int? OwnHolderGems { get; init; }
     public YotdForeignReport? Foreign { get; init; }
     internal int RescueDetail { get; init; }
+    /// <summary>How much of the rescue's performance the level's memory leaves (<see cref="YearOfTheDragonRescueCamera.Scene"/>;
+    /// -1: not asked), and whether the memory cost it some of that or of its model's detail.</summary>
+    internal int RescueScene { get; init; } = -1;
+    internal bool RescueCut { get; init; }
 }
 
 /// <summary>Writes a Spyro: Year of the Dragon level's edits (<see cref="YotdAreaEdits"/>, one per edited area) into its WAD
@@ -31,7 +37,8 @@ public sealed record YotdLevelWriteResult(YearOfTheDragonLevel Level, byte[] Ent
 /// holders, eggs and whatever else the game remembers as collected (record byte +0x3B = 125) get the state the game gives
 /// a placed object it has collected (+0x48 = 0xFD) and drop 0x100000 below the level; anything else (creatures, people,
 /// things the game brings back each time the level loads) is sent away whole, record and the home its own data keeps, to a
-/// corner of the object grid far under the ground, and put away too (+0x48 = 0xFD), so its code never runs there;</item>
+/// place beside the level's ground and far under it (<see cref="Spyro2TerrainCompiler.Park"/>), and put away too
+/// (+0x48 = 0xFD), so its code never runs there;</item>
 /// <item>an added object is a copy of a placed object's record and own data (from this area, another area of the level or
 /// another level): its record goes after the area's placed records (the object block grows by 0x58 bytes per object, so the
 /// area keeps its 10,240 bytes of dynamic slots), its own data is copied to the end of block 13, and the fix-up list gains
@@ -141,7 +148,10 @@ public static class YearOfTheDragonLevelWriter
         int growth = after - before;
         if (memoryRoom is { } room && growth > 0 && growth > room - MemoryMargin)
             throw new InvalidDataException($"{name} has no memory left for these additions: they need {growth:N0} more bytes and the level leaves {Math.Max(0, room - MemoryMargin):N0} free below the game's drawing buffers. Add fewer objects, or copy objects with less data (gems and baskets need little; creatures with paths need more).");
-        return new(level, rebuilt, results, gems, releaseTotal, growth, memoryRoom ?? 0);
+        return new(level, rebuilt, results, gems, releaseTotal, growth, memoryRoom ?? 0)
+        {
+            OwnHolderGems = list.Any(e => e.Area == 0 && e.NewGround is { IsEmpty: false }) ? YearOfTheDragonHolders.Worth(YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(level, 0), entry).Objects) : null,
+        };
     }
 
     /// <summary>The entry with some sub-files replaced: every sub-file in index order from 0x800, each on a 2,048-byte
@@ -231,13 +241,11 @@ public static class YearOfTheDragonLevelWriter
         Vector3f Park()
         {
             if (park is { } known) return known;
-            float lx = float.MaxValue, ly = float.MaxValue, hx = float.MinValue, hy = float.MinValue;
-            foreach (var r in records)
-            {
-                float x = I32(r, 0x0C) / 16f, y = I32(r, 0x10) / 16f;
-                lx = Math.Min(lx, x); ly = Math.Min(ly, y); hx = Math.Max(hx, x); hy = Math.Max(hy, y);
-            }
-            return (park = Spyro2TerrainCompiler.Park(new(lx, ly, 0), new(hx, hy, 0))).Value;
+            // (Where everything that stays will stand: what is taken out says nothing about the ground.)
+            var changes = edits.Objects.Where(c => !c.IsEmpty).ToDictionary(c => c.Index);
+            var (lo, hi) = Spyro2TerrainCompiler.Box(records.Select((r, i) => (r, Change: changes.GetValueOrDefault(i))).Where(x => x.Change?.Removed != true)
+                .Select(x => x.Change?.Position ?? new Vector3f(I32(x.r, 0x0C) / 16f, I32(x.r, 0x10) / 16f, I32(x.r, 0x14) / 16f)));
+            return (park = Spyro2TerrainCompiler.Park(lo, hi)).Value;
         }
         foreach (var change in edits.Objects.Where(c => !c.IsEmpty))
         {
@@ -295,6 +303,13 @@ public static class YearOfTheDragonLevelWriter
                 r[0x48] = RemovedState;
                 removed++;
             }
+
+        // Chests only something of the old ground could open are baskets on a new one (YearOfTheDragonHolders; older edits too).
+        if (area.Main && edits.NewGround is { IsEmpty: false }) YearOfTheDragonHolders.OpenStrongChests(area.Level.Index, records);
+        // The way home of a new ground stands open from the start (YearOfTheDragonWaits.ArchOpen), older edits too.
+        if (area.Main && edits.NewGround is { IsEmpty: false })
+            foreach (byte[] r in records)
+                if (Class(r) == YearOfTheDragonTerrainCompiler.HomeArch && r[0x48] == 0) r[0x48] = YearOfTheDragonWaits.ArchOpen;
 
         // Added objects: copies of placed records and their own data.
         var (ownAt, ownLength) = file.Block(YearOfTheDragonLogicFile.OwnDataBlock);
@@ -537,6 +552,18 @@ public static class YearOfTheDragonLevelWriter
             if (own <= ownAt || own + 4 * w[1] + 4 > ownEnd) throw new InvalidDataException($"Object {w[0]} in {name} has no data word {w[1]} to change.");
             W32(block13, own - ownAt + 4 * w[1], w[2]);
         }
+        // (And its "?" vases have no places to hop to: the first hit bursts them.)
+        if (area.Main && edits.NewGround is { IsEmpty: false }) YearOfTheDragonHolders.StopHops(records, logic, block13, ownAt);
+        // A person who comes to Spyro once a thing is done, whose thing the new ground put away; the open way home's light
+        // begins from nothing (YearOfTheDragonWaits).
+        if (area.Main && edits.NewGround is { IsEmpty: false })
+            for (int i = 0; i < count; i++)
+            {
+                if (records[i][0x48] == RemovedState || I32(records[i], 0) is not (var own and > 0) || own <= ownAt || own + 4 > ownEnd) continue;
+                if (YearOfTheDragonWaits.Plain(area.Level.Index, Class(records[i]), logic, own, ownEnd, x => x >= 0 && x < count && records[x][0x48] == RemovedState))
+                    block13[own - ownAt] = 0;
+                if (Class(records[i]) == YearOfTheDragonTerrainCompiler.HomeArch && records[i][0x48] == YearOfTheDragonWaits.ArchOpen) W32(block13, own - ownAt, 0);
+            }
         foreach (var run in thiefRuns) run.Data.CopyTo(block13, run.At - delta12 - ownAt);
         var blocks = file.Blocks.Select(x => (byte[])x.Clone()).ToList();
         blocks[YearOfTheDragonLogicFile.ObjectBlock] = block12;

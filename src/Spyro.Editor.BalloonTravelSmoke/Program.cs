@@ -238,6 +238,18 @@ static int LevelFillFacing(Spyro.Editor.Core.Primitives.Vector3f from, Spyro.Edi
         "Create BIN reads the live copied rows, their classes and groups (not retired, special or unsourced ones)");
 }
 
+// ---- where a flying balloon's model waits: in the second draw buffer, clear of the letters at its end and of every level
+{
+    uint second = UniversalMobyComposer.NormalBufferFloor + NativeDrawLoad.FrameBufferBytes, end = second + NativeDrawLoad.FrameBufferBytes;
+    Check(NativeBalloonModelRoom.Place == 0x801B9BB0 && NativeBalloonModelRoom.Place > second + 0x15000 && NativeBalloonModelRoom.Place + NativeBalloonModelRoom.ModelBytes + NativeBalloonModelRoom.LettersRoom == end &&
+          NativeBalloonModelRoom.LettersRoom / 0x58 >= 64, "the model's 16 KB lie below the letters and leave the frame 88 KB");
+    Check(NativeBalloonModelRoom.Find(new byte[0x100]) == null, "code without the take-off has none");
+    bool refused = false;
+    try { NativeBalloonModelRoom.Patch(new byte[0x100], "Artisans"); } catch (InvalidDataException e) { refused = e.Message.Contains("Artisans"); }
+    Check(refused, "a homeworld without the game's take-off is refused by name");
+    Check(new[] { 10, 20, 30, 40, 50, 60 }.All(NativeBalloonModelRoom.IsHomeworld) && !new[] { 0, 11, 45, 65, 70 }.Any(NativeBalloonModelRoom.IsHomeworld), "the game's six homeworlds");
+}
+
 // ---- a balloonist's decision code, run for every state of the game (a synthetic overlay: the call that begins the talk,
 // then room as long as the game's own code, ending in the jump out)
 byte[] Synthetic(int words, out NativeBalloonTravel.Decision d)
@@ -325,6 +337,41 @@ if (source != null)
         var found = NativeBalloonTravel.Decisions(o);
         Check(found.Count == (level.LevelId == 13 ? 0 : 1), $"{level.DisplayName}: {found.Count} balloonist");
         if (found.Count == 1) Console.WriteLine($"{level.DisplayName}: decision code at 0x{found[0].Start:X8}, {found[0].Words} instructions, leaves to 0x{found[0].Exit:X8}");
+    }
+    // Where a flying balloon's model waits: the game's own choice (below the sky's copy) and Create BIN's, run.
+    foreach (var level in homes.Append(town))
+    {
+        var (o, tick, render) = Routines(level);
+        byte[] game = o.ToArray();
+        var found = NativeBalloonModelRoom.Find(o);
+        Check(found is { Changed: false } && UniversalOverlay.Base + (uint)found.Value.At == tick + 0x1804, $"{level.DisplayName}: the take-off chooses the place at tick + 0x1804");
+        (uint Place, uint Flying, List<uint> Calls) Choose()
+        {
+            var cpu = new Cpu(o); cpu.W32(0x800785E8, 0x80187BB0); cpu.W32(0x80078A44, 0x80180434); cpu.Reg[16] = 0x80071E9C; cpu.Reg[4] = 77;
+            List<uint> calls = [];
+            uint from = tick + 0x1804;
+            cpu.Watch = (pc, c) => { if (c.R32(pc) >> 26 == 3) calls.Add((c.R32(pc) & 0x3FFFFFF) << 2 | 0x80000000); if (calls.Count == 1 && pc == from + 12) Check(c.Reg[4] == 0, "it waits for the whole picture"); };
+            cpu.Run(from, from + 4 * 14);
+            return (cpu.Reg[17], cpu.R32(0x80077850), calls);
+        }
+        var own = Choose();
+        Check(own.Place == 0x80180434 - 0x400C && own.Flying == 0x80071E9C && own.Calls.Count == 0, $"{level.DisplayName}: the game keeps the model below the sky's copy");
+        Check(NativeBalloonModelRoom.Patch(o, level.DisplayName) && !NativeBalloonModelRoom.Patch(o, level.DisplayName), "changed once");
+        var now = Choose();
+        Check(now.Place == NativeBalloonModelRoom.Place && now.Flying == 0x80071E9C && now.Calls.SequenceEqual([0x8005F764u]), $"{level.DisplayName}: the model waits in the second draw buffer, once the picture is drawn");
+        int from = (int)(tick - UniversalOverlay.Base) + 0x1804;
+        Check(NativeBalloonTravel.HasRoutines(o, tick, render) && o.AsSpan(0, from).SequenceEqual(game.AsSpan(0, from)) && o.AsSpan(from + 56).SequenceEqual(game.AsSpan(from + 56)),
+            $"the balloonists' routines are still known as the game's ({NativeBalloonTravel.RoutineHash(o, tick, NativeBalloonTravel.TickWords)}), and nothing else changed");
+    }
+    {
+        Dictionary<int, byte[]> made = [];
+        Check(NativeBalloonModelRoom.ApplyForExport(made, library.Disc.EntryBytes, library.Disc.EntryBytes, catalog.Levels) == 0 && made.Count == 0, "a game with its own homeworlds keeps their code");
+        byte[] beast = library.Disc.EntryBytes(homes[3].SourceWadEntry).ToArray(); beast[^1] ^= 1; made[homes[3].SourceWadEntry] = beast;
+        Check(NativeBalloonModelRoom.ApplyForExport(made, library.Disc.EntryBytes, library.Disc.EntryBytes, catalog.Levels) == 6 && made.Count == 7 &&
+              homes.All(h => NativeBalloonModelRoom.Find(made[h.SourceWadEntry - 1]) is { Changed: true }), "one changed homeworld: a balloon from every other may land there, so all six are changed");
+        Check(NativeBalloonModelRoom.ApplyForExport(made, library.Disc.EntryBytes, library.Disc.EntryBytes, catalog.Levels) == 0, "and only once");
+        Dictionary<int, byte[]> joined = [];
+        Check(NativeBalloonModelRoom.ApplyForExport(joined, library.Disc.EntryBytes, library.Disc.EntryBytes, catalog.Levels, true) == 6, "a new world on the route: all six too");
     }
     int[] sizes = homes.Select(h => NativeBalloonTravel.Decisions(Routines(h).Overlay).Single().Words).ToArray();
     Check(sizes.Take(5).All(n => n >= 55) && sizes[5] == 15, "five balloonists have room for a price; Gnasty's World's has fifteen instructions");

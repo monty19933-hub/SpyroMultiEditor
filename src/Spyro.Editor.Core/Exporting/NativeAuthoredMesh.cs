@@ -132,7 +132,7 @@ internal static class NativeAuthoredMesh
         {
             // A reversed face shows its other side, so a wall of it is solid from that side (CollisionWinding keeps a
             // vertical triangle's order, reversed from the side it is given as visible).
-            var t=triangles[i];var (a,b,c)=t.FrontReversed?CollisionWinding(t.A,t.C,t.B):CollisionWinding(t.A,t.B,t.C);
+            var t=triangles[i];bool turned=t.TwoSided&&t.FrontReversed;var (a,b,c)=t.FrontReversed?CollisionWinding(t.A,t.C,t.B,turned):CollisionWinding(t.A,t.B,t.C);
             W(collision,start+i*12,Axis(a.X,b.X,c.X));W(collision,start+i*12+4,Axis(a.Y,b.Y,c.Y));W(collision,start+i*12+8,HeightAxis(a.Z,b.Z,c.Z));
         }
         for(int i=0;i<n;i++)collision[flags+i]=(byte)(triangles[i].Kind is {} kind?kinds.IndexOf(kind):0x3F);
@@ -142,14 +142,27 @@ internal static class NativeAuthoredMesh
         if(bundle.Length>MaxSurfaceBytes)throw new InvalidDataException("The level's terrain and collision data is larger than the game can load; reduce geometry.");
         return bundle;
     }
+    /// <summary>Whether a triangle (corners as they are drawn) is a wall that leans over the side it is seen from: it faces down,
+    /// at most 60 degrees. The games store such walls facing that side (a tenth of all their solid triangles, 2026-12-22); turned round as a
+    /// floor is, Spyro walked through them and fell out of the level (seen at 3 and at 40 degrees). Flatter undersides stay as they were.
+    /// A two-sided face with its front turned (<paramref name="turned"/>) is seen from both sides, so its front says little: over 30 degrees
+    /// it stays as it was, for one was the top of a wall.</summary>
+    internal static bool LeansOver(Vector3f a,Vector3f b,Vector3f c,bool turned=false)
+    {
+        double ux=b.X-a.X,uy=b.Y-a.Y,uz=b.Z-a.Z,vx=c.X-a.X,vy=c.Y-a.Y,vz=c.Z-a.Z;
+        double nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+        return !LeanRuleOff&&nz<0&&nz>(turned?-0.5:-0.87)*Math.Sqrt(nx*nx+ny*ny+nz*nz);
+    }
+    /// <summary>As before 2026-12-22 (checks only).</summary>
+    [ThreadStatic] internal static bool LeanRuleOff;
     /// <summary>A collision triangle's stored corner order. The game takes the solid side from the winding:
     /// floors are stored clockwise seen from above, and a wall must be stored the same way round (reversed from its
     /// visible side), or Spyro walks through it from the side he can see. Native collision Z has unsigned byte deltas
     /// at 16/24, unlike the signed 9-bit X/Y deltas at 14/23, so the order is then rotated cyclically to put the
     /// lowest corner first without reversing it.</summary>
-    internal static (Vector3f A,Vector3f B,Vector3f C) CollisionWinding(Vector3f a,Vector3f b,Vector3f c)
+    internal static (Vector3f A,Vector3f B,Vector3f C) CollisionWinding(Vector3f a,Vector3f b,Vector3f c,bool turned=false)
     {
-        if((b.X-a.X)*(c.Y-a.Y)-(b.Y-a.Y)*(c.X-a.X)>=0)(b,c)=(c,b);
+        if((b.X-a.X)*(c.Y-a.Y)-(b.Y-a.Y)*(c.X-a.X)>=0||LeansOver(a,b,c,turned))(b,c)=(c,b);
         if(b.Z<a.Z&&b.Z<=c.Z)(a,b,c)=(b,c,a);
         else if(c.Z<a.Z&&c.Z<b.Z)(a,b,c)=(c,a,b);
         return (a,b,c);
@@ -170,7 +183,7 @@ internal static class NativeAuthoredMesh
         }
         // Below the horizon in the ground's colour (generated levels): gaps between finely cut tiles show ground.
         return Generation.RandomLevelGenerator.ExportGroundColour(document) is { } ground
-            ? Sky.NativeSkyBelow.ForTerrain(block, ground) : block;
+            ? Sky.NativeSkyBelow.ForTerrain(block, ground, document.SeaBelow) : block;
     }
     /// <summary>A built level has one view group, so its sky group lists every part of the borrowed sky.
     /// Retail groups use the same form: part ids terminated by 255, padded to a word.</summary>

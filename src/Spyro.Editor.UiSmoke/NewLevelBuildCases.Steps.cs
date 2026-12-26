@@ -95,6 +95,7 @@ internal static partial class NewLevelBuildCases
             case "crossgame": CrossGameStep(window, outDir); return true;
             case "random-homeworld": RandomHomeworldStep(window, outDir); return true;
             case "random-game": RandomGameStep(window, outDir); return true;
+            case "random-game-room": RandomGameRoomStep(window); return true;
             case "random-game-window": RandomGameWindowStep(window, outDir); return true;
             case "random-game-slots": RandomGameSlotsStep(window, outDir); return true;
             case "egg-thief": EggThiefStep(window, outDir); return true;

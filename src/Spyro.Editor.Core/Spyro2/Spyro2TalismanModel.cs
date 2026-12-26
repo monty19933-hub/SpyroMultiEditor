@@ -24,10 +24,16 @@ public static class Spyro2TalismanModel
     public const int PageBytes = 0xC000, PageWidth = 256, PageRows = 96;
     /// <summary>The talisman picture in a page block: halfword x, row, size in texels, palette row.</summary>
     public const int PictureX = 128, PictureY = 0, PictureWidth = 64, PictureHeight = 48, PaletteRow = 94;
+    /// <summary>The page's other picture of it, shown until the player has it: the talisman's hollow pressed into the parchment
+    /// (element 13), as large, 4-bit, and its own 16 colours.</summary>
+    public const int HollowX = 108, HollowY = 0, HollowPaletteX = 176, HollowPaletteRow = 57;
     /// <summary>The card's size (world units: 16 to an editor unit): 80 x 60 editor units, so the talisman in it stands
     /// a little taller than a Gemcutter (54) and twice an orb, and Spyro sees it from afar.</summary>
     public const int Width = 1280, Height = 960;
     public const int CellTexels = 8;
+    private const int CellHalfwords = CellTexels / 4;
+    /// <summary>The one a person holds out: 52 x 39 editor units, in cells of 16 texels.</summary>
+    public const int GivenWidth = 832, GivenHeight = 624, GivenCellTexels = 16;
     /// <summary>The corner colour the picture is drawn with (128 = as stored; a little over to shine).</summary>
     public const byte Shine = 150;
     /// <summary>The 14 levels with a talisman (Glimmer to Hurricos', Aquaria Towers, Sunny Beach; Skelos Badlands to
@@ -84,14 +90,21 @@ public static class Spyro2TalismanModel
             var sorted = widest.OrderBy(c => ch == 0 ? c.R : ch == 1 ? c.G : c.B).ToList();
             boxes.Add(sorted[..(sorted.Count / 2)]); boxes.Add(sorted[(sorted.Count / 2)..]);
         }
+        // The boxes' means, then each colour to its nearest mean and the means again: a small bright spot keeps a colour of its own.
+        var centres = boxes.Where(b => b.Count > 0).Select(b => (R: b.Average(c => c.R), G: b.Average(c => c.G), B: b.Average(c => c.B))).ToArray();
+        for (int round = 0; round < 12; round++)
+        {
+            var groups = colours.GroupBy(c => { int best = 0; double near = double.MaxValue; for (int k = 0; k < centres.Length; k++) { double r = centres[k].R - c.R, g = centres[k].G - c.G, b = centres[k].B - c.B, d = r * r + g * g + b * b; if (d < near) { near = d; best = k; } } return best; });
+            foreach (var g in groups.ToList()) centres[g.Key] = (g.Average(c => c.R), g.Average(c => c.G), g.Average(c => c.B));
+        }
         var palette = new ushort[16];
-        var means = boxes.Where(b => b.Count > 0).Select(b => (R: (int)Math.Round(b.Average(c => c.R)), G: (int)Math.Round(b.Average(c => c.G)), B: (int)Math.Round(b.Average(c => c.B)))).Distinct().Take(15).ToList();
+        var means = centres.Select(c => (R: (int)Math.Round(c.R), G: (int)Math.Round(c.G), B: (int)Math.Round(c.B))).Distinct().Take(15).ToList();
         for (int i = 0; i < means.Count; i++)
         {
             var (r, g, b) = means[i];
             palette[i + 1] = (ushort)(r | g << 5 | b << 10 | (r + g + b == 0 ? 0x8000 : 0));
         }
-        var texels = new byte[PictureWidth / 2 * PictureHeight];
+        var texels = new byte[picture.Length / 2];
         for (int i = 0; i < picture.Length; i++)
         {
             ushort c = picture[i];
@@ -121,11 +134,15 @@ public static class Spyro2TalismanModel
     /// palette written into the level's texture memory <paramref name="vram"/> (its half, as <paramref name="space"/>
     /// keeps it) and faded as the level's models fade (<paramref name="fade"/>): the picture in one block where there is
     /// room for it, else cell by cell into the gaps a crowded level leaves (2 x 8 halfwords each). Null when the level has
-    /// no room for its colours or its cells (the caller then gives it the reward's shine).</summary>
-    public static byte[]? Build(ushort[] picture, Spyro2TextureSpace space, byte[] vram, Spyro2PaletteStacks fade, uint[] steps)
+    /// no room for its colours or its cells (the caller then gives it the reward's shine). <paramref name="given"/>: the
+    /// smaller one a person holds out (<see cref="Spyro2GivenTalisman"/>), in larger cells; without room for those in the
+    /// small ones, which it shares with a talisman placed in the level.</summary>
+    public static byte[]? Build(ushort[] picture, Spyro2TextureSpace space, byte[] vram, Spyro2PaletteStacks fade, uint[] steps, bool given = false, bool small = false)
     {
+        int CellTexels = given && !small ? GivenCellTexels : Spyro2TalismanModel.CellTexels;
         var (texels, palette) = FourBit(picture);
-        var clutAt = Spyro2PaletteStacks.Place(space, vram, fade.Stack(palette), out _);
+        // (A placed talisman's colours are found by their first row: its fade was worked out before it was among the level's models.)
+        var clutAt = (small ? Row() : null) ?? Spyro2PaletteStacks.Place(space, vram, fade.Stack(palette), out _);
         if (clutAt is null) return null;
         ushort clut = (ushort)(((clutAt.Value.X + 512) / 16 & 0x3F) | (clutAt.Value.Y << 6));
         int columns = PictureWidth / CellTexels, rows = PictureHeight / CellTexels;
@@ -136,31 +153,54 @@ public static class Spyro2TalismanModel
                 texels.AsSpan((sy + y) * PictureWidth / 2 + sx * 2, w * 2).CopyTo(vram.AsSpan(((dy + y) * Spyro2TextureSpace.Side + dx) * 2));
             space.Wrote(dx, dy, w, h);
         }
+        (int X, int Y)? Row()
+        {
+            for (int y = 0; y + Spyro2PaletteStacks.Rows <= Spyro2TextureSpace.Side; y++)
+                for (int x = 0; x + 16 <= Spyro2TextureSpace.Side; x += 16)
+                    if (Enumerable.Range(0, 16).All(i => space.Texel(x + i, y) == palette[i])) return (x, y);
+            return null;
+        }
+        // Where a small cell of the picture already lies (a placed talisman's), with its corners inside one page.
+        (int X, int Y)? Have(int sx, int sy)
+        {
+            const int w = CellHalfwords, h = Spyro2TalismanModel.CellTexels;
+            ushort Mine(int x, int y) => BinaryPrimitives.ReadUInt16LittleEndian(texels.AsSpan((sy + y) * PictureWidth / 2 + (sx + x) * 2));
+            for (int y = 0; y + h < Spyro2TextureSpace.Side; y++)
+                for (int x = 0; x + w <= Spyro2TextureSpace.Side; x++)
+                {
+                    if (x % 64 + w > 63 || y % 256 + h > 255) continue;
+                    bool same = true;
+                    for (int j = 0; j < h && same; j++) for (int i = 0; i < w && same; i++) same = BinaryPrimitives.ReadUInt16LittleEndian(vram.AsSpan(((y + j) * Spyro2TextureSpace.Side + x + i) * 2)) == Mine(i, j);
+                    if (same) return (x, y);
+                }
+            return null;
+        }
         static (byte Page, int U, int V) At(int x, int y)
         {
             int pageX = x / 64 * 64, pageY = y / 256 * 256;
             return ((byte)((pageX + 512) / 64 & 15 | pageY / 256 << 4), (x - pageX) * 4, y - pageY);
         }
         // (One row and a few texels of margin, so the far corner's u and v stay within a byte.)
-        if (space.Find(PictureWidth / 4, PictureHeight + 1, 63, 1) is { } spot)
+        if (!small && space.Find(PictureWidth / 4, PictureHeight + 1, 63, 1) is { } spot)
         {
             Put(0, 0, PictureWidth / 4, PictureHeight, spot.X, spot.Y);
             var (page, u0, v0) = At(spot.X, spot.Y);
-            return Spyro2ModelWriter.Write(Spec(picture, (cx, cy) => (page, u0 + cx * CellTexels, v0 + cy * CellTexels), clut), steps);
+            return Spyro2ModelWriter.Write(Spec(picture, (cx, cy) => (page, u0 + cx * CellTexels, v0 + cy * CellTexels), clut, given, small), steps);
         }
         var cells = new Dictionary<(int, int), (byte Page, int U, int V)>();
         for (int cy = 0; cy < rows; cy++)
             for (int cx = 0; cx < columns; cx++)
             {
-                if (!Holds(picture, cx, cy)) continue;
+                if (!Holds(picture, cx, cy, CellTexels)) continue;
+                if (small && Have(cx * CellTexels / 4, cy * CellTexels) is { } have) { cells[(cx, cy)] = At(have.X, have.Y); continue; }
                 if (space.Find(CellTexels / 4, CellTexels + 1, 63, 1) is not { } c) return null;
                 Put(cx * CellTexels / 4, cy * CellTexels, CellTexels / 4, CellTexels, c.X, c.Y);
                 cells[(cx, cy)] = At(c.X, c.Y);
             }
-        return Spyro2ModelWriter.Write(Spec(picture, (cx, cy) => cells[(cx, cy)], clut), steps);
+        return Spyro2ModelWriter.Write(Spec(picture, (cx, cy) => cells[(cx, cy)], clut, given, small), steps);
     }
 
-    private static bool Holds(ushort[] picture, int cx, int cy)
+    private static bool Holds(ushort[] picture, int cx, int cy, int CellTexels)
     {
         for (int y = cy * CellTexels; y < (cy + 1) * CellTexels; y++)
             for (int x = cx * CellTexels; x < (cx + 1) * CellTexels; x++)
@@ -169,9 +209,11 @@ public static class Spyro2TalismanModel
     }
 
     /// <summary>The card's spec: each cell of the picture that holds a part of it, its texels at <paramref name="cell"/>
-    /// (page byte, u and v of its top-left texel) with palette <paramref name="clut"/>.</summary>
-    public static Spyro2ModelSpec Spec(ushort[] picture, Func<int, int, (byte Page, int U, int V)> cell, ushort clut)
+    /// (page byte, u and v of its top-left texel) with palette <paramref name="clut"/>. <paramref name="given"/>: the one a
+    /// person holds out: smaller, round its middle (as the game's models of them lie), its far copy the near one.</summary>
+    public static Spyro2ModelSpec Spec(ushort[] picture, Func<int, int, (byte Page, int U, int V)> cell, ushort clut, bool given = false, bool small = false)
     {
+        int CellTexels = given && !small ? GivenCellTexels : Spyro2TalismanModel.CellTexels, Width = given ? GivenWidth : Spyro2TalismanModel.Width, Height = given ? GivenHeight : Spyro2TalismanModel.Height;
         int columns = PictureWidth / CellTexels, rows = PictureHeight / CellTexels;
         float cellW = Width / (float)columns, cellH = Height / (float)rows;
         var vertexOf = new Dictionary<(int, int), int>();
@@ -180,7 +222,7 @@ public static class Spyro2TalismanModel
         {
             if (vertexOf.TryGetValue((gx, gy), out int i)) return i;
             // Model axes: x forward, y right, z down; the picture's top row highest, its bottom on the origin.
-            vertices.Add((0, (int)MathF.Round((gx - columns / 2f) * cellW), -(int)MathF.Round((rows - gy) * cellH)));
+            vertices.Add((0, (int)MathF.Round((gx - columns / 2f) * cellW), -(int)MathF.Round((rows - gy) * cellH) + (given ? Height / 2 : 0)));
             return vertexOf[(gx, gy)] = vertices.Count - 1;
         }
         var faces = new List<Spyro2ModelFace>();
@@ -210,6 +252,8 @@ public static class Spyro2TalismanModel
             }
         if (faces.Count == 0) throw new InvalidDataException("The talisman picture is empty.");
         var frame = vertices.ToArray();
+        // (Two frames, both the same: the game sets a handed talisman's next frame to 1.)
+        if (given) return new Spyro2ModelSpec([new Spyro2ModelAnimation([frame, frame], [1, 1], [-1, -1])], faces, [.. Enumerable.Repeat((byte)0xFF, 16)], null) { ShareNearFaces = true, PackQuads = true };
         return new Spyro2ModelSpec([new Spyro2ModelAnimation([frame], [1], [-1])], faces, [.. Enumerable.Repeat((byte)0xFF, 16)], null) { FarColours = far };
     }
 }

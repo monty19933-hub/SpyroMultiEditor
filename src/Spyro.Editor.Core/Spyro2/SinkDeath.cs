@@ -473,7 +473,7 @@ public static class Spyro2SinkDeath
         var from = Spyro2LevelData.Subfile(source, Spyro2Levels.All[PieceSource].Name);
         if (subs[0].Size < Spyro2LevelData.VramBytes || from[0].Size < Spyro2LevelData.VramBytes) return (entry, null);
         byte[] vram = entry.AsSpan(subs[0].Offset, Spyro2LevelData.VramBytes).ToArray();
-        var space = new Spyro2TextureSpace(vram);
+        var space = new Spyro2TextureSpace(vram) { ScreenPicturesLast = true };
         try { foreach (var t in Spyro2LevelData.Parse(level, entry).Textures) space.MarkTerrain(t); }
         catch (InvalidDataException) { return (entry, null); }
         foreach (var m in Spyro2TerrainCompiler.ModelBytes(entry, level.Name))
@@ -482,6 +482,9 @@ public static class Spyro2SinkDeath
             catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException) { return (entry, null); }
         }
         space.Mark(448, 256, 511, 511);
+        space.MarkHeaderPictures(entry.AsSpan(subs[3].Offset, subs[3].Size));
+        space.MarkScreenPictures(level.Index, entry.AsSpan(subs[1].Offset, subs[1].Size));
+        space.KeepUnknown();
         if (space.Find(8, 32, 64, 8) is not { } at) return (entry, null);
         space.Mark(at.X, at.Y, at.X + 7, at.Y + 31);
         if (space.Find(16, 1, 512, 16) is not { } clut) return (entry, null);

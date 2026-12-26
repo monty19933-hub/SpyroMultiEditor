@@ -1540,7 +1540,8 @@
    "name": "Mine blast",
    "task": "shoot down the spike mines (Gobble)",
    "reliesOn": [
-    "objects: Gobble, the mines, the cannon"
+    "objects: Gobble, the mines, the cannon",
+    "path: the targets' round in the old harbour's water"
    ],
    "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Gobble (Breeze Harbor line 8)"
   },
@@ -1569,7 +1570,8 @@
    "name": "Cowlek corral I",
    "task": "pen 5 cowleks (Bo Peep)",
    "reliesOn": [
-    "objects: Bo Peep, the cowleks, the pen"
+    "objects: Bo Peep, the cowleks, the pen",
+    "path: the cowleks' own map of the old meadow, down to the pen"
    ],
    "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Bo Peep (Zephyr line 7)"
   },
@@ -1583,7 +1585,8 @@
    "name": "Cowlek corral II",
    "task": "get all 7 cowleks",
    "reliesOn": [
-    "objects: Bo Peep, the cowleks, the pen"
+    "objects: Bo Peep, the cowleks, the pen",
+    "path: the cowleks' own map of the old meadow, down to the pen"
    ],
    "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Bo Peep (Zephyr line 9)"
   },
@@ -1944,9 +1947,10 @@
    },
    "task": "headbash the rock",
    "reliesOn": [
-    "objects: the rock"
+    "objects: the rock",
+    "ground: the higher floor beside it, from which Spyro comes down on its top"
    ],
-   "evidence": "guessed; Moneybags (Winter Tundra line 11)"
+   "evidence": "object 20 of Winter Tundra (class 682) gives it when a headbash comes down on its top (played)"
   },
   {
    "id": "mysticmarsh.gems",
@@ -2112,7 +2116,7 @@
     "orb": 1
    },
    "kind": "orb",
-   "name": "Bug bash I",
+   "name": "Bug bash",
    "task": "flame the bugs (Farmer Applebee)",
    "reliesOn": [
     "objects: Applebee, the bugs"
@@ -2126,12 +2130,12 @@
     "orb": 1
    },
    "kind": "orb",
-   "name": "Bug bash II",
-   "task": "flame the fast birds",
+   "name": "Switch on the bug lamp",
+   "task": "turn on the giant bug lamp (Farmer John)",
    "reliesOn": [
-    "objects: Applebee, the birds"
+    "objects: Farmer John"
    ],
-   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Applebee (Robotica Farms line 8)"
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Farmer John (Robotica Farms line 12) gives orb number 0; Applebee's second round (line 8) gives number 3, which the exe's masks 0x800648D4 (07 for this level) do not count"
   },
   {
    "id": "roboticafarms.orb3",
@@ -2155,12 +2159,13 @@
     "orb": 1
    },
    "kind": "orb",
-   "name": "Ox bombing",
-   "task": "bomb the ox in the armory (Logistics Droid)",
+   "name": "The Inventor Droid",
+   "task": "find the Inventor Droid: he hands it over with his first words",
    "reliesOn": [
-    "objects: the Logistics Droid, the ox, the bombs"
+    "objects: the Inventor Droid",
+    "ground: the tower of the saucer hunt he asks for next"
    ],
-   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Logistics Droid (Metropolis line 5)"
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Inventor Droid (Metropolis line 8, orb number 0; played)"
   },
   {
    "id": "metropolis.orb2",
@@ -2169,12 +2174,12 @@
     "orb": 1
    },
    "kind": "orb",
-   "name": "Ox bombing II",
-   "task": "bomb the ox again",
+   "name": "Ox bombing",
+   "task": "bomb the ox in the armory (Logistics Droid)",
    "reliesOn": [
-    "objects: the Logistics Droid, the ox, the bombs"
+    "objects: the Logistics Droid, the ox, what makes his bombs, the bombs"
    ],
-   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Logistics Droid (Metropolis line 7)"
+   "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Logistics Droid (Metropolis line 7, orb number 3; played)"
   },
   {
    "id": "metropolis.orb3",
@@ -2186,7 +2191,8 @@
    "name": "Shoot down sheep saucers",
    "task": "the combination powerup against the saucers (Inventor Droid)",
    "reliesOn": [
-    "objects: the Inventor Droid, the saucers, the powerup"
+    "objects: the Inventor Droid, the saucers, the powerup",
+    "ground: the tower of the saucer hunt (the level's code breaks the hunt off lower down)"
    ],
    "evidence": "talk (level data sub-file 3, as Spyro2ObjectivesSmoke --talk lists it): Inventor Droid (Metropolis line 13)"
   },

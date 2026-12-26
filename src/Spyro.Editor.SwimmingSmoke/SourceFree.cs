@@ -37,6 +37,7 @@ static class SourceFree
         SwimLoopEnvelope();
         SwimPauseRelease();
         SwimHurt();
+        OwnPoseOutOfTheWater();
         Polish();
         Console.WriteLine($"SWIM_FREE_OK checks={checks}");
         return 0;
@@ -269,6 +270,75 @@ static class SourceFree
         Check(stopped.SequenceEqual(new uint[] { 4, 0 }) && cpu.Calls.Last().At == NativeSwimPauseAudio.MixVoices &&
               Has(0, 0, 0, 0) && Has(4, 0, 0, 0) && Has(6, 0, 1100, 800),
             "the paused mixer retires the two quiet swim loops and leaves a slot reused by the menu alone");
+    }
+
+    /// <summary>Out of the water while the game still counts the fall that took him in as the pose shown: with his own animation put
+    /// back, the pose shown and how it changes are his state's too. Else the game ends the fall on another animation: it asked for
+    /// frame 29 of the yawn's 29 (0-28) and stopped (2026-12-23).</summary>
+    static void OwnPoseOutOfTheWater()
+    {
+        const uint at = 0x80089000, package = 0x80110000, materials = 0x80120000, record = 0x80120020;
+        const int yawnState = 39, yawn = 40, fallState = 6;
+        foreach (bool ownPose in new[] { false, true })
+        {
+            Dictionary<string, uint> labels = [];
+            var (code, _, data, _) = NativeSwimming.ControllerParts(at, 0x8007B000, 0x8007C100, schedule: true, labels, ownPose: ownPose);
+            var cpu = new ObjectivesCpu();
+            cpu.Put(at, code);
+            cpu.SetWord(NativeSwimming.PlayerPackage, package);
+            cpu.SetWord(NativeSwimming.SpecialTable, materials);
+            cpu.SetWord(materials, record);
+            cpu.Stubs[NativeSwimming.FloorSearch] = 9500;
+            cpu.Stubs[NativeSwimming.SetState] = null;
+            cpu.SetWord(NativeSwimming.MovementState, yawnState);
+            cpu.SetByte(NativeSwimming.StateAnimations + yawnState, yawn);
+            cpu.SetByte(NativeSwimming.AnimationRecords + 4 * yawn + 3, 2);
+            cpu.SetWord(NativeSwimming.SpyroX, 84200); cpu.SetWord(NativeSwimming.SpyroX + 4, 48800); cpu.SetWord(NativeSwimming.SpyroZ, 12000);
+            cpu.SetWord(data + NativeSwimming.ModeOffset, NativeSwimming.ModeSurface);
+            for (uint part = 0; part < 6; part++) { cpu.SetByte(NativeSwimming.AnimationNow + part, NativeSwimming.TreadAnimation); cpu.SetByte(NativeSwimming.FrameNow + part, 9); }
+            cpu.SetWord(NativeSwimming.PoseShown, fallState); cpu.SetWord(NativeSwimming.PoseChange, 4);
+            cpu.Call(labels["swim"]);
+            Check(cpu.Word(data + NativeSwimming.ModeOffset) == 0 && Enumerable.Range(0, 6).All(part =>
+                    cpu.Byte(NativeSwimming.AnimationNow + (uint)part) == yawn && cpu.Byte(NativeSwimming.FrameNow + (uint)part) == 0) &&
+                  cpu.Word(NativeSwimming.AnimationSpeed) == 2, "out of the water his own animation is back from its start");
+            Check(ownPose ? cpu.Word(NativeSwimming.PoseShown) == yawnState && cpu.Word(NativeSwimming.PoseChange) == 0
+                    : cpu.Word(NativeSwimming.PoseShown) == fallState && cpu.Word(NativeSwimming.PoseChange) == 4,
+                "the pose shown is his state's own (a controller made before keeps its code)");
+            // His own animation already on its way in: the game's change to it goes on.
+            cpu.SetWord(data + NativeSwimming.ModeOffset, NativeSwimming.ModeSurface);
+            cpu.SetByte(NativeSwimming.AnimationNext, 3); cpu.SetWord(NativeSwimming.PoseShown, fallState); cpu.SetWord(NativeSwimming.PoseChange, 1);
+            cpu.Call(labels["swim"]);
+            Check(cpu.Byte(NativeSwimming.AnimationNext) == 3 && cpu.Word(NativeSwimming.PoseShown) == fallState && cpu.Word(NativeSwimming.PoseChange) == 1,
+                "a change of his to another pose is left alone");
+            // A swim of Spyro 2's left in his fields (a jump out of the water).
+            cpu.SetWord(NativeSwimming.MovementState, 3); cpu.SetByte(NativeSwimming.StateAnimations + 3, 3);
+            cpu.SetWord(data + NativeSwimming.ModeOffset, 0); cpu.SetWord(data + NativeSwimming.WantOffset, 0);
+            for (uint part = 0; part < 6; part++) cpu.SetByte(NativeSwimming.AnimationNow + part, NativeSwimAnimations.SurfaceIdle);
+            cpu.SetWord(NativeSwimming.PoseShown, fallState); cpu.SetWord(NativeSwimming.PoseChange, 3);
+            cpu.Call(labels["swim"]);
+            Check(Enumerable.Range(0, 6).All(part => cpu.Byte(NativeSwimming.AnimationNow + (uint)part) == 3) &&
+                  cpu.Word(NativeSwimming.PoseShown) == (ownPose ? 3u : fallState) && cpu.Word(NativeSwimming.PoseChange) == (ownPose ? 0u : 3u),
+                "a swim left in his fields goes, and the pose shown with it");
+        }
+
+        // The waiting poses: round the nine places, only the two states whose animations are his own.
+        byte[] exe = new byte[0x60000];
+        var table = exe.AsSpan((int)(NativeIdlePoses.Table - UniversalExeBindings.ExeBase));
+        for (int i = 0; i < NativeIdlePoses.Stock.Length; i++) BinaryPrimitives.WriteInt32LittleEndian(table[(4 * i)..], NativeIdlePoses.Stock[i]);
+        NativeIdlePoses.PatchExe(exe);
+        byte[] once = [.. exe];
+        NativeIdlePoses.PatchExe(exe);
+        Check(exe.AsSpan().SequenceEqual(once), "the waiting poses are set once");
+        int[] animations = [19, 37, 38, 39, 40, 41, 42, 43, 44], states = [.. NativeIdlePoses.Stock];
+        int[] level = [18, 19, 29, 40, .. NativeSwimAnimations.Ids];
+        List<int> taken = [];
+        foreach (int state in NativeIdlePoses.Own) if (level.Contains(animations[Array.IndexOf(states, state)])) taken.Add(animations[Array.IndexOf(states, state)]);
+        Check(taken.Count > 1 && taken.All(a => a is 19 or 40) && Enumerable.Range(0, taken.Count).All(i => taken[i] != taken[(i + 1) % taken.Count]),
+            "Spyro looks about and yawns in turn, never in a stroke");
+        BinaryPrimitives.WriteInt32LittleEndian(table, 1);
+        bool refused = false;
+        try { NativeIdlePoses.PatchExe(exe); } catch (InvalidDataException) { refused = true; }
+        Check(refused, "another program's table is not written over");
     }
 
     static void SwimHurt()

@@ -173,13 +173,8 @@ public static partial class UniversalSpecialBehaviors
         h.I(43, Sp, A0, 0x10); h.I(43, Sp, A1, 0x14); h.I(43, Sp, A2, 0x18); h.I(43, Sp, A3, 0x1C);
         if (objectives)
         {
-            // The model of the kind shown now, in the class slot when it is empty or holds one of the column's models.
-            h.Jal(ObjectiveSelectAddress); h.Nop();
-            h.La(T2, (uint)(ModelTable + 4 * EggHeaderClass)); h.I(35, T2, T0, 0); h.R(V1, Zero, T1, 0, 0x21);
-            h.Br(4, T0, Zero, "set"); h.Nop();
-            h.La(T3, OrbHudModelPointer); h.Br(4, T0, T3, "set"); h.Nop();
-            h.La(T3, EggHudAddress); h.Br(5, T0, T3, "line"); h.Nop();
-            h.L("set"); h.I(43, T2, T1, 0);
+            // The pictures of the kind shown now, above the column and on the whole game's line.
+            h.Jal(OrbPickupHud.Icons); h.Nop(); h.Jal(OrbTotalAddress); h.Nop();
         }
         else
         {
@@ -188,19 +183,17 @@ public static partial class UniversalSpecialBehaviors
             h.I(43, T2, T1, 0); h.R(T1, Zero, T0, 0, 0x21);
             h.L("check");
             h.Br(5, T0, T1, "line"); h.Nop();
+            h.I(15, Zero, T0, 0x8007); h.I(35, T0, A0, 0x5710); h.Nop(); h.I(9, A0, A0, -0x58); h.I(43, T0, A0, 0x5710);
+            h.R(Zero, Zero, A1, 0, 0x21); h.Jal(ClearMemory); h.I(9, Zero, A2, 0x58);
+            h.I(15, Zero, T0, 0x8007); h.I(35, T0, A0, 0x5710); h.I(35, T0, V0, 0x57CC); h.I(9, Zero, V1, EggHeaderClass); h.I(41, A0, V1, 0x36);
+            h.I(9, V0, V0, EggColumnSlash + 2); h.I(43, A0, V0, 0x0C); h.I(9, Zero, V0, EggHeaderY); h.I(43, A0, V0, 0x10);
+            h.I(9, Zero, V0, EggHeaderDepth); h.I(43, A0, V0, 0x14);
+            h.I(35, T0, V0, 0x7FE4); h.Nop(); h.I(40, A0, V0, 0x46);               // spin with the treasure chest
+            h.R(Zero, V0, V0, 1, 0); h.La(At, WobbleTable); h.R(At, V0, At, 0, 0x21); h.I(37, At, V0, 0); h.Nop();
+            h.R(Zero, V0, V0, 16, 0); h.R(Zero, V0, V0, 25, 3); h.I(40, A0, V0, 0x45); // and wobble like it
+            h.I(9, Zero, V0, 0x7F); h.I(40, A0, V0, 0x47); h.I(9, Zero, V0, 0x0B); h.I(40, A0, V0, 0x4F);
+            h.I(9, Zero, V0, 0xFF); h.I(40, A0, V0, 0x50);
         }
-        h.L("spawn");
-        h.I(15, Zero, T0, 0x8007); h.I(35, T0, A0, 0x5710); h.Nop(); h.I(9, A0, A0, -0x58); h.I(43, T0, A0, 0x5710);
-        h.R(Zero, Zero, A1, 0, 0x21); h.Jal(ClearMemory); h.I(9, Zero, A2, 0x58);
-        h.I(15, Zero, T0, 0x8007); h.I(35, T0, A0, 0x5710); h.I(35, T0, V0, 0x57CC); h.I(9, Zero, V1, EggHeaderClass); h.I(41, A0, V1, 0x36);
-        h.I(9, V0, V0, EggColumnSlash + 2); h.I(43, A0, V0, 0x0C); h.I(9, Zero, V0, EggHeaderY); h.I(43, A0, V0, 0x10);
-        h.I(9, Zero, V0, EggHeaderDepth); h.I(43, A0, V0, 0x14);
-        h.I(35, T0, V0, 0x7FE4); h.Nop(); h.I(40, A0, V0, 0x46);               // spin with the treasure chest
-        h.R(Zero, V0, V0, 1, 0); h.La(At, WobbleTable); h.R(At, V0, At, 0, 0x21); h.I(37, At, V0, 0); h.Nop();
-        h.R(Zero, V0, V0, 16, 0); h.R(Zero, V0, V0, 25, 3); h.I(40, A0, V0, 0x45); // and wobble like it
-        h.I(9, Zero, V0, 0x7F); h.I(40, A0, V0, 0x47); h.I(9, Zero, V0, 0x0B); h.I(40, A0, V0, 0x4F);
-        h.I(9, Zero, V0, 0xFF); h.I(40, A0, V0, 0x50);
-        if (objectives) { h.Jal(OrbTotalAddress); h.Nop(); }
         h.L("line");
         h.I(35, Sp, A0, 0x10); h.I(35, Sp, A1, 0x14); h.I(35, Sp, A2, 0x18); h.I(35, Sp, A3, 0x1C);
         h.I(35, Sp, Ra, 0x24); h.Nop(); h.Part.Emit(UniversalMips.EncodeJ(2, DrawLine)); h.I(9, Sp, Sp, 0x28);
@@ -294,9 +287,11 @@ public static partial class UniversalSpecialBehaviors
 
     /// <summary>Installs the sign render hook, the orb pickup display and the dragonfly egg inventory column when needed. The EXE caves, the egg
     /// column's host functions and all call sites must be the retail bytes. <paramref name="inventoryEggModel"/> is
-    /// <see cref="UniversalJapaneseSource.InventoryEggModel"/>; without it the column has no egg header.</summary>
+    /// <see cref="UniversalJapaneseSource.InventoryEggModel"/>; without it the column has no egg header.
+    /// <paramref name="pictures"/>: the image holds the other games' pictures (<see cref="Objectives.PickupPictures"/>),
+    /// which a game with their collectibles must.</summary>
     public static void PatchExeCave(byte[] exe, ReadOnlySpan<byte> originalExe, bool signs, IReadOnlyList<(int LevelIndex, int Row, int Colour)> eggs,
-        byte[]? inventoryEggModel = null)
+        byte[]? inventoryEggModel = null, bool pictures = false)
     {
         eggs = InventoryEntries(eggs);
         if (!signs && eggs.Count == 0) return;
@@ -335,6 +330,7 @@ public static partial class UniversalSpecialBehaviors
             bool orbs = eggs.Any(e => Objectives.ObjectiveCollectibles.IsColumnMark(e.Colour));
             if (orbs && eggs.Any(e => !Objectives.ObjectiveCollectibles.IsColumnMark(e.Colour)))
                 throw new InvalidDataException("This game has dragonfly eggs and Spyro 2 orbs or Year of the Dragon eggs, and the inventory's extra column shows one or the other. Take out the dragonfly eggs, or the orbs and Year of the Dragon eggs, and Create BIN again.");
+            if (orbs && !pictures) throw new InvalidOperationException("The orbs' and eggs' pictures are not in the image.");
             if (orbs) inventoryEggModel = null;
             if (eggs.Count > MaxDragonflyEggs)
                 throw new InvalidDataException(orbs
@@ -343,19 +339,14 @@ public static partial class UniversalSpecialBehaviors
             Retail(EggInventoryHost, EggInventoryHostEnd, "egg row host function");
             Retail(EggModelCave, EggModelCaveEnd, "egg column model area");
             var (header, row, data, labels) = BuildEggInventory(eggs);
-            if (orbPickupHud && EggInventoryHost + (uint)header.Length * 4 > OrbPickupHud.Commit)
-                throw new InvalidOperationException("The orb pickup display overlaps the inventory header.");
             Write(EggInventoryHost, header);
             Write(EggInventoryData, data);
             Write(EggModelCaveEnd - (uint)row.Length * 4, row);
             if (inventoryEggModel != null || orbs)
             {
-                byte[] model = orbs ? Objectives.ObjectiveOrbHud.Model(EggModelAddress) : UniversalDragonflyEggs.HudModel(inventoryEggModel!, EggModelAddress);
-                if (EggModelAddress + model.Length > EggModelCaveEnd - row.Length * 4) throw new InvalidDataException("The inventory egg model does not fit its executable area.");
-                Buffer.BlockCopy(model, 0, exe, (int)(EggModelAddress - UniversalExeBindings.ExeBase), model.Length);
                 if (orbs)
                 {
-                    // The column's area: both kinds' models, the kinds shown, the select and counter routines, the line.
+                    // The column's area: the kinds shown, the select and counter routines, the line, the pictures' code.
                     uint end = EggModelAddress;
                     foreach (var (address, words) in ObjectiveColumnArea(eggs))
                     {
@@ -364,12 +355,14 @@ public static partial class UniversalSpecialBehaviors
                         Write(address, words);
                         end = address + 4 * (uint)words.Length;
                     }
-                    if (orbPickupHud)
-                    {
-                        if (end > OrbPickupHud.Table || OrbPickupHud.TableEnd > EggModelCaveEnd - (uint)row.Length * 4)
-                            throw new InvalidOperationException("The orb pickup display overlaps the inventory column.");
-                        OrbPickupHud.Install(exe);
-                    }
+                    // Every level load brings the pictures into texture memory.
+                    Site(OrbPickupHud.LoadSite, OrbPickupHud.LoadPreimage, OrbPickupHud.Load);
+                }
+                else
+                {
+                    byte[] model = UniversalDragonflyEggs.HudModel(inventoryEggModel!, EggModelAddress);
+                    if (EggModelAddress + model.Length > EggModelCaveEnd - row.Length * 4) throw new InvalidDataException("The inventory egg model does not fit its executable area.");
+                    Buffer.BlockCopy(model, 0, exe, (int)(EggModelAddress - UniversalExeBindings.ExeBase), model.Length);
                 }
                 Site(EggInventoryCallSite, EggInventoryCallPreimage, EggInventoryHost);
             }
@@ -436,11 +429,11 @@ public static partial class UniversalSpecialBehaviors
     ];
 
     /// <summary>Marker + stub placed immediately before the bundle's update wrapper.</summary>
-    internal static UniversalAsmPart SignHookPreamble(bool hasSigns)
+    internal static UniversalAsmPart SignHookPreamble(bool hasSigns, string draw = "sign_draw")
     {
         var p = new UniversalAsmPart();
         p.Emit(hasSigns ? SignHookMarker : 0); // only levels with signs or bonus eggs carry the marker
-        if (hasSigns) p.Emit(UniversalMips.EncodeJ(2, 0), new(UniversalFixKind.JumpLabel, Label: "sign_draw"));
+        if (hasSigns) p.Emit(UniversalMips.EncodeJ(2, 0), new(UniversalFixKind.JumpLabel, Label: draw));
         else p.Emit(UniversalMips.JrRa);
         p.Emit(UniversalMips.Nop);
         return p;
@@ -606,8 +599,8 @@ public static partial class UniversalSpecialBehaviors
         a.Br(4, T0, Zero, tag + "_done"); a.I(9, S0, S0, 4);
         a.I(12, S1, T0, 3); // word alignment
         a.Br(5, T0, Zero, tag + "_done"); a.I(15, Zero, T0, 0x8000);
-        a.R(S1, T0, T0, 0, 0x23); // unsigned offset in the host's 2 MB of RAM
-        a.I(15, Zero, T1, 0x20); a.I(9, T1, T1, -0x58 + 1);
+        a.R(S1, T0, T0, 0, 0x23); // unsigned offset in the host's RAM: 2 MB, or the 4 MB an "Emulator (8 MB RAM)" build's levels lie in
+        a.I(15, Zero, T1, (int)(((GameRam.Extended ? GameRam.ExtendedSceneTop : GameRam.ExtendedSceneBase) - 0x80000000) >> 16)); a.I(9, T1, T1, -0x58 + 1);
         a.R(T0, T1, T0, 0, 0x2B); // includes the entire row and rejects the null terminator
         a.Br(4, T0, Zero, tag + "_done"); a.Nop();
         a.I(37, S1, V0, 0x36); a.Nop();

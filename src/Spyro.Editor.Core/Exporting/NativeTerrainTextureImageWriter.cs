@@ -6,11 +6,10 @@ namespace Spyro.Editor.Core.Exporting;
 /// <summary>Writes new images into a level's terrain textures in place, in the packed native layout
 /// (Analysis.NativeStaticTerrainTextureLayout):
 /// <list type="bullet">
-/// <item>normal distance: 64x64 at 8 bpp as four 32x32 quarters (descriptors 3-6: top-left, bottom-left,
-/// top-right, bottom-right), each with a 256-colour palette;</item>
+/// <item>normal distance: 64x64 at 8 bpp as four 32x32 quarters (descriptors 3-6: top-left, top-right,
+/// bottom-left, bottom-right, <see cref="QuarterCell"/>), each with a 256-colour palette;</item>
 /// <item>close up (descriptors 7-22): sixteen tiles of a 4x4 grid, either 16x16 windows onto the normal pixels or
-/// separate 32x32 pieces of a 128x128 image; tile k sits at column (k&amp;1)|(k&gt;&gt;3&amp;1)&lt;&lt;1 and row
-/// (k&gt;&gt;2&amp;1)|(k&gt;&gt;1&amp;1)&lt;&lt;1;</item>
+/// separate 32x32 pieces of a 128x128 image, row by row (<see cref="CloseCell"/>);</item>
 /// <item>far away (descriptors 0-2, one shared rectangle): 32x32 at 4 bpp with sixteen distance palettes, the
 /// fade toward the level's fog colour. New palettes keep each row's fade (a per-channel linear map from the
 /// first row fitted on the old colours).</item>
@@ -29,7 +28,13 @@ public static class NativeTerrainTextureImageWriter
         public bool SeeThrough { get; init; }
     }
 
-    public static (int X, int Y) CloseCell(int k) => ((k & 1) | (k >> 3 & 1) << 1, (k >> 2 & 1) | (k >> 1 & 1) << 1);
+    // Both tiers go row by row. Measured against each texture's own far tile in all 41 levels of the USA disc: 1,702 of 1,702
+    // textures whose quarters differ enough to tell, and 1,636 of 1,637 for the sixteen tiles. (Until 1.0.4 pictures were
+    // written in another order: right from afar, their pieces changed places as Spyro came near.)
+    /// <summary>Where normal quarter <paramref name="q"/> (descriptor 3 + q) lies in the picture, in quarters.</summary>
+    public static (int X, int Y) QuarterCell(int q) => (q & 1, q >> 1);
+    /// <summary>Where close tile <paramref name="k"/> (descriptor 7 + k) lies in the picture, in sixteenths.</summary>
+    public static (int X, int Y) CloseCell(int k) => (k & 3, k >> 2);
 
     /// <summary>One texture's 23 descriptors: far (0-2), normal (3-6), close (7-22).</summary>
     public sealed record Texture(IReadOnlyList<Tile> Descriptors);
@@ -241,7 +246,7 @@ public static class NativeTerrainTextureImageWriter
             for (int q = 0; q < 4; q++)
             {
                 var quarter = d[3 + q];
-                int qx = (q >> 1) * 32, qy = (q & 1) * 32;
+                int qx = QuarterCell(q).X * 32, qy = QuarterCell(q).Y * 32;
                 if (written.Add(quarter.PixelByteOffset))
                     for (int y = 0; y < 32; y++)
                         for (int x = 0; x < 32; x++)
@@ -340,7 +345,7 @@ public static class NativeTerrainTextureImageWriter
             for (int q = 0; q < 4; q++)
             {
                 var quarter = d[3 + q];
-                int qx = (q >> 1) * 32, qy = (q & 1) * 32;
+                int qx = QuarterCell(q).X * 32, qy = QuarterCell(q).Y * 32;
                 if (written.Add(quarter.PixelByteOffset))
                     for (int y = 0; y < 32; y++)
                         for (int x = 0; x < 32; x++)

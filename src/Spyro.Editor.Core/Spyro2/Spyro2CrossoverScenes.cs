@@ -61,8 +61,11 @@ public static class Spyro2CrossoverScenes
             }
             if (p.NativePrimitiveSemiTransparent && kind == null) continue;
             var material = kind != null && wetLevel ? Spyro1Liquids.HostLiquid(kind) : texture >= 0 ? new AuthoredMaterial(sourceWadEntry, texture) : null;
+            // (2026-12-21: a Spyro the Dragon face's first colours, which light it up close, are read as FarColors; its second,
+            // for the near distance with the picture's own colour in them, as NearColors. The host's near colours are the first.
+            // Until then every such level stood in its host with its pictures' colours put on twice.)
             surfaces.Add(new AuthoredSurface($"s1:{sourceWadEntry}:{p.SectorIndex}:{p.FaceIndex}", corners, p.FaceColor,
-                material, Colours(p.NearColors), Colours(p.FarColors))
+                material, Colours(p.FarColors), Colours(p.NearColors))
             { FrontReversed = p.FaceFlip, TwoSided = (p.NativeFaceWord3 & 0x04) != 0, Kind = kind });
         }
         if (surfaces.Count == 0) throw new InvalidDataException($"{name} has no faces the compiler can use.");

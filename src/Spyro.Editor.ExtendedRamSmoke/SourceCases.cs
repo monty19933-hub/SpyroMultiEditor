@@ -73,6 +73,11 @@ internal static class SourceCases
             check(NativeExtendedRam.IsInstalled(final) && fits.Count(f => !f.FitsPlayStation) == 1 && scope.LevelsNeedingExtendedRam.SequenceEqual(["Tree Tops"]),
                 "the export step installs the patch and names Tree Tops as needing 8 MB");
             check(NativeExtendedRam.ExportNote(scope).Contains("Tree Tops does not fit 2 MB"), "Create BIN's sentence: " + NativeExtendedRam.ExportNote(scope));
+            // A new world's levels go in after that step: one past 2 MB is named with the game's own, one that fits is not.
+            uint hostCopy = new UniversalOverlay(host.Overlay.Bytes.ToArray(), UniversalExeBindings.Read(lib.Disc.Exe, 43)).CopyBuffer;
+            NativeExtendedRam.RecordWorldLevels([("CORAL COVE", composed.LevelData, copy), ("STARFALL ISLES", host.Data.Bytes, hostCopy)]);
+            check(scope.LevelsNeedingExtendedRam.SequenceEqual(["Tree Tops", "CORAL COVE"]), "the new world's level past 2 MB is named after the game's own: " +
+                NativeExtendedRam.ExportNote(scope));
         }
         using (GameRam.Use(GameMemoryMode.PlayStation2MB))
         {

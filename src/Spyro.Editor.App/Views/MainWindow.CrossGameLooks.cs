@@ -20,6 +20,8 @@ public sealed partial class MainWindow
 
     /// <summary>Tests: the looks random levels use instead of the project's (null answer: Spyro the Dragon's only).</summary>
     internal Func<RandomLevelLooks?>? RandomLevelLooksForTesting { get; set; }
+    /// <summary>Tests: looks that take their time (or fail), telling what they measure.</summary>
+    internal Func<IProgress<string>?, Task<RandomLevelLooks>>? RandomLevelLooksMeasuringForTesting { get; set; }
 
     /// <summary>One line of "In the style of": a look (its key), a choice left to the seed among some games' looks, or a
     /// heading naming the game the looks under it come from.</summary>
@@ -111,6 +113,7 @@ public sealed partial class MainWindow
     /// out (without both: Spyro the Dragon's only).</summary>
     internal async Task<RandomLevelLooks> RandomLevelLooksAsync(IProgress<string>? progress = null)
     {
+        if (RandomLevelLooksMeasuringForTesting is { } slow) return await slow(progress);
         if (RandomLevelLooksForTesting is { } test) return test() ?? RandomLevelLooks.Spyro1Only;
         string root = _workspace.RootPath, folder = Spyro2Looks.FolderIn(Path.Combine(root, "editor-cache"));
         string disc = Spyro2DiscLocator.Find(_workspace);

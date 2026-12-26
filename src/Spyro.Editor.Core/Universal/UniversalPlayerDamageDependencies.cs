@@ -42,6 +42,14 @@ public static class UniversalPlayerDamageDependencies
         return Array.AsReadOnly(MapCertifiedMask(mask, executable));
     }
 
+    /// <summary>The animations these states play (<see cref="UniversalPlayerStateRequests"/>).</summary>
+    internal static IReadOnlyList<int> MapStates(IEnumerable<int> states, byte[] executable)
+    {
+        ArgumentNullException.ThrowIfNull(executable);
+        RequireExecutable(executable);
+        return Array.AsReadOnly(states.Select(s => (int)executable[0x5CC70 + s]).Distinct().Order().ToArray());
+    }
+
     private static int[] MapCertifiedMask(uint mask, byte[] executable)
     {
         SortedSet<int> states = [];

@@ -217,7 +217,7 @@ static class RandomLab
             // (YOTD_LAB_CHARGE=1: supercharge tracks down to metal chests.)
             SuperchargeTracks = Environment.GetEnvironmentVariable("YOTD_LAB_CHARGE") == "1" ? true : false,
         };
-        options = YearOfTheDragonTerrainCompiler.ForPlayer(options, level) with { Doorways = YearOfTheDragonHomeworlds.Places(level) };
+        options = YearOfTheDragonTerrainCompiler.ForPlayer(options, level) with { Doorways = YearOfTheDragonHomeworlds.Places(level), DoorwayLooks = YearOfTheDragonHomeworlds.Behind(level) };
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var made = RandomLevelGenerator.Generate(options, catalog, compile: false);
         Console.WriteLine($"random level: {made.Report.Summary} ({made.Scene.Surfaces.Count} faces, theme {made.Report.Theme}) {watch.ElapsedMilliseconds} ms");

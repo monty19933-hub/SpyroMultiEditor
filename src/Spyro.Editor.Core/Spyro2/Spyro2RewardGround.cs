@@ -225,6 +225,9 @@ public sealed class Spyro2RewardGround
     /// one in five 200 or more); a spot higher than this counts against it, the more the higher.</summary>
     public const float HighOverWay = 400;
 
+    /// <summary>The room kept round a reward's place.</summary>
+    public const float KeptRoom = 88;
+
     private sealed record Candidate(Spyro2ScatterFloor.Place Place, Vector3f At, double Depth, bool Ledge, bool OnFoot, float Rise, bool DeadEnd,
         Spyro2ScatterWhere Kind, int Open, float FromStart, bool OnWay, int Guards, float AboveWay);
 
@@ -250,7 +253,7 @@ public sealed class Spyro2RewardGround
     /// The same seed gives the same spots.</summary>
     public List<(Vector3f At, string Where, int Stage)> Spots(int count, long seed, IEnumerable<Spyro2Object> things, IEnumerable<Vector3f>? avoid = null,
         IReadOnlyList<DesignSpot>? landmarks = null, bool forCutscene = false,
-        (Spyro2Level Level, Spyro2LevelEdits Edits)? routes = null)
+        (Spyro2Level Level, Spyro2LevelEdits Edits)? routes = null, IReadOnlyList<Vector3f>? kept = null)
     {
         var rng = new Random((int)(seed % int.MaxValue) ^ 0x5EED2);
         var taken = new HashSet<(int, int)>();
@@ -275,6 +278,8 @@ public sealed class Spyro2RewardGround
                 fromStart, OnWay(c), enemies.Count(e => Dist(e, q) < 500), AboveWay(q)), rng.NextDouble(), RewardLandmarks.Proximity(landmarks, q)));
         }
         bool Quiet(Candidate c) => !forCutscene || c.Guards == 0 && c.Open >= 4;
+        // A reward is what a side way is for: its end counts for as much as a third of the level's length.
+        double AtEnd(Candidate c) => LevelFeel.On && !forCutscene && Survey.EndOfWay(c.Place) ? 0.9 : 0;
         var stages = new Dictionary<Vector3f, int>();
         int Stage(Vector3f p)
         {
@@ -293,26 +298,58 @@ public sealed class Spyro2RewardGround
         // Which rewards sit on ledges and how deep each is wanted (spread evenly over the measured depths, in a seeded order).
         int ledges = Math.Min(count, (int)Math.Floor(count * LedgeShare + rng.NextDouble()));
         var wants = Enumerable.Range(0, count).Select(i => (Ledge: i < ledges, Depth: DepthAt((i + rng.NextDouble()) / count))).OrderBy(_ => rng.Next()).ToList();
-        List<(Vector3f At, string Where, int Stage)> chosen = [];
-        foreach (var (ledge, depth) in wants)
+        // Each reward its own part of the level: as far from the others along the walk as there is room for, and not beside the
+        // level's end. (A straight distance alone put three into one large room.) The end of a way of its own as long as there is
+        // one far enough from the others; the two strictest stages differ only in the height wanted, which gives way to both.
+        double[] shares = LevelFeel.On ? RewardSpread.Shares : [0];
+        var tries = shares.SelectMany(share => share >= RewardSpread.OwnArea && !forCutscene ? new[] { (Stage: 0, Share: share, End: true), (1, share, true), (0, share, false), (1, share, false) } : [(0, share, false), (1, share, false)])
+            .Concat(shares.Select(share => (2, share, false))).Append((3, 0, false)).ToList();
+        var ends = live.Where(o => o.Class == ExitClass).Select(o => o.Position).ToList();
+        var before = live.Where(o => o.Class == Spyro2ObjectImport.OrbGiver || Spyro2Classes.Find(o.Class).Category is Spyro2ClassCategory.Orb or Spyro2ClassCategory.Talisman).Select(o => o.Position).ToList();
+        // A first choice in the middle can leave no room for the rest: then from the far end, then from the near one.
+        var best = Choose(wants);
+        if (LevelFeel.On && best.Least < RewardSpread.OwnArea && count > 1)
+            foreach (var order in new[] { wants.OrderByDescending(w => w.Depth), wants.OrderBy(w => w.Depth) })
+                if (Choose([.. order]) is var other && other.Chosen.Count >= best.Chosen.Count && other.Least > best.Least + 0.02) best = other;
+        return best.Chosen;
+
+        (List<(Vector3f At, string Where, int Stage)> Chosen, double Least) Choose(List<(bool Ledge, double Depth)> wanted)
         {
-            for (int stage = 0; stage < Stages.Length; stage++)
+            List<(Vector3f At, string Where, int Stage)> chosen = [];
+            var spread = new RewardSpread(Survey, ends, before);
+            double least = 1;
+            void Add(Vector3f at, Spyro2ScatterFloor.Place place, string where, int stage)
             {
-                Candidate? best = null; double bestScore = double.MinValue;
-                foreach (var (c, tie, landmark) in all)
-                {
-                    if (!Allowed(c, stage, ledge) || chosen.Any(x => Dist(x.At, c.At) < apart[stage])) continue;
-                    double company = forCutscene ? c.Open * 0.45 + Stage(c.At) * 0.38 - c.Guards * 1.25 : Math.Min(c.Guards, 2) * 0.15;
-                    double score = -3 * Math.Abs(c.Depth - depth) + (c.DeadEnd ? 0.6 : 0) + c.Kind switch { Spyro2ScatterWhere.Corner => 0.25, Spyro2ScatterWhere.Wall => 0.15, _ => 0 }
-                        + company - Math.Max(0, c.AboveWay - HighOverWay) / 300 + 0.5 * tie + 1.4 * landmark;
-                    if (score > bestScore) { bestScore = score; best = c; }
-                }
-                if (best is null) continue;
-                chosen.Add((best.At, Words(best), stage));
-                break;
+                least = Math.Min(least, spread.Nearest(place));
+                chosen.Add((at, where, stage));
+                spread.Add(at);
             }
+            // First the places kept free for them when the level was arranged (its gems lead there and its enemies stand before them).
+            foreach (var at in kept ?? [])
+                if (chosen.Count < count && Floor.Under(at, 24, 48) is { } c && Survey.Reached(c) && live.All(o => MathF.Abs(o.Position.Z - at.Z) > 200 || Dist(o.Position, at) >= KeptRoom)
+                    && lanes?.Clear(at, 160) != false)
+                    Add(at, c, Words(new Candidate(c, at, Survey.Depth(c), !OnFoot(c) || Rise(c) >= LedgeRise, OnFoot(c), Rise(c), DeadEnd(c), Survey.Spot(c).At, Floor.Openness(c, 2),
+                        Dist(at, Start), OnWay(c), enemies.Count(e => Dist(e, at) < 500), AboveWay(at))), 0);
+            foreach (var (ledge, depth) in wanted.Skip(chosen.Count))
+            {
+                foreach (var (stage, share, end) in tries)
+                {
+                    Candidate? best = null; double bestScore = double.MinValue;
+                    foreach (var (c, tie, landmark) in all)
+                    {
+                        if (!Allowed(c, stage, ledge) || chosen.Any(x => Dist(x.At, c.At) < apart[stage]) || end && landmark < 0.5f && !Survey.EndOfWay(c.Place) || !spread.Suits(c.Place, share)) continue;
+                        double company = forCutscene ? c.Open * 0.45 + Stage(c.At) * 0.38 - c.Guards * 1.25 : Math.Min(c.Guards, 2) * 0.15;
+                        double score = -3 * Math.Abs(c.Depth - depth) + (c.DeadEnd ? 0.6 : 0) + c.Kind switch { Spyro2ScatterWhere.Corner => 0.25, Spyro2ScatterWhere.Wall => 0.15, _ => 0 }
+                            + company + AtEnd(c) - Math.Max(0, c.AboveWay - HighOverWay) / 300 + 0.5 * tie + 1.4 * landmark;
+                        if (score > bestScore) { bestScore = score; best = c; }
+                    }
+                    if (best is null) continue;
+                    Add(best.At, best.Place, Words(best), stage);
+                    break;
+                }
+            }
+            return (chosen, least);
         }
-        return chosen;
     }
 
     private static string Words(Candidate c)

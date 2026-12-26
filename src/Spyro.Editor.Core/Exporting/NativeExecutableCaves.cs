@@ -49,11 +49,9 @@ public static class NativeExecutableCaves
         new(0x80017854, 0x80017894, nameof(NativeDragonStatueColors)),
         new(0x8005F428, 0x8005F4A0, nameof(NativeDragonStatueColors)),
         new(UniversalSpecialBehaviors.CaveStart, UniversalSpecialBehaviors.CaveEnd, nameof(UniversalSpecialBehaviors) + " (sign hook, egg data)"),
-        new(UniversalSpecialBehaviors.EggModelCave, UniversalSpecialBehaviors.EggModelCaveEnd, nameof(UniversalSpecialBehaviors) + " (egg model)"),
+        new(UniversalSpecialBehaviors.EggModelCave, UniversalSpecialBehaviors.EggModelCaveEnd, nameof(UniversalSpecialBehaviors) + " (egg model, or the orbs' and eggs' column and pictures)"),
         new(UniversalSpecialBehaviors.EggInventoryHost, UniversalSpecialBehaviors.EggInventoryHostEnd, nameof(UniversalSpecialBehaviors) + " (egg inventory, egg progress)"),
         new(NativeHatchView.Cave, NativeHatchView.CaveEnd, nameof(NativeHatchView)),
-        new(UniversalSpecialBehaviors.OrbPickupHud.Frame, UniversalSpecialBehaviors.OrbPickupHud.FrameEnd, nameof(UniversalSpecialBehaviors.OrbPickupHud)),
-        new(UniversalSpecialBehaviors.OrbPickupHud.Draw, UniversalSpecialBehaviors.OrbPickupHud.DrawEnd, nameof(UniversalSpecialBehaviors.OrbPickupHud)),
         // Its two 152-byte slots; the rest of its area (the third wrapper, to 0x8005EA94) is the level window's. A third or
         // later level made anew in a short place takes no cave: its own short initializer (entered only by its own jump-table
         // entry) becomes its start-up and jumps to the last 0x48 bytes of the first slot in use, which no level changes.

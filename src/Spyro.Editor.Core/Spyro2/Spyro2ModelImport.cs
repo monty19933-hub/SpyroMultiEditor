@@ -23,7 +23,8 @@ public readonly record struct Spyro2TextureField(int Offset, int Page, int Flags
 /// <item>Animated model (first word = animation count): +4 sixteen sound-slot bytes (the level's sound descriptor
 /// numbers, 0xFF none); +0x38 the data block; +0x3C one header per animation; a header's +0x10 is its face list (from
 /// the data block): a 16-bit byte length, then per face 8 bytes (corner indices, a word whose bit 31 says
-/// "textured") and, when textured, 12 texture bytes.</item>
+/// "textured") and, when textured, 12 texture bytes. +0x34: where the faces end. Thirteen kinds keep their changing pictures
+/// there (<see cref="SwapFields"/>).</item>
 /// <item>Static model (first word = minus the number of parts): +4 four sound-slot bytes; +0x10 the face area;
 /// +0x14 one offset per part; a part's header holds at +8 four halfwords, the first its face list's start in the face
 /// area. A face list is a length word (bytes of faces), then 8-byte faces or 20-byte textured ones (bit 31 of the second
@@ -34,8 +35,56 @@ public static class Spyro2ModelFaces
     private static int I32(ReadOnlySpan<byte> b, int at) => BinaryPrimitives.ReadInt32LittleEndian(b[at..]);
     private static int U16(ReadOnlySpan<byte> b, int at) => BinaryPrimitives.ReadUInt16LittleEndian(b[at..]);
 
-    /// <summary>Every texture field of the model (each once).</summary>
+    /// <summary>Every texture field of the model (each once): its faces', then those of its changing pictures.</summary>
     public static List<Spyro2TextureField> TextureFields(ReadOnlySpan<byte> model)
+    {
+        var fields = FaceFields(model);
+        foreach (var (at, _) in SwapFields(model)) fields.Add(Field(model, at));
+        return fields;
+    }
+
+    private const int SwapsAt = 0x34, SwapCorners = 1, SwapPicture = 3;
+
+    /// <summary>The changing pictures of an animated model (the flicker of a power-up gate's flame, eyes that blink; 13 kinds of
+    /// the game, read 2026-12-23): where the texture bytes of each lie, and the face field they go into. The block at +0x34 is a
+    /// list of offsets (the first is the list's own length), one per picture; each picture is a run of changes the object's code
+    /// writes over the faces: a byte offset into the face list with a tag in its top byte (1: the face's corners, one word
+    /// follows; 3: its texture, 12 bytes follow; bit 7: the last). Everything is held to the model's own faces: most models keep
+    /// something else there, or nothing.</summary>
+    public static List<(int At, int Face)> SwapFields(ReadOnlySpan<byte> model)
+    {
+        List<(int, int)> none = [], result = [];
+        if (model.Length < 0x3C || I32(model, 0) <= 0) return none;
+        int block = I32(model, SwapsAt), length = block > 0 && block + 4 <= model.Length ? I32(model, block) : 0;
+        if (length <= 0 || length % 4 != 0 || length > model.Length - block) return none;
+        var faces = FaceFields(model).Select(f => f.Offset).ToHashSet();
+        List<int> lists = [];
+        for (int a = 0; a < I32(model, 0); a++) lists.Add(I32(model, 0x38) + I32(model, I32(model, 0x3C + 4 * a) + 0x10));
+        lists = [.. lists.Distinct()];
+        for (int k = 0; k < length / 4; k++)
+        {
+            int at = I32(model, block + 4 * k);
+            if (at < length || at % 4 != 0 || at > model.Length - block) return none;
+            for (at += block; ;)
+            {
+                if (at + 8 > model.Length) return none;
+                int word = I32(model, at), tag = word >> 24 & 0x7F, into = word & 0xFFFFFF, size = tag switch { SwapCorners => 8, SwapPicture => 16, _ => 0 };
+                if (size == 0 || at + size > model.Length || into == 0) return none;
+                if (tag == SwapPicture)
+                {
+                    int list = lists.FindIndex(l => faces.Contains(l + into));
+                    if (list < 0) return none;
+                    result.Add((at + 4, lists[list] + into));
+                }
+                at += size;
+                if (word < 0) break;
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Every texture field of the model's faces (each once).</summary>
+    public static List<Spyro2TextureField> FaceFields(ReadOnlySpan<byte> model)
     {
         List<int> fields = [];
         int first = I32(model, 0);
@@ -174,11 +223,14 @@ public sealed class Spyro2TextureSpace
     public const int TerrainPaletteRows = 16;
     private readonly bool[] _used = new bool[Side * Side];
     private readonly byte[] _vram;
+    /// <summary>Cells of the pictures only the game's own code draws (<see cref="MarkScreenPictures"/>): 0 none, 1 the level's
+    /// map (seldom seen), 2 the sparks and glows in the level, 3 the counters.</summary>
+    private byte[]? _screen;
 
     public Spyro2TextureSpace(byte[] vram) { _vram = vram; }
 
     /// <summary>A copy whose marks can be tried without touching these (the same texture memory).</summary>
-    internal Spyro2TextureSpace Copy() { var c = new Spyro2TextureSpace(_vram); _used.CopyTo(c._used, 0); return c; }
+    internal Spyro2TextureSpace Copy() { var c = new Spyro2TextureSpace(_vram) { _screen = _screen, _leftovers = _leftovers, ScreenPicturesLast = ScreenPicturesLast }; _used.CopyTo(c._used, 0); return c; }
 
     public ushort Texel(int x, int y) => BinaryPrimitives.ReadUInt16LittleEndian(_vram.AsSpan((y * Side + x) * 2));
 
@@ -190,18 +242,28 @@ public sealed class Spyro2TextureSpace
 
     public bool IsMarked(int x, int y) => _used[y * Side + x];
 
-    public bool Free(int x0, int y0, int w, int h)
+    /// <summary>Whether the cell lies in a picture only the game's own code draws (<see cref="MarkScreenPictures"/>).</summary>
+    internal bool OnScreen(int x, int y) => _screen?[y * Side + x] > 0;
+
+    public bool Free(int x0, int y0, int w, int h) => Free(x0, y0, w, h, 0);
+
+    /// <summary>As <see cref="Free(int, int, int, int)"/>, with the blank parts of the screen pictures up to
+    /// <paramref name="screen"/> (1: the map, 2: the sparks too, 3: the counters too) counted as free, and, with
+    /// <paramref name="leftovers"/>, what another level left in the file (<see cref="Leftovers"/>).</summary>
+    private bool Free(int x0, int y0, int w, int h, int screen, bool leftovers = false)
     {
         if (x0 < 0 || y0 < 0 || x0 + w > Side || y0 + h > Side) return false;
         for (int y = y0; y < y0 + h; y++)
             for (int x = x0; x < x0 + w; x++)
-                if (_used[y * Side + x] || Texel(x, y) != 0) return false;
+                if (_used[y * Side + x] || _screen?[y * Side + x] > screen || Texel(x, y) != 0 && !(leftovers && Leftover(x, y))) return false;
         return true;
     }
 
+    private bool Leftover(int x, int y) => _leftovers.Any(p => x >= p.X && x < p.X + p.W && y >= p.Y && y < p.Y + p.H);
+
     public int FreeHalfwords
     {
-        get { int n = 0; for (int i = 0; i < _used.Length; i++) if (!_used[i] && BinaryPrimitives.ReadUInt16LittleEndian(_vram.AsSpan(i * 2)) == 0) n++; return n; }
+        get { int n = 0; for (int i = 0; i < _used.Length; i++) if (!_used[i] && !(_screen?[i] > 0) && BinaryPrimitives.ReadUInt16LittleEndian(_vram.AsSpan(i * 2)) == 0) n++; return n; }
     }
 
     /// <summary>Marks what a model's face texture fields read (texels and palettes), a still model's faces' too.</summary>
@@ -228,6 +290,168 @@ public sealed class Spyro2TextureSpace
         if (f.Depth != 16 && f.ClutX >= 0) Mark(f.ClutX, f.ClutY, f.ClutX + f.ClutWidth - 1, f.ClutY + PaletteRows - 1);
     }
 
+    /// <summary>Where Spyro 2's object file names the three pictures below (Year of the Dragon's: four bytes later).</summary>
+    public const int HeaderPictureRecords = 0x14;
+
+    /// <summary>The three pictures an object file names in its header and the game's own code draws (its sparkles, the round
+    /// shadow under every object, small sparks), with their palettes: no model reads them, and more than half of the shadow
+    /// is blank. Textures brought into its blank corners showed as torn dark patches on the ground around large shadows
+    /// (seen round a rescued dragon in Spooky Swamp, up to 1.0.4). Per picture, from <paramref name="at"/>: the first
+    /// corner with the palette, then the last corner with the page.</summary>
+    internal static List<(int X, int Y, int W, int H)> HeaderPictures(ReadOnlySpan<byte> objects, int at)
+    {
+        List<(int X, int Y, int W, int H)> found = [];
+        if (objects.Length < at + 3 * 8) return found;
+        for (int k = 0; k < 3; k++) AddPicture(found, objects[(at + 8 * k)..]);
+        return found;
+    }
+
+    /// <summary>Keeps the pictures an object file's header names (<see cref="HeaderPictures"/>) as they are.</summary>
+    internal void MarkHeaderPictures(ReadOnlySpan<byte> objects, int at = HeaderPictureRecords)
+    {
+        foreach (var (x, y, w, h) in HeaderPictures(objects, at)) Mark(x, y, x + w - 1, y + h - 1);
+    }
+
+    /// <summary>The counters' pictures, drawn by the game's own code on every level's screen (its table at 0x8006351C, sizes at
+    /// 0x800634B8 and 0x800634D0; every level's file holds them at the same places): x, y, width and height in halfwords and rows
+    /// of the level's half. Blank edges and corners belong to them.</summary>
+    internal static readonly (int X, int Y, int W, int H)[] CounterPictures =
+    [
+        (0, 256, 64, 36), (0, 292, 6, 9), (0, 301, 64, 16), (0, 317, 48, 20), (0, 337, 24, 20),                       // small letters; digits and slash; the gem's six turns; the orb's three
+        (24, 337, 28, 12), (52, 337, 6, 16), (58, 337, 5, 12), (24, 349, 8, 16),                      // the power-up's bar and its ends; the clock's marks
+        (32, 352, 8, 20), (40, 352, 12, 24), (52, 354, 12, 30), (40, 376, 12, 8), (38, 374, 2, 10),   // the ring; Spyro's eyes and head (lives); dots; ticks on the map
+        (0, 376, 20, 16), (0, 392, 16, 40), (16, 400, 16, 32),                                        // the Guidebook's frame
+    ];
+
+    /// <summary>The map a level shows on the screen.</summary>
+    internal static readonly (int X, int Y, int W, int H) MapPicture = (0, 432, 32, 80);
+
+    /// <summary>The pictures beside the numbers of a level's own tasks ("1/6": Glimmer's lizards and gem lamps, Idol Springs'
+    /// fish, ...), drawn by the level's code through the game's 0x80052690: up to sixteen turns of 32 x 20 texels at the same place
+    /// in every level, right of the map.</summary>
+    internal static readonly (int X, int Y, int W, int H) TaskPictures = (32, 432, 32, 80);
+
+    /// <summary>The colours (sixteen to a row) of the counters, the task pictures and the Guidebook's frame.</summary>
+    internal static readonly (int X, int Y, int W, int H)[] ScreenPalettes = [(32, 292, 32, 9), (0, 357, 16, 11)];
+
+    /// <summary>Whether the level's code counts a task on the screen. Four levels' code never does (the homeworlds and Aquaria
+    /// Towers): what their files hold there is another level's.</summary>
+    internal static bool CountsTasks(int level) => level is not (0 or 5 or 9 or 21);
+
+    /// <summary>What some levels' own code draws besides: the speedways' words and turning pictures, the bosses' and Dragon
+    /// Shores' (in the map's place).</summary>
+    internal static IEnumerable<(int X, int Y, int W, int H)> LevelScreenPictures(int level) => level switch
+    {
+        7 or 14 or 19 or 24 => [(32, 384, 32, 48), (0, 432, 32, 80)],
+        8 or 20 or 27 or 28 => [(0, 432, 32, 80)],
+        _ => [],
+    };
+
+    /// <summary>The kinds of spark, glow, smoke and splash a level's terrain file lists ([kind, 0, 8, 0], the first corner with
+    /// the palette, the last corner with the page; 12 bytes each, one after another; the loader puts them into the game's table at
+    /// 0x80069E30, Year of the Dragon's at 0x80070240), with their pictures and palettes in the level's half: the game's own code
+    /// draws them, no model reads them and their corners are blank.</summary>
+    internal static List<(int X, int Y, int W, int H)> ParticlePictures(ReadOnlySpan<byte> terrain)
+    {
+        const int Size = 12, Kinds = 80, Fewest = 6;
+        (int At, int Count) best = (0, 0);
+        for (int phase = 0; phase < Size; phase += 4)
+            for (int at = phase, count = 0; at + Size <= terrain.Length; at += Size)
+            {
+                bool record = terrain[at + 1] == 0 && terrain[at + 2] == 8 && terrain[at + 3] == 0 && terrain[at] < Kinds
+                    && terrain[at + 8] >= terrain[at + 4] && terrain[at + 9] >= terrain[at + 5] && terrain[at + 11] == 0;
+                count = record ? count + 1 : 0;
+                if (count > best.Count) best = (at - (count - 1) * Size, count);
+            }
+        List<(int X, int Y, int W, int H)> found = [];
+        if (best.Count < Fewest) return found;
+        for (int k = 0; k < best.Count; k++) AddPicture(found, terrain[(best.At + k * Size + 4)..]);
+        return [.. found.Distinct()];
+    }
+
+    /// <summary>A picture the game's code names in two words (the first corner with its palette, the last with its page) and
+    /// its palette's row, when they lie in the level's half.</summary>
+    private static void AddPicture(List<(int X, int Y, int W, int H)> found, ReadOnlySpan<byte> words)
+    {
+        uint from = BinaryPrimitives.ReadUInt32LittleEndian(words), to = BinaryPrimitives.ReadUInt32LittleEndian(words[4..]);
+        int u0 = (int)(from & 255), v0 = (int)(from >> 8 & 255), u1 = (int)(to & 255), v1 = (int)(to >> 8 & 255), page = (int)(to >> 16 & 0x1FF), clut = (int)(from >> 16 & 0x7FFF);
+        var field = new Spyro2TextureField(0, page, 0, clut, [], []);
+        if (from == 0 || field.Depth == 16 || u1 < u0 || v1 < v0) return;
+        int x = field.PageX + u0 / field.TexelsPerHalfword, right = field.PageX + u1 / field.TexelsPerHalfword;
+        if (x >= 0 && right < Side) found.Add((x, field.PageY + v0, right - x + 1, v1 - v0 + 1));
+        if (field.ClutX >= 0 && field.ClutX + field.ClutWidth <= Side) found.Add((field.ClutX, field.ClutY, field.ClutWidth, 1));
+    }
+
+    /// <summary>Pictures brought into the level may use the blank parts of the game's own screen pictures when it has no other
+    /// room (the map's first, then the sparks', the counters' last): a level is not refused for them. Off: never (a new ground does with fewer
+    /// pictures of its own).</summary>
+    internal bool ScreenPicturesLast { get; init; }
+
+    /// <summary>Keeps the pictures the game's own code draws (the gem, orb and life counters with their digits, the tasks'
+    /// pictures, the level's map; and, from its terrain file <paramref name="terrain"/>, its sparks and glows) as they are: no
+    /// model reads them, so their blank edges looked free. Brought textures there showed as lines of coloured dots above and below
+    /// the gem and as patches all round the map (up to 1.0.4), and as garbled corners of the picture beside a task's "1/6" (seen in
+    /// Glimmer's place, 2026-12-22). A picture the level's file does not hold keeps nothing.</summary>
+    internal void MarkScreenPictures(int level, ReadOnlySpan<byte> terrain)
+    {
+        _screen ??= new byte[Side * Side];
+        _leftovers = Leftovers(level);
+        void Keep((int X, int Y, int W, int H) p, byte rank)
+        {
+            bool blank = true;
+            for (int y = p.Y; blank && y < p.Y + p.H; y++) for (int x = p.X; blank && x < p.X + p.W; x++) blank = Texel(x, y) == 0;
+            if (blank) return;
+            for (int y = p.Y; y < p.Y + p.H; y++) for (int x = p.X; x < p.X + p.W; x++) _screen[y * Side + x] = Math.Max(_screen[y * Side + x], rank);
+        }
+        foreach (var p in CounterPictures.Concat(ScreenPalettes).Concat(LevelScreenPictures(level))) Keep(p, 3);
+        if (CountsTasks(level)) Keep(TaskPictures, 3);
+        foreach (var p in ParticlePictures(terrain)) Keep(p, 2);
+        Keep(MapPicture, 1);
+    }
+
+    /// <summary>The blank cells of pictures nothing marked so far reads (the game's own code or Spyro himself draws them): tiles of
+    /// 8 x 16 cells (32 x 16 texels) of which an eighth or more is filled and unread, so that a palette's row or two beside free room
+    /// keeps nothing. Everything known is to be marked first. What another level left in the file (<see cref="Leftovers"/>) is no picture.</summary>
+    internal List<(int X, int Y)> UnknownCorners()
+    {
+        const int W = 8, H = 16, Fewest = W * H / 8;
+        List<(int X, int Y)> found = [];
+        for (int ty = 0; ty < Side; ty += H)
+            for (int tx = 0; tx < Side; tx += W)
+            {
+                int filled = 0;
+                List<(int X, int Y)> blank = [];
+                for (int y = ty; y < ty + H; y++)
+                    for (int x = tx; x < tx + W; x++)
+                        if (_used[y * Side + x] || OnScreen(x, y) || Leftover(x, y)) continue;
+                        else if (Texel(x, y) != 0) filled++;
+                        else blank.Add((x, y));
+                if (filled >= Fewest) found.AddRange(blank);
+            }
+        return found;
+    }
+
+    private List<(int X, int Y, int W, int H)> _leftovers = [];
+
+    /// <summary>Screen pictures of other levels a level's file still holds though its code draws none of them.</summary>
+    internal static List<(int X, int Y, int W, int H)> Leftovers(int level)
+    {
+        List<(int X, int Y, int W, int H)> left = [];
+        if (level is not (7 or 14 or 19 or 24)) left.Add((32, 384, 32, 48));
+        if (!CountsTasks(level)) left.Add(TaskPictures);
+        return left;
+    }
+
+    /// <summary>Keeps the blank corners of the pictures nothing the editor knows of reads (<see cref="UnknownCorners"/>): never taken, or
+    /// before a level is refused with <see cref="ScreenPicturesLast"/> (those of Spyro's own page after every other). Both games' levels
+    /// hold some; in an all-new game of 2.0 brought pictures had written over such corners in three of Spyro 2's levels.</summary>
+    internal void KeepUnknown()
+    {
+        var corners = UnknownCorners();
+        _screen ??= new byte[Side * Side];
+        foreach (var (x, y) in corners) _screen[y * Side + x] = (byte)(x >= 448 && y >= 256 ? 3 : 1);
+    }
+
     /// <summary>Marks a terrain texture's six pictures.</summary>
     public void MarkTerrain(YearOfTheDragon.YotdTerrainTexture t)
     {
@@ -248,6 +472,16 @@ public sealed class Spyro2TextureSpace
     /// searched from the bottom of the level's half up (the release leaves its unused space at the end).</summary>
     public (int X, int Y)? Find(int w, int h, int span, int alignX)
     {
+        // (What another level left behind goes before the counters: no code draws it.)
+        foreach (var (screen, leftovers) in _screen != null && ScreenPicturesLast ? Steps : Steps[..1])
+            if (Find(w, h, span, alignX, screen, leftovers) is { } found) return found;
+        return null;
+    }
+
+    private static readonly (int Screen, bool Leftovers)[] Steps = [(0, false), (1, false), (2, false), (2, true), (3, true)];
+
+    private (int X, int Y)? Find(int w, int h, int span, int alignX, int screen, bool leftovers)
+    {
         for (int y = Side - h; y >= 0; y--)
         {
             if (y / 256 != (y + h - 1) / 256) continue;
@@ -255,7 +489,7 @@ public sealed class Spyro2TextureSpace
             {
                 int pageLeft = x / 64 * 64;
                 if (x - pageLeft + w > span) continue;
-                if (Free(x, y, w, h)) return (x, y);
+                if (Free(x, y, w, h, screen, leftovers)) return (x, y);
             }
         }
         return null;

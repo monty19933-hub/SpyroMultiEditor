@@ -189,10 +189,8 @@ public sealed partial class MainWindow
             if (next.Created)
             {
                 ForgetRepair();
-                // Create BIN for the game's own levels shows the output folder when it is done; Fix It For Me's runs
-                // kept it shut until this last one.
-                if (next.Status.Contains(" Output folder: ", StringComparison.Ordinal) && _createdGameCue is { } cue && Path.GetDirectoryName(cue) is { Length: > 0 } folder)
-                    try { OpenPath(folder); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { }
+                // Create BIN shows the game in its folder when it is done; Fix It For Me's runs kept it shut until this last one.
+                if (_createdGameCue is { } cue) RevealCreatedGame(cue);
                 return Finished(next);
             }
             if (next.Stop is not { } another)

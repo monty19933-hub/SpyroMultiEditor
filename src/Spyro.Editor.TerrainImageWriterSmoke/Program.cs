@@ -10,9 +10,10 @@ int checks = 0;
 void Check(bool ok, string label) { if (!ok) throw new InvalidOperationException(label); checks++; }
 bool Refuses(Action action) { try { action(); return false; } catch (InvalidDataException) { return true; } }
 
+PictureOrder.Check(Check);
 var cells = Enumerable.Range(0, 16).Select(NativeTerrainTextureImageWriter.CloseCell).ToArray();
 Check(cells.Distinct().Count() == 16 && cells.All(c => c.X is >= 0 and < 4 && c.Y is >= 0 and < 4), "sixteen distinct close cells");
-Check(cells[0] == (0, 0) && cells[1] == (1, 0) && cells[2] == (0, 2) && cells[4] == (0, 1) && cells[8] == (2, 0) && cells[15] == (3, 3), "native close order");
+Check(cells[0] == (0, 0) && cells[1] == (1, 0) && cells[2] == (2, 0) && cells[4] == (0, 1) && cells[8] == (0, 2) && cells[15] == (3, 3), "the close tiles go row by row, as the game's own");
 Check(NativeTerrainTextureImageWriter.To15(new Rgba32(0, 0, 0, 255)) != 0, "black is never the transparent colour");
 if (args.Length == 0) { Console.WriteLine($"TERRAIN_IMAGE_FREE_OK checks={checks}"); return; }
 if (args.Length != 4) throw new ArgumentException("USA.bin catalog-workspace level-key png-folder");
@@ -66,7 +67,7 @@ foreach (var (t, image) in images)
     double error = 0;
     for (int q = 0; q < 4; q++)
     {
-        var quarter = d[3 + q]; int qx = (q >> 1) * 32, qy = (q & 1) * 32;
+        var quarter = d[3 + q]; int qx = (q & 1) * 32, qy = (q >> 1) * 32;
         if (quarter.Mirrored) continue;                    // shows another quarter's pixels flipped
         for (int y = 0; y < 32; y++)
             for (int x = 0; x < 32; x++)

@@ -19,23 +19,29 @@ public partial class MainWindow
     /// <summary>The level's name as the game will show it (the project's if changed).</summary>
     private string Spyro2NameOf(Spyro2LevelRow level) => Spyro2LevelOf(level.Index) is { } l ? Spyro2LookEditing.NameOf(_spyro2Edits, l) : level.Name;
 
+    /// <summary>The name the game shows for it: a random level's own while there is room.</summary>
+    private string Spyro2GameNameOf(Spyro2LevelRow level) => Spyro2LevelOf(level.Index) is { } l ? Spyro2LookEditing.GameNameOf(_spyro2Edits, l) : level.Name;
+
+    /// <summary>A level's tag in the lists of both tabs: a random level's says what the game calls it now.</summary>
+    private static string NewGroundTag(string gameName, string name) => gameName == name ? "new ground" : "new ground: " + gameName;
+
     private void AddSpyro2LookControls(StackPanel panel)
     {
         if (_spyro2Source?.Disc is not { } disc || CurrentSpyro2Level() is not { } level) return;
 
         // Name.
         panel.Children.Add(ModernSectionHeading("Level name"));
-        var name = new TextBox { Name = "Spyro2LevelName", Text = Spyro2LookEditing.NameOf(_spyro2Edits, level), MinHeight = 32 };
+        var name = new TextBox { Name = "Spyro2LevelName", Text = Spyro2LookEditing.GameNameOf(_spyro2Edits, level), MinHeight = 32 };
         var nameNote = Spyro2Line("", true);
         nameNote.Name = "Spyro2LevelNameNote";
         void Explain() => nameNote.Text = Spyro2Names.Problem(name.Text) ?? $"Shown in the game's menus and Guidebook. The game calls it {level.Name}.";
         void Apply()
         {
             string text = name.Text ?? "";
-            if (text == Spyro2LookEditing.NameOf(_spyro2Edits, level)) return;
+            if (text == Spyro2LookEditing.GameNameOf(_spyro2Edits, level)) return;
             try
             {
-                Spyro2LookEditing.SetName(_spyro2Edits, level, text == level.Name ? null : text);
+                Spyro2LookEditing.SetName(_spyro2Edits, level, text);
                 Spyro2Changed();
                 RefreshSpyro2Navigator();
                 _spyro2LevelTitle.Text = text;

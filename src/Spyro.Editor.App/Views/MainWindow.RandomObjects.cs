@@ -44,6 +44,10 @@ public sealed partial class MainWindow
     {
         public int? DragonCount { get; init; }
         public int? ModelBudget { get; init; }
+
+        /// <summary>Models of the level's list kept free while the kinds are tried on, for what comes on top of them (its dragons,
+        /// the way out, orbs and eggs): raised by itself when the finished arrangement needs more than the list holds.</summary>
+        public int SparedModels { get; init; }
         public RandomSources? Sources { get; init; }
         public RandomGemSource GemSource { get; init; }
     }
@@ -224,6 +228,14 @@ public sealed partial class MainWindow
         _randomObjectsEnemyKind.SelectedIndex = 0;
     }
 
+    /// <summary>0 for one that stands on its own, 1 for one that names another object of its level (<see cref="UniversalPartnerRows"/>).</summary>
+    private int StandsAlone(UniversalMobyVariant v)
+    {
+        if (_universalCatalog is not { } ready) return 0;
+        try { var data = ready.Library.Get(v.SourceLevelKey).Data; return UniversalPartnerRows.Of(data, data.CaptureRow(v.SourceLevelKey, v.SourceRow)).Count == 0 ? 0 : 1; }
+        catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException) { return 0; }
+    }
+
     private List<(UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)> RandomObjectsEnemies(IReadOnlyList<UniversalMobyCatalogEntry> entries, string key)
     {
         bool IsEnemy(UniversalMobyVariant v)
@@ -233,8 +245,9 @@ public sealed partial class MainWindow
             return category == "Enemies" && subcategory != "Egg Thieves" && !name.Item2.Contains("candidate", StringComparison.OrdinalIgnoreCase);
         }
         return [.. entries.Where(e => e.Placeable)
-            .Select(e => (e, e.Variants.FirstOrDefault(v => string.Equals(v.SourceLevelKey, key, StringComparison.OrdinalIgnoreCase)
-                && v.Extractable && v.HasBehavior && (v.HasLocalModel || v.SharedModel) && IsEnemy(v))))
+            .Select(e => (e, e.Variants.Where(v => string.Equals(v.SourceLevelKey, key, StringComparison.OrdinalIgnoreCase)
+                && v.Extractable && v.HasBehavior && (v.HasLocalModel || v.SharedModel) && IsEnemy(v)
+                && !UniversalPartnerRows.NeedsPartner(v.SourceLevelKey, v.ClassId)).OrderBy(StandsAlone).FirstOrDefault()))
             .Where(p => p.Item2 != null).Select(p => (p.e, p.Item2!))];
     }
 
@@ -390,10 +403,11 @@ public sealed partial class MainWindow
         (UniversalMobyCatalogEntry Entry, UniversalMobyVariant Variant)? guestThief = null;
         if (choice.Thieves && own.Thieves.Count == 0 && !live.Any(m => m.ClassId == LevelCompletionCheck.EggThiefClass))
             guestThief = Of(LevelCompletionCheck.EggThiefClass, choice.LevelKey);
+        // (Haunted Towers' 0x086 and Gnorc Cove's 0x0C7 are creatures, not chests: their models, 2026-12-22.)
         var chestClasses = new (LevelScatter.Kind Kind, int[] Classes)[]
         {
-            (LevelScatter.Kind.Basket, [0x0C2]), (LevelScatter.Kind.StrongChest, [0x0C3]), (LevelScatter.Kind.FlameChest, [0x186, 0x086]), (LevelScatter.Kind.Firework, [0x138]),
-            (LevelScatter.Kind.SpringChest, [0x149, 0x0C7]), (LevelScatter.Kind.LifeChest, [0x1A5]), (LevelScatter.Kind.LockedChest, [0x0AE]),
+            (LevelScatter.Kind.Basket, [0x0C2]), (LevelScatter.Kind.StrongChest, [0x0C3]), (LevelScatter.Kind.FlameChest, [0x186]), (LevelScatter.Kind.Firework, [0x138]),
+            (LevelScatter.Kind.SpringChest, [0x149]), (LevelScatter.Kind.LifeChest, [0x1A5]), (LevelScatter.Kind.LockedChest, [0x0AE]),
             // (Only at the foot of a generated level's supercharge track: only a supercharged Spyro breaks it.)
             (LevelScatter.Kind.MetalChest, [SuperchargeRules.Spyro1MetalChestClass]),
         };
@@ -459,7 +473,7 @@ public sealed partial class MainWindow
         rnd.Shuffle(foeKinds);
         var animalKinds = choice.Animals
             ? entries.Where(e => e.Placeable && e.Category == "NPCs" && e.SubCategory == "Fodder & Animals" && !e.Name.Contains("cage", StringComparison.OrdinalIgnoreCase))
-                .Select(e => (e, e.Variants.FirstOrDefault(v => string.Equals(v.SourceLevelKey, choice.LevelKey, StringComparison.OrdinalIgnoreCase) && v.RestrictionReason == null)))
+                .Select(e => (e, e.Variants.Where(v => string.Equals(v.SourceLevelKey, choice.LevelKey, StringComparison.OrdinalIgnoreCase) && v.RestrictionReason == null).OrderBy(StandsAlone).FirstOrDefault()))
                 .Where(p => p.Item2 != null).Select(p => (Entry: p.e, Variant: p.Item2!)).OrderBy(p => p.Entry.ClassId).ToList()
             : [];
         if (pools != null)
@@ -540,9 +554,9 @@ public sealed partial class MainWindow
             var (preview, failure) = DryRunFresh(compilation, lib, trial, special);
             // A campaign export adds its own registrations. Leave those slots
             // free while choosing optional variants, before scattering a level.
-            if (failure == null && preview != null && choice.ModelBudget is int budget &&
+            if (failure == null && preview != null && (choice.ModelBudget ?? (choice.SparedModels > 0 ? 63 - choice.SparedModels : null)) is int budget &&
                 new Spyro.Editor.Core.Universal.UniversalLevelData(preview.LevelData).Registrations().Count > budget)
-                return "The campaign needs the remaining model slots for export.";
+                return choice.ModelBudget != null ? "The campaign needs the remaining model slots for export." : "The level's dragons and way out need the remaining model slots.";
             return failure;
         }
         UniversalMobyPlacement TrialPlacement(UniversalMobyVariant v)
@@ -770,6 +784,8 @@ public sealed partial class MainWindow
         {
             var match = GemValue.Known.Where(g => g.Value == gems).ToList();
             if (match.Count == 0) return;
+            // (Its name says what it gives now: "Spring chest (Yellow reward)" stood in the list for one with a blue gem.)
+            if (Moby.IsGeneratedGemLabel(m.Label, rewardCarrier: true)) m.Label = m.SuggestedRewardGemLabel(match[0]);
             m.Flag4B = match[0].IdByte; m.UniversalRewardByte = match[0].IdByte;
         }
         // An enemy's route (if its kind has one) fitted to the floor where it stands, shrunk if need be.
@@ -797,7 +813,9 @@ public sealed partial class MainWindow
             var foeTemplates = foeKinds.Select(k => { try { return (UniversalRowTemplate?)lib.Get(k.Variant.SourceLevelKey).Data.CaptureRow(k.Variant.SourceLevelKey, k.Variant.SourceRow); } catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException) { return null; } }).ToList();
             var animalTemplates = animalKinds.Select(k => { try { return (UniversalRowTemplate?)lib.Get(k.Variant.SourceLevelKey).Data.CaptureRow(k.Variant.SourceLevelKey, k.Variant.SourceRow); } catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException) { return null; } }).ToList();
             int done = 0, dragon = 0, thief = 0, foe = 0, animal = 0;
-            List<(Vector3f Position, int Lead)> packs = [];
+            // One kind of enemy to an area of the level: the ground a kind holds is told by the company it keeps there.
+            var foePlaces = plan.Items.Where(i => i.Kind == LevelScatter.Kind.Enemy).Select(i => i.Position).Distinct().ToList();
+            var foeAreas = LevelScatter.CreatureAreas(foePlaces, scene.Spawn, Math.Max(1, foeKinds.Count));
             // A locked chest comes with its key (one group: Create BIN makes the chest name its key's row, or the key
             // could not be picked up); the key is then moved to the place planned for it.
             var keySpot = plan.Items.FirstOrDefault(i => i.Kind == LevelScatter.Kind.Key);
@@ -869,20 +887,10 @@ public sealed partial class MainWindow
                     {
                         if (foe == 0 && frog != null)
                             objects = await AddUniversalMobyAtAsync(lib, frog, frog.Variants[0], item.Position, item.Yaw, japanese);
-                        // Neighbouring guards repeat a recognisable encounter. New areas
-                        // rotate through the cast. A scripted path still has to fit here.
+                        // A scripted path still has to fit here; else the next of the cast takes the place.
                         int lead = foe;
                         if (pools != null && foeKinds.Count > 0)
-                        {
-                            lead = packs.Count;
-                            foreach (var pack in packs)
-                            {
-                                float dx = pack.Position.X - item.Position.X, dy = pack.Position.Y - item.Position.Y;
-                                if (Math.Abs(pack.Position.Z - item.Position.Z) < 72 && dx * dx + dy * dy < 315 * 315)
-                                { lead = pack.Lead; break; }
-                            }
-                            if (lead == packs.Count) packs.Add((item.Position, lead));
-                        }
+                            lead = foeAreas[foePlaces.IndexOf(item.Position)];
                         for (int k = 0; k < foeKinds.Count && objects.Count == 0; k++)
                         {
                             int at = (lead + k) % foeKinds.Count;
@@ -1162,6 +1170,13 @@ public sealed partial class MainWindow
             string why = skip == BonusAssets.Crash ? " Crash objects were left out to fit this level." : " Signs were left out to fit this level.";
             _statusText.Text += why;
             if (_randomObjectsNote != null) _randomObjectsNote.Text += why;
+            return;
+        }
+        // The dragons, the way out and the like come on top of the kinds tried on. When they no longer fit the level's list of
+        // models, the arrangement is made again at once with a few kinds fewer (a random game does this itself).
+        if (wholeRefusal != null && choice.ModelBudget == null && choice.SparedModels < 16 && wholeRefusal.Contains("model registration slots", StringComparison.Ordinal))
+        {
+            await RandomizeObjectsAsync(choice with { SparedModels = choice.SparedModels + 4, Seed = seed });
             return;
         }
         LastRandomObjects = placed;

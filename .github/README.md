@@ -1,13 +1,13 @@
 # Spyro Multi-Editor
 
-**Current release: Spyro Multi-Editor 1.0.4.** Download it from this repository's
-[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V1.0.4-osx-arm64.zip`
-for an Apple Silicon Mac, `SpyroMultiEditor-V1.0.4-win-x64.zip` for Windows x64. Spyro Multi-Editor 1.0.3, 1.0.2, 1.0.1, 1.0 and 0.1
+**Current release: Spyro Multi-Editor 2.0.** Download it from this repository's
+[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V2.0-osx-arm64.zip`
+for an Apple Silicon Mac, `SpyroMultiEditor-V2.0-win-x64.zip` for Windows x64. Spyro Multi-Editor 1.0.4 and earlier
 offer it under **Check for Updates**.
 
-**New in 1.0.4** — Inspect paths and climbs, revisit a seed and size stages with **Fit encounters**.
-Review the campaign mix before export. Sunny Villa has more room for its chase and side entrances, and
-Spyro 1 replacement checks use less temporary disk space.
+**New in 2.0** — **Brand-new songs**, made on the spot with sounds from your own discs, for one level or a whole
+random game. Random levels have better light, ground and walls. Orbs in Spyro the Dragon use Spyro 2's own counter,
+and many places where Spyro could fall through or get stuck are fixed.
 [Read the release notes](docs/multi-editor/CHANGELOG.md).
 
 Spyro Multi-Editor is [Spyro Editor](https://github.com/monty19933-hub/Spyro1Editor), the level editor for the
@@ -25,6 +25,7 @@ PlayStation game *Spyro the Dragon*, for all three games. It has everything Spyr
 - **Spyro's look**: Spyro 2's own Spyro in the whole game, with Spyro 2's animations in step with every move
   (swimming, the hover and flying too);
 - the games' **own buildings, trees, rocks and bridges** in random levels;
+- **brand-new songs** in nine moods, made from single sounds in the games' own music;
 - supercharge tracks, power-ups, power shrines and fly-ins on every tab.
 
 The [CHANGELOG](https://github.com/monty19933-hub/SpyroMultiEditor/blob/main/docs/multi-editor/CHANGELOG.md) lists all of it. What it adds is newer and less played than the rest,
@@ -97,8 +98,8 @@ This repository is the same code as Spyro Editor; a build-time switch makes the 
 
 ```sh
 dotnet build src/Spyro.Editor.App/Spyro.Editor.App.csproj -c Release -p:SpyroProduct=MultiEditor
-SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.4
-SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V1.0.4
+SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.0
+SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.0
 ```
 
 Without `-p:SpyroProduct=MultiEditor` the same code builds Spyro Editor. Every name, folder and repository of each app

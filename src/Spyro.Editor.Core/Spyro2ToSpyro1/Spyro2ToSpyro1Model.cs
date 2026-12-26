@@ -79,18 +79,30 @@ public static class Spyro2ToSpyro1Model
     /// on the ground.</param>
     /// <param name="donorCollision">Keep the donor's own collision block (a creature's hit and contact shapes) instead of
     /// one capsule round the model (a container: Spyro stands on its top and breaks it where it is drawn).</param>
+    /// <param name="frameSounds">For each of the donor's animations, the sound slot each of its frames plays (-1 none).</param>
+    /// <param name="timed">For each of the donor's animations, the poses and speed it takes instead (<see cref="BroughtMoves"/>:
+    /// a creature whose behaviour code reads its own poses' numbers); a pose that reaches under the ground stands on it.</param>
     /// <param name="hidesParts">Donor animations whose shape animation hides a part on purpose (<see cref="CrashSpyroModel.Animation.HidesParts"/>).</param>
     public static CrashSpyroModel.Result Build(Spyro2Shape shape, Donor donor, IReadOnlyList<int> pick, Spyro2PictureSheet sheet,
         double size = 1, (byte R, byte G, byte B)? litColour = null, bool collision = true, bool donorCollision = false, int maxFrames = 255,
-        bool keepOrigin = false, IReadOnlyList<int>? hidesParts = null, bool packStaticQuads = false)
+        bool keepOrigin = false, IReadOnlyList<int>? hidesParts = null, bool packStaticQuads = false, IReadOnlyList<int[]>? frameSounds = null)
+        => Build(shape, donor, pick, sheet, null, size, litColour, collision, donorCollision, maxFrames, keepOrigin, hidesParts, packStaticQuads, frameSounds);
+
+    internal static CrashSpyroModel.Result Build(Spyro2Shape shape, Donor donor, IReadOnlyList<int> pick, Spyro2PictureSheet sheet, IReadOnlyList<BroughtTimed>? timed,
+        double size = 1, (byte R, byte G, byte B)? litColour = null, bool collision = true, bool donorCollision = false, int maxFrames = 255,
+        bool keepOrigin = false, IReadOnlyList<int>? hidesParts = null, bool packStaticQuads = false, IReadOnlyList<int[]>? frameSounds = null)
     {
+        if (timed is not null) donor = donor with { FrameCounts = [.. timed.Select(t => t.Frames.Count)], Speeds = [.. timed.Select(t => t.Rate)] };
         if (pick.Count != donor.FrameCounts.Count || pick.Any(i => i < 0 || i >= shape.Animations.Count))
             throw new ArgumentException("One shape animation per donor animation.");
-        var first = shape.Animations[pick[0]][0];
+        var first = timed?[0].Frames[0] ?? shape.Animations[pick[0]][0];
         // Feet on the ground: the lowest point of the first frame (z down) is the origin's height or above.
         double ground = keepOrigin ? 0 : Math.Max(0, first.Max(p => p.Z));
         var world = pick.Select((s, a) =>
         {
+            if (timed is not null)
+                return timed[a].Frames.Select(fr => (Frame: fr, Low: Math.Max(ground, fr.Max(p => p.Z))))
+                    .Select(f => f.Frame.Select(p => (X: p.X * size, Y: p.Y * size, Z: (p.Z - f.Low) * size)).ToArray()).ToArray();
             var all = shape.Animations[s];
             int want = donor.FrameCounts[a];
             // At most maxFrames of the source's frames, evenly spaced (memory: each kept frame is stored once).
@@ -127,7 +139,8 @@ public static class Spyro2ToSpyro1Model
                 triangles.Add(new([.. k.Select(i => face.Vertices[i])], [.. k.Select(i => colours[i])], face.TwoSided, field, average));
             }
         }
-        var meta = pick.Select((s, a) => new CrashSpyroModel.Animation($"{shape.Name} {s}", donor.Speeds[a] <= 32, HidesParts: hidesParts?.Contains(a) == true)).ToArray();
+        var meta = pick.Select((s, a) => new CrashSpyroModel.Animation($"{shape.Name} {s}", donor.Speeds[a] <= 32,
+            frameSounds == null ? null : [.. frameSounds[a].Select((slot, f) => (Frame: f, Slot: slot)).Where(x => x.Slot >= 0)], HidesParts: hidesParts?.Contains(a) == true)).ToArray();
         bool own = donorCollision && donor.Collision != null;
         CrashSpyroModel.Result result;
         // Within +-512 stored units like the Year of the Dragon creatures; a taller model (a lamp post) within the +-1000

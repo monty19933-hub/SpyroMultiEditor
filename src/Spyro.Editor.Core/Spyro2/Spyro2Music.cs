@@ -77,16 +77,19 @@ public static class Spyro2Music
     /// <summary>A song's XA sectors as the game plays them, from the user's disc: the data of every eighth sector from its
     /// start (2,324 bytes each, Mode 2 Form 2 without the EDC), checked to be the song's (file 1, its channel, stereo
     /// audio). Nothing is written to the disc.</summary>
-    public static byte[][] SongSectors(Spyro2Disc disc, Spyro2Song song)
+    public static byte[][] SongSectors(Spyro2Disc disc, Spyro2Song song) => SongPart(disc, song, 0, SlotSectors(song));
+
+    /// <summary>Sectors <paramref name="first"/> onwards of a song (as many of <paramref name="wanted"/> as it has).</summary>
+    public static byte[][] SongPart(Spyro2Disc disc, Spyro2Song song, int first, int wanted)
     {
         const int raw = 2352, data = 2324;
-        int count = SlotSectors(song);
+        int count = Math.Clamp(SlotSectors(song) - first, 0, wanted);
         using var fs = File.OpenRead(disc.ImagePath);
         byte[] sector = new byte[raw];
         var result = new byte[count][];
         for (int i = 0; i < count; i++)
         {
-            long at = (long)(SpeechLba + song.StartSector + 8 * i) * raw;
+            long at = (long)(SpeechLba + song.StartSector + 8 * (first + i)) * raw;
             if (at + raw > fs.Length) throw new InvalidDataException($"{song.Name}'s music is missing from this Spyro 2 disc image (it is too short).");
             fs.Position = at;
             fs.ReadExactly(sector);

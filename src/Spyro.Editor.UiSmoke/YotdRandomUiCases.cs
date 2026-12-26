@@ -106,8 +106,9 @@ internal static class YotdRandomUiCases
                 "A homeworld is made where one is open (its new ground gets all its doorways): greyed here, saying so.");
             Check(sizes.Count == 3 && sizes.All(s => s.IsEnabled), "Small, Medium and Large (where it fits) can be asked for.");
             Check(!Find<RadioButton>(dialog, "YotdGroundPainted").IsEnabled && !Find<Button>(dialog, "YotdGroundOwnPictures").IsEnabled && !Find<RadioButton>(dialog, "YotdGroundPaintedSky").IsEnabled
-                && Find<RadioButton>(dialog, "YotdGroundGameSky") is { IsEnabled: true, IsChecked: true } && Find<RadioButton>(dialog, "YotdGroundOwnSky") is { IsEnabled: true, IsVisible: true } && !Find<ComboBox>(dialog, "YotdGroundMusic").IsEnabled,
-                "Painted or own pictures, a painted sky and another song are greyed out (the level keeps its own textures and songs); the look's own sky (any of the three games') is the usual, or its own.");
+                && Find<RadioButton>(dialog, "YotdGroundGameSky") is { IsEnabled: true, IsChecked: true } && Find<RadioButton>(dialog, "YotdGroundOwnSky") is { IsEnabled: true, IsVisible: true }
+                && Find<ComboBox>(dialog, "YotdGroundMusic") is { IsEnabled: true, SelectedIndex: 0, ItemCount: 2 } song && song.Items.OfType<ComboBoxItem>().Select(i => ((MainWindow.RandomMusicRow)i.Tag!).NewSong).SequenceEqual([false, true]),
+                "Painted or own pictures and a painted sky are greyed out (the level keeps its own textures); its own songs are the usual, or a brand-new one; the look's own sky (any of the three games') is the usual, or its own.");
             Check(Find<CheckBox>(dialog, "YotdGroundSwim").IsEnabled && Find<ComboBox>(dialog, "YotdGroundObjects").ItemCount == 2 && !Find<CheckBox>(dialog, "YotdGroundFillIn").IsVisible,
                 "Swimming is offered where the level swims; its objects always come along, placed afresh (this game's, or all three games').");
             Check(Find<TextBlock>(dialog, "YotdGroundLookNote").Text!.Contains(MainWindow.AllGamesLookNote, StringComparison.Ordinal), "The looks note says what all three games' looks give.");

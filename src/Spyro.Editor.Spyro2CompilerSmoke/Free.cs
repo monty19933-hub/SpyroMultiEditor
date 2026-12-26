@@ -38,6 +38,7 @@ internal static class Free
             Compile();
             Objects();
             WriteAndEdits();
+            GivenTalisman();
             Refusals();
             Pictures();
             StartStops();
@@ -162,6 +163,21 @@ internal static class Free
         Check(floorFace.x.FaceTexture(floorFace.f) == 0, "compile: a floor gets the level's floor texture");
         var wallFace = file.Sectors.SelectMany(x => Enumerable.Range(0, x.NearFaces.Length).Select(f => (x, f))).First(p => p.x.Near(p.x.FaceVertices(p.f)[0]).Y == 1640 && p.x.Near(p.x.FaceVertices(p.f)[2]).Y == 1640);
         Check(wallFace.x.FaceTexture(wallFace.f) == 1, "compile: a wall gets the level's wall texture");
+        // Far colours (what a textured face is drawn in where the textured ground ends, its texture faded to plain grey): the
+        // texture's own colour times the near ones, so one scale for each texture; colours a scene chose stay as they are.
+        static (uint Near, uint Far, int Texture)[] Pairs(Spyro2TerrainFile of) => [.. of.Sectors.SelectMany(x => Enumerable.Range(0, x.NearFaces.Length).SelectMany(f =>
+            Enumerable.Range(4, 4).Select(k => (x.NearColours[x.NearFaces[f][k]], x.NearColours[x.NearColourSlots + x.NearFaces[f][k]], x.FaceTexture(f)))))];
+        var pairs = Pairs(file);
+        Check(pairs.GroupBy(p => p.Texture).All(g => Enumerable.Range(0, 3).All(c =>
+        {
+            var of = g.Select(p => (Near: (int)(p.Near >> 8 * c & 255), Far: (int)(p.Far >> 8 * c & 255))).Where(p => p.Far < 255 && p.Near > 0).Distinct().ToList();
+            if (of.Count == 0) return true;
+            double least = of.Max(p => (p.Far - 0.5) / p.Near), most = of.Min(p => (p.Far + 0.5) / p.Near); // (the scales each rounded pair allows)
+            return least <= most + 1e-6;
+        })) && pairs.Count(p => p.Near != p.Far) > pairs.Length / 2, "compile: far colours are the texture's colour times the near ones");
+        var chosen = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry()), "Synthetic"),
+            CompileScene(scene with { Surfaces = [.. scene.Surfaces.Select(x => x with { FarColors = [.. x.Vertices.Select(_ => new ColorRgba(10, 20, 30))] })] }).Ground), "Synthetic");
+        Check(Pairs(chosen).All(p => (p.Far & 0xFFFFFF) == 0x1E140A), "compile: far colours the scene chose are kept");
         // Collision: a floor under the middle of every floor quad, floors clockwise from above, all filed.
         var col = file.Collision;
         Check(col.Count == r.Report.Triangles && col.Count >= 2 * scene.Surfaces.Count, "compile: collision triangles (two per quad, the ramp and wall cut to 255 units)");
@@ -174,12 +190,14 @@ internal static class Free
         var filed = Spyro2TerrainWriter.CellLists(col).SelectMany(c => c.Triangles).ToHashSet();
         Check(filed.Count == col.Count, "compile: every triangle filed in the lookup");
         Check(col.SectorBytes.Length == col.Count && col.SectorBytes.All(b => b < file.Sectors.Count), "compile: every triangle names its sector");
-        // Spyro the Dragon's rule (the default): no swimming; without sinking ground water and lava that are not deadly are
-        // plain ground (said so), deadly water the deadly sinking ground added (Spyro2SinkDeath: Spyro sinks in it).
+        // Spyro the Dragon's rule (the default): no swimming; without sinking ground every liquid, deadly or not, is
+        // the deadly sinking ground added (Spyro2SinkDeath: Spyro sinks in it; HurtWater.NoneWalkedOn: he never walks on it).
         Check(Enumerable.Range(0, col.Count).All(i => !col.Triangle(i).Water && col.KindByte(i) is Spyro2Collision.NoKind or (0xC0 | 1))
-            && Enumerable.Range(0, col.Count).Count(i => col.KindByte(i) == (0xC0 | 1)) is > 0 and <= 4 && ground.Kinds is [[8], [0, 1, 0]] && r.Report.Notes.Any(n => n.Contains("no sinking")),
-            "compile: water and lava that are not deadly become plain ground where the level has no sinking ground, said so; deadly water is deadly sinking ground");
-        Check(Under(col, 880, 1280, 500) && Under(col, 880, 1080, 500) && r.Ground.FallHeight is null, "compile: deadly water there is deadly sinking ground (Spyro sinks into it), the lava beside it plain; no fall height");
+            && Enumerable.Range(0, col.Count).Count(i => col.KindByte(i) == (0xC0 | 1)) is > 4 && ground.Kinds is [[8], [0, 1, 0], ..] && !r.Report.Notes.Any(n => n.Contains("walks on it")),
+            $"compile: no liquid is ground to walk on where the level has no sinking ground: all of it is deadly sinking ground ({string.Join(" ", ground.Kinds!.Select(k => string.Join(",", k)))}; {string.Join(" | ", r.Report.Notes)})");
+        Check(Under(col, 880, 1280, 500) && Under(col, 880, 1080, 500) && r.Ground.FallHeight is null, "compile: deadly water there is deadly sinking ground (Spyro sinks into it), the lava beside it too; no fall height");
+        var walked = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry()), "Synthetic"), CompileScene(scene, new Spyro2TerrainCompileOptions { KeepDeadly = false }).Ground), "Synthetic").Collision;
+        Check(Enumerable.Range(0, walked.Count).All(i => !walked.Triangle(i).Water && walked.KindByte(i) == Spyro2Collision.NoKind), "compile: only with the rule off (KeepDeadly) are liquids plain ground there");
         var hole = CompileScene(scene, new Spyro2TerrainCompileOptions { SinkEverywhere = false });
         var holeCol = Spyro2TerrainFile.Parse(Spyro2TerrainCompiler.Build(Spyro2TerrainFile.Parse(Synthetic.Terrain(Synthetic.Entry()), "Synthetic"), hole.Ground), "Synthetic").Collision;
         Check(!Under(holeCol, 880, 1280, 500) && hole.Ground.FallHeight is > 0, "compile: with SinkEverywhere off the deadly water has no collision (Spyro falls into it) and the level gets a fall height");
@@ -250,14 +268,28 @@ internal static class Free
     private static void Objects()
     {
         // The synthetic level places: 0 a gem on the floor's place (kept), 1 a gem off the new ground and 2 a creature far
-        // off (both moved onto the nearest open floor), 3 a lift of class 77 (moves ground: taken out, parked in a far
-        // corner cell of the object grid), 4 Spyro's marker (kept).
+        // off (both moved onto the nearest open floor), 3 a lift of class 77 (moves ground: taken out, parked beside the
+        // ground), 4 Spyro's marker (kept).
         var r = CompileScene(Scene());
         Check(!r.TakenOut.Contains(0) && !r.Moved.Any(m => m.Index == 0), "objects: a gem standing on the new floor stays");
         Check(r.Moved.Any(m => m.Index == 1) && r.Moved.First(m => m.Index == 1).To.Z is >= 500 and <= 520, "objects: a gem no longer on ground is moved onto the floor");
-        Check(r.Moved.Any(m => m.Index == 2) && !r.TakenOut.Contains(2) && r.Moved.First(m => m.Index == 2).To.Z is 500 or 900, "objects: a creature no longer on ground is moved onto the nearest floor (the slab)");
+        float over = Spyro.Editor.Core.Grounding.ObjectRest.OverFloor(Spyro.Editor.Core.Grounding.RestGame.Spyro2, Spyro2LevelData.Parse(Level, Synthetic.Entry()).Objects[2].Class, Level.Name);
+        Check(r.Moved.Any(m => m.Index == 2) && !r.TakenOut.Contains(2) && r.Moved.First(m => m.Index == 2).To.Z - over is >= 499 and <= 501 or >= 899 and <= 901, $"objects: a creature no longer on ground is moved onto the nearest floor, its middle {over:0} over it (the slab)");
         var lift = r.Moved.FirstOrDefault(m => m.Index == 3);
-        Check(r.TakenOut.Contains(3) && lift.To.X is 256 or 16128 && lift.To.Z == 0, "objects: a ground mover is taken out and parked in a far corner cell");
+        Check(r.TakenOut.Contains(3) && lift.To.X is >= 1280 and <= 15104 && lift.To.Y is >= 1280 and <= 15104 && lift.To.Z == 0, "objects: a ground mover is taken out and parked");
+        // What is parked runs on. It may look for its neighbours (the submarine): the game searches from ((p - r) / 4096 - 1) / 2
+        // to ((p + r) / 4096 + 1) / 2, and there is no 33rd row or column. It may turn towards Spyro (a lightning orb): the
+        // game's direction routine fails when he is more than 131,072 world units away both across and along.
+        foreach (var (lo, hi) in new[] { (new Vector3f(500, 500, 0), new Vector3f(9000, 9000, 0)), (new Vector3f(4000, 4000, 0), new Vector3f(12000, 9000, 0)), (new Vector3f(4000, 4000, 0), new Vector3f(9000, 16000, 0)),
+            (new Vector3f(3000, 3500, 0), new Vector3f(9000, 9000, 0)), (new Vector3f(100, 100, 0), new Vector3f(16200, 16200, 0)) })
+        {
+            var p = Spyro2TerrainCompiler.Park(lo, hi);
+            Check(((((int)(Math.Max(p.X, p.Y) * 16) + 12000) >> 12) + 1) >> 1 <= 31 && ((((int)(Math.Min(p.X, p.Y) * 16) - 12000) >> 12) - 1) >> 1 >= 0, "objects: what is parked searches no cell outside the object grid");
+            bool told = new[] { (lo.X, lo.Y), (lo.X, hi.Y), (hi.X, lo.Y), (hi.X, hi.Y) }.All(c => Math.Min(Math.Abs(p.X - c.Item1), Math.Abs(p.Y - c.Item2)) < Spyro2TerrainCompiler.DirectionReach);
+            Check(told, $"objects: from everywhere on the ground the way to what is parked ({p.X:0}, {p.Y:0}) can be told");
+            float gap = Math.Max(Math.Max(lo.X - p.X, p.X - hi.X), Math.Max(lo.Y - p.Y, p.Y - hi.Y));
+            Check(gap >= 1024 || hi.X - lo.X > 13000, "objects: what is parked lies cells away from the ground");
+        }
         Check(!r.TakenOut.Contains(4) && r.Moved.All(m => Distance(m.To, r.Start) >= 80 || m.Index == 3), "objects: the marker stays; nothing is put on Spyro's start");
         Check(r.Report.ObjectsKept == 2 && r.Report.ObjectsMoved == 2 && r.Report.ObjectsTakenOut == 1, "objects: the report's counts");
         var all = CompileScene(Scene(), new Spyro2TerrainCompileOptions { Objects = Spyro2ObjectsOnNewGround.ClearAll });
@@ -428,6 +460,15 @@ internal static class Free
         Check(used.Contains(2) && used.Contains(3) && used.Contains(4) && used.All(t => t < 5), "pictures: the faces use the brought textures");
         // Nothing written over Spyro's own page (x 448-511 from row 256) nor over the level's own textures it keeps.
         Check(r.Ground.Pictures!.All(p => p.X + p.Width <= 448 || p.Y + p.Height <= 256), "pictures: Spyro's texture page untouched");
+        // Nor over the blank parts of what the game itself draws on the screen: a level's map (32 halfwords from row 432) and its
+        // gem (48 from row 317), each with one painted row, the edges blank as in the release's files.
+        byte[] withMap = Synthetic.Entry();
+        int half = Spyro2LevelData.Subfile(withMap, "Synthetic")[0].Offset;
+        withMap.AsSpan(half + 470 * 1024, 64).Fill(1);
+        withMap.AsSpan(half + 325 * 1024, 96).Fill(1);
+        bool Over(IEnumerable<Spyro2VramPatch> patches) => patches.Any(p => p.X < 32 && p.Y + p.Height > 432 || p.X < 48 && p.Y < 337 && p.Y + p.Height > 317);
+        var kept = Spyro2TerrainCompiler.Compile(Level, withMap, scene, options, 400_000, new HashSet<int> { 77 }).Ground;
+        Check(Over(r.Ground.Pictures!) && kept.Pictures!.Count == r.Ground.Pictures!.Count && !Over(kept.Pictures!), "pictures: the level's map and gem counter keep their blank edges, no picture is lost for it");
         // Without pictures (or with OwnPictures off) the level's own textures by colour, as before.
         var plain = CompileScene(scene, options with { OwnPictures = false });
         Check(plain.Ground.TextureBlock is null && plain.Ground.Pictures is null, "pictures: colour matching only when asked");
@@ -443,6 +484,53 @@ internal static class Free
         space.MarkTerrain(data.Textures[2]);
         int fcx = (data.Textures[2].Quads[0].Clut & 0x3F) * 16 - 512, fcy = data.Textures[2].Quads[0].Clut >> 6;
         Check(!space.Free(fcx, fcy + 15, 16, 1) && (fcy + 16 >= 512 || space.Free(fcx, fcy + 16, 16, 1) || true), "pictures: a terrain palette's 16-row stack is kept from other pictures");
+    }
+
+    /// <summary>The talisman a level's person holds out wears the same picture as the others (Spyro2GivenTalisman).</summary>
+    private static void GivenTalisman()
+    {
+        // The made-up level with a model of 900 bytes (class 201), as Glimmer's talisman.
+        const int room = 900;
+        byte[] entry = Synthetic.Entry(); var level = Spyro2Levels.All[1];
+        int at = Spyro2Models.Registered(entry).First(r => r.Class == 201).EntryOffset;
+        (int, int, int)[] corners = [(0, 0, 0), (0, 400, 0), (0, 400, -400)];
+        byte[] plain = Spyro2ModelWriter.Write(new Spyro2ModelSpec([new Spyro2ModelAnimation([corners], [1], [-1])],
+            [new Spyro2ModelFace([0, 1, 2], [(9, 9, 9), (9, 9, 9), (9, 9, 9)], true, null)], [.. Enumerable.Repeat((byte)0xFF, 16)], null), new uint[128]);
+        byte[] With(int bytes)
+        {
+            byte[] e = (byte[])entry.Clone();
+            BinaryPrimitives.WriteInt32LittleEndian(e.AsSpan(Spyro2Models.RegistrationOffsets + 8), at + bytes);
+            plain.CopyTo(e, at);
+            BinaryPrimitives.WriteInt32LittleEndian(e.AsSpan(at + bytes), -1);
+            return e;
+        }
+        var own = new ushort[64 * 48];
+        for (int y = 8; y < 40; y++) for (int x = 16; x < 48; x++) own[y * 64 + x] = (ushort)(0x8000 | (x / 4) << 10 | (y / 4) << 5 | 20);
+        var picture = Spyro2ThemedTalisman.Make(own, Spyro2ThemedTalisman.Theme.Ice, null, card: true);
+        byte[] before = With(room);
+        byte[]? worn = Spyro2GivenTalisman.Wear(level, before, 201, picture, new uint[128]);
+        var subs = Spyro2LevelData.Subfile(before, level.Name);
+        Check(worn != null && worn.Length == before.Length && Enumerable.Range(0x80000 + subs[0].Offset, worn.Length - 0x80000 - subs[0].Offset).All(i => worn[i] == before[i] || i >= at && i < at + room)
+            && worn.AsSpan(0, subs[0].Offset).SequenceEqual(before.AsSpan(0, subs[0].Offset)) && BinaryPrimitives.ReadInt32LittleEndian(worn.AsSpan(at)) == 1,
+            "handed talisman: written over its own model and into the texture memory, nothing else changed");
+        Check(worn != null && Spyro2ModelFaces.TextureFields(worn.AsSpan(at, room)).Count > 0, "handed talisman: a card with the level's picture");
+        Check(Spyro2GivenTalisman.Wear(level, With(400), 201, picture, new uint[128]) is null && Spyro2GivenTalisman.Wear(level, before, 219, picture, new uint[128]) is null,
+            "handed talisman: the game's own stays where the card has no room or the level has no such model");
+        // A full texture memory with gaps for one card in small cells and its colours: a placed talisman takes them, the handed one shares them.
+        // (Crush's Dungeon's file keeps nothing of another level, which would count as room.)
+        var packed = Spyro2Levels.All[7];
+        byte[] full = With(2000); var memory = full.AsSpan(subs[0].Offset, 0x80000); memory.Fill(0x11);
+        void Gap(Span<byte> m, int x, int y, int w, int h) { for (int j = 0; j < h; j++) m.Slice(((y + j) * 512 + x) * 2, w * 2).Clear(); }
+        Gap(memory, 64, 300, 16, 8);
+        for (int i = 0; i < 48; i++) Gap(memory, 130 + i % 12 * 4, 310 + i / 12 * 12, 2, 9);
+        byte[] taken = memory.ToArray();
+        var space = new Spyro2TextureSpace(taken) { ScreenPicturesLast = true }; space.KeepUnknown();
+        byte[]? placed = Spyro2TalismanModel.Build(picture, space, taken, Spyro2PaletteStacks.Read(taken, []), new uint[128]);
+        Check(Spyro2GivenTalisman.Wear(packed, full, 201, picture, new uint[128]) != null, "handed talisman: in small cells where the texture memory has only gaps");
+        taken.CopyTo(memory);
+        byte[]? shared = Spyro2GivenTalisman.Wear(packed, full, 201, picture, new uint[128]);
+        Check(placed != null && shared != null && shared.AsSpan(subs[0].Offset, 0x80000).SequenceEqual(taken) && !shared.AsSpan(at, 2000).SequenceEqual(full.AsSpan(at, 2000)),
+            "handed talisman: shares a placed talisman's picture when the texture memory is full");
     }
 
     private static void Refusals()

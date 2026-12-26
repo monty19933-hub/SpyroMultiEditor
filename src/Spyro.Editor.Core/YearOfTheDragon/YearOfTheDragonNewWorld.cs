@@ -151,6 +151,11 @@ public static class YearOfTheDragonNewWorld
         return result;
     }
 
+    /// <summary>The dragonfly eggs the new places have as copies of their sources (<paramref name="eggs"/>: the game's own levels').</summary>
+    public static IReadOnlyList<Universal.HuntEgg> Copied(YotdNewWorldPlan plan, IReadOnlyList<Universal.HuntEgg> eggs) =>
+        [.. plan.Levels.Take(MaxLevels).Select((l, k) => (Place: LevelIndices[k], l.Source)).Prepend((Place: HomeIndex, Source: plan.Home))
+            .SelectMany(p => eggs.Where(e => e.Level == p.Source).Select(e => e with { Level = p.Place }))];
+
     /// <summary>A homeworld's main area with doorways (doorway table records +66, doorway markers' own word 0) leading
     /// elsewhere ({old id: new id}).</summary>
     public static byte[] Retarget(byte[] entry, IReadOnlyDictionary<int, int> ids)
@@ -216,7 +221,32 @@ public static class YearOfTheDragonNewWorld
         // the program stands him at the way back's place (its doorway leads home).
         r[Off(ReturnSlots) + HomeIndex] = r[Off(ReturnSlots) + plan.Entrance];
         r[Off(ReturnSlots) + plan.Home] = r[Off(ReturnSlots) + plan.WayBack];
-        return Names(r, [plan.Name, .. Enumerable.Range(0, MaxLevels).Select(k => plan.Levels[Math.Min(k, plan.Levels.Count - 1)].Name)]);
+        return Names(r, AddedNames(plan));
+    }
+
+    private static string[] AddedNames(YotdNewWorldPlan plan) =>
+        [plan.Name, .. Enumerable.Range(0, MaxLevels).Select(k => plan.Levels[Math.Min(k, plan.Levels.Count - 1)].Name)];
+
+    /// <summary>The names the game shows for its 37 levels: a random level's own where the list has room (beside the extra
+    /// homeworld's), else the release's.</summary>
+    public static IReadOnlyList<string> GameNames(YotdEdits edits)
+    {
+        int added = edits.NewWorld is { IsEmpty: false } world ? AddedNames(world).Sum(n => n.Length + 1) : 0;
+        var release = YearOfTheDragonLevels.All.Select(l => l.Name).ToArray();
+        const string home = " Home"; // "Sunrise Spring Home": the game's homeworlds
+        const int longest = 17; // "Mushroom Speedway"
+        return Generation.GeneratedNames.Fit(release, new string?[release.Length],
+            [.. YearOfTheDragonLevels.All.Select(l => Generation.GeneratedNames.Of(edits.Find(l.Index, 0)?.NewGround?.Name) is { } name
+                ? name + (l.Name.EndsWith(home, StringComparison.Ordinal) ? home : "") : null)],
+            name => name.Length <= longest + (name.EndsWith(home, StringComparison.Ordinal) ? home.Length : 0) && name.All(c => char.IsAsciiLetter(c) || c is ' ' or '-' or '\''),
+            names => names.Sum(n => n.Length + 1) + added <= NamePoolEnd - NamePool);
+    }
+
+    /// <summary>The executable with <see cref="GameNames"/> (unchanged when every level keeps its own).</summary>
+    public static byte[] WithLevelNames(byte[] exe, YotdEdits edits)
+    {
+        string?[] names = [.. GameNames(edits).Select((n, i) => n == YearOfTheDragonLevels.All[i].Name ? null : n)];
+        return names.All(n => n == null) ? exe : Names(exe, [], names);
     }
 
     /// <summary>The new homeworld's program put together to run at <paramref name="at"/> (its first word the magic) and the
@@ -313,6 +343,7 @@ public static class YearOfTheDragonNewWorld
             byte[] level = YearOfTheDragonRescueCamera.Strip(overlay, start, rescueCamera);
             level = YearOfTheDragonOrbHud.Strip(level, out bool orbHud);
             level = YearOfTheDragonOrbTrails.Strip(level, out bool orbTrails);
+            level = YearOfTheDragonStandOff.StripSector(level, out bool standOffSector);
             string? caption = YearOfTheDragonRescueCamera.ReadCaption(overlay, start);
             bool voiced = YearOfTheDragonRescueCamera.Voiced(overlay, start);
             bool compactVoice = YearOfTheDragonRescueCamera.CompactVoice(overlay, start);
@@ -326,9 +357,16 @@ public static class YearOfTheDragonNewWorld
             int packedTable = YearOfTheDragonObjectiveCode.ReadPackedTableAt(overlay, start);
             if (packedTable != 0)
                 level.AsSpan(packedTable, YearOfTheDragonObjectiveCode.TableBytes(placed.Count)).Clear();
-            return YearOfTheDragonObjectiveCode.AddToOverlay(AddProgram(level, ownId, sourceId, home, name), name, placed, classes,
+            bool standsOff = YearOfTheDragonObjectiveCode.StandsOff(overlay, start);
+            int shared = 0;
+            byte[] made = YearOfTheDragonObjectiveCode.AddToOverlay(AddProgram(level, ownId, sourceId, home, name), name, placed, classes,
                 rescueCamera, caption, voiced, orbTrails, orbHud, departureEffects, counterArt, localDeparture,
-                compactVoice, compactHud, compactShots, actorSight, packedTable, actorBounds);
+                compactVoice, compactHud, compactShots, actorSight, packedTable, actorBounds, standOff: standsOff,
+                needResidentStandOff: at => shared = at, standOffSector: standOffSector);
+            // The shared routine is only there when the homeworld it was copied from uses it.
+            if (shared != 0 && YearOfTheDragonObjectiveCode.StandsOff(overlay, start, YearOfTheDragonCompactRescueHud.StandOffAddress))
+                YearOfTheDragonObjectiveCode.StandOffFirst(made, shared, YearOfTheDragonCompactRescueHud.StandOffAddress);
+            return made;
         }
         if (overlay.Length % Sector != 0) throw new InvalidDataException($"{name}'s code is not a whole number of sectors.");
         uint marker = YearOfTheDragonForeignWriter.ClassTable(overlay, name, out _)[HookClass];
@@ -348,12 +386,12 @@ public static class YearOfTheDragonNewWorld
 
     /// <summary>The 37 names and the three new ones packed into the pool (one zero after each), the table and the other
     /// pointers to the boss names moved with them.</summary>
-    private static byte[] Names(byte[] exe, IReadOnlyList<string> added)
+    private static byte[] Names(byte[] exe, IReadOnlyList<string> added, IReadOnlyList<string?>? changed = null)
     {
         string Read(uint p) { int at = Off(p), end = Array.IndexOf(exe, (byte)0, at); return Encoding.Latin1.GetString(exe, at, end - at); }
         var old = Enumerable.Range(0, 37).Select(i => BinaryPrimitives.ReadUInt32LittleEndian(exe.AsSpan(Off(NameTable) + 4 * i))).ToList();
         if (old.Any(p => p < NamePool || p >= NamePoolEnd)) throw new InvalidDataException("This Year of the Dragon executable's level names are not where the release keeps them.");
-        var names = old.Select(Read).Concat(added).ToList();
+        var names = old.Select((p, i) => changed?[i] ?? Read(p)).Concat(added).ToList();
         int bytes = names.Sum(n => Encoding.Latin1.GetByteCount(n) + 1);
         if (bytes > NamePoolEnd - NamePool) throw new InvalidDataException($"The extra homeworld's names are {bytes - (int)(NamePoolEnd - NamePool)} letters too long for the game's name list.");
         var others = OtherNamePointers.Select(a => (a, Index: old.IndexOf(BinaryPrimitives.ReadUInt32LittleEndian(exe.AsSpan(Off(a)))))).ToList();

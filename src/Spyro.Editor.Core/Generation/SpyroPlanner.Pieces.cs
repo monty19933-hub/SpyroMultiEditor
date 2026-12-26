@@ -123,6 +123,8 @@ internal static partial class SpyroPlanner
             var z = L.Plan.Zones[k];
             if (z.Kind == "room") continue;
             if (z.IsPath) { if (z.SpineDistance(x, y, out _) < z.HalfWidth + (pathR ?? r)) return true; continue; }
+            // (A doorway's platform, with the ground sewn to it.)
+            if (z.Cut?.Court != null) { if (z.Sdf(x, y, L.Plan.Noise) < r) return true; continue; }
             foreach (var d in z.Discs) if (Dist(d.X, d.Y, x, y) < d.R + r) return true;
         }
         return false;
@@ -370,7 +372,7 @@ internal static partial class SpyroPlanner
         return true;
     }
 
-    private static (double X, double Y) Unit(double x, double y) { double l = Math.Sqrt(x * x + y * y); return l <= 0 ? (1, 0) : (x / l, y / l); }
+    internal static (double X, double Y) Unit(double x, double y) { double l = Math.Sqrt(x * x + y * y); return l <= 0 ? (1, 0) : (x / l, y / l); }
 
     /// <summary>A moat: water all round an island in the middle of a room, a jump across, with something on the island
     /// worth the jump.</summary>

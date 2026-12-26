@@ -155,9 +155,13 @@ public static class Spyro2Rewards
 
     /// <summary>Read the finished level, including replacements that the native gem counter cannot see.
     /// Only run on playable random layouts. Partial previews are still needed while fitting missions.</summary>
-    public static void CheckRoute(Spyro2Level level, Spyro2LevelEdits edits, Spyro2LevelData data)
+    /// <param name="entry">The finished level's bytes, for what its containers hide (null: that is not looked at).</param>
+    public static void CheckRoute(Spyro2Level level, Spyro2LevelEdits edits, Spyro2LevelData data, byte[]? entry = null)
     {
         if (edits.NewGround is not { CheckCompletion: true }) return;
+        // Every gem in reach counts only if what holds it opens on this ground too.
+        if (entry is not null && edits.NewGround.TaskRules >= 1 && Spyro2Containers.Locked(data, entry, ownGround: false) is { Count: > 0 } locked)
+            throw new InvalidDataException($"{level.Name}: {locked.Sum(l => l.Gems)} of its gems can't be collected, because {string.Join(" and ", locked.Select(l => $"container #{l.Container}"))} can't be opened on this ground. Make this random level again.");
         var floor = Spyro2ScatterFloor.From(data);
         var walk = floor.Walk(data.Start, requireReturn: true);
         HashSet<Spyro2ScatterFloor.Place>? dives = null;
@@ -177,6 +181,8 @@ public static class Spyro2Rewards
         {
             if (o.Objective == true || Universal.CrossoverBonus.IsJapanese(o.Class)) Require(o.Position, $"guest collectible #{o.Id}");
             else if (Spyro2Spyro1Catalog.Gems(o) > 0) Require(o.Position, $"imported treasure #{o.Id}", true);
+            // A locked chest's gems count only with its key in reach.
+            else if (o.Class == ChestGuard.ChestKey) Require(o.Position, $"chest key #{o.Id}");
         }
         foreach (var orb in edits.Imported?.Objects ?? [])
             if (IsDonor(orb) && orb.OwnWords?.ContainsKey(OrbWord) == true) Require(orb.Position, $"orb #{orb.Id}");
@@ -197,16 +203,61 @@ public static class Spyro2Rewards
                 throw new InvalidDataException($"{level.Name} already awards an orb for Bruno's lamps. Remove the duplicate orb or rebuild the level.");
         }
         if (level.IsExtraPlace) return;
-        var placed = Placed(level, edits);
-        var missing = Logic.Spyro2GameLogic.ToPlace(level, carried: NativeTasks(level, edits)).Where(id => !placed.Contains(id)).ToList();
+        var missing = Missing(level, edits);
         if (missing.Count > 0)
             throw new InvalidDataException($"{level.Name} needs replacements for {string.Join(", ", missing)} to reach 100%. Make this random level again.");
     }
 
-    /// <summary>Rewards the new terrain has preserved as original tasks.</summary>
+    /// <summary>Rewards the new terrain has preserved as original tasks. (A level made before 2026-12-22 kept Hunter of
+    /// Fracture Hills and laid out one of his two orbs: it still opens and builds as it was made.)</summary>
     public static IReadOnlySet<string> NativeTasks(Spyro2Level level, Spyro2LevelEdits? edits) =>
+        level.TemplateIndex == 18 && edits is not null && edits.Find(FractureHunter) is not { Removed: true } ? new HashSet<string>(StringComparer.Ordinal) { "fracturehills.orb1" } :
         (Spyro2GlimmerHunt.Active(level, edits) is not null || Spyro2LampChase.Active(level, edits) is not null) && OrbId(level, 0) is { } hunt
             ? new HashSet<string>(StringComparer.Ordinal) { hunt } : new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>The rewards a level made by an older list of lost tasks (<see cref="Spyro2NewGround.TaskRules"/>) neither laid
+    /// out nor lost by that list: they stay with whoever gives them, as the level was made. Only what was found since
+    /// (<see cref="Spyro2OldThings.LostSince"/>); anything else missing is refused in an older level too.</summary>
+    public static IReadOnlySet<string> AsMadeBefore(Spyro2Level level, Spyro2LevelEdits? edits)
+    {
+        HashSet<string> none = new(StringComparer.Ordinal);
+        if (edits?.NewGround is not { TaskRules: < Spyro2NewGround.CurrentTaskRules and var rules }) return none;
+        var placed = Placed(level, edits);
+        return Logic.Spyro2GameLogic.ToPlace(level, carried: NativeTasks(level, edits))
+            .Where(id => !placed.Contains(id) && Spyro2OldThings.LostSince(Spyro2NewWorldLogic.Bare(id)) > rules).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>The rewards a made level asks for and does not have laid out (none is right).</summary>
+    public static IReadOnlyList<string> Missing(Spyro2Level level, Spyro2LevelEdits? edits)
+    {
+        var placed = Placed(level, edits);
+        return [.. Logic.Spyro2GameLogic.ToPlace(level, carried: Carried(level, edits)).Where(id => !placed.Contains(id))];
+    }
+
+    /// <summary>Every reward of a level that is not asked to be laid out: its original tasks that came along, and what an
+    /// older level left as it was.</summary>
+    public static IReadOnlySet<string> Carried(Spyro2Level level, Spyro2LevelEdits? edits) =>
+        NativeTasks(level, edits).Concat(AsMadeBefore(level, edits)).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>One line for Create BIN about a game made by an older version (none: nothing to say). <paramref name="levels"/>:
+    /// each older level's rewards left as they were, and those of them nobody can win (<see cref="Spyro2OldThings.Waiting"/>:
+    /// their giver waits for something that is not there).</summary>
+    public static IReadOnlyList<string> OldGameNotes(IEnumerable<(Spyro2Level Level, IReadOnlySet<string> Left, IReadOnlyList<string> Waiting)> levels)
+    {
+        var rows = levels.Select(x => (x.Level.Name, x.Left.Count, Lost: x.Left.Count(id => x.Waiting.Contains(Spyro2NewWorldLogic.Bare(id))))).Where(x => x.Count > 0).ToList();
+        if (rows.Count == 0) return [];
+        string Names(IEnumerable<string> list) { var n = list.ToList(); return n.Count == 1 ? n[0] : string.Join(", ", n.SkipLast(1)) + " and " + n[^1]; }
+        var lost = rows.Where(r => r.Lost > 0).ToList();
+        var kept = rows.Where(r => r.Lost < r.Count).ToList();
+        int n = lost.Sum(r => r.Lost);
+        string line = "This game was made with an older version and is built as it was.";
+        if (n > 0) line += $" {n} {(n == 1 ? "orb" : "orbs")} can't be won in it, because the task waits for something the new ground doesn't have: {Names(lost.Select(r => r.Name))}. Make {(lost.Count == 1 ? "that level" : "those levels")} again to find {(n == 1 ? "it" : "them")} laid out for Spyro.";
+        if (kept.Count > 0) line += $" An orb of {Names(kept.Select(r => r.Name))} stays with its own task.";
+        return [line];
+    }
+
+    /// <summary>Hunter in Fracture Hills (his object's number on the USA disc).</summary>
+    private const int FractureHunter = 45;
 
     /// <summary>Takes the rewards placed before out of a level's edits (a game made again); a homeworld's own free orbs
     /// stay where they were moved.</summary>
@@ -232,7 +283,7 @@ public static class Spyro2Rewards
         List<Spyro2PlacedReward> placed = [];
         List<string> noRoom = [];
         if (wanted.Count == 0) return (placed, noRoom);
-        var spots = ground.Spots(wanted.Count, seed, objects, landmarks: edits.NewGround?.RewardSites, routes: (level, edits));
+        var spots = ground.Spots(wanted.Count, seed, objects, landmarks: edits.NewGround?.RewardSites, routes: (level, edits), kept: edits.NewGround?.RewardSpots);
         for (int i = 0; i < wanted.Count; i++)
         {
             string id = wanted[i];

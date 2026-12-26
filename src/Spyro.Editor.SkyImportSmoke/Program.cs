@@ -235,6 +235,55 @@ Check(NativeSkyBelow.BackSequel(sequelSky, tint, 2048, 0, () => throw new Except
 Check(NativeSkyBelow.BackSequel(sequelSky, tint, 2048, 2048, () => throw new InvalidDataException(), b => b).Entry == sequelSky &&
     NativeSkyBelow.BackSequel(sequelSky, tint, 2048, 2048, () => sequelSky, b => b).Entry == sequelSky,
     "a missing sky and a replacement that moves subfiles both preserve the finished level");
+// By the sea (2026-12-22): its colour from the horizon to where a level's water ends, the ground's under that, the sky above as it was.
+var sea = new Spyro.Editor.Core.Primitives.ColorRgba(20, 60, 200); var floor = new Spyro.Editor.Core.Primitives.ColorRgba(68, 98, 36);
+Rgba32 At(Rgba32[] seen, double degrees, int x) => seen[(int)((90 - degrees) / 180 * 72) * 144 + x];
+void Sea(Rgba32[] seen, Rgba32[] above, string what)
+{
+    Check(Enumerable.Range(0, 144).All(x => At(seen, -4, x) == new Rgba32(20, 60, 200, 255) && At(seen, -8, x) == new Rgba32(20, 60, 200, 255)), $"{what}: the sea all round under the horizon");
+    Check(Enumerable.Range(0, 144).All(x => At(seen, -22, x) == new Rgba32(68, 98, 36, 255)), $"{what}: the ground's colour under it");
+    Check(seen.Take(144 * 35).SequenceEqual(above.Take(144 * 35)), $"{what}: the sky above as it was");
+}
+var wetSky = NativeSkyBelow.ForTerrain(plain, floor, sea);
+Check(Spyro1SkyBlockAnalyzer.IsValidStandaloneSkyBlock(wetSky) && NativeSkyBelow.ForTerrain(plain, floor, null).SequenceEqual(under), "the sea's band is a valid sky, and none without a sea");
+Sea(NativeSkyPreview.Render(wetSky, 144).Pixels, NativeSkyPreview.Render(plain, 144).Pixels, "Spyro 1");
+var wetBoth = NativeSkyBelow.ForSequel(sequelSky, floor, 4096, sea); var wetDecoded = Spyro2Sky.Decode(wetBoth);
+Check(wetDecoded.Parts <= Spyro1SkyConvert.MaxParts && wetBoth.AsSpan(4, 4).SequenceEqual(sequelSky.AsSpan(4, 4)), "the sequels' sea fits the part table and leaves the fog's colour");
+Sea(Spyro2Sky.Render(wetDecoded, 144).Pixels, Spyro2Sky.Render(Spyro2Sky.Decode(sequelSky), 144).Pixels, "Spyro 2 and Year of the Dragon");
+int wetSize = wetBoth.Length - sequelSky.Length;
+var wetTight = NativeSkyBelow.ForSequel(sequelSky, floor, wetSize - 1, sea);
+Check(wetTight.Length > sequelSky.Length && wetTight.Length < wetBoth.Length && At(Spyro2Sky.Render(Spyro2Sky.Decode(wetTight), 144).Pixels, -5, 7) == new Rgba32(20, 60, 200, 255), "with less room the sea alone");
+Check(NativeSkyBelow.ForSequel(sequelSky, floor, 100, sea) == sequelSky, "with none the sky as it was");
+// (Built levels had memory for the sea's band but not enough padding, or not enough for the ground's strip, and went without.)
+int seaOnly = wetTight.Length - sequelSky.Length;
+Check(seaOnly < backing.Length - sequelSky.Length && NativeSkyBelow.BackSequel(sequelSky, floor, 0, seaOnly, () => sequelSky, b => { Check(b.SequenceEqual(wetTight), "the band alone is what is put in"); return new byte[sequelSky.Length]; }, sea).Growth == seaOnly
+    && NativeSkyBelow.BackSequel(sequelSky, floor, 4096, seaOnly - 1, () => throw new Exception(), _ => throw new Exception(), sea).Growth == 0, "memory for the sea's band alone is enough, a byte less is not");
+Check(NativeSkyBelow.BackSequel(sequelSky, floor, 0, 4096, () => sequelSky, _ => new byte[sequelSky.Length + 0x800], sea).Entry.Length == sequelSky.Length + 0x800 &&
+    NativeSkyBelow.BackSequel(sequelSky, floor, 0, 4096, () => sequelSky, _ => new byte[sequelSky.Length + 0x1000], sea).Entry == sequelSky &&
+    NativeSkyBelow.BackSequel(sequelSky, floor, 4096, 4096, () => sequelSky, _ => new byte[sequelSky.Length + 0x800]).Entry == sequelSky, "by the sea the ground file may grow by one sector, and only there");
+// A new ground's tint goes on to straight below (2026-12-23: the band ended 32 degrees under the horizon, and the ground's hairline
+// gaps at Spyro's feet showed the sky's colour), and may grow the file by a sector, as the sea's may.
+var tone = new Rgba32(68, 98, 36, 255);
+bool Round(byte[] block, double degrees) => Enumerable.Range(0, 144).All(x => At(Spyro2Sky.Render(Spyro2Sky.Decode(block), 144).Pixels, degrees, x) == tone);
+int Added(byte[] block) => block.Length - sequelSky.Length;
+Check(!Round(backing, -45), "the band alone ends over the ground at Spyro's feet");
+var deep = NativeSkyBelow.ForSequel(sequelSky, floor, 4096, null, whole: true);
+Check(new[] { -20.0, -45, -60, -80 }.All(d => Round(deep, d)) && deep.AsSpan(4, 4).SequenceEqual(sequelSky.AsSpan(4, 4)) &&
+    Spyro2Sky.Render(Spyro2Sky.Decode(deep), 144).Pixels.Take(144 * 36).SequenceEqual(Spyro2Sky.Render(Spyro2Sky.Decode(sequelSky), 144).Pixels.Take(144 * 36)),
+    "a new ground's tint goes on to straight below, the sky above and the fog's colour as they were");
+var middling = NativeSkyBelow.ForSequel(sequelSky, floor, Added(deep) - 1, null, whole: true);
+Check(Round(middling, -45) && !Round(middling, -80) && NativeSkyBelow.ForSequel(sequelSky, floor, Added(middling) - 1, null, whole: true).SequenceEqual(backing),
+    "with less room down to 54 degrees, then the band");
+var wetDeep = NativeSkyBelow.ForSequel(sequelSky, floor, 4096, sea, whole: true);
+Check(Round(wetDeep, -22) && Round(wetDeep, -45) && Round(wetDeep, -80), "by the sea too");
+Sea(Spyro2Sky.Render(Spyro2Sky.Decode(wetDeep), 144).Pixels, Spyro2Sky.Render(Spyro2Sky.Decode(sequelSky), 144).Pixels, "a new ground by the sea");
+Check(NativeSkyBelow.BackSequel(sequelSky, floor, 0, 4096, () => sequelSky, b => { Check(b.SequenceEqual(middling), "what fits in one more sector is put in"); return new byte[sequelSky.Length + 0x800]; }, null, whole: true).Growth == Added(middling) &&
+    NativeSkyBelow.BackSequel(sequelSky, floor, 400, 4096, () => sequelSky, b => { Check(b.SequenceEqual(deep), "and with the padding the whole"); return new byte[sequelSky.Length + 0x800]; }, null, whole: true).Growth == Added(deep) &&
+    NativeSkyBelow.BackSequel(sequelSky, floor, 0, 1000, () => throw new Exception(), _ => throw new Exception(), null, whole: true).Growth == 0,
+    "a new ground's file may grow by a sector for its tint, never past the memory");
+Check(NativeSkyBelow.BackSequel(sequelSky, floor, 2048, 4096, () => sequelSky, b => { Check(b.SequenceEqual(backing), "a ground made before keeps the band"); return new byte[sequelSky.Length]; }).Growth == Added(backing),
+    "a ground made before gets what it got");
+Console.WriteLine($"SKY_BELOW band {Added(backing)} bytes {Spyro2Sky.Decode(backing).Parts - 1} parts, to 54 degrees {Added(middling)} and {Spyro2Sky.Decode(middling).Parts - 1}, whole {Added(deep)} and {Spyro2Sky.Decode(deep).Parts - 1}, by the sea {Added(wetDeep)} and {Spyro2Sky.Decode(wetDeep).Parts - 1}");
 Check(NativeSkyBelow.ForTerrain(under, new(68, 98, 36)).Length == under.Length,
     "a second export does not stack another lower sky");
 Check(NativeSkyBelow.ForTerrain(sky.Block, new(91, 121, 43)).Length == sky.Block.Length,

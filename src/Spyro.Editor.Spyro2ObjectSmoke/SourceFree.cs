@@ -57,6 +57,7 @@ internal static partial class SourceFree
             Overlays();
             Bundle();
             Refusals();
+            Needs();
             Faces();
             Space();
             Sounds();
@@ -231,5 +232,33 @@ internal static partial class SourceFree
         Check(refused, "bundle: a class the source has no code for is refused, naming both levels");
         var none = Spyro2CodeBundle.Build(b, dst, []);
         Check(none.Overlay.SequenceEqual(dst) && none.BundleBytes == 0, "bundle: nothing to bring leaves the overlay as it was");
+    }
+
+    /// <summary>What a kind needs of its own level and does not bring along: a move of Spyro's, a numbered object list.</summary>
+    private static void Needs()
+    {
+        static Spyro2ObjectNeeds.Place Lists(int n, int lists, int words) => n < lists ? Spyro2ObjectNeeds.Place.List : n < words ? Spyro2ObjectNeeds.Place.OtherData : Spyro2ObjectNeeds.Place.Nothing;
+        string? Orb(int[] moves, int lists, int level = 4) => Spyro2ObjectNeeds.Missing(level, 52, () => moves, n => Lists(n, lists, 6));
+        string? Warrior(int words) => Spyro2ObjectNeeds.Missing(11, 198, () => [], n => Lists(n, 2, words));
+        Check(Orb([9, 18, 19], 2)?.Contains("move") == true, "needs: Hurricos' orb is refused where Spyro's move for it is missing");
+        Check(Orb([18, 53], 2)?.Contains("list") == true, "needs: the orb is refused where the level has no third object list");
+        Check(Orb([18, 53], 3) is null, "needs: the orb is allowed where the level has both");
+        Check(Orb([], 0, level: 3) is null, "needs: the same class number of another level is not meant");
+        Check(Warrior(14)?.Contains("list") == true && Warrior(6) is null, "needs: Crystal Glacier's warrior is refused where other data lies in his list's place, and allowed where nothing does");
+        string? Skelos(int lists, int words) => Spyro2ObjectNeeds.Missing(10, 98, () => [], n => Lists(n, lists, words));
+        Check(Skelos(0, 0)?.Contains("list") == true && Skelos(2, 14)?.Contains("list") == true && Skelos(6, 14) is null, "needs: Skelos Badlands' warrior is refused where there is no sixth list, also where nothing lies in its place");
+        Check(Spyro2ObjectNeeds.Missing(12, 371, () => [18, 53], _ => Spyro2ObjectNeeds.Place.Nothing)?.Contains("move") == true && Spyro2ObjectNeeds.Missing(12, 371, () => [18, 29], _ => Spyro2ObjectNeeds.Place.Nothing) is null, "needs: Breeze Harbor's class 371 is refused where Spyro's move for it is missing, and allowed where the level has it");
+        // Fix It For Me on a random game: what was added by hand and can't be in the level comes out; the game's own things stay.
+        var level = new Spyro2ImportEdits();
+        var skelos = Spyro2Levels.All[10];
+        level.Add(skelos, 52, default, 0); level.Add(skelos, 3, default, 0); level.Add(skelos, 52, default, 0);
+        level.Add(skelos, 52, default, 0).OwnWords = new() { [4] = 1 };
+        level.Add(Spyro2Levels.All[Spyro.Editor.Core.Powers.Spyro2Powers.MetalBoxLevel], Spyro.Editor.Core.Powers.Spyro2Powers.MetalBoxIndex, default, 0);
+        int asked = 0;
+        string? Why(Spyro2ImportedObject o) { asked++; return o.SourceIndex == 3 ? null : "The warrior can't be here."; }
+        var refused = level.Refused(["Glimmer: The warrior can't be here."], Why);
+        Check(refused.Select(r => r.Object.Id).SequenceEqual([1, 3]) && asked == 2, "needs: Fix It For Me takes out both hand-added warriors, asks once for each kind, and leaves the power-up, its box and what may stay");
+        Check(level.Refused(["Glimmer has no memory left."], Why).Count == 0, "needs: Fix It For Me takes out nothing Create BIN did not name");
+        Check(new[] { 271, 275, 279 }.All(cls => Spyro2ObjectNeeds.Missing(3, cls, () => [], _ => Spyro2ObjectNeeds.Place.OtherData) is null), "needs: Colossus' monks and players, which need a partner for it, stay allowed");
     }
 }

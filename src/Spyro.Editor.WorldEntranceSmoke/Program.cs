@@ -93,6 +93,24 @@ Check(Throws(() => NativeWorldEntrance.WayBack(11)) && Throws(() => NativeWorldE
         "a ground kind is added after the level's own (their bytes and numbers kept; type 6, destination 70, doorway 5)");
     byte[] bad = special.ToArray(); W(bad, 12, 400);
     Check(Throws(() => NativeWorldEntrance.AddSpecialSurface(bad, new byte[12])), "a ground-kind table pointing outside itself is refused");
+    // An opening's entry triangles as the level stores them: as much of each doorway facing one side as the other, at every heading (one
+    // turn meets Spyro from one side only, 2026-12-22: Spyro 2's new homeworlds had only the wrong one, and he was turned right round).
+    List<string> oneSided = [];
+    foreach (var shape in DoorwayShapes.All)
+        for (int heading = 0; heading < 256; heading++)
+        {
+            var outline = DoorwayShapes.OutlineInLevel(shape, 1, new(3680, 2624, 1481), heading).Select(p => new Vector3f((float)p.X, (float)p.Y, (float)p.Z)).ToArray();
+            var (fx, fy) = DoorwayShapes.Facing(heading);
+            double front = 0, behind = 0;
+            foreach (var t in NativeHubPortals.EntryTriangles(outline))
+            {
+                var (a, b, c) = NativeAuthoredMesh.CollisionWinding(t.A, t.B, t.C);
+                double way = ((b.Y - a.Y) * (c.Z - a.Z) - (b.Z - a.Z) * (c.Y - a.Y)) * fx + ((b.Z - a.Z) * (c.X - a.X) - (b.X - a.X) * (c.Z - a.Z)) * fy;
+                if (way > 0) front += way; else behind -= way;
+            }
+            if (front < 1000 || Math.Abs(front - behind) > 1) oneSided.Add($"{shape.Name} at {heading}");
+        }
+    Check(oneSided.Count == 0, $"a doorway takes Spyro from either side at every heading (one-sided: {string.Join(", ", oneSided.Take(8))})");
 }
 
 // ---------------- view groups ----------------
@@ -173,7 +191,7 @@ foreach (var shape in DoorwayShapes.All)
     int nearFaces = sectors.Sum(s => s[22]);
     int cache = 5200; bool cacheOk = true;
     foreach (var s in sectors) { cacheOk &= (BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(12)) & 0xFFFF) == cache; cache += s[22]; }
-    bool flags = sectors.All(s => Enumerable.Range(0, s[22]).All(k => { int hpf = 28 + 4 * s[23] + 4 * s[20] + 8 * s[21] + 16 * k; return I(s, hpf + 8) == 4 && (I(s, hpf + 12) & 0x40) != 0; }));
+    bool flags = sectors.All(s => Enumerable.Range(0, s[22]).All(k => { int hpf = 28 + 4 * s[23] + 4 * s[20] + 8 * s[21] + 16 * k; return (I(s, hpf + 8) & 0xFF) == 4 && (I(s, hpf + 12) & 0x40) != 0; })); // (the rest of the word names the faces beside it: NativeFaceNeighbours)
     Check(sectors.Count == 1 && nearFaces >= frame.Count && cacheOk && flags && sectors.All(s => s[20] <= 170),
         $"{shape.Name} at 150%: its frame is one sector of {nearFaces} faces (texture 4, subdivided only up close), per-face runs from 5200");
 }
@@ -538,7 +556,8 @@ static class Source
             Check(I(body, rec + 0x1C) == 70 && I(body, rec + 0x14) == -1 && I(body, rec + 0x18) == r.PathRow && I(body, rec) == 0 && I(body, rec + 4) == r.OpeningPoints &&
                   Math.Abs(I(body, rec + 8) - Math.Round(Math.Cos(heading * Math.PI / 128) * 4096)) <= 1 && Math.Abs(I(body, rec + 12) - Math.Round(Math.Sin(heading * Math.PI / 128) * 4096)) <= 1,
                 $"{key}: the record: return token 70, always considered, its path row, {r.OpeningPoints} points, facing the heading");
-            var outline = DoorwayShapes.OutlineInLevel(DoorwayShapes.StoneArch, 1, position, heading);
+            // (On the far edge of the frame's inner sides, a unit smaller there: DoorwayShapes.SkyEdgeSpyro1.)
+            var outline = DoorwayShapes.StoneArch.Opening.Select(p => DoorwayShapes.Place(position, heading, p.U - (Math.Abs(p.U) < 4 ? 0 : Math.Sign(p.U)), p.V - (p.V > 4 ? 1 : 0), DoorwayShapes.StoneArch.FrameDepth)).ToArray();
             Check(Enumerable.Range(0, r.OpeningPoints).All(k => Math.Abs(I(body, rec + 0x20 + 12 * k) - outline[k].X * 16) <= 1 && Math.Abs(I(body, rec + 0x28 + 12 * k) - outline[k].Z * 16) <= 1),
                 $"{key}: the record's points are the stone arch's opening in game units");
             int skyAt = rec + 0x20 + 12 * r.OpeningPoints + 20;

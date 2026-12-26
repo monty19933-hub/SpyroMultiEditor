@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-using System.Security.Cryptography;
 using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Objectives;
 
@@ -53,129 +51,150 @@ public static partial class UniversalSpecialBehaviors
         a.I(43, T0, V0, UniversalMips.Lo(OrbPickupHud.State));
     }
 
+    /// <summary>The code that shows the other games' own pictures (<see cref="PickupPictures"/>): Spyro 2's orb counter when
+    /// an orb is picked up, the inventory column's icons, and the step in every level load that brings the pictures into
+    /// texture memory. It lies after the column's routines (<see cref="ObjectiveColumnArea"/>).</summary>
     internal static class OrbPickupHud
     {
-        internal const uint Frame = 0x8003BED8, FrameEnd = 0x8003BFC0;
-        internal const uint Draw = 0x8005C62C, DrawEnd = 0x8005C6C8;
-        // Use the spaces between the inventory header and completion routine, and between its
-        // model and row code. PatchExeCave checks both neighbours before installing the display.
-        internal const uint Commit = 0x800674F0, Table = 0x8005F100, TableEnd = 0x8005F120;
-        internal const uint State = DrawEnd - 8;
-        // The level index and yaw fit in separate bytes of the second word.
-        internal const uint Level = State + 4, Yaw = State + 5;
-        private const uint PoolCursor = 0x80075710, PoolStart = 0x800756FC;
-        /// <summary>Laid out as Spyro 2's own counter (its HUD code at 0x8005304C, USA; measured on screen): the orb's middle
-        /// at x 240, y 202 when settled, about 48 x 32 pixels with its cage; the count ending at x 206 and "ORB"/"ORBS" from
-        /// x 279. The native font needs 16 pixels per cell to separate the R and B. Spyro the Dragon draws the count in the same letters as the word
-        /// (Spyro 2's digits are twice as high). The icon's place is its model's foot (the orb's middle is about 25 lines
-        /// above it at this depth); it leans back only a little (Spyro 2 leans its orb 12, but this model turns about its foot,
-        /// so a bigger lean would swing the orb from side to side as it turns).</summary>
-        internal const int IconX = 240, IconY = 28, IconDepth = 0x3F0, IconTilt = 3, TextX = 151, TextDepth = 0x1600, TextStep = 16;
-        /// <summary>The orb's place holder, the count right-aligned in three places, four spaces (the orb's room) and the
-        /// word.</summary>
-        internal static ReadOnlySpan<byte> Format => "A%3d    ORB%s\0"u8;
+        // Both screens' ordering list takes a packet through AddPrim; packets are taken from this pointer on.
+        private const uint PacketPointer = 0x800757B0, AddPrim = 0x800168DC;
+        private const uint ChestSpin = 0x80077FE4, PageLeft = 0x800757CC;
+        // The level load (0x80015000): this call waits for the sounds, and once they are in, the buffer at Buffer is free
+        // until the next read. The call is asked again and again until it returns 1, never while a read is under way.
+        internal const uint LoadSite = 0x80015868, LoadPreimage = 0x0C0172EC;
+        private const uint SoundsIn = 0x8005CBB0, ReadDisc = 0x80016698, LoadImage = 0x8005FA28, DrawSync = 0x8005F764;
+        private const uint WadSector = 0x80076B90, Buffer = 0x800785DC, WadDirectory = 0x8007A6D0;
+        private const int ReadTimeout = 600;
 
-        internal static void Install(byte[] executable)
+        /// <summary>The inventory's icons, from the column's middle: the big one stands on the column as the treasure chest
+        /// does on its own, the small one before the whole game's count.</summary>
+        private const int IconMiddleY = 97, SmallMiddleX = 374, SmallMiddleY = 77;
+
+        private static readonly Lazy<(uint Start, uint[] Words, IReadOnlyDictionary<string, uint> Labels)> Built = new(Assemble);
+        internal static uint Start => Built.Value.Start;
+        internal static uint[] Words => Built.Value.Words;
+        internal static uint Frame => Built.Value.Labels["Frame"];
+        /// <summary>The counter's age in updates (0: not shown); after it, a byte each: the level it is for, the orb's turn,
+        /// whether the pictures are being read.</summary>
+        internal static uint State => Built.Value.Labels["State"];
+        internal static uint Level => State + 4;
+        internal static uint Yaw => State + 5;
+        internal static uint Icons => Built.Value.Labels["Icons"];
+        internal static uint Load => Built.Value.Labels["Load"];
+        private const int LevelByte = 4, YawByte = 5, ReadingByte = 6;
+
+        private static (uint, uint[], IReadOnlyDictionary<string, uint>) Assemble()
         {
-            var blocks = new[]
+            uint start = OrbTotalAddress + 4 * (uint)OrbTotalRoutine().Length, at = start;
+            NativeCaveAssembler.Block[] blocks = [BuildData(), BuildFrame(), BuildSprites(), BuildIcons(), BuildLoad()];
+            Dictionary<string, uint> labels = [];
+            foreach (var block in blocks)
             {
-                (BuildFrame(), FrameEnd, "4c5e9a91b7a01c617936dc57422494ccee1ce71632cb8b3c62e8d0a6d5d47687"),
-                (BuildDraw(), DrawEnd, "b7570381b25076118c477731df7030f71de689f35b3d0e5f6438cb248f3fec0f"),
-                (BuildCommit(), UniversalEggProgress.BonusAddress, "c6955fc0e013466180295a6067bfd5726f86f2732fd2b247e885f4f407548ebc"),
-                (BuildTable(), TableEnd, "a3cd60adb5fcafd9ea253100d9e35a6b14bd8da305e57b843bd6114c5d199590")
-            };
-            var labels = blocks.SelectMany(x => x.Item1.Labels.Select(p => (p.Key, x.Item1.Address + 4u * (uint)p.Value)))
-                .ToDictionary(p => p.Key, p => p.Item2);
-            foreach (var (block, end, hash) in blocks)
-            {
-                if (block.Address + block.Length > end)
-                    throw new InvalidOperationException($"The orb pickup display's {block.Name} exceeds its executable area by {block.Address + block.Length - end} bytes.");
-                var region = executable.AsSpan((int)(block.Address - UniversalExeBindings.ExeBase), (int)(end - block.Address));
-                if (Convert.ToHexStringLower(SHA256.HashData(region)) != hash)
-                    throw new InvalidDataException("The game executable's orb counter area differs from the verified USA version.");
-                var words = block.Encode(labels);
-                for (int i = 0; i < words.Length; i++)
-                    BinaryPrimitives.WriteUInt32LittleEndian(region[(4 * i)..], words[i]);
+                block.Address = at;
+                foreach (var (name, index) in block.Labels) labels.Add(name, at + 4 * (uint)index);
+                at += (uint)block.Length;
             }
+            return (start, [.. blocks.SelectMany(b => b.Encode(labels))], labels);
         }
 
+        private static uint Pair(int high, int low) => PickupSprites.Pair(high, low);
+        private static NativeCaveAssembler.Block Const(NativeCaveAssembler.Block c, string register, uint value) => PickupSprites.Const(c, register, value);
+
+        private static NativeCaveAssembler.Block BuildData()
+        {
+            var c = new NativeCaveAssembler.Block("counter state and slide", true);
+            c.Label("State").Word(0).Word(0);
+            c.Label("Slides").Bytes([.. Spyro2OrbLook.HudSlideIn, .. Spyro2OrbLook.HudSlideOut]);
+            return c;
+        }
+
+        /// <summary>Spyro 2's counter (its code at 0x80052F80): it slides in, shows the count, slides out.</summary>
         private static NativeCaveAssembler.Block BuildFrame()
         {
-            var c = new NativeCaveAssembler.Block("timing and text", false) { Address = Frame };
-            c.La("t0", State).Lw("t1", 0, "t0").LuiHi("t2", LevelIndexGlobal);
-            c.Beqz("t1", "Idle").Lbu("t3", 4, "t0");
+            var c = new NativeCaveAssembler.Block("orb counter", false);
+            c.Label("Frame").La("t0", "State").Lw("t1", 0, "t0").LuiHi("t2", LevelIndexGlobal);
+            c.Beqz("t1", "Idle").Lbu("t3", LevelByte, "t0");
             c.LoLoad(0x23, "t2", "t2", LevelIndexGlobal).Sltiu("t4", "t1", Spyro2OrbLook.HudDuration);
             c.Bne("t2", "t3", "Hide").Addiu("t2", "t1", 1);
             c.Beqz("t4", "Hide").Sw("t2", 0, "t0");
-            c.Addiu("sp", "sp", -56).Sw("ra", 52, "sp");
-
-            // This host sets its collected bit on contact. Show that count from the
-            // first visible frame, including the correct singular on the first orb.
-            c.Li("t0", 198).Sltiu("t2", "t1", Spyro2OrbLook.HudSlideIn.Length);
+            c.Addiu("sp", "sp", -40).Sw("ra", 36, "sp").Sw("s0", 32, "sp").Sw("s1", 28, "sp").Sw("s2", 24, "sp");
+            // s0: the orb's middle, the row in the high half and the column in the low one, as the packets have them.
+            c.Sltiu("t2", "t1", Spyro2OrbLook.HudSlideIn.Length).Li("s0", Spyro2OrbPictures.MiddleY);
             c.Bnez("t2", "Slide").Addiu("t3", "t1", Spyro2OrbLook.HudSlideIn.Length - Spyro2OrbLook.HudSlideOutAt);
-            c.Sltiu("t2", "t1", Spyro2OrbLook.HudSlideOutAt).Bnez("t2", "Position").Move("t1", "t3");
-            c.Label("Slide").La("t0", "Slides").Addu("t0", "t0", "t1").Lbu("t1", 0, "t0").Li("t0", 238).Subu("t0", "t0", "t1");
-            c.Label("Position").Sw("t0", 24, "sp").Li("t0", TextX).Sw("t0", 20, "sp").Li("t0", TextDepth).Sw("t0", 28, "sp");
-            c.Li("a0", -1).Jal(ObjectiveCountKindAddress).Li("a1", ObjectiveCollectibles.OrbColumnColour);
-            c.Li("t1", 1).Move("a2", "v0").La("a3", "Suffix");
-            c.LuiHi("a1", "FormatText").Bne("a2", "t1", "Format").Addiu("a0", "sp", 32);
-            c.Addiu("a3", "a3", 1);
-            c.Label("Format").Jal(Sprintf).LoLoad(0x09, "a1", "a1", "FormatText");
-            c.Addiu("a0", "sp", 32).Jal(Draw).Addiu("a1", "sp", 20);
-            c.Lw("ra", 52, "sp").Nop().Jr("ra").Addiu("sp", "sp", 56);
+            c.Sltiu("t2", "t1", Spyro2OrbLook.HudSlideOutAt).Bnez("t2", "Count").Move("t1", "t3");
+            c.Label("Slide").La("t0", "Slides").Addu("t0", "t0", "t1").Lbu("t1", 0, "t0").Li("s0", Spyro2OrbLook.HudHiddenY).Subu("s0", "s0", "t1");
+            // As in Spyro 2 the count is still one behind when the counter comes in, and turns over a moment later. This
+            // game sets the orb's bit when it is touched, so the one just taken is counted already.
+            c.Label("Count").Li("a0", -1).Jal(ObjectiveCountKindAddress).Li("a1", ObjectiveCollectibles.OrbColumnColour);
+            c.LuiHi("t0", "State").LoLoad(0x23, "t1", "t0", "State").Sll("s0", "s0", 16).Sltiu("t1", "t1", Spyro2OrbLook.HudIncrementAt + 1);
+            c.Subu("s1", "v0", "t1").Addiu("s0", "s0", Spyro2OrbPictures.MiddleX);
+            PickupSprites.EmitCounter(c, "State", YawByte);
+            c.Lw("ra", 36, "sp").Lw("s0", 32, "sp").Lw("s1", 28, "sp").Lw("s2", 24, "sp").Jr("ra").Addiu("sp", "sp", 40);
             c.Label("Hide").Sw("zero", 0, "t0");
             c.Label("Idle").Jr("ra").Nop();
             return c;
         }
 
-        private static NativeCaveAssembler.Block BuildTable()
+        private static NativeCaveAssembler.Block BuildSprites()
         {
-            var c = new NativeCaveAssembler.Block("slide positions and text", true) { Address = Table };
-            c.Label("Slides").Bytes([.. Spyro2OrbLook.HudSlideIn, .. Spyro2OrbLook.HudSlideOut]);
-            c.Label("Suffix").Bytes("S\0"u8);
+            var c = new NativeCaveAssembler.Block("pictures", false);
+            PickupSprites.EmitSprites(c, PacketPointer, AddPrim);
             return c;
         }
 
-        private static NativeCaveAssembler.Block BuildDraw()
+        /// <summary>The inventory's two icons of the kind the column shows now: the orb turning with the treasure chest, the
+        /// egg rocking.</summary>
+        private static NativeCaveAssembler.Block BuildIcons()
         {
-            var c = new NativeCaveAssembler.Block("native HUD letters and orb", false) { Address = Draw };
-            c.La("t0", VisibleList).Li("t2", VisibleListLimit);
-            c.Label("Space").Lw("t1", 0, "t0").Addiu("t2", "t2", -1);
-            c.Beqz("t1", "Spawn").Addiu("t0", "t0", 4);
-            c.Bnez("t2", "Space").Nop().Jr("ra").Nop();
-
-            c.Label("Spawn").Addiu("sp", "sp", -24).Sw("ra", 20, "sp");
-            c.LuiHi("t0", PoolCursor).LoLoad(0x23, "t1", "t0", PoolCursor).Li("a2", TextStep);
-            c.LoLoad(0x2B, "t1", "t0", PoolStart).Jal(DrawStatText).Li("a3", 0xB);
-            // DrawStatText allocates one native HUD moby for each non-space character, in reverse memory order.
-            // Its first character is the orb placeholder, so the player sees the native font beside a spinning model.
-            c.LuiHi("t0", PoolCursor).LoLoad(0x23, "a0", "t0", PoolStart).Li("t1", IconX);
-            c.Addiu("a0", "a0", -0x58).Sw("t1", 0x0C, "a0");
-            c.Lw("t1", 0x10, "a0").Li("t2", IconDepth).Sw("t2", 0x14, "a0");
-            c.Addiu("t1", "t1", IconY).Sw("t1", 0x10, "a0");
-            c.Li("t2", IconTilt).Sb("t2", 0x45, "a0");
-            c.Jal(Commit).Li("a1", EggHeaderClass);
-            c.Lw("ra", 20, "sp").Nop().Jr("ra").Addiu("sp", "sp", 24);
-            if (c.Address + c.Length > State)
-                throw new InvalidOperationException("The orb pickup draw overlaps its state.");
-            while (c.Address + c.Length < State) c.Nop();
-            c.Word(0).Word(0);
+            if (PickupPictures.SmallOrbWidth != 22 || PickupPictures.EggWidth != 34 || PickupPictures.SmallEggHeight != 14 || PickupPictures.EggSteps != 4)
+                throw new InvalidOperationException("The inventory's pictures changed.");
+            var c = new NativeCaveAssembler.Block("inventory icons", false);
+            uint Middle(int width, int height) => Pair(SmallMiddleY - height / 2, SmallMiddleX - width / 2);
+            c.Label("Icons").Addiu("sp", "sp", -32).Sw("ra", 28, "sp").Sw("s0", 24, "sp").Jal(ObjectiveSelectAddress).Nop();
+            c.LuiHi("t0", ChestSpin).LoLoad(0x23, "s0", "t0", ChestSpin).LuiHi("t0", PageLeft).LoLoad(0x23, "t1", "t0", PageLeft);
+            c.Li("t0", ObjectiveCollectibles.OrbColumnColour).Bne("v0", "t0", "Egg").Addiu("t1", "t1", EggColumnSlash + 2);
+            Const(c, "a0", Pair(IconMiddleY - Spyro2OrbPictures.OrbHeight / 2, -Spyro2OrbPictures.OrbWidth / 2)).Addu("a0", "a0", "t1").Jal("Orb").Andi("a1", "s0", 0xFF);
+            c.Srl("t0", "s0", 5).Andi("t0", "t0", PickupPictures.SmallOrbTurns - 1);
+            Const(c, "a2", PickupPictures.SmallOrb(0).Corner);
+            c.Sll("t1", "t0", 4).Addu("a2", "a2", "t1").Sll("t1", "t0", 2).Addu("a2", "a2", "t1").Sll("t1", "t0", 1).Addu("a2", "a2", "t1");
+            Const(c, "a1", Pair(PickupPictures.SmallOrbHeight, PickupPictures.SmallOrbWidth));
+            Const(c, "a0", Middle(PickupPictures.SmallOrbWidth, PickupPictures.SmallOrbHeight));
+            c.B("Small").Li("a3", PickupPictures.SmallOrb(0).Page);
+            // The steps there and back: 0 1 2 3 3 2 1 0.
+            c.Label("Egg").Srl("s0", "s0", 4).Andi("s0", "s0", 7).Sltiu("t0", "s0", PickupPictures.EggSteps).Bnez("t0", "Step").Li("t2", 7);
+            c.Subu("s0", "t2", "s0");
+            c.Label("Step");
+            Const(c, "a2", PickupPictures.Egg(0).Corner).Sll("t0", "s0", 5).Addu("a2", "a2", "t0").Sll("t0", "s0", 1).Addu("a2", "a2", "t0");
+            Const(c, "a1", Pair(PickupPictures.EggHeight, PickupPictures.EggWidth));
+            Const(c, "a0", Pair(IconMiddleY - PickupPictures.EggHeight / 2, -PickupPictures.EggWidth / 2)).Addu("a0", "a0", "t1").Jal("Sprite").Li("a3", PickupPictures.Egg(0).Page);
+            Const(c, "a2", PickupPictures.SmallEgg(0).Corner).Srl("s0", "s0", 1).Sll("t0", "s0", 12).Addu("a2", "a2", "t0").Sll("t0", "s0", 9).Subu("a2", "a2", "t0");
+            Const(c, "a1", Pair(PickupPictures.SmallEggHeight, PickupPictures.SmallEggWidth));
+            Const(c, "a0", Middle(PickupPictures.SmallEggWidth, PickupPictures.SmallEggHeight)).Li("a3", PickupPictures.SmallEgg(0).Page);
+            c.Label("Small").Jal("Sprite").Nop();
+            c.Lw("ra", 28, "sp").Lw("s0", 24, "sp").Jr("ra").Addiu("sp", "sp", 32);
             return c;
         }
 
-        private static NativeCaveAssembler.Block BuildCommit()
+        /// <summary>In a level load, once the sounds are in: reads the pictures from the end of their WAD entry, then puts them
+        /// into texture memory. Returns 1 when the load may go on.</summary>
+        private static NativeCaveAssembler.Block BuildLoad()
         {
-            var c = new NativeCaveAssembler.Block("orb model and list", false) { Address = Commit };
-            c.La("t1", OrbHudModelPointer).LuiHi("t0", ModelTable);
-            c.LoLoad(0x2B, "t1", "t0", ModelTable + 4 * EggHeaderClass).Sh("a1", 0x36, "a0");
-            c.LuiHi("t2", Yaw).LoLoad(0x24, "t1", "t2", Yaw).Addiu("sp", "sp", -24).Sw("ra", 20, "sp");
-            c.Addiu("t1", "t1", Spyro2OrbLook.HudYawPerUpdate).LoLoad(0x28, "t1", "t2", Yaw).Sb("t1", 0x46, "a0");
-            // Only append these newly allocated rows. Reserve them for the rest of this frame so that
-            // sign and hatch captions can allocate their own letters below them.
-            c.LoLoad(0x23, "t1", "t0", PoolCursor).Jal(FlushHudText).Sw("t1", 16, "sp");
-            c.Lw("t1", 16, "sp").LuiHi("t0", PoolCursor).LoLoad(0x2B, "t1", "t0", PoolStart);
-            c.Lw("ra", 20, "sp").LoLoad(0x2B, "t1", "t0", PoolCursor).Jr("ra").Addiu("sp", "sp", 24);
-            c.Label("FormatText").Bytes(Format);
+            const uint row = WadDirectory + 8 * PickupPictures.WadEntry;
+            var c = new NativeCaveAssembler.Block("pictures into texture memory", false);
+            c.Label("Load").Addiu("sp", "sp", -40).Sw("ra", 36, "sp").LuiHi("t0", "State", ReadingByte).LoLoad(0x24, "t1", "t0", "State", ReadingByte);
+            c.Nop().Bnez("t1", "Arrived").Nop();
+            c.Jal(SoundsIn).Move("a0", "zero");
+            c.Beqz("v0", "Done").Li("t0", ReadTimeout).Sw("t0", 16, "sp");
+            c.LuiHi("a0", WadSector).LoLoad(0x23, "a0", "a0", WadSector).LuiHi("a1", Buffer).LoLoad(0x23, "a1", "a1", Buffer);
+            c.LuiHi("t1", row).LoLoad(0x23, "t2", "t1", row).LoLoad(0x23, "t3", "t1", row + 4).Li("a2", PickupPictures.Bytes);
+            c.Addu("a3", "t2", "t3").Jal(ReadDisc).Subu("a3", "a3", "a2");
+            c.Li("t1", 1).Move("v0", "zero").LuiHi("t0", "State", ReadingByte).B("Done").LoLoad(0x28, "t1", "t0", "State", ReadingByte);
+            c.Label("Arrived").LoLoad(0x28, "zero", "t0", "State", ReadingByte);
+            Const(c, "t1", Pair(PickupPictures.StripY, PickupPictures.StripX)).Sw("t1", 24, "sp");
+            Const(c, "t1", Pair(HudPictureSheet.Height, HudPictureSheet.WordsPerRow)).Sw("t1", 28, "sp");
+            c.LuiHi("a1", Buffer).LoLoad(0x23, "a1", "a1", Buffer).Jal(LoadImage).Addiu("a0", "sp", 24);
+            c.Jal(DrawSync).Move("a0", "zero").Li("v0", 1);
+            c.Label("Done").Lw("ra", 36, "sp").Nop().Jr("ra").Addiu("sp", "sp", 40);
             return c;
         }
     }

@@ -186,7 +186,7 @@ public static class Spyro1RandomGameLogic
                         or LevelCompletionCheck.EggThiefClass or LevelCompletionCheck.ReturnHomeClass
                         or ObjectiveCollectibles.EggClass or ObjectiveCollectibles.OrbClass)) return true;
                 if (OnRoute(m)) return true;
-                problem ??= $"{scene.Name} has no return route to {m.Label} at ({m.Position.X:0}, {m.Position.Y:0}, {m.Position.Z:0}).";
+                problem ??= $"{scene.Name} has no return route to {(string.IsNullOrWhiteSpace(m.Label) ? "an object" : m.Label)} at ({m.Position.X:0}, {m.Position.Y:0}, {m.Position.Z:0}).";
                 return false;
             }
             objects = objects.Where(Count).ToList();

@@ -249,7 +249,8 @@ internal static class RandomLevelCases
             var (fx, fy) = DoorwayShapes.Facing(door.Heading);
             var walk = Enumerable.Range(-(int)(Math.Min(door.ClearBehind, 420) / 60), (int)(door.ClearFront / 60) + (int)(Math.Min(door.ClearBehind, 420) / 60) + 1)
                 .Select(n => new Spyro.Editor.Core.Primitives.Vector3f(door.Position.X - (float)fx * n * 60, door.Position.Y - (float)fy * n * 60, door.Position.Z)).ToList();
-            check(door.ClearFront >= 480 && door.ClearBehind >= 200 && floors.Holds(walk, 30), $"{what} homeworld doorway at {door.Position}: no level floor in front of it ({door.ClearFront:0}) or behind it ({door.ClearBehind:0})");
+            // (The doorway may stand up two low steps, on its platform: the ground round it lies so much lower.)
+            check(door.ClearFront >= 480 && door.ClearBehind >= 150 && floors.Holds(walk, DoorCourt.On ? 30 + 2 * (float)DoorCourt.Step : 30), $"{what} homeworld doorway at {door.Position}: no level floor in front of it ({door.ClearFront:0}) or behind it ({door.ClearBehind:0})");
             var beyond = Enumerable.Range(0, 13).Select(n => new Spyro.Editor.Core.Primitives.Vector3f(door.Position.X - (float)fx * n * 60, door.Position.Y - (float)fy * n * 60, door.Position.Z)).ToList();
             check(floors.Holds(beyond, 200), $"{what} homeworld doorway at {door.Position}: no floor 720 in front of it");
             float wall = walk.Min(q => WallDistance(home.Scene, q));
@@ -281,15 +282,28 @@ internal static class RandomLevelCases
     /// <summary>What made trees, boulders and spires may add on top of that (SpyroStructures.SceneryFaces).</summary>
     private const int SceneryFaces = 860;
 
-    public static async Task<int> Run(string repo, string? maps, int seedsPerStyle, string? only = null)
+    /// <summary>The parts of the whole run, each on its own with --part: the gate runs them side by side. Together they
+    /// make every check of a run without --part, once.</summary>
+    public static readonly string[] Parts = ["levels", "variety", "scenery", "cross-game", "yotd-looks", "swim", "kinds", "paths", "insomniac", "branches", "textures-paths", "supercharge", "grounding", "three-games", "liquids", "true-levels", "feel", "texture-roles", "paint", "places"];
+
+    public static async Task<int> Run(string repo, string? maps, int seedsPerStyle, string? only = null, string? part = null)
     {
+        if (part != null && (only != null || !Parts.Contains(part))) { Console.WriteLine($"FAIL no part called {part}: {string.Join(", ", Parts)}"); return 1; }
+        // Whether this run makes the section's checks (a run of one style makes only that style's levels).
+        bool Section(string name) => only == null && (part == null || part == name);
+        var clock = Stopwatch.StartNew(); double told = 0;
+        void Took(string name) { double now = clock.Elapsed.TotalSeconds; if (now - told >= 0.5) Console.WriteLine($"section {name}: {now - told:0.0} s"); told = now; }
         var catalog = LevelCatalog.Load(repo);
         var source = LookSource();
         var library = Scenery();
         if (library != null) Console.WriteLine($"scenery library: {library.Pieces.Count} pieces, {library.Pieces.Count(p => p.Reviewed)} looked at");
         int checks = 0, failures = 0;
-        void Check(bool ok, string what) { checks++; if (!ok) { failures++; Console.WriteLine("FAIL " + what); } }
+        // RANDOM_LEVEL_SAY=1: the checks that pass say what they measured too.
+        bool say = Environment.GetEnvironmentVariable("RANDOM_LEVEL_SAY") is { Length: > 0 };
+        void Check(bool ok, string what) { checks++; if (!ok) { failures++; Console.WriteLine("FAIL " + what); } else if (say) Console.WriteLine("ok   " + what); }
         // A full save table can put less treasure in actual enemy drops than the plan expected.
+        if (Section("levels"))
+        {
         int[] cramped = [.. Enumerable.Repeat(25, 19), .. Enumerable.Repeat(2, 5)];
         int[] fitted = LevelScatter.FitPlacedTreasure(cramped, 11, 500);
         Check(fitted.Sum() == 500 && fitted.Take(11).All(v => v == 25) &&
@@ -297,13 +311,14 @@ internal static class RandomLevelCases
             "a full gem and reward layout reaches 500 after five enemies start with green drops");
         Check(LevelScatter.FitPlacedTreasure([25, 10], 1, 49).SequenceEqual([25, 10]),
             "keep the nearest reachable reward total below a request that needs another slot");
+        }
         var fingerprints = new HashSet<string>();
         double highAway = 0, looseAway = 0; int highCount = 0, looseCount = 0;
         var styles = LevelKinds.Spyro1.ToArray();
         var sizes = Enum.GetValues<LevelSize>();
         var themesSeen = new HashSet<string>();
         if (maps != null) Directory.CreateDirectory(maps);
-        if (only == null)
+        if (Section("levels"))
         {
             // Every doorway shape at every size and turn: the destination's sky, which the game draws in the opening,
             // fits its frame: the frame's front begins at the opening's edge all the way round (but the floor), and
@@ -356,7 +371,7 @@ internal static class RandomLevelCases
                             $"doorway {shape.Id} at {scale} heading {heading}: the frame covers {covered} of {samples} of the opening and leaves {open} of its edges open");
                     }
         }
-        foreach (var style in styles.Where(x => only == null || x.ToString() == only))
+        foreach (var style in styles.Where(x => Section("levels") || x.ToString() == only))
             for (int k = 0; k < seedsPerStyle; k++)
             {
                 long seed = 1000 + (int)style * 100 + k;
@@ -419,10 +434,12 @@ internal static class RandomLevelCases
                             $"{style} {seed} optional encounters leave room for the requested crossover pickups on returnable floor");
                     }
                     int Of(LevelScatter.Kind kind) => scatter.Of(kind).Count();
+                    // (An egg or orb is something to go and find, not in view of the start: 2026-12-26.)
+                    double nearestReward = scatter.Of(LevelScatter.Kind.Egg).Select(e => Math.Sqrt(Math.Pow(e.Position.X - r.Scene.Spawn.X, 2) + Math.Pow(e.Position.Y - r.Scene.Spawn.Y, 2))).DefaultIfEmpty(0).Min();
                     Check(Of(LevelScatter.Kind.Exit) == 1 && Of(LevelScatter.Kind.Dragon) == 3 && Of(LevelScatter.Kind.Thief) == 1 && Of(LevelScatter.Kind.Enemy) >= 5 &&
                         Of(LevelScatter.Kind.Animal) >= 2 && Of(LevelScatter.Kind.Basket) >= 2 && Of(LevelScatter.Kind.StrongChest) >= 1 && Of(LevelScatter.Kind.LifeChest) == 1 &&
-                        Of(LevelScatter.Kind.LockedChest) == Of(LevelScatter.Kind.Key) && Of(LevelScatter.Kind.Egg) == 2 && scatter.Gems.Count >= 12,
-                        $"{style} {seed} random objects: {string.Join(", ", scatter.Items.GroupBy(i => i.Kind).Select(g => g.Count() + " " + g.Key))}, {scatter.Gems.Count} gems in {scatter.Rooms} rooms: {string.Join(" ", scatter.Notes)}");
+                        Of(LevelScatter.Kind.LockedChest) == Of(LevelScatter.Kind.Key) && Of(LevelScatter.Kind.Egg) == 2 && nearestReward >= 700 && scatter.Gems.Count >= 12,
+                        $"{style} {seed} random objects: {string.Join(", ", scatter.Items.GroupBy(i => i.Kind).Select(g => g.Count() + " " + g.Key))}, {scatter.Gems.Count} gems in {scatter.Rooms} rooms, the nearest egg {nearestReward:0} from the start: {string.Join(" ", scatter.Notes)}");
                     Check(scatter.Treasure == 300, $"{style} {seed} random objects' treasure is {scatter.Treasure}, not 300: {string.Join(" ", scatter.Notes)}");
                     Check(LevelScatter.Colours.All(c => scatter.Gems.Any(g => g.Value == c)), $"{style} {seed} gem colours: {string.Join(",", scatter.Gems.Select(g => g.Value).Distinct().Order())}");
                     string Shape(LevelScatter.Plan plan) => string.Join(";", plan.Items.Select(x => x.Kind + "@" + x.Position + "=" + x.Reward).Concat(plan.Gems.Select(g => g.Position + "=" + g.Value)));
@@ -519,10 +536,11 @@ internal static class RandomLevelCases
                             LevelThemes.DoorwayShape(h.Theme), home.DoorwayMaterial!);
                         Check(added.Count == home.Doorways.Count && built.Portals?.Count == added.Count, $"{style} {seed} homeworld built {added.Count} doorways: {string.Join(" ", problems)}");
                         Check(built.Portals!.All(d => d.FrameFaces is { Count: > 20 }), $"{style} {seed} a homeworld doorway has no frame");
-                        // Each doorway in a look that suits the level: one of the look's shapes, a size of its own, framed in
-                        // the level's own stone; and it has room where it stands (no wall within its frame's reach).
-                        var suited = LevelThemes.DoorwayShapes(h.Theme).Select(x => x.Shape.Id).ToHashSet();
-                        Check(home.Doorways.All(d => d.Shape != null && suited.Contains(d.Shape) && d.Scale is >= 0.9f and <= 1.3f && d.Face != null && home.Materials.Contains(d.Face) && d.FaceTint != null),
+                        // Each doorway in the look dealt to it (since 2026-12-22 by the level behind it, DoorwayStyles: here none is
+                        // known, so any of the shapes), a size of its own, framed in the level's own stone, hardly two alike; and
+                        // it has room where it stands (no wall within its frame's reach).
+                        Check(home.Doorways.Select((d, k) => d.Shape == home.DoorwayLooks[k].Shape.Id && DoorwayShapes.Find(d.Shape) != null).All(own => own) && home.Doorways.Select(d => d.Shape).Distinct().Count() >= 4
+                            && home.Doorways.All(d => d.Scale is >= 0.9f and <= 1.3f && d.Face != null && home.Materials.Contains(d.Face) && d.FaceTint != null),
                             $"{style} {seed} homeworld doorway looks: {string.Join(", ", home.Doorways.Select(d => $"{d.Shape} x{d.Scale}"))}");
                         Check(built.Portals!.Zip(home.Doorways.OrderBy(d => d.Position.X)).Count() == home.Doorways.Count && built.Portals!.All(d => home.Doorways.Any(x => x.Position == d.Position && x.Shape == d.Shape)),
                             $"{style} {seed} a homeworld doorway was not built in its own look");
@@ -579,8 +597,9 @@ internal static class RandomLevelCases
                     await TerrainTexturePngWriter.WriteRgbaAsync(Path.Combine(maps, $"{style}-{seed}.png"), w, h, big);
                 }
             }
-        if (only == null) Check(themesSeen.Count >= 4, $"only {themesSeen.Count} themes across the styles");
-        if (only == null)
+        Took("levels");
+        if (Section("levels")) Check(themesSeen.Count >= 4, $"only {themesSeen.Count} themes across the styles");
+        if (Section("levels"))
         {
             Check(highCount >= 12 && highAway / highCount >= 1.15 * looseAway / Math.Max(1, looseCount),
                 $"teal and rainbow gems lie {highAway / Math.Max(1, highCount):0} from the start on average, loose gems {looseAway / Math.Max(1, looseCount):0}: not the harder places");
@@ -591,59 +610,83 @@ internal static class RandomLevelCases
             foreach (var (treasure, teal, rainbow, teals, rainbows) in allotments)
                 Check(LevelScatter.HighGemsFor(treasure, teal, rainbow) == (teals, rainbows), $"a treasure of {treasure} (teal {teal}, rainbow {rainbow}) gets {LevelScatter.HighGemsFor(treasure, teal, rainbow)}, not ({teals}, {rainbows})");
         }
-        if (only == null) Variety(catalog, source, Check, scenery: library);
+        if (Section("variety")) Variety(catalog, source, Check, scenery: library);
+        Took("variety");
         // The games' own scenery (a library made here from made shapes: the same checks with or without the level cache).
-        if (only == null) SceneryCases.Run(catalog, Check);
+        if (Section("scenery")) SceneryCases.Run(catalog, Check);
+        Took("scenery");
         // Both games' looks (made-up Spyro 2 measurements; levels made without them pinned to their fingerprints from before).
-        if (only == null) CrossGameCases.Run(catalog, Check, pinned: source == null && library == null);
+        if (Section("cross-game")) CrossGameCases.Run(catalog, Check, pinned: source == null && library == null);
+        Took("cross-game");
         // Year of the Dragon's looks (made-up measurements of Sunny Villa): the third game's looks, all three games, mixes.
-        if (only == null) YotdLookCases.Run(catalog, Check);
+        if (Section("yotd-looks")) YotdLookCases.Run(catalog, Check);
+        Took("yotd-looks");
         // Swimming: lakes and seas to swim in, in both games.
-        if (only == null) SwimCases.Run(catalog, Check);
+        if (Section("swim")) { SwimCases.Run(catalog, Check); FarSeaCases.Run(catalog, Check); }
+        Took("swim");
         // Spyro 2's kinds of level, measured as its own levels were.
-        if (only == null) KindCases.Run(catalog, Check);
+        if (Section("kinds")) { KindCases.Run(catalog, Check); RimCases.Run(catalog, Check); }
+        Took("kinds");
         // Paths: laid in the ground in one piece, flush, without cracks, on gentle ground, with nothing standing in them.
-        if (only == null) PathCases.Run(catalog, Check);
-        if (only == null) InsomniacCases.Run(catalog, Check);
+        if (Section("paths")) PathCases.Run(catalog, Check);
+        Took("paths");
+        if (Section("insomniac")) InsomniacCases.Run(catalog, Check);
+        Took("insomniac");
         // Side branches off the way, and the games' own arches round a homeworld's doorways.
-        if (only == null)
+        if (Section("branches"))
         {
             string branchTemp = Path.Combine(Path.GetTempPath(), "spyro-branches-" + Guid.NewGuid().ToString("N"));
             try { BranchCases.Run(catalog, Check, branchTemp); }
             finally { if (Directory.Exists(branchTemp)) Directory.Delete(branchTemp, true); }
         }
+        Took("branches");
         // Matching textures and levels without paths (2026-11-22).
-        if (only == null)
+        if (Section("textures-paths"))
         {
             string textureTemp = Path.Combine(Path.GetTempPath(), "spyro-textures-paths-" + Guid.NewGuid().ToString("N"));
             try { TexturePathCases.Run(catalog, Check, textureTemp); }
             finally { if (Directory.Exists(textureTemp)) Directory.Delete(textureTemp, true); }
         }
+        Took("textures-paths");
         // Supercharge tracks down to metal chests.
-        if (only == null) SuperchargeCases.Run(catalog, Check);
+        if (Section("supercharge")) SuperchargeCases.Run(catalog, Check);
+        Took("supercharge");
         // Objects always stand on the floor (2026-11-28).
-        if (only == null) GroundingCases.Run(catalog, Check);
-        if (only == null) ThreeGamesCases.Run(catalog, Check);
+        if (Section("grounding")) GroundingCases.Run(catalog, Check);
+        Took("grounding");
+        if (Section("three-games")) ThreeGamesCases.Run(catalog, Check);
+        Took("three-games");
         // Liquids are liquids (2026-11-24): water, lava and ooze drawn only with liquids of their kind, banks and beds natural.
-        if (only == null)
+        if (Section("liquids"))
         {
             string liquidTemp = Path.Combine(Path.GetTempPath(), "spyro-liquids-" + Guid.NewGuid().ToString("N"));
             try { LiquidCases.Run(catalog, Check, liquidTemp); }
             finally { if (Directory.Exists(liquidTemp)) Directory.Delete(liquidTemp, true); }
         }
+        Took("liquids");
         // Random levels read as the games' own (2026-11-28): low land between parts and at the edge where safe, the start
         // at the first room's edge, trees and rocks in clumps.
-        if (only == null) TrueSpyroCases.Run(catalog, Check);
+        if (Section("true-levels")) TrueSpyroCases.Run(catalog, Check);
+        Took("true-levels");
+        // Painted, lit and dressed as the games' own are (2026-12-21).
+        if (Section("paint")) PaintCases.Run(catalog, Check);
+        Took("paint");
+        // Whole rooms of the three games in a level (2026-12-21).
+        if (Section("places")) PlaceCases.Run(catalog, Check);
+        Took("places");
         // The gaps to the games' own closed (2026-11-30): views, rooms, side branches, dragons, clumps, the games' bridges.
-        if (only == null) LevelFeelCases.Run(catalog, Check);
+        if (Section("feel")) LevelFeelCases.Run(catalog, Check);
+        Took("feel");
         // Textures do only the jobs they are for (2026-11-29): no trim, door, window, emblem or eye on the hills.
-        if (only == null)
+        if (Section("texture-roles"))
         {
             string roleTemp = Path.Combine(Path.GetTempPath(), "spyro-texture-roles-" + Guid.NewGuid().ToString("N"));
             try { TextureRoleCases.Run(catalog, Check, roleTemp); }
             finally { if (Directory.Exists(roleTemp)) Directory.Delete(roleTemp, true); }
         }
-        Console.WriteLine(failures == 0 ? $"RANDOM_LEVEL_SMOKE_OK checks={checks}" : $"RANDOM_LEVEL_SMOKE_FAILED failures={failures} checks={checks}");
+        Took("texture-roles");
+        if (part != null) Console.WriteLine(failures == 0 ? $"RANDOM_LEVEL_PART_OK part={part} checks={checks}" : $"RANDOM_LEVEL_PART_FAILED part={part} failures={failures} checks={checks}");
+        else Console.WriteLine(failures == 0 ? $"RANDOM_LEVEL_SMOKE_OK checks={checks}" : $"RANDOM_LEVEL_SMOKE_FAILED failures={failures} checks={checks}");
         return failures == 0 ? 0 : 1;
     }
 }

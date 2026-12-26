@@ -311,10 +311,11 @@ public static class YearOfTheDragonObjectives
     /// <summary>What the objectives' code adds to a built game: every level's overlay with the program and the Atlas with
     /// its hooks, by WAD entry; refuses a level left without the memory for it. <paramref name="replaced"/>: the entries the
     /// levels' edits rewrote (their dragons and orbs given bits by <see cref="AssignBits"/>); <paramref name="classes"/>: per
-    /// level, its dragon and orb classes.</summary>
+    /// level, its dragon and orb classes; <paramref name="spyro2"/>: the disc the orb counter's pictures are drawn from (none:
+    /// no counter).</summary>
     public static Dictionary<int, byte[]> GameCode(YearOfTheDragonDisc disc, IReadOnlyDictionary<int, byte[]> replaced,
         IReadOnlyList<YotdObjectivePlaced> placed, IReadOnlyDictionary<int, IReadOnlyDictionary<YotdObjectiveKind, int>> classes, int? extraHomeSource = null,
-        UniversalSourceLibrary? rescueSource = null, bool allowCompactHud = true)
+        UniversalSourceLibrary? rescueSource = null, bool allowCompactHud = true, Spyro2.Spyro2Disc? spyro2 = null)
     {
         Dictionary<int, byte[]> result = [];
         if (placed.Count == 0) return result;
@@ -329,10 +330,11 @@ public static class YearOfTheDragonObjectives
         bool hasDialogue = hasRescue && DragonRescueDialogue.ForSource(rescueSource) != null;
         byte[]? counterArt = hasDialogue ? DragonRescueCounter.ForSource(rescueSource, singlePacket: true) : null;
         byte[]? rescueHud = allowCompactHud ? YearOfTheDragonCompactRescueHud.WithHud(exe, shared, caption, counterArt) : null;
-        var missingBadges = new List<(int Entry, int Call)>();
+        var dragonUpdates = new List<(int Entry, int At)>();
+        var withSector = new Dictionary<int, Func<byte[]>>();
         bool hasOrb = placed.Any(p => p.Kind == YotdObjectiveKind.Orb);
         bool supportsOrbTrails = hasOrb && YearOfTheDragonOrbTrails.Supports(exe);
-        bool supportsOrbHud = hasOrb && YearOfTheDragonOrbHud.Supports(exe);
+        bool supportsOrbHud = hasOrb && spyro2 != null && YearOfTheDragonOrbHud.Supports(exe) && !disc.HasWadEntry(YearOfTheDragonOrbHud.PicturesEntry);
         foreach (var level in YearOfTheDragonLevels.Read(disc))
         {
             int overlayEntry = level.WadEntry + 1;
@@ -386,9 +388,15 @@ public static class YearOfTheDragonObjectives
             int orbRoom = cameraRoom - cameraBytes;
             bool hasOwnOrb = own.ContainsKey(YotdObjectiveKind.Orb);
             // Spyro 2's orb counter (the popup every pickup shows) comes before the pickup's gold streaks when a level has
-            // room for only one of them.
-            bool orbHud = supportsOrbHud && hasOwnOrb && orbRoom >= YearOfTheDragonOrbHud.StorageBytes;
-            if (orbHud) orbRoom -= YearOfTheDragonOrbHud.StorageBytes;
+            // room for only one of them, and may use most of the memory every level otherwise keeps spare: what a level leaves
+            // free is known to the byte, and nothing else takes it afterwards.
+            bool orbHud = supportsOrbHud && hasOwnOrb && orbRoom + minimum - YearOfTheDragonOrbHud.SpareBytes >= YearOfTheDragonOrbHud.StorageBytes;
+            if (orbHud)
+            {
+                orbRoom -= YearOfTheDragonOrbHud.StorageBytes;
+                if (!result.ContainsKey(YearOfTheDragonOrbHud.PicturesEntry))
+                    result[YearOfTheDragonOrbHud.PicturesEntry] = Objectives.PickupPictures.ForOrbs(spyro2!);
+            }
             bool orbTrails = supportsOrbTrails && hasOwnOrb && orbRoom >= YearOfTheDragonOrbTrails.Sector;
             if (orbTrails) orbRoom -= YearOfTheDragonOrbTrails.Sector;
             // The voiced block includes room for the departure. Reuse the original overlay's tail if available.
@@ -401,30 +409,33 @@ public static class YearOfTheDragonObjectives
             byte[] bounds = compactShots && actorSight && main != null && meshSpace > 0
                 ? YearOfTheDragonActorBounds.Build(main, vertexSteps ??= YearOfTheDragonModelPictures.ShiftTable(exe), meshSpace, dragonClass)
                 : [];
-            result[overlayEntry] = YearOfTheDragonObjectiveCode.AddToOverlay(overlay, level.Name, placed, own,
+            byte[] Added(bool standOffSector) => YearOfTheDragonObjectiveCode.AddToOverlay(overlay, level.Name, placed, own,
                 rescueCamera: scene != YearOfTheDragonRescueCamera.Scene.Pickup, rescueCaption: levelCaption,
                 voiced: voiced, orbTrails: orbTrails, orbHud: orbHud, departureEffects: voiced, counterArt: art,
                 localDeparture: localDeparture, compactVoice: compactVoice, compactHud: compactHud, compactShots: compactShots,
                 rescueActorSight: actorSight, packedTableAt: packedTable, actorBounds: bounds,
-                needResidentGuide: at => missingBadges.Add((overlayEntry, at)));
+                standOff: true, needResidentStandOff: at => dragonUpdates.Add((overlayEntry, at)), standOffSector: standOffSector);
+            result[overlayEntry] = Added(false);
+            if (YearOfTheDragonMemory.Room(exe, shared, result[overlayEntry].Length + YearOfTheDragonObjectiveCode.Sector, level, entry) >= minimum + doorway)
+                withSector[overlayEntry] = () => Added(true);
         }
-        // Only point levels at resident art when its sector is included in this very export.
-        // If the WAD runs out of space the exporter retries without the shared sector or these jumps.
-        if (missingBadges.Count != 0 && allowCompactHud && !result.ContainsKey(0) && !replaced.ContainsKey(0)
-            && YearOfTheDragonCompactRescueHud.WithGuide(exe, shared) is { } badges)
-        {
-            result[0] = badges;
-            foreach (var (entry, at) in missingBadges)
+        // Spyro stands off from the dragons he frees. A level whose own code has no space left for that uses the shared sector's;
+        // where a compact rescue fills that one, it takes a sector more of its own memory, if it has it.
+        if (result.ContainsKey(0) && allowCompactHud)
+            foreach (int entry in dragonUpdates.Select(u => u.Entry).Where(withSector.ContainsKey).ToList())
             {
-                var call = result[entry].AsSpan(at, 4);
-                static uint Jump(uint address) => 0x08000000u | (address >> 2 & 0x03ffffffu);
-                if (BinaryPrimitives.ReadUInt32LittleEndian(call) != Jump(YearOfTheDragonObjectiveCode.DrawText))
-                    throw new InvalidOperationException("Unexpected Atlas text call.");
-                BinaryPrimitives.WriteUInt32LittleEndian(call, Jump(YearOfTheDragonCompactRescueHud.GuideAddress));
+                dragonUpdates.RemoveAll(u => u.Entry == entry);
+                result[entry] = withSector[entry]();
             }
+        if (dragonUpdates.Count != 0 && allowCompactHud && !replaced.ContainsKey(0)
+            && YearOfTheDragonCompactRescueHud.WithStandOff(exe, result.GetValueOrDefault(0) ?? shared) is { } standOff)
+        {
+            result[0] = standOff;
+            foreach (var (entry, at) in dragonUpdates) YearOfTheDragonObjectiveCode.StandOffFirst(result[entry], at, YearOfTheDragonCompactRescueHud.StandOffAddress);
         }
         byte[] atlas = replaced.TryGetValue(YearOfTheDragonObjectiveCode.AtlasEntry, out var a) ? a : disc.WadEntry(YearOfTheDragonObjectiveCode.AtlasEntry);
-        result[YearOfTheDragonObjectiveCode.AtlasEntry] = YearOfTheDragonObjectiveCode.PatchAtlas(atlas, block);
+        result[YearOfTheDragonObjectiveCode.AtlasEntry] = YearOfTheDragonObjectiveCode.PatchAtlas(atlas, block, GuidebookIcons.Block(
+            hasRescue ? GuidebookIcons.Dragon(rescueSource) : null, hasOrb ? GuidebookIcons.Orb(spyro2) : null));
         return result;
     }
 
@@ -472,6 +483,6 @@ public sealed class YotdObjectivesBuild
     /// <summary>Every level's overlay with the program and the Atlas with its hooks, by WAD entry (none when the game holds no
     /// dragon or orb).</summary>
     public Dictionary<int, byte[]> GameCode(YearOfTheDragonDisc disc, int? extraHomeSource = null,
-        UniversalSourceLibrary? rescueSource = null, bool allowCompactHud = true) =>
-        YearOfTheDragonObjectives.GameCode(disc, _written, _placed, _classes, extraHomeSource, rescueSource, allowCompactHud);
+        UniversalSourceLibrary? rescueSource = null, bool allowCompactHud = true, Spyro2.Spyro2Disc? spyro2 = null) =>
+        YearOfTheDragonObjectives.GameCode(disc, _written, _placed, _classes, extraHomeSource, rescueSource, allowCompactHud, spyro2);
 }

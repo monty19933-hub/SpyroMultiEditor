@@ -231,7 +231,7 @@ internal static class Spyro2RandomGameLab
                         $"built {level.Name} verifies the retry's {tips.Reached} of {tips.Total} branch ends");
                 }
                 if (window.Spyro2EditsForTesting.Find(level.Index)?.NewGround?.CheckCompletion == true)
-                    Check(Spyro2Scatter.ArrivalConflict(data.Start, data.Objects) == null,
+                    Check(Spyro2Scatter.ArrivalConflict(source, data) == null,
                         $"built {level.Name}: final enemy positions leave the arrival clear");
             }
         }
@@ -341,10 +341,17 @@ internal static class Spyro2RandomGameLab
         Wait(() => window.Spyro2LevelForTesting?.Index == 1, 300);
         MainWindow.Spyro2NoticeAnswerForTesting = (heading, text, _) => { Say($"notice {heading}: {text}"); return 0; };
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        MainWindow.OfferPlacesForTesting = Environment.GetEnvironmentVariable("RANDOM_PLACES") is { Length: > 0 };
         var task = window.Spyro2RandomGameAsync();
         Wait(() => window.OwnedWindows.Any(w => w.Name == "Spyro2RandomGameDialog"), 60);
         var dialog = window.OwnedWindows.First(w => w.Name == "Spyro2RandomGameDialog"); Pump(); Pump();
         Find<TextBox>(dialog, "Spyro2RandomGameSeed").Text = seed.ToString(); Pump();
+        // RANDOM_PLACES=many|some: chosen in the window itself.
+        if (Enum.TryParse<PlacesMix>(Environment.GetEnvironmentVariable("RANDOM_PLACES"), true, out var places))
+        {
+            var choice = Find<ComboBox>(dialog, "Spyro2RandomGamePlaces"); choice.SelectedIndex = Array.FindIndex(MainWindow.PlaceChoices, c => c.Places == places); Pump();
+            Say($"places from the games: {choice.SelectedItem}");
+        }
         if (ticks == "all")
         {
             foreach (var name in new[] { "Spyro2RandomGameEverything", "Spyro2RandomGameHomeworlds", "Spyro2RandomGameFill", "Spyro2RandomGameFlyIn", "Spyro2RandomGamePowers", "Spyro2RandomGameExtraHomeworld", "Spyro2RandomGameSwim" })
@@ -355,9 +362,16 @@ internal static class Spyro2RandomGameLab
                 if ((Environment.GetEnvironmentVariable("SPYRO2_RG_UNTICK") ?? "").Split(',').Contains(name["Spyro2RandomGame".Length..])) continue;
                 Find<CheckBox>(dialog, name).IsChecked = true; Pump();
             }
+            // SPYRO2_RG_SONGS=1: Brand-new songs ticked too.
+            if (Environment.GetEnvironmentVariable("SPYRO2_RG_SONGS") == "1") { Find<CheckBox>(dialog, "Spyro2RandomGameNewSongs").IsChecked = true; Pump(); }
             Find<TextBox>(dialog, "Spyro2RandomGameDragons").Text = Environment.GetEnvironmentVariable("SPYRO2_RG_DRAGONS") ?? "0";
             Find<TextBox>(dialog, "Spyro2RandomGameEggs").Text = Environment.GetEnvironmentVariable("SPYRO2_RG_EGGS") ?? "0";
             Pump();
+        }
+        // SPYRO2_RG_TICK=Powers,...: those boxes ticked besides the ones the window opens with.
+        foreach (string name in (Environment.GetEnvironmentVariable("SPYRO2_RG_TICK") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            Find<CheckBox>(dialog, "Spyro2RandomGame" + name).IsChecked = true; Pump();
         }
         Say("ticked: " + string.Join(", ", dialog.GetLogicalDescendants().OfType<CheckBox>().Where(b => b.Name?.StartsWith("Spyro2RandomGame", StringComparison.Ordinal) == true && !b.Name.StartsWith("Spyro2RandomGameLevel", StringComparison.Ordinal) && b.IsChecked != false).Select(b => b.Name![16..])));
         Find<Button>(dialog, "Spyro2RandomGameMake").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

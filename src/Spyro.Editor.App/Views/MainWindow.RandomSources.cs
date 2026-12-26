@@ -32,6 +32,9 @@ public sealed partial class MainWindow
     private sealed class SourcePicker
     {
         public RandomSources? Value { get; set; }
+        /// <summary>"Brand-new songs": asked for with or without a mix of sources.</summary>
+        public required CheckBox NewSongsBox { get; init; }
+        public bool NewSongs => NewSongsBox.IsChecked == true;
         public event Action? Changed;
         public void Notify() => Changed?.Invoke();
     }
@@ -45,12 +48,17 @@ public sealed partial class MainWindow
         bool japan = first && File.Exists(UniversalJapaneseDiscLocator.Find(_workspace));
         bool warped = first && File.Exists(CrashWarpedDiscLocator.Find(_workspace));
         var extras = (japan ? BonusAssets.DragonflyEggs | BonusAssets.Signs : 0) | (warped ? BonusAssets.Crash : 0);
-        var picker = new SourcePicker();
+        // A random game asks with or without a mix; the Random Level window has a row for it in its own Music list.
+        bool wholeGame = prefix.EndsWith("RandomGame", StringComparison.Ordinal);
+        var newSongs = new CheckBox { Name = prefix + "NewSongs", Content = "Brand-new songs", IsChecked = previous?.NewSongs == true };
+        ToolTip.SetTip(newSongs, "Every level made plays a song nobody has heard, made from its seed with the sounds in the music on your own discs. " +
+            "The Music row says whose sounds are used. When a game can't hold a song for every level, levels that look alike share one.");
+        var picker = new SourcePicker { NewSongsBox = newSongs };
         var custom = new CheckBox { Name = prefix + "Sources", Content = "Choose sources", IsChecked = previous != null };
         var chaos = new CheckBox { Name = prefix + "Chaos", Content = "Chaos", IsChecked = previous?.Chaos == true };
         ToolTip.SetTip(custom, "Choose separate games for gems, scenery, enemies, music, level types, terrain looks and rewards.");
         ToolTip.SetTip(chaos, "Use all available games. Keep routes, doors, rewards and memory checks. Clear Chaos to restore your choices.");
-        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { custom, chaos } });
+        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { custom, chaos, newSongs } });
         // One explicit, project-local slot shared by all level, world and game dialogs.
         // Reading a mix never changes the saved recipe, even with fewer discs open.
         var path = Path.Combine(_workspace.RootPath, "_local", "settings", "random-source-mix.json");
@@ -159,6 +167,7 @@ public sealed partial class MainWindow
         // Audition Chaos without losing a hand-picked set when it is turned off again.
         var choices = cells.Select(c => c.Box).Concat(new[] { egg, sign, crash }).ToArray();
         bool?[]? beforeChaos = null;
+        bool? songsBeforeChaos = null;
         var defaults = automatic.Select(c => c.IsEnabled).ToArray();
         void Refresh()
         {
@@ -171,6 +180,7 @@ public sealed partial class MainWindow
             load.IsEnabled = File.Exists(path);
             body.IsVisible = enabled;
             body.IsEnabled = !all;
+            newSongs.IsVisible = wholeGame || enabled;
             var full = RandomSources.Everything(available, extras, host);
             if (all)
             {
@@ -191,9 +201,9 @@ public sealed partial class MainWindow
                 (sign.IsChecked == true ? BonusAssets.Signs : 0) | (crash.IsChecked == true ? BonusAssets.Crash : 0);
             picker.Value = !enabled ? null : all ? full : new(gems(), objects(), enemies(), music(), terrain(), looks(), collectibles(), include);
             hunt.IsVisible = enabled && japan && egg.IsChecked == true;
-            if (picker.Value is { } recipe) picker.Value = recipe with { EggsPerLevel = Math.Max(1, count.SelectedIndex + 1) };
+            if (picker.Value is { } recipe) picker.Value = recipe with { EggsPerLevel = Math.Max(1, count.SelectedIndex + 1), NewSongs = newSongs.IsChecked == true };
             hint.Text = "Choose one or more games per row. Story rewards stay. Imports need free space." +
-                (prefix.EndsWith("RandomGame", StringComparison.Ordinal)
+                (wholeGame
                     ? " Checked rewards with a total of 0 use one per eligible level. Clear a box to omit them."
                     : " Checked guest rewards default to one per level.") +
                 (host != SceneryGame.SpyroTheDragon ? " Sequels share a gem cut. Find bonus eggs by touch. Flame signs up close for hints." : "") +
@@ -207,8 +217,10 @@ public sealed partial class MainWindow
         {
             busy = true;
             beforeChaos = null;
+            songsBeforeChaos = null;
             custom.IsChecked = true;
             chaos.IsChecked = false;
+            newSongs.IsChecked = mix.NewSongs;
             SourceGames[] masks = [mix.Gems, mix.Objects, mix.Enemies, mix.Music, mix.Terrain, mix.Looks, mix.Collectibles];
             for (int i = 0; i < rows.Count; i++) rows[i](masks[i]);
             egg.IsChecked = mix.Extras.HasFlag(BonusAssets.DragonflyEggs);
@@ -260,7 +272,20 @@ public sealed partial class MainWindow
         };
         refresh = Refresh;
         custom.IsCheckedChanged += (_, _) => { if (custom.IsChecked != true) chaos.IsChecked = false; Refresh(); };
-        chaos.IsCheckedChanged += (_, _) => { if (chaos.IsChecked == true) custom.IsChecked = true; Refresh(); };
+        // Chaos brings brand-new songs too (they can be unticked); clearing it brings back what was ticked before.
+        chaos.IsCheckedChanged += (_, _) =>
+        {
+            if (busy) return;
+            if (chaos.IsChecked == true)
+            {
+                custom.IsChecked = true;
+                songsBeforeChaos ??= newSongs.IsChecked;
+                newSongs.IsChecked = true;
+            }
+            else if (songsBeforeChaos is { } was) { newSongs.IsChecked = was; songsBeforeChaos = null; }
+            Refresh();
+        };
+        newSongs.IsCheckedChanged += (_, _) => Refresh();
         busy = false;
         Refresh();
         return picker;

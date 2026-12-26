@@ -30,6 +30,43 @@ internal static class Spyro2GlimmerHunt
             edits.Find(i) is { Removed: false, PlacesFollow: true } change && change.Position == position) ? route : null;
     }
 
+    /// <summary>A hunt fitted by 1.0.3 or 1.0.4, whose first or last place may have no floor in front of Bounsa (<see
+    /// cref="CanTalk"/>): that place moved to the nearest one beside it that has, as Create BIN writes it. The same edits when
+    /// both are safe, or no place near is.</summary>
+    internal static Spyro2LevelEdits Mended(Spyro2Level level, Spyro2LevelEdits edits, Func<IReadOnlyList<Spyro2GroundKindRecord>> kinds)
+    {
+        if (Active(level, edits) is not { } route) return edits;
+        var collision = Spyro2Collision.Read(edits.NewGround!.Collision, 0, level.Name);
+        var floor = Spyro2ScatterFloor.From(collision, kinds());
+        var (first, last) = (route.Actors[Guide], route.Waypoints[^1]);
+        var (firstLizard, lastLizard) = (route.Actors[Lizards[0]], route.Actors[Lizards[^1]]);
+        if (CanTalk(floor, first, firstLizard) && CanTalk(floor, last, lastLizard)) return edits;
+        var triangles = Triangles(collision);
+        Vector3f Near(Vector3f at, Vector3f lizard, Vector3f beside, float least, float most, bool aims)
+        {
+            if (CanTalk(floor, at, lizard)) return at;
+            var (cx, cy) = Spyro2ScatterFloor.CellOf(at.X, at.Y);
+            return Enumerable.Range(-9, 19).SelectMany(dx => Enumerable.Range(-9, 19).Select(dy =>
+                    OnFloor(floor, new((cx + dx + 0.5f) * Spyro2ScatterFloor.Cell, (cy + dy + 0.5f) * Spyro2ScatterFloor.Cell, at.Z)))).OfType<Vector3f>()
+                .Where(p => Distance(p, lizard) >= least && Distance(p, lizard) <= most && !floor.WallNear(p, 26, 8, 65) && CanTalk(floor, p, lizard) &&
+                    Walkable(floor, p, beside) && (!aims || ShotClear(p, lizard, triangles)))
+                .OrderBy(p => Distance(p, at)).Append(at).First();
+        }
+        first = Near(first, firstLizard, route.Waypoints[0], 260, 2800, false);
+        last = Near(last, lastLizard, route.Waypoints[^2], 640, 860, true);
+        var copy = System.Text.Json.JsonSerializer.Deserialize<Spyro2LevelEdits>(System.Text.Json.JsonSerializer.Serialize(edits))!;
+        copy.NewGround!.GlimmerHunt = route with { Waypoints = [.. route.Waypoints[..^1], last], Actors = new(route.Actors) { [Guide] = first } };
+        copy.Move(Guide, first);
+        return copy;
+    }
+
+    private static (Vector3 A, Vector3 U, Vector3 V)[] Triangles(Spyro2Collision collision) =>
+        [.. Enumerable.Range(0, collision.Count).Select(i =>
+        {
+            var (a, b, c, _) = collision.Triangle(i);
+            return (A: Vector(a), U: Vector(b) - Vector(a), V: Vector(c) - Vector(a));
+        })];
+
     internal static Fitted? Fit(Spyro2LevelData release, byte[] entry, Spyro2Collision collision,
         IReadOnlyList<Spyro2GroundKindRecord> kinds, Vector3f start, IReadOnlyList<(int Index, Vector3f To)> moved,
         IReadOnlyCollection<int> removed)
@@ -82,6 +119,11 @@ internal static class Spyro2GlimmerHunt
         return new(escort?.Actors ?? placements, escort);
     }
 
+    /// <summary>After the first lizard, and again after the last, the game fades out and puts Spyro in front of Bounsa to talk
+    /// (<see cref="Spyro2TalkGround"/>). Bounsa then faces the lizard, or +x when he was off the screen: both need floor.</summary>
+    private static bool CanTalk(Spyro2ScatterFloor floor, Vector3f at, Vector3f lizard) =>
+        Spyro2TalkGround.Clear(floor, at, 0) && Spyro2TalkGround.Clear(floor, at, Spyro2Scatter.Facing(at, lizard));
+
     private static bool Supports(Spyro2ScatterFloor floor, Dictionary<Place, int> walk, Vector3f at) =>
         floor.Under(at, 18, 26) is { } place && walk.ContainsKey(place) &&
         floor.IsPlain(place) && floor.IsLevel(place) && !floor.WallNear(at, 18, 10, 70);
@@ -126,11 +168,7 @@ internal static class Spyro2GlimmerHunt
         Spyro2ScatterFloor floor, Dictionary<Place, int> playerWalk, List<Vector3f> anchors, Vector3f start,
         Vector3f origin, Dictionary<int, Vector3f> initial, IReadOnlyDictionary<int, Vector3f[]> lizardFootprints)
     {
-        var triangles = Enumerable.Range(0, collision.Count).Select(i =>
-        {
-            var (a, b, c, _) = collision.Triangle(i);
-            return (A: Vector(a), U: Vector(b) - Vector(a), V: Vector(c) - Vector(a));
-        }).ToArray();
+        var triangles = Triangles(collision);
         var firstTarget = initial[Lizards[0]];
         var candidates = anchors.Where(p => Distance(p, start) is >= 240 and <= 2800 &&
                 Distance(p, firstTarget) >= 260 && !floor.WallNear(p, 26, 8, 65))
@@ -139,7 +177,7 @@ internal static class Spyro2GlimmerHunt
         foreach (var place in candidates.Prepend(origin))
         {
             if (tried.Any(at => Distance(at, place) < 144) || OnFloor(floor, place) is not { } standing ||
-                floor.Under(standing, 8, 8) is not { } cell || !playerWalk.ContainsKey(cell)) continue;
+                floor.Under(standing, 8, 8) is not { } cell || !playerWalk.ContainsKey(cell) || !CanTalk(floor, standing, firstTarget)) continue;
             tried.Add(standing);
             // The first lizard is armed when Bounsa gives Spyro a rock. There must be a place to back away
             // from its burrow and aim before Bounsa sets off for the next one.
@@ -191,6 +229,8 @@ internal static class Spyro2GlimmerHunt
                 foreach (var stand in nearby)
                 {
                     if (!ShotClear(stand.At, target, triangles)) continue;
+                    // He gives the orb at the last stop.
+                    if (stage == Stops.Length - 1 && !CanTalk(floor, stand.At, target)) continue;
                     var route = WalkRoute(floor, origin, stand.Place, graph, slots);
                     if (route is null) continue;
                     if (stage == 0 ? !ReserveHopLanding(floor, route, slots) : !Fill(floor, route, slots)) continue;

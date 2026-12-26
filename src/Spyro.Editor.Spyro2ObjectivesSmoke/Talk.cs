@@ -91,12 +91,29 @@ static class Talk
         var (placed, n1) = Spyro2Talk.ApplyToLogic(0, "Summer Forest", logic, new HashSet<string> { "summerforest.orb1" }, MadeUp);
         Check(n1 == 2 && Spyro2Talk.Lines(0, placed, "Summer Forest")[2].Text == ThanksSays && !ThanksSays.Contains("orb"), "the placed orb's task: its thanks without the orb, a piece borrowed from the other line");
         byte[] script = placed.AsSpan(lines[2].At, 6).ToArray();
-        Check(script.SequenceEqual(new byte[] { 6, 2, 113, 35, 10, 10 }), "its script keeps the award and the rest, only the speech left out");
+        Check(script.AsSpan(0, 4).SequenceEqual(new byte[] { 4, 35, 10, 10 }), "its script keeps the rest, the speech and the award left out (the orb lies on the ground)");
+        // Who hands over what, and a line that keeps its words: the award alone is taken out, the voice stays.
+        var forest = Spyro2Levels.All[0];
+        byte[] thanks = logic.AsSpan(lines[2].At, lines[2].Script).ToArray();
+        Check(Spyro2Talk.Gives(thanks) == 0 && Spyro2Talk.GivenId(forest, thanks) == "summerforest.orb1" && Spyro2Talk.Gives(logic.AsSpan(lines[0].At, lines[0].Script)) is null
+            && Spyro2Talk.Gives([5, 40, 9, 1, 0xD8]) == -1 && Spyro2Talk.Gives([5, 40, 9, 1, 40]) is null && Spyro2Talk.Gives([4, 40, 9, 2]) is null, "what a line hands over is read from its script");
+        // (One line of the release sets a flag before it gives: found, and taken out from behind the flag.)
+        Check(Spyro2Talk.Gives([7, 0x28, 16, 0x27, 3, 4, 113]) == 2 && Spyro2Talk.Gives([8, 0x28, 16, 0x23, 4, 113, 0x26, 0x26]) is null, "a giving behind a flag is seen, and another command's own bytes are never taken for one");
+        byte[] flagged = [.. logic];
+        new byte[] { 8, 0x28, 16, 0x27, 3, 2, 113, 0x26 }.CopyTo(flagged, lines[2].At);
+        var (unflagged, n3) = Spyro2Talk.ApplyToLogic(0, "Summer Forest", flagged, new HashSet<string> { "summerforest.orb1" }, []);
+        Check(n3 == 1 && Spyro2Talk.Givers(forest, flagged).Count == 1 && Spyro2Talk.Givers(forest, unflagged).Count == 0 && unflagged.AsSpan(lines[2].At, 6).SequenceEqual(new byte[] { 6, 0x28, 16, 0x27, 3, 0x26 }),
+            "the flag and the voice stay, only the giving goes");
+        Check(Spyro2Talk.Givers(forest, logic) is { Count: 1 } givers && givers[0].SetEquals(["summerforest.orb1"]), "the talker hands over the level's first orb");
+        Check(Spyro2Talk.Givers(forest, placed).Count == 0, "with the orb laid out nobody hands it over");
+        var (kept, n2) = Spyro2Talk.ApplyToLogic(0, "Summer Forest", logic, new HashSet<string> { "summerforest.orb1" }, []);
+        Check(n2 == 1 && Spyro2Talk.Lines(0, kept, "Summer Forest")[2] is { Voiced: true } said2 && said2.Text == Thanks && said2.Script == lines[2].Script - 2 && Spyro2Talk.Givers(forest, kept).Count == 0,
+            "a line whose words stay keeps its voice and gives nothing");
         Check(Throws(() => MadeUp[1].Words(Thanks)) && Throws(() => MadeUp[0].Words(Wall[..60])), "a kept piece whose line is missing or too short is refused, never guessed");
         // Another level, or a level the table doesn't name: the same array; the release table knows none of the made-up lines.
         Check(ReferenceEquals(Spyro2Talk.ApplyToLogic(7, "Ocean Speedway", logic, new HashSet<string>(), MadeUp).Logic, logic), "a level whose lines stay (a speedway): the same bytes");
-        Check(Spyro2Talk.RewriteOf(0, Ask, MadeUp) is null && ReferenceEquals(Spyro2Talk.ApplyToLogic(0, "Summer Forest", logic, new HashSet<string> { "summerforest.orb1" }).Logic, logic),
-            "the question stays; the release table changes none of the made-up lines");
+        Check(Spyro2Talk.RewriteOf(0, Ask, MadeUp) is null && ReferenceEquals(Spyro2Talk.ApplyToLogic(0, "Summer Forest", logic, new HashSet<string> { "summerforest.talisman" }).Logic, logic),
+            "the question stays; the release table changes none of the made-up lines, and nobody hands over what is laid out");
         // The release table: each reason a place or a reward the all-new game places; our own words the game's font draws;
         // each line named once; kept pieces inside their lines; the new words lines, not fragments.
         var table = Spyro2Talk.Table;

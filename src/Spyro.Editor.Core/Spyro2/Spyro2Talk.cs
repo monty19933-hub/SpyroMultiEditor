@@ -70,6 +70,10 @@ public sealed record Spyro2TalkRewrite(int Level, int Length, ulong Hash, string
 /// shown without a voice, as the editor's other words are (<see cref="Spyro2Spyro1Import"/>'s talking statues).</item>
 /// <item>A place line is said in other words on every new ground; a task's line only when that task's reward was placed
 /// on the new ground (<see cref="Spyro2Rewards.Placed"/>), so a line of a task that still works is never changed.</item>
+/// <item>A reward laid out on the new ground is handed over by nobody (<see cref="Gives"/>): whoever gave it for reaching
+/// them or for their task (Hurricos' Watt gives his orb with his first words) says their line and gives nothing. The game
+/// would count it once either way (the talk's giving at 0x8003A1FC and the free orb's own code both look at the saved bit
+/// first), but the reward would be had for a chat instead of at the end of its way.</item>
 /// <item>Moneybags who sells a piece of the old ground is taken out on a new ground (<see cref="Spyro2GroundGates"/>): his
 /// lines are not changed.</item>
 /// </list></summary>
@@ -154,6 +158,49 @@ public static class Spyro2Talk
     /// <summary>Whether a line is said in other words on a new ground whose placed rewards are <paramref name="placed"/>.</summary>
     public static bool Applies(Spyro2TalkRewrite rewrite, IReadOnlySet<string> placed) => rewrite.IsPlace || placed.Contains(rewrite.Why);
 
+    /// <summary>The script command that hands over a level's talisman, and the first and last that hand over its orbs 0 to 7;
+    /// after it the class of the thing shown (<see cref="Spyro2ObjectImport.OrbGiver"/> for an orb). It follows the line's
+    /// speech in every line of the release that gives something, in one of them (Bartle's, Cloud Temples) after a flag.</summary>
+    private const byte GiveTalisman = 1, GiveFirstOrb = 2, GiveLastOrb = 9;
+
+    /// <summary>The bytes a script command takes, itself counted (the game reads them at 0x8003A0D8 and 0x8003A160): two for
+    /// most, three for a jump by Spyro's answer (0x23), five for a question with a price or choice (0x25), one for those that
+    /// say no more (0x26, 0x2A, 0x2B).</summary>
+    private static int CommandBytes(byte command) => command switch { 0x23 => 3, 0x25 => 5, 0x26 or 0x2A or 0x2B => 1, _ => 2 };
+
+    /// <summary>Where in a line's script (the count byte first) the command that hands something over stands, or -1.</summary>
+    private static int GivingAt(ReadOnlySpan<byte> script)
+    {
+        if (script.Length < 5 || script[1] != SpeechCommand) return -1;
+        for (int at = 3; at + 1 < script.Length; at += CommandBytes(script[at]))
+            if (script[at] == GiveTalisman && script[at + 1] > SpeechCommand ||
+                script[at] is >= GiveFirstOrb and <= GiveLastOrb && script[at + 1] == Spyro2ObjectImport.OrbGiver) return at;
+        return -1;
+    }
+
+    /// <summary>What a line hands over (its script, the count byte first): -1 the level's talisman, 0 to 7 that orb; null:
+    /// nothing.</summary>
+    public static int? Gives(ReadOnlySpan<byte> script) =>
+        GivingAt(script) is var at and >= 0 ? script[at] == GiveTalisman ? -1 : script[at] - GiveFirstOrb : null;
+
+    /// <summary>The progression map's id of what a line hands over, or null.</summary>
+    public static string? GivenId(Spyro2Level level, ReadOnlySpan<byte> script) => Gives(script) switch
+    {
+        null => null,
+        -1 => Spyro2Rewards.TalismanId(level),
+        int orb => Spyro2Rewards.OrbId(level, orb),
+    };
+
+    /// <summary>What each of a level's people hands over in their lines (the map's ids), by object.</summary>
+    public static IReadOnlyDictionary<int, IReadOnlySet<string>> Givers(Spyro2Level level, byte[] logic)
+    {
+        Dictionary<int, IReadOnlySet<string>> result = [];
+        foreach (var line in Lines(level.Index, logic, level.Name))
+            if (GivenId(level, logic.AsSpan(line.At, line.Script)) is { } id)
+                foreach (int o in line.Objects) ((HashSet<string>)(result.TryGetValue(o, out var had) ? had : result[o] = new HashSet<string>(StringComparer.Ordinal))).Add(id);
+        return result;
+    }
+
     /// <summary>The bytes a line takes when it says <paramref name="words"/>: its script (without its recorded speech) and the
     /// words, then a zero.</summary>
     public static byte[] Said(ReadOnlySpan<byte> script, string words)
@@ -181,7 +228,7 @@ public static class Spyro2Talk
     public static (byte[] Entry, int Lines) Apply(Spyro2Level level, byte[] entry, IReadOnlySet<string> placed)
     {
         var subs = Spyro2LevelData.Subfile(entry, level.Name);
-        var (logic, changed) = ApplyToLogic(level.Index, level.Name, entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), placed);
+        var (logic, changed) = ApplyToLogic(level.Index, level.Name, entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), placed, of: level);
         if (changed == 0) return (entry, 0);
         byte[] result = (byte[])entry.Clone();
         logic.CopyTo(result, subs[3].Offset);
@@ -190,18 +237,25 @@ public static class Spyro2Talk
 
     /// <summary><see cref="Apply"/> on a level's object file itself (the same array when no line changes); <paramref name="table"/>
     /// in place of <see cref="Table"/> (tests).</summary>
-    internal static (byte[] Logic, int Lines) ApplyToLogic(int level, string name, byte[] logic, IReadOnlySet<string> placed, IReadOnlyList<Spyro2TalkRewrite>? table = null)
+    internal static (byte[] Logic, int Lines) ApplyToLogic(int level, string name, byte[] logic, IReadOnlySet<string> placed, IReadOnlyList<Spyro2TalkRewrite>? table = null, Spyro2Level? of = null)
     {
         table ??= Table;
-        if (!table.Any(r => r.Level == level)) return (logic, 0);
+        of ??= Spyro2Levels.All[level];
+        if (placed.Count == 0 && !table.Any(r => r.Level == level)) return (logic, 0);
         byte[]? result = null;
         int changed = 0;
         var lines = Lines(level, logic, name);
         foreach (var line in lines)
         {
-            if (RewriteOf(level, line.Text, table) is not { } rewrite || !Applies(rewrite, placed)) continue;
+            var rewrite = RewriteOf(level, line.Text, table) is { } r && Applies(r, placed) ? r : null;
+            var script = logic.AsSpan(line.At, line.Script).ToArray();
+            bool keeps = GivenId(of, script) is { } given && placed.Contains(given);
+            if (rewrite is null && !keeps) continue;
+            // (The words as they are keep their voice: the speech command stays before them.)
+            if (keeps) { int at = GivingAt(script); script = [(byte)(script[0] - 2), .. script.AsSpan(1, at - 1), .. script.AsSpan(at + 2)]; }
             int old = line.Script + line.Room + 1;
-            byte[] said = Said(logic.AsSpan(line.At, line.Script), rewrite.Words(line.Text, lines.Select(l => l.Text)));
+            byte[] said = rewrite is null ? [.. script, .. logic.AsSpan(line.At + line.Script, line.Room), 0]
+                : Said(script, rewrite.Words(line.Text, lines.Select(l => l.Text)));
             if (said.Length > old) throw new InvalidDataException($"{name}: {line.Speaker}'s new words are longer than the line's room ({said.Length} of {old} bytes).");
             result ??= (byte[])logic.Clone();
             said.CopyTo(result, line.At);

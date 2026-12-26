@@ -51,7 +51,7 @@ internal static class JapanesePickups
         return Append(overlay, Third.FrameHookOffset, level.Index, records, items);
     }
 
-    private static byte[] Append(byte[] overlay, int hook, int level, int records, List<Item> items)
+    internal static byte[] Append(byte[] overlay, int hook, int level, int records, List<Item> items)
     {
         if (items.Count == 0) return overlay;
         bool third = records != 0;
@@ -83,7 +83,17 @@ internal static class JapanesePickups
         c.Addiu("sp", "sp", -88);
         for (int i = 0; i < save.Length; i++) c.Sw(save[i], 20 + 4 * i, "sp");
         if (third && previous != 0) c.Jal(previous).Nop();
-        Require(third ? Third.LevelWord : Spyro2ObjectiveExe.Level, level);
+        if (third)
+        {
+            // The extra homeworld and its levels carry this level's code (YearOfTheDragonNewWorld): their eggs work there too,
+            // each remembered in that place's own bits (84(sp): how far they are from this level's).
+            const int first = YearOfTheDragonNewWorld.HomeIndex;
+            Load("t0", Third.LevelWord);
+            c.Li("t1", level).Beq("t0", "t1", "Here").Subu("t2", "t0", "t1");
+            c.Addiu("t1", "t0", -first).Sltiu("t1", "t1", 1 + YearOfTheDragonNewWorld.MaxLevels).Beqz("t1", "Out").Nop();
+            c.Label("Here").Sll("t2", "t2", 5).Sw("t2", 84, "sp");
+        }
+        else Require(Spyro2ObjectiveExe.Level, level);
         Require(third ? Third.Paused : Second.GameState, 0);
         if (third)
         {
@@ -99,6 +109,7 @@ internal static class JapanesePickups
         c.Label("Each").Lw("t0", 0, "s1").Lw("t1", 4, "s1").Addu("s7", "s0", "t0");
         c.Lhu("t2", 0x36, "s7").Lw("t3", 8, "s1").Bne("t2", "t1", "Next").Nop();
         c.Beqz("t3", "Distance").Lw("t4", 12, "s1");
+        if (third) c.Lw("t6", 84, "sp").Nop().Addu("t3", "t3", "t6");
         c.Lw("t5", 0, "t3").Nop().And("t6", "t4", "t5").Bnez("t6", "Hide").Nop();
         c.Lbu("t0", 0x46, "s7").Nop().Addiu("t0", "t0", 2).Sb("t0", 0x46, "s7");
         // Check the vertical separation before the horizontal distance. A sign on a

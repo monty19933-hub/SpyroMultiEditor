@@ -41,6 +41,30 @@ internal static class HurtWater
     public static bool Deadly(SceneDocument scene) =>
         scene.Surfaces.Any(s => s.Kind is { Type: 0, Param1: not 0 }) || (scene.CollisionFaces?.Any(c => c.Kind is { Type: 0, Param1: not 0 }) ?? false);
 
+    /// <summary>The scene with no liquid Spyro would walk on (2026-12-24, the owner: "there was a point that spyro was actually
+    /// walking on water"). A random level's liquids are deadly only on Hard and Kaizo; the others need ground of the level's own
+    /// that takes them (its swimming water, sinking or burning ground), and a level made without any (Glimmer, Colossus...) had
+    /// its sea as plain ground, with treasure standing on it. There such a liquid costs a life, as every liquid of Spyro the
+    /// Dragon's does. The same scene when every liquid has its ground.</summary>
+    /// <param name="kinds">The level's ground kinds.</param>
+    /// <param name="swims">Whether its water is swum in (it has swimming water, and the scene is made by its game's rule).</param>
+    public static SceneDocument NoneWalkedOn(SceneDocument scene, IReadOnlyList<Spyro2GroundKindRecord> kinds, bool swims)
+    {
+        if (kinds.Any(k => k.Type == 0 && (k.Parameters.Count == 0 || k.Parameters[0] == 0))) return scene;
+        bool burns = kinds.Any(k => k.Type == 1);
+        AuthoredSurfaceKind? Kind(AuthoredSurfaceKind? kind)
+        {
+            var k = kind == AuthoredSurfaceKind.SwimWater ? AuthoredSurfaceKind.Water : kind;
+            return k is not { Type: 0, Param1: 0 } || k.Param2 == 0 && swims || k.Param2 == 1 && burns ? kind : k with { Param1 = 1 };
+        }
+        if (!scene.Surfaces.Any(s => Kind(s.Kind) != s.Kind) && scene.CollisionFaces?.Any(c => Kind(c.Kind) != c.Kind) != true) return scene;
+        return scene with
+        {
+            Surfaces = [.. scene.Surfaces.Select(s => Kind(s.Kind) is var k && k != s.Kind ? s with { Kind = k } : s)],
+            CollisionFaces = scene.CollisionFaces is { } faces ? [.. faces.Select(c => Kind(c.Kind) is var k && k != c.Kind ? c with { Kind = k } : c)] : null,
+        };
+    }
+
     /// <summary>How far (editor units, whole steps of 2) a scene with deadly liquids is raised so it lies at
     /// <see cref="LowestGround"/> or higher (0: none, or it lies high enough).</summary>
     public static float Lift(SceneDocument scene)

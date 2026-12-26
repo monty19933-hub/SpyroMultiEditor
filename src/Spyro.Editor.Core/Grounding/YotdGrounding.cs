@@ -23,20 +23,30 @@ public static class YotdGrounding
         YearOfTheDragonAreaData data;
         if (edits.NewGround is { IsEmpty: false })
         {
-            var ground = new YotdAreaEdits { Level = edits.Level, Area = edits.Area, AreaName = edits.AreaName, NewGround = edits.NewGround };
-            var written = YearOfTheDragonExport.Preview(disc, area.Level, [ground]);
+            var written = YearOfTheDragonExport.Preview(disc, area.Level, [GroundAlone(edits)]);
             data = YearOfTheDragonAreaData.Parse(area, written.Entry);
         }
         else data = YearOfTheDragonAreaData.Read(disc, area);
         float? fall = null;
         try { fall = YearOfTheDragonTerrainCompiler.FallHeight(disc.Executable(), area.Level, area.Number) is > 0 and var f ? f : null; }
         catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException) { }
-        return (GroundFloor.From(data.Collision, data.GroundKinds), Reach(data, edits.Start?.Position ?? data.Start, fall));
+        return (GroundFloor.From(data.Collision, data.GroundKinds), Reach(data, edits.Start?.Position ?? data.Start, fall, edits.NewGround?.CheckCompletion == true));
     }
 
-    /// <summary>The floor Spyro reaches in an area from <paramref name="start"/> (its collision as Spyro 2's walk reads it).</summary>
-    public static GroundReach Reach(YearOfTheDragonAreaData data, Vector3f start, float? fall = null) =>
-        GroundReach.From(new Spyro.Editor.Core.Spyro2.Spyro2ScatterFloor(data.Collision.Select(t => (t.A, t.B, t.C,
+    /// <summary>An area's new ground without what was placed on it, but for its egg thieves and their eggs: the ground holds their
+    /// course, and is not written unless they stand on it. (Without them no level with a thief was ever checked, nor anything
+    /// in it stood on the floor: Midday Garden, Bamboo Terrace, Midnight Mountain, 2026-12-23.)</summary>
+    internal static YotdAreaEdits GroundAlone(YotdAreaEdits edits)
+    {
+        var ground = new YotdAreaEdits { Level = edits.Level, Area = edits.Area, AreaName = edits.AreaName, NewGround = edits.NewGround };
+        foreach (var o in edits.Objects.Where(o => o.Position is not null && edits.NewGround?.OnThiefChase(o.Index) == true)) ground.Move(o.Index, o.Position!.Value);
+        return ground;
+    }
+
+    /// <summary>The floor Spyro reaches in an area from <paramref name="start"/> (its collision as Spyro 2's walk reads it);
+    /// <paramref name="wayBack"/>: and comes back from, for a generated ground, whose gems and eggs Create BIN holds to that.</summary>
+    public static GroundReach Reach(YearOfTheDragonAreaData data, Vector3f start, float? fall = null, bool wayBack = false) =>
+        wayBack && GroundReach.WithWayBack(YearOfTheDragonRandomObjects.FloorOf(data), start, fall) is { Count: > 0 } route ? route : GroundReach.From(new Spyro.Editor.Core.Spyro2.Spyro2ScatterFloor(data.Collision.Select(t => (t.A, t.B, t.C,
             t.Water ? Spyro.Editor.Core.Spyro2.Spyro2ScatterFloor.Ground.Water
             : t.Kind >= 0 && t.Kind < data.GroundKinds.Count ? data.GroundKinds[t.Kind].Type switch
             {
@@ -101,6 +111,8 @@ public static class YotdGrounding
             // origin is on the floor (Spyro 2's own orb, whose origin is its middle, rests 19 units up: not this one's).
             if (kind == YearOfTheDragonObjectives.Orb) g = new(g.Key, f.Position, 0, 10, 36) { Hovers = true, Name = g.Name };
             bool reach = kind.Role is YotdForeignRole.Gem or YotdForeignRole.Holder or YotdForeignRole.Enemy or YotdForeignRole.Objective;
+            // (A metal chest at a supercharge track's foot is reached down the track, which no walk takes: CheckRoute tests that.)
+            if (f.Kind == YearOfTheDragonSupercharge.MetalChestKind && edits.NewGround?.CheckCompletion == true) reach = false;
             items.Add(new($"foreign:{id}", kind.Role is YotdForeignRole.Gem or YotdForeignRole.Holder or YotdForeignRole.Enemy or YotdForeignRole.Fodder or YotdForeignRole.Objective ? g with { Reach = reach } : g with { MaxShift = 0 },
                 q => edits.MoveForeign(id, q)));
         }

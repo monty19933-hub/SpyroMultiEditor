@@ -232,14 +232,29 @@ public static class NativeSkyBuilder
 
     // Ground behind a sparse sky. Keep the horizon at the original background colour
     // and fade below it. Rings use the same packing and visibility limits as painted skies.
-    internal static byte[] LowerHemisphere((byte R, byte G, byte B) horizon, (byte R, byte G, byte B) ground, bool bandOnly = false)
+    internal static byte[] LowerHemisphere((byte R, byte G, byte B) horizon, (byte R, byte G, byte B) ground, int depth = 90) =>
+        Rings([(-2, 16), (-10, 16), (-32, 16), .. Deeper(depth)], depth >= 90, z => z > -Radius / 10 ? horizon : ground, horizon);
+
+    // Rings from 32 degrees under the horizon down to `depth` (32, 54 or 90).
+    private static (double, int)[] Deeper(int depth) => depth >= 90 ? [(-54, 12), (-74, 8)] : depth >= 54 ? [(-54, 12)] : [];
+
+    /// <summary>The sea under the horizon, drawn over a sky: its colour from the horizon's line down to where a level's open water ends
+    /// at the latest, then the ground's (<paramref name="low"/>: on down to where the ground covers all, <paramref name="depth"/> degrees under the horizon).</summary>
+    internal static byte[] SeaBand((byte R, byte G, byte B) sea, (byte R, byte G, byte B) ground, bool low, int depth = 32) =>
+        Rings(low ? [(SeaFrom, 16), (SeaTo, 16), (SeaGone, 16), (-32, 16), .. Deeper(depth)] : [(SeaFrom, 16), (SeaTo, 16), (SeaGone, 16)], low && depth >= 90,
+            z => z > Radius * Math.Sin((SeaTo + SeaGone) / 2 * Math.PI / 180) ? sea : ground, sea);
+
+    /// <summary>Degrees: where the sea's band begins, to where it is all sea, and where it is all ground. The furthest water of
+    /// made levels lies 2 degrees under the horizon as a rule, 6 in one view of twenty.</summary>
+    internal const double SeaFrom = -0.6, SeaTo = -10, SeaGone = -15;
+
+    private static byte[] Rings((double Degrees, int Count)[] rings, bool closed, Func<int, (byte R, byte G, byte B)> colour, (byte R, byte G, byte B) background)
     {
         List<SkyVector> corners = [];
         List<(int A, int B, int C)> faces = [];
         int[]? previous = null;
-        foreach (var (degrees, count) in new[] { (-2, 16), (-10, 16), (-32, 16), (-54, 12), (-74, 8) })
+        foreach (var (degrees, count) in rings)
         {
-            if (bandOnly && degrees < -32) break;
             double angle = degrees * Math.PI / 180;
             int[] ring = [.. Enumerable.Range(corners.Count, count)];
             for (int i = 0; i < count; i++)
@@ -250,15 +265,15 @@ public static class NativeSkyBuilder
             if (previous != null) Strip(previous, ring, corners, faces);
             previous = ring;
         }
-        if (!bandOnly)
+        if (closed)
         {
             corners.Add(new SkyVector(0, 0, -1));
             Fan(corners.Count - 1, previous!, corners, faces);
         }
         var points = corners.Select(d => (X: (int)Math.Round(d.X * Radius), Y: (int)Math.Round(d.Y * Radius),
             Z: (int)Math.Round(d.Z * Radius))).ToArray();
-        var colors = points.Select(p => p.Z > -Radius / 10 ? horizon : ground).ToArray();
-        return Encode(Partition(faces, corners, points), points, colors, horizon);
+        var colors = points.Select(p => colour(p.Z)).ToArray();
+        return Encode(Partition(faces, corners, points), points, colors, background);
     }
 
     private static double Azimuth(SkyVector d) { double a = Math.Atan2(d.Y, d.X); return a < 0 ? a + 2 * Math.PI : a; }

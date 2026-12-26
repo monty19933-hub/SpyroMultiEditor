@@ -11,12 +11,12 @@ internal static class YearOfTheDragonOrbTrails
     private const uint AllocateGlint = 0x8002F064, GlintPool = 0x8006DFD8, FrameIndex = 0x8006C720;
     private const int FrameHook = YearOfTheDragonFlyIn.FrameHookOffset;
     internal const int Sector = YearOfTheDragonObjectiveCode.Sector;
-    private const int TrailMode = 3, TrailColour = 0x68, FadeUpdates = 4;
-    private const int Burst = Objectives.Spyro2OrbLook.PickupFlashSparks, Life = Objectives.Spyro2OrbLook.PickupTrailLife,
-        TrailLength = Objectives.Spyro2OrbLook.PickupTrailSamples, Gold = Objectives.Spyro2OrbLook.PickupGold;
+    private const int TrailMode = 3;
+    private const int Burst = Objectives.Spyro2OrbLook.PickupFlashSparks, Life = Objectives.Spyro2OrbLook.CometLife,
+        TrailLength = Objectives.Spyro2OrbLook.CometSamples, Gold = Objectives.Spyro2OrbLook.CometGold;
     // Native trail owner points at the three position words. Speed components and age share the next word.
     private const int SlotBytes = 20, Velocity = 12, Age = 15, Handle = 16;
-    private const int Slots = Objectives.Spyro2OrbLook.PickupTrailSlots, Directions = Objectives.Spyro2OrbLook.PickupDirections;
+    private const int Slots = Objectives.Spyro2OrbLook.CometCount, Directions = Objectives.Spyro2OrbLook.CometCount;
     private const int GlintSlots = 16, GlintSlotBytes = 16, GlintLife = 0x0C, GlintOwnerBytes = 8, GlintPeriod = 32;
 
     internal static bool Supports(byte[] executable) =>
@@ -146,13 +146,8 @@ internal static class YearOfTheDragonOrbTrails
         c.Lw("t3", 0, "t2").Nop().Bne("t3", "t0", "Forget").Nop();
         c.Beqz("t5", "Release").Nop().Beqz("t4", "Release").Li("t6", Life);
         // This callback runs after the pickup update. Keep the newborn trail at its centre for that frame.
+        // It keeps its full gold until it goes, as in Spyro 2.
         c.Addiu("t4", "t4", -1).Beq("t4", "t6", "Next").Sb("t4", Age, "t0");
-        // Fade the owned trail's RGB components. The command byte above them stays intact.
-        c.Sltiu("t6", "t4", FadeUpdates).Beqz("t6", "TrailMove").Sll("t6", "t4", 3);
-        c.Subu("t6", "t6", "t4").Sll("t6", "t6", 3);
-        c.Sb("t6", TrailColour, "t2").Sb("t6", TrailColour + 1, "t2");
-        c.Sll("t6", "t4", 4).Sb("t6", TrailColour + 2, "t2");
-        c.Label("TrailMove");
         for (int axis = 0; axis < 3; axis++)
             c.Lw("t6", 4 * axis, "t0").Lb("t7", Velocity + axis, "t0").Nop().Addu("t6", "t6", "t7").Sw("t6", 4 * axis, "t0");
         c.B("Next").Nop();

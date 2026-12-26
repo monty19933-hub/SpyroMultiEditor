@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 
 namespace Spyro.Editor.Core.Crash;
 
-/// <summary>Stores compatible, adjacent triangles of a still model as the renderer's four-corner commands.</summary>
+/// <summary>Stores compatible, adjacent triangles of a still model as the renderer's four-corner commands. The renderer shows a
+/// four-corner face from the other side than a triangle with the same first three corners: in the game's own models triangles
+/// run one way round and four-corner faces the other. A joined face is therefore stored the other way round than its triangles.</summary>
 internal static class Spyro1StaticQuads
 {
     private const int Plain = 8, Textured = 20;
@@ -62,17 +64,18 @@ internal static class Spyro1StaticQuads
                     !SameFacing(positions[origin.Vertex], positions[left.Vertex], positions[right.Vertex], positions[end.Vertex]))
                     return false;
 
-                // The GPU splits this strip along left–right. Keep both triangles' winding and each corner's shading.
+                // The GPU splits this strip along left–right either way. Turned round (right before left), or the face would
+                // show from behind; each corner keeps its shading.
                 BinaryPrimitives.WriteUInt32LittleEndian(quad,
-                    0x80000000u | (uint)(origin.Vertex << 22 | left.Vertex << 13 | right.Vertex << 4) | (a & 3));
-                BinaryPrimitives.WriteUInt32LittleEndian(quad[4..], origin.Colour << 19 | left.Colour << 10 | right.Colour << 1);
+                    0x80000000u | (uint)(origin.Vertex << 22 | right.Vertex << 13 | left.Vertex << 4) | (a & 3));
+                BinaryPrimitives.WriteUInt32LittleEndian(quad[4..], origin.Colour << 19 | right.Colour << 10 | left.Colour << 1);
                 BinaryPrimitives.WriteUInt32LittleEndian(quad[8..], end.Colour << 11 | (uint)(end.Vertex << 2));
                 if (textured)
                 {
                     first[8..].CopyTo(quad[12..]);
                     BinaryPrimitives.WriteUInt16LittleEndian(quad[12..], origin.Uv);
-                    BinaryPrimitives.WriteUInt16LittleEndian(quad[16..], left.Uv);
-                    BinaryPrimitives.WriteUInt16LittleEndian(quad[20..], right.Uv);
+                    BinaryPrimitives.WriteUInt16LittleEndian(quad[16..], right.Uv);
+                    BinaryPrimitives.WriteUInt16LittleEndian(quad[20..], left.Uv);
                     BinaryPrimitives.WriteUInt16LittleEndian(quad[22..], end.Uv);
                 }
                 return true;

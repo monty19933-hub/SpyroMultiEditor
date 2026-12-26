@@ -83,9 +83,9 @@ internal static class YearOfTheDragonRescueCamera
     internal static (byte[] Overlay, uint Start, uint PutAway, uint[] Actors, uint CrystalOpening) AddToOverlay(byte[] overlay, string? caption = null,
         bool voiced = false, bool departureEffects = false, byte[]? counterArt = null, byte? localDeparture = null,
         bool compactVoice = false, bool compactHud = false, bool compactShots = false, bool actorSight = false,
-        int compactActorOffset = 0, ReadOnlySpan<byte> actorBounds = default)
+        int compactActorOffset = 0, ReadOnlySpan<byte> actorBounds = default, Action<int, int>? spare = null)
     {
-        if (compactVoice) return AddCompact(overlay, localDeparture, compactHud, compactShots, compactActorOffset, actorBounds);
+        if (compactVoice) return AddCompact(overlay, localDeparture, compactHud, compactShots, compactActorOffset, actorBounds, spare);
         departureEffects &= voiced;
         actorSight &= voiced;
         if (!voiced || caption == null || counterArt is not null && !DragonRescueCounter.ValidArt(counterArt))
@@ -111,6 +111,12 @@ internal static class YearOfTheDragonRescueCamera
             counterArt, count, localDeparture, actorSight);
         if ((counterArt != null || actorSight) && words.Length * 4 + SceneTail > reserve)
             throw new InvalidOperationException("The dragon rescue exceeds its reserved code and data.");
+        if (usesPadding) spare?.Invoke(start + words.Length * 4, PaddingEnd(start));
+        else
+        {
+            spare?.Invoke(start + words.Length * 4, start + reserve - SceneTail);
+            SparePadding(overlay, departureEffects && tail >= 0 ? TailBytes : 0, spare);
+        }
         byte[] result = new byte[overlay.Length + reserve];
         overlay.CopyTo(result, 0);
         if (tail >= 0)
@@ -142,7 +148,7 @@ internal static class YearOfTheDragonRescueCamera
     }
 
     private static (byte[] Overlay, uint Start, uint PutAway, uint[] Actors, uint CrystalOpening) AddCompact(byte[] overlay, byte? localDeparture,
-        bool hud, bool shots, int actorOffset, ReadOnlySpan<byte> actorBounds)
+        bool hud, bool shots, int actorOffset, ReadOnlySpan<byte> actorBounds, Action<int, int>? spare)
     {
         int cameraBytes = CompactBytes(hud, shots);
         bool usesPadding = CanPlaceCompactTail(overlay, cameraBytes);
@@ -156,6 +162,8 @@ internal static class YearOfTheDragonRescueCamera
         bool sparx = !usesPadding || CanPlaceCompactTail(overlay, hud ? CompactSparxHudCameraBytes : CompactSparxCameraBytes);
         var program = CompactProgram(address + (uint)start, address + (uint)speech, frame, localDeparture, hud, shots, actorAt,
             actorBounds, sparx);
+        spare?.Invoke(start + 4 * program.Camera.Length, usesPadding ? PaddingEnd(start) : start + Sector);
+        if (!usesPadding) SparePadding(overlay, 0, spare);
         byte[] result = new byte[speech + Sector];
         overlay.CopyTo(result, 0);
         for (int i = 0; i < program.Camera.Length; i++)
@@ -167,6 +175,15 @@ internal static class YearOfTheDragonRescueCamera
         BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(FrameHook), program.Labels["RescueFrame"]);
         return (result, program.Labels["RescueSceneStart"], program.Labels["RescueVoicePutAway"], program.Actors,
             shots ? program.Labels["RescueCameraStart"] : 0);
+    }
+
+    private static int PaddingEnd(int at) => (at + Sector - 1) & ~(Sector - 1);
+
+    /// <summary>What a level's own last sector has left after its code and <paramref name="used"/> bytes of the scene's.</summary>
+    private static void SparePadding(byte[] overlay, int used, Action<int, int>? spare)
+    {
+        int at = UncheckedTailAt(overlay, 4);
+        if (at >= 0) spare?.Invoke(at + used, PaddingEnd(at));
     }
 
     private static int CameraAt(byte[] overlay, int objectives)
@@ -346,6 +363,7 @@ internal static class YearOfTheDragonRescueCamera
             original.AsSpan(start, compact ? ReadCompactCameraBytes(overlay, objectives) : BareCameraBytes).Clear();
         else if (CarriesDepartureTail(original))
             original.AsSpan(DepartureTailAt(original), TailBytes).Clear();
+        YearOfTheDragonStandOff.Clear(original);
         return original;
     }
 

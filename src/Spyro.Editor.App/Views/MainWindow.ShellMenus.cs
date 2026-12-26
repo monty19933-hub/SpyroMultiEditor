@@ -20,7 +20,7 @@ internal static class ShellMenuWords
     public const string OpenGame = "Open Game…", SaveLevel = "Save Level", UndoLastChange = "Undo Last Change", OpenCreatedLevel = "Open Created Level…",
         CopyProjectIn = MainWindow.CopyProjectInCommand, StartBlank = "Start Blank in Current Level…", FillIn = "Fill In What the Level Needs…",
         RestoreBeforeClear = "Restore Before Clear…", FreeSaveRows = "Free Deleted Objects' Save Rows…", CheckExport = "Check for Export Issues…",
-        LeftOut = "Left Out of the Game…", ShowGameFile = "Show Game File", ClearProject = MainWindow.ClearProjectCommand, ProjectData = "Project Data",
+        LeftOut = "Left Out of the Game…", ShowGameFile = "Show Game File", CreatedGamesFolder = "Save Created Games To…", ClearProject = MainWindow.ClearProjectCommand, ProjectData = "Project Data",
         CheckUpdates = "Check for Updates", Diagnostics = "Diagnostics", Help = "Help";
 
     /// <summary>Create ▾ on every tab, in this order.</summary>
@@ -36,7 +36,7 @@ internal static class ShellMenuWords
     [
         OpenGame, SaveLevel, UndoLastChange, OpenCreatedLevel, CopyProjectIn, Line,
         StartBlank, FillIn, Line,
-        RestoreBeforeClear, FreeSaveRows, CheckExport, LeftOut, CrossoverHatchling, ShowGameFile, Line,
+        RestoreBeforeClear, FreeSaveRows, CheckExport, LeftOut, CrossoverHatchling, ShowGameFile, CreatedGamesFolder, Line,
         ClearProject, Line,
         ProjectData, CheckUpdates, Diagnostics, Help,
     ];

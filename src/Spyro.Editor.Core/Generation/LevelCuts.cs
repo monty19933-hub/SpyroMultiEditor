@@ -8,8 +8,10 @@ namespace Spyro.Editor.Core.Generation;
 /// the same level most like it, shown in its place. <see cref="Fill"/>: the piece stands where the level has no ground
 /// beside it (at a cliff's edge, on an island in the sky), so a band inside the outline is laid with floor wherever the
 /// level has none at ground height or below: without it the pockets between the outline and the foot of the piece's
-/// walls would be holes in the new level's ground.</summary>
-internal sealed record CutDefinition(string Level, string Name, double[] Outline, double ZLow = double.MinValue, double ZHigh = double.MaxValue, int[]? Swap = null, bool Fill = false);
+/// walls would be holes in the new level's ground. <see cref="Inner"/>: a closer outline used since 2026-12-21 (<see cref="LevelPaint"/>),
+/// where the first takes in some of the ground round the piece: Town Square's fountain lay in thin blades of its lawn, on
+/// another level's cobbles. It runs along the tiles' own edges: a tile cut into a sliver shows its whole picture on it, drawn out.</summary>
+internal sealed record CutDefinition(string Level, string Name, double[] Outline, double ZLow = double.MinValue, double ZHigh = double.MaxValue, int[]? Swap = null, bool Fill = false, double[]? Inner = null);
 
 /// <summary>A part cut from one of the game's levels: its faces as the level has them, about the middle of its floor's
 /// outer edge (x, y) and that edge's mean height (z), and the edge itself.</summary>
@@ -28,6 +30,12 @@ internal sealed class LevelCut
 internal sealed class PlacedCut
 {
     public required LevelCut Cut { get; init; }
+    /// <summary>Not a part of a game's level but the platform under a doorway (<see cref="DoorCourt"/>), whose faces are made.</summary>
+    public DoorCourt? Court { get; init; }
+    /// <summary>How far past its edge the room's own floor stops, and how far out from there the floor comes to its height.</summary>
+    public double Margin => Court == null ? LevelCuts.Margin : DoorCourt.Margin;
+    public double Blend => Court == null ? TerrainPlan.CutBlend : DoorCourt.Blend;
+    public int FaceCount => Court?.FaceCount ?? Cut.Faces.Count;
     public double X, Y, Z, Angle;
     private (double X, double Y, double Z, double Angle) _at = (double.NaN, 0, 0, 0);
     private Vector3f[] _rim = [];
@@ -77,7 +85,7 @@ internal sealed class PlacedCut
     }
 
     /// <summary>The cut's faces where the new level has them.</summary>
-    public IEnumerable<TerrainPiece> Faces() =>
+    public IEnumerable<TerrainPiece> Faces() => Court is { } court ? court.Pieces(this) :
         LevelProps.Place(new LevelProp(Cut.Faces, Cut.Radius, 0, Cut.Faces.Select(f => f.TextureId).ToHashSet()), X, Y, Z, Angle, 0);
 }
 
@@ -135,7 +143,8 @@ internal static class LevelCuts
         new("darkhollow", "the scrollwork ring", [2566, 4020, 2568, 4150, 2568, 4284, 2553, 4314, 2500, 4401, 2473, 4439, 2386, 4549, 2256, 4549, 2135, 4499, 2042, 4406, 1992, 4285, 1992, 4155, 2042, 4034, 2135, 3941, 2256, 3891, 2386, 3891, 2507, 3941], Swap: [2, 26]),
         // Town Square: the west square's round paving with its tiered fountain (the three moving water jets 1 -> pale
         // stone 65; the small basin keeps its still water)
-        new("townsquare", "the fountain square", [7125, 8650, 7110, 8900, 6975, 9020, 6800, 9088, 6600, 9088, 6440, 8990, 6335, 8800, 6310, 8540, 6400, 8380, 6480, 8270, 6950, 8205, 7090, 8380], ZLow: 500, Swap: [1, 65]),
+        new("townsquare", "the fountain square", [7125, 8650, 7110, 8900, 6975, 9020, 6800, 9088, 6600, 9088, 6440, 8990, 6335, 8800, 6310, 8540, 6400, 8380, 6480, 8270, 6950, 8205, 7090, 8380], ZLow: 500, Swap: [1, 65],
+            Inner: [6484, 8383, 6868, 8383, 6996, 8511, 6996, 8767, 6868, 8895, 6484, 8895]),
         // Town Square: the paved court at the south end with broad grass steps curling up its east side; the rim is
         // low on the west, high at the top lawn.
         new("townsquare", "the terraced court", [7515, 7190, 7555, 6590, 7600, 5975, 7735, 5905, 7990, 5900, 8185, 5985, 8375, 6232, 8408, 6525, 8410, 6860, 8408, 7190, 8110, 7193, 7810, 7193], ZLow: 500, Fill: true),
@@ -265,8 +274,9 @@ internal static class LevelCuts
     public static LevelCut? Extract(LevelPropSource source, CutDefinition def, Func<int, bool> usable)
     {
         bool debug = Environment.GetEnvironmentVariable("SPYRO_RANDOM_LEVEL_DEBUG") == "cut";
-        var outline = new (double X, double Y)[def.Outline.Length / 2];
-        for (int k = 0; k < outline.Length; k++) outline[k] = (def.Outline[2 * k], def.Outline[2 * k + 1]);
+        double[] drawn = LevelPaint.On && def.Inner != null ? def.Inner : def.Outline;
+        var outline = new (double X, double Y)[drawn.Length / 2];
+        for (int k = 0; k < outline.Length; k++) outline[k] = (drawn[2 * k], drawn[2 * k + 1]);
         int n = outline.Length;
         double turn = 0;
         for (int k = 0; k < n; k++) turn += outline[k].X * outline[(k + 1) % n].Y - outline[(k + 1) % n].X * outline[k].Y;
@@ -611,6 +621,65 @@ internal static class LevelCuts
             if (clean.Count == 0 || Math.Abs(clean[^1].X - p.X) + Math.Abs(clean[^1].Y - p.Y) + Math.Abs(clean[^1].Z - p.Z) >= 1) clean.Add(p);
         if (clean.Count > 1 && Math.Abs(clean[0].X - clean[^1].X) + Math.Abs(clean[0].Y - clean[^1].Y) + Math.Abs(clean[0].Z - clean[^1].Z) < 1) clean.RemoveAt(clean.Count - 1);
         return clean;
+    }
+
+    /// <summary>The same ground in triangles as near to equal-sided as its two edges let them be (each shows its whole picture,
+    /// drawn out along a sliver): edges inside it longer than <paramref name="longest"/> are halved where the new corner has
+    /// room, and the longer way across two neighbours turned to the shorter. The edges themselves stay as they are, so
+    /// nothing opens beside them. New corners come after the given ones, each halfway between two that stand before it.</summary>
+    internal static (List<(int A, int B, int C)> Triangles, List<(int A, int B)> Halfway) Even(List<(double X, double Y)> points, IReadOnlyList<(int A, int B, int C)> triangles, double longest)
+    {
+        var t = triangles.Select(k => new[] { k.A, k.B, k.C }).ToList();
+        var halfway = new List<(int, int)>();
+        double Length((int, int) e) => Math.Sqrt(Square(e.Item1, e.Item2));
+        double Square(int a, int b) => (points[a].X - points[b].X) * (points[a].X - points[b].X) + (points[a].Y - points[b].Y) * (points[a].Y - points[b].Y);
+        // The edges two triangles share, with the corner of each across from it.
+        Dictionary<(int, int), List<int>> Shared()
+        {
+            var d = new Dictionary<(int, int), List<int>>();
+            for (int k = 0; k < t.Count; k++)
+                for (int i = 0; i < 3; i++)
+                {
+                    int a = t[k][i], b = t[k][(i + 1) % 3]; var key = a < b ? (a, b) : (b, a);
+                    if (!d.TryGetValue(key, out var l)) d[key] = l = [];
+                    l.Add(k);
+                }
+            return d.Where(e => e.Value.Count == 2).ToDictionary(e => e.Key, e => e.Value);
+        }
+        int Across(int k, (int, int) e) => t[k].First(v => v != e.Item1 && v != e.Item2);
+        double Angle(int at, int a, int b) => Math.Atan2(Math.Abs(Cross(points[at], points[a], points[b])), (points[a].X - points[at].X) * (points[b].X - points[at].X) + (points[a].Y - points[at].Y) * (points[b].Y - points[at].Y));
+        void Turn()
+        {
+            for (int round = 0; round < 400; round++)
+            {
+                bool turned = false;
+                foreach (var (e, two) in Shared().OrderByDescending(e => Length(e.Key)).ThenBy(e => e.Key))
+                {
+                    int p = Across(two[0], e), q = Across(two[1], e);
+                    if (Angle(p, e.Item1, e.Item2) + Angle(q, e.Item1, e.Item2) <= Math.PI + 1e-6) continue;
+                    // (Both new triangles must turn the same way as the old: the four corners stand round a bulge.)
+                    int[] n0 = Turned(p, q, e.Item1), n1 = Turned(p, q, e.Item2);
+                    if (Math.Abs(Cross(points[p], points[q], points[e.Item1])) < 1 || Math.Abs(Cross(points[p], points[q], points[e.Item2])) < 1
+                        || Cross(points[p], points[q], points[e.Item1]) > 0 == Cross(points[p], points[q], points[e.Item2]) > 0) continue;
+                    t[two[0]] = n0; t[two[1]] = n1; turned = true; break;
+                }
+                if (!turned) return;
+            }
+        }
+        int[] Turned(int a, int b, int c) => Cross(points[a], points[b], points[c]) > 0 ? [a, b, c] : [b, a, c];
+        Turn();
+        for (int added = 0; added < 80; added++)
+        {
+            var next = Shared().Where(e => Length(e.Key) > longest).OrderByDescending(e => Length(e.Key)).ThenBy(e => e.Key).Select(e => (e.Key, e.Value, X: (points[e.Key.Item1].X + points[e.Key.Item2].X) / 2, Y: (points[e.Key.Item1].Y + points[e.Key.Item2].Y) / 2))
+                .FirstOrDefault(e => points.All(p => (p.X - e.X) * (p.X - e.X) + (p.Y - e.Y) * (p.Y - e.Y) > 0.16 * longest * longest));
+            if (next.Value == null) break;
+            var (a, b) = next.Key; int m = points.Count, p = Across(next.Value[0], next.Key), q = Across(next.Value[1], next.Key);
+            points.Add((next.X, next.Y)); halfway.Add((a, b));
+            t[next.Value[0]] = Turned(a, m, p); t[next.Value[1]] = Turned(a, m, q);
+            t.Add(Turned(m, b, p)); t.Add(Turned(m, b, q));
+            Turn();
+        }
+        return ([.. t.Select(k => (k[0], k[1], k[2]))], halfway);
     }
 
     /// <summary>Triangles filling the ground between an outer edge (counter-clockwise) and an edge inside it

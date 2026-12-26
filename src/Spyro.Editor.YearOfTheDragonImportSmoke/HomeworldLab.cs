@@ -30,6 +30,11 @@ static class HomeworldLab
                 int id = BinaryPrimitives.ReadInt32LittleEndian(file.Rest.AsSpan(at + 8 + 68 * r + 64)) >> 16;
                 Console.WriteLine($"  record {r}: level id {id} outline {string.Join(" ", o.Select(v => $"({v.X:0},{v.Y:0},{v.Z:0})"))}");
             }
+        var doors = YearOfTheDragonTerrainCompiler.Doorways(data, file);
+        var own = YearOfTheDragonEverythingNew.OwnWords(entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), level.Name, 3);
+        var named = YearOfTheDragonTerrainCompiler.MarkerDoorways(data.Objects, doors, file, own); var near = YearOfTheDragonTerrainCompiler.MarkerDoorways(data.Objects, doors, file, new Dictionary<int, int[]>());
+        foreach (var (o, door) in named)
+            Console.WriteLine($"  marker {o} at ({data.Objects.First(x => x.Index == o).Position}) names level id {own[o][0]}, needs {own[o][2]} eggs: doorway {door}{(near[o] == door ? "" : $" (the nearest is {near[o]})")}");
         byte[] exe = disc.Executable();
         foreach (var l in YearOfTheDragonHomeworlds.LevelsOf(level))
         {

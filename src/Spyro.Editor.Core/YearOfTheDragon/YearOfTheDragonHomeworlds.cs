@@ -65,6 +65,11 @@ public static class YearOfTheDragonHomeworlds
             BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(at + 12)));
     }
 
+    /// <summary>The levels behind a homeworld's doorways, in the doorways' order (its four levels, its speedway and its friend's;
+    /// Midnight Mountain's seventh is the Super Bonus Round), for <see cref="RandomLevelOptions.DoorwayLooks"/>; null for other levels.</summary>
+    public static string? Behind(YearOfTheDragonLevel level) => YearOfTheDragonTerrainCompiler.DoorwayCount(level) is not (var n and > 0) ? null
+        : DoorwayStyles.Behind(Enumerable.Range(1, n).Select(k => k == 7 ? 36 : level.Index + k).Select(i => (i, RandomLevelLooks.YotdKeyFor(YearOfTheDragonLevels.All[i].Name))));
+
     /// <summary>The places a homeworld's random level keeps (<see cref="RandomLevelOptions.Doorways"/>): one for each doorway
     /// (<see cref="YearOfTheDragonTerrainCompiler.DoorwayCount"/>, in their order) and one where Spyro comes back from the
     /// boss (up to <see cref="MaxPlaces"/>); 0 for other levels.</summary>

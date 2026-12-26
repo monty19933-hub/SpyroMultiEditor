@@ -34,7 +34,7 @@ public static partial class UniversalSpecialBehaviors
     /// <see cref="Exporting.NativeEggTotals.Redirect"/> moves the count of a level without a place of its own to the
     /// spare place, exactly as for an egg thief's egg.</para></summary>
     internal static UniversalAsmPart ObjectiveUpdate(IReadOnlyCollection<int> classes, string tag, bool remapSaveRows = false,
-        bool hatchView = false, bool orbGlints = false, bool goldOrbLandings = false, bool orbStreaks = false,
+        bool hatchView = false, bool orbGlints = false, bool goldOrbLandings = false, bool orbComets = false,
         bool goldEggStars = false)
     {
         if (classes.Count == 0 || classes.Distinct().Count() != classes.Count || classes.Any(c => !ObjectiveCollectibles.IsClass(c)))
@@ -42,16 +42,11 @@ public static partial class UniversalSpecialBehaviors
         const int S2 = 18, S3 = 19, T8 = 24;
         bool orbs = classes.Contains(ObjectiveCollectibles.OrbClass), eggs = classes.Contains(ObjectiveCollectibles.EggClass);
         orbGlints &= orbs;
-        orbStreaks &= orbs;
+        orbComets &= orbs;
         bool looseSparkles = eggs || !orbGlints;
         var a = new Asm(); a.L(tag);
         a.I(9, Sp, Sp, -0x40); a.I(43, Sp, Ra, 0x20); a.I(43, Sp, S0, 0x10);
         a.I(43, Sp, S1, 0x14); a.I(43, Sp, S2, 0x18); a.I(43, Sp, S3, 0x1C);
-        if (orbStreaks)
-        {
-            a.Part.Emit(UniversalMips.EncodeJ(3, 0), new(UniversalFixKind.JalLabel, Label: OrbStreakTick(tag)));
-            a.Nop();
-        }
         a.I(43, Sp, Zero, 0x24);                                            // idle sparkles this update
         a.I(15, Zero, T0, 0x8007); a.I(35, T0, S0, 0x5828); a.I(35, T0, S2, 0x5890); a.Nop();
         a.L(tag + "_loop");
@@ -295,6 +290,7 @@ public static partial class UniversalSpecialBehaviors
             if (orbGlints) a.I(43, S3, Zero, 4);
             PlayOrbPickup(a, tag + "_orb_sound_done");
             SubmitOrbPickup(a, tag);
+            if (orbComets) StartOrbComets(a, tag);
             a.I(9, Zero, V0, Objectives.Spyro2OrbLook.FlashState + OrbGlowFrames);
             a.I(40, S1, V0, 0x48); a.J(tag + "_glow"); a.I(40, S1, Zero, HideByte);
             a.L(tag + "_egg");
@@ -395,12 +391,7 @@ public static partial class UniversalSpecialBehaviors
         if (orbs)
         {
             a.L(tag + "_glow");
-            if (orbStreaks)
-            {
-                a.Part.Emit(UniversalMips.EncodeJ(3, 0), new(UniversalFixKind.JalLabel, Label: OrbStreakSpawn(tag)));
-                a.R(S1, Zero, A0, 0, 0x21);
-            }
-            else
+            if (!orbComets)
             {
                 a.I(35, S1, T1, 0xC); a.I(35, S1, T2, 0x10); a.I(35, S1, T3, 0x14);
                 a.I(43, Sp, T1, 0x30); a.I(43, Sp, T2, 0x34); a.I(9, T3, T3, Spyro2OrbLook.Centre); a.I(43, Sp, T3, 0x38);
@@ -443,8 +434,8 @@ public static partial class UniversalSpecialBehaviors
             a.L(tag + "_orb_contact");
             foreach (uint word in Spyro2OrbLook.ContactCode()) a.Part.Emit(word);
         }
-        if (orbStreaks)
-            a.Part.Items.AddRange(OrbStreaks(tag).Items);
+        if (orbComets)
+            a.Part.Items.AddRange(OrbComets(tag).Items);
         return a.Part;
     }
 
@@ -571,70 +562,54 @@ public static partial class UniversalSpecialBehaviors
     // 0x8005EC04). With objectives in it, the list holds every placed orb (kind mark 0x7F) and Year of the Dragon egg (0x7E),
     // the orbs first: the game's counter at UniversalEggProgress.CountAddress counts the first ones (the orbs: they are in
     // 100% and the doorway to Gnasty's Loot through it; the eggs are the game's own eggs and counted as eggs). The column
-    // shows one kind at a time and turns to the next every couple of seconds (ObjectiveSelect): its gold model above the
+    // shows one kind at a time and turns to the next every couple of seconds (ObjectiveSelect): its picture above the
     // column, "found/placed" on every level's line (a dash where the level has none of it), and the whole game's on the
     // right under the divider below the egg row. A game with one kind shows that one all the time.
-    // The area after the models: (models) kinds, select, kind counter, whole-game line, (free), row code.
+    // The area: kinds, select, kind counter, whole-game line, the pictures' code (OrbPickupHud), (free), row code.
 
-    /// <summary>The column's kinds in order of display (each with its gold model) and their marks.</summary>
+    /// <summary>The marks of the column's kinds, in order of display.</summary>
     public static readonly IReadOnlyList<int> ObjectiveKindMarks = [Objectives.ObjectiveCollectibles.OrbColumnColour, Objectives.ObjectiveCollectibles.EggColumnColour];
     public const int ObjectiveMaxKinds = 2, ObjectiveCycleShift = 7;
-    private static int OrbHudBytes => Objectives.ObjectiveOrbHud.Model(EggModelAddress).Length;
-    // The renderer removes bit 31 from the positions pointer before comparing it with the
-    // model base. Use the RAM alias in the class table so it selects the orb's baked palette.
-    internal const uint OrbHudModelPointer = EggModelAddress & 0x1FFFFFFF;
-    public static uint EggHudAddress => Align4(EggModelAddress + (uint)OrbHudBytes);
-    public static uint ObjectiveKindsAddress => Align4(EggHudAddress + (uint)Objectives.ObjectiveOrbHud.EggModel(EggHudAddress).Length);
-    public static uint ObjectiveSelectAddress => ObjectiveKindsAddress + 4 * (1 + 2 * ObjectiveMaxKinds);
+    public static uint ObjectiveKindsAddress => EggModelAddress;
+    public static uint ObjectiveSelectAddress => ObjectiveKindsAddress + 4 * (1 + ObjectiveMaxKinds);
     public static uint ObjectiveCountKindAddress => ObjectiveSelectAddress + 4 * (uint)ObjectiveSelectWords;
     public static uint OrbTotalAddress => ObjectiveCountKindAddress + 4 * (uint)ObjectiveCountKindWords;
     // Their sizes do not depend on where they are (absolute loads, relative branches).
     private static int ObjectiveSelectWords => UniversalBehaviorBundleBuilder.Assemble([ObjectiveSelect()], 0x80000000).Code.Length / 4;
     private static int ObjectiveCountKindWords => UniversalBehaviorBundleBuilder.Assemble([ObjectiveCountKind(1)], 0x80000000).Code.Length / 4;
-    private static uint Align4(uint a) => (a + 3) & ~3u;
-    /// <summary>The model of a kind mark.</summary>
-    public static uint ObjectiveHudAddress(int mark) => mark == Objectives.ObjectiveCollectibles.OrbColumnColour ? OrbHudModelPointer : EggHudAddress;
 
     /// <summary>Where the whole game's line is drawn (inventory units: the egg row's places are 24 + step x n across, at
     /// 50-66 down, up to 480; the percentage above them on the right reaches down to about 56; the divider is at 69; the
     /// world's name starts on the left at about 83; the column icons are at 110).</summary>
-    public const int OrbTotalIconX = 380, OrbTotalIconY = 79, OrbTotalIconDepth = 0x1600, OrbTotalTextX = 396, OrbTotalTextY = 77,
-        OrbTotalTextDepth = 0x1800, OrbTotalTextStep = 12;
+    public const int OrbTotalTextX = 396, OrbTotalTextY = 77, OrbTotalTextDepth = 0x1800, OrbTotalTextStep = 12;
 
     /// <summary>The column's kinds present in this list of entries, in display order.</summary>
     public static IReadOnlyList<int> ObjectiveKindsIn(IEnumerable<(int LevelIndex, int Row, int Colour)> entries) =>
         [.. ObjectiveKindMarks.Where(m => entries.Any(e => e.Colour == m))];
 
-    /// <summary>The column's area after the row code is placed: the two models, the kinds, the select and counter
-    /// routines and the whole-game line, as (address, words) to write.</summary>
+    /// <summary>The column's area before the row code: the kinds, the select and counter routines, the whole-game line and
+    /// the pictures' code, as (address, words) to write.</summary>
     public static IReadOnlyList<(uint Address, uint[] Words)> ObjectiveColumnArea(IReadOnlyList<(int LevelIndex, int Row, int Colour)> entries)
     {
         var kinds = ObjectiveKindsIn(entries);
         if (kinds.Count == 0 || kinds.Count > ObjectiveMaxKinds) throw new InvalidDataException("The column's kinds are not the objectives'.");
         List<uint> kindWords = [(uint)kinds.Count];
-        foreach (int k in kinds) { kindWords.Add((uint)k); kindWords.Add(ObjectiveHudAddress(k)); }
-        while (kindWords.Count < 1 + 2 * ObjectiveMaxKinds) kindWords.Add(0);
+        kindWords.AddRange(kinds.Select(k => (uint)k));
+        while (kindWords.Count < 1 + ObjectiveMaxKinds) kindWords.Add(0);
         uint[] select = Words(UniversalBehaviorBundleBuilder.Assemble([ObjectiveSelect()], ObjectiveSelectAddress).Code);
         uint[] count = Words(UniversalBehaviorBundleBuilder.Assemble([ObjectiveCountKind(entries.Count)], ObjectiveCountKindAddress).Code);
         if (select.Length != ObjectiveSelectWords || count.Length != ObjectiveCountKindWords) throw new InvalidOperationException("The column's routines changed size.");
         return
         [
-            (EggModelAddress, BytesToWords(Objectives.ObjectiveOrbHud.Model(EggModelAddress))),
-            (EggHudAddress, BytesToWords(Objectives.ObjectiveOrbHud.EggModel(EggHudAddress))),
             (ObjectiveKindsAddress, [.. kindWords]),
             (ObjectiveSelectAddress, select),
             (ObjectiveCountKindAddress, count),
             (OrbTotalAddress, OrbTotalRoutine()),
+            (OrbPickupHud.Start, OrbPickupHud.Words),
         ];
     }
 
-    private static uint[] BytesToWords(byte[] b)
-    {
-        byte[] padded = new byte[(b.Length + 3) & ~3]; b.CopyTo(padded, 0);
-        return Words(padded);
-    }
-
-    /// <summary>The kind shown now: v0 its mark, v1 its model; uses t8, t9 only (a0-a3 kept). Turns with the treasure
+    /// <summary>The kind shown now: v0 its mark; uses v1, t8, t9 only (a0-a3 kept). Turns with the treasure
     /// chest's spin counter (0x80077FE4), one kind for 2^<see cref="ObjectiveCycleShift"/> of its steps.</summary>
     private static UniversalAsmPart ObjectiveSelect()
     {
@@ -646,8 +621,8 @@ public static partial class UniversalSpecialBehaviors
         a.R(Zero, T8, T8, ObjectiveCycleShift, 2);                    // srl
         a.R(T8, V1, Zero, 0, 0x1B);                                   // divu t8, v1
         a.R(Zero, Zero, T8, 0, 0x10);                                 // mfhi t8
-        a.R(Zero, T8, T8, 3, 0); a.R(T9, T8, T9, 0, 0x21);
-        a.I(35, T9, V0, 4); a.I(35, T9, V1, 8);
+        a.R(Zero, T8, T8, 2, 0); a.R(T9, T8, T9, 0, 0x21);
+        a.I(35, T9, V0, 4);
         a.Part.Emit(UniversalMips.JrRa); a.Nop();
         return a.Part;
     }
@@ -687,20 +662,12 @@ public static partial class UniversalSpecialBehaviors
         return [.. words, 0x252F6425, 0x00000064];
     }
 
-    /// <summary>The whole game's line: a second spinning model of the kind shown (the header put its model in place) and
-    /// "found/placed" of that kind for the whole game, in the game's letters.</summary>
+    /// <summary>The whole game's line: "found/placed" of the kind shown for the whole game, in the game's letters (its small
+    /// picture is the icons').</summary>
     private static UniversalAsmPart OrbTotal(uint format)
     {
         var a = new Asm();
         a.I(9, Sp, Sp, -0x60); a.I(43, Sp, Ra, 0x5C);
-        a.I(15, Zero, T0, 0x8007); a.I(35, T0, A0, 0x5710); a.R(Zero, Zero, A1, 0, 0x21); a.I(9, A0, A0, -0x58); a.I(43, T0, A0, 0x5710);
-        a.Jal(ClearMemory); a.I(9, Zero, A2, 0x58);
-        a.I(15, Zero, T0, 0x8007); a.I(35, T0, A0, 0x5710); a.I(9, Zero, V1, EggHeaderClass); a.I(41, A0, V1, 0x36);
-        a.I(9, Zero, V0, OrbTotalIconX); a.I(43, A0, V0, 0x0C); a.I(9, Zero, V0, OrbTotalIconY); a.I(43, A0, V0, 0x10);
-        a.I(9, Zero, V0, OrbTotalIconDepth); a.I(43, A0, V0, 0x14);
-        a.I(35, T0, V0, 0x7FE4); a.I(9, Zero, V1, 0x7F); a.I(40, A0, V0, 0x46);                      // spins with the treasure chest
-        a.I(40, A0, V1, 0x47); a.I(9, Zero, V0, 0x0B); a.I(40, A0, V0, 0x4F);
-        a.I(9, Zero, V0, 0xFF); a.I(40, A0, V0, 0x50);
         // "found/placed" of the kind shown, for the whole game.
         a.Jal(ObjectiveSelectAddress); a.Nop();
         a.R(V0, Zero, A1, 0, 0x21); a.Jal(ObjectiveCountKindAddress); a.I(9, Zero, A0, -1);

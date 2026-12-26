@@ -463,6 +463,7 @@ public sealed class NativeId65FreshDiscPlan
         return new(result.Hash, result.Changed);
     }
 
+    internal bool ChangesSector(int lba) => IsChangedOwner(lba);
     private bool IsChangedOwner(int lba) => lba is 22 or 37 ||
         lba >= 53874 && lba < _geometry.FinalExecutableEndExclusive;
 }

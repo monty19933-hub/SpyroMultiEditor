@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using Spyro.Editor.Core.Exporting;
+using Spyro.Editor.Core.Objectives;
 
 namespace Spyro.Editor.Core.YearOfTheDragon;
 
@@ -32,13 +33,15 @@ public sealed record YotdObjectivePlaced(int Level, int Bit, YotdObjectiveKind K
 /// the game keeps for its gems (256 a level), saved with the game.</item>
 /// <item><b>The Atlas.</b> The pause menu's Atlas is WAD entry 178: the game copies its code over the first 0x6F3C bytes of
 /// the level's overlay while it is open (and puts them back after), so the program at the overlay's end stays where it is.
-/// The Atlas's own code is patched in seven places to reach it through small trampolines put in the Atlas file's unused
+/// The Atlas's own code is patched in eight places to reach it through small trampolines put in the Atlas file's unused
 /// header (0x80074400, before the checked start): they find the program from the level's overlay size in the game's WAD
 /// table (0x8006DCCC + 16 x level) and its first word (<see cref="Magic"/>), and do what the game did when there is none.
 /// The four calls of the level percentage (0x80038B68) count each dragon and orb as an egg (the game's own formula:
 /// 100 x (gems + 100 x eggs) / (gem total + 100 x egg total)); the contents page's whole-game percentage does the same
 /// (0x80077518); the contents page's "% complete" (0x800775EC) and a level page's (0x8007790C) are followed by the
-/// dragons' and orbs' line (the whole game's, the level's): "Dragons f/p Orbs f/p" with only the kinds present.</item>
+/// dragons' and orbs' row (the whole game's, the level's): a picture and "found/placed" for each kind present. While the
+/// game shows its epilogue hint under "% complete", the whole game's row stands on the left-hand page instead, under "Total"
+/// (0x80076BE4).</item>
 /// <item><b>Table.</b> Two bytes an objective (level | kind &lt;&lt; 6, its bit), ended by 0xFF 0xFF.</item>
 /// </list></summary>
 public static class YearOfTheDragonObjectiveCode
@@ -59,18 +62,21 @@ public static class YearOfTheDragonObjectiveCode
     internal const uint PlayModelSound = 0x8003BAE0;
     public const uint GamePercent = 0x80038B68, DrawText = 0x80076320, TextWidth = 0x80076540, Sprintf = 0x80059814;
     public static readonly uint[] PercentCalls = [0x80076FCC, 0x800770B4, 0x800771B4, 0x800778C8];
-    public const uint ContentsSums = 0x80077518, ContentsComplete = 0x800775EC, LevelComplete = 0x8007790C;
+    public const uint ContentsSums = 0x80077518, ContentsComplete = 0x800775EC, LevelComplete = 0x8007790C, ContentsTotal = 0x80076BE4;
     /// <summary>Where the trampolines go in the Atlas file: its header's zeros (the file's first bytes that matter start at
     /// 0x80074570; the game checks from 0x80074A2C).</summary>
     public const uint TrampolineAt = 0x80074400, TrampolineEnd = 0x80074570;
     /// <summary>The level places the Atlas looks for the program in (the game's tables have 40: the release's 37 and the
     /// extra homeworld's three).</summary>
     public const int Places = 40;
-    /// <summary>The Atlas lines' words and the text they are put together in, in the same header after the trampolines (only
-    /// the Atlas draws them, and only while it is open): the kinds' names (12 bytes each), the two formats for the game's
-    /// sprintf (<see cref="Sprintf"/>: the first kind, then one after a space) and the line.</summary>
-    public const uint AtlasNames = TrampolineEnd - 0x50, AtlasFormatFirst = AtlasNames + 24, AtlasFormatNext = AtlasNames + 32, AtlasText = AtlasNames + 44;
-    internal static readonly byte[] AtlasData = [.. Encoding.ASCII.GetBytes("Dragons \0\0\0\0Orbs \0\0\0\0\0\0\0%s%d/%d\0 %s%d/%d\0\0\0")];
+    /// <summary>How the Atlas's counts are put together (for the game's sprintf, <see cref="Sprintf"/>) and the text itself, in
+    /// the same header after the trampolines: only the Atlas draws them, and only while it is open.</summary>
+    public const uint AtlasFormat = TrampolineEnd - 0x18, AtlasText = AtlasFormat + 8;
+    internal static readonly byte[] AtlasData = [.. Encoding.ASCII.GetBytes("%d/%d\0\0\0")];
+    /// <summary>The Atlas file's picture sheet (<see cref="SheetWords"/> x <see cref="SheetRows"/> words, loaded to texture
+    /// memory at (512, 0)) and where it has room for the kinds' pictures.</summary>
+    internal const int SheetOffset = 0x7468, SheetWords = 512, SheetRows = 128, SheetX = 512;
+    internal static readonly GuidebookIcons.Place Pictures = new(944, 100);
 
     /// <summary>Touch box: Spyro within this many world units across of the object, and from below to above it.</summary>
     public const int TouchHalf = 420, TouchBelow = 500, TouchAbove = 1000;
@@ -87,13 +93,15 @@ public static class YearOfTheDragonObjectiveCode
     /// measured in Sunny Villa.</summary>
     public const int HideByte = 0x4C;
     /// <summary>The lines' colours (GPU words: the Atlas's own dark red of "% complete", and its gold of a finished line),
-    /// the distance below "% complete" and between two lines, and the right edge a level page's line keeps within.</summary>
+    /// how far a row's pictures are below "% complete", how far apart the two kinds are, and a count's top below its picture's.</summary>
     public const uint TextColour = 0x2020A0, DoneColour = 0x0D8CCC;
-    public const int LineStep = 18, LevelLineStep = 16, SecondLine = 12, LeftPageRight = 250, RightPageRight = 478, ContentsCentre = 0x172, ContentsWidest = 232, HintLine = 13;
-    /// <summary>Spaces between the two kinds on one line.</summary>
-    public const int Gap = 1;
+    public const int LineStep = 11, LevelLineStep = 11, RowStep = 90, NumberY = 4, ContentsCentre = 0x172;
+    internal const uint Cursor = 0x8006C744, AddPrimitive = 0x8004E77C;
     /// <summary>When the Atlas shows its epilogue hint under the contents page's "% complete" (0x800775F4).</summary>
     public const uint EpilogueFlag = 0x8007166F, EpilogueCount = 0x8007AF1E;
+    /// <summary>The row's place while that hint shows: the middle of the left-hand page, and how far below "Total" (its counts
+    /// are then on the line of "% complete", the pictures end above the hint at <see cref="HintTop"/>).</summary>
+    public const int TotalCentre = 0x8E, TotalStep = 14, HintTop = 196;
 
     /// <summary>The release Atlas's words where the editor hooks in.</summary>
     private static readonly IReadOnlyList<(uint Address, uint Word)> AtlasExpected =
@@ -101,6 +109,7 @@ public static class YearOfTheDragonObjectiveCode
         (OverlayBase, 0xA), (OverlayBase + 4, 0x8007B2EC),
         (PercentCalls[0], Jal(GamePercent)), (PercentCalls[1], Jal(GamePercent)), (PercentCalls[2], Jal(GamePercent)), (PercentCalls[3], Jal(GamePercent)),
         (ContentsSums, 0x8FA90068), (ContentsSums + 4, 0x8FA80070), (ContentsComplete, Jal(DrawText)), (LevelComplete, Jal(DrawText)),
+        (ContentsTotal, Jal(DrawText)), (ContentsTotal + 4, 0x34E720A0),
     ];
 
     private static uint Jal(uint target) => 0x0C000000u | ((target >> 2) & 0x03FFFFFF);
@@ -132,7 +141,9 @@ public static class YearOfTheDragonObjectiveCode
     /// <summary>The bytes the program takes at the end of every level's overlay (whole sectors) for these objectives.</summary>
     public static int BlockBytes(IReadOnlyList<YotdObjectivePlaced> placed) => BlockBytes(placed.Count);
 
-    private static readonly int RoutineBytes = Program([], 0x80100000, tableAt: 0x80090000, crystalOpening: 0x80101000).Words.Length * 4;
+    // The room kept for the code: never less than it took with the Atlas's words in it, so that a campaign of 50 objectives or
+    // more keeps the second sector its rescues' sight check lives in.
+    private static readonly int RoutineBytes = Math.Max(1944, Program([], 0x80100000, tableAt: 0x80090000, crystalOpening: 0x80101000).Words.Length * 4);
 
     internal static int BlockBytes(int count) => PaddedBytes(RoutineBytes + TableBytes(count));
 
@@ -218,11 +229,13 @@ public static class YearOfTheDragonObjectiveCode
         bool voiced = false, bool orbTrails = false, bool orbHud = false, bool departureEffects = false, byte[]? counterArt = null,
         byte? localDeparture = null, bool compactVoice = false, bool compactHud = false, bool compactShots = false,
         bool rescueActorSight = false, int packedTableAt = 0, ReadOnlySpan<byte> actorBounds = default,
-        Action<int>? needResidentGuide = null)
+        bool standOff = false, Action<int>? needResidentStandOff = null, bool standOffSector = false)
     {
         if (overlay.Length % Sector != 0) throw new InvalidDataException($"{name}'s code is not a whole number of sectors.");
         if (U32(overlay, 4) > OverlayBase + (uint)overlay.Length) throw new InvalidDataException($"{name}'s code is not laid out as the game's.");
         if (packedTableAt != 0) overlay = WithPackedTable(overlay, placed, packedTableAt);
+        uint standOffAt = 0;
+        if (standOff && standOffSector && classes.ContainsKey(YotdObjectiveKind.Dragon)) (overlay, standOffAt) = YearOfTheDragonStandOff.AddSector(overlay);
         uint orbFlash = 0, orbIdle = 0, orbLanding = 0, orbResume = 0, cameraStart = 0, voicePutAway = 0, crystalOpening = 0;
         if (orbTrails && classes.ContainsKey(YotdObjectiveKind.Orb))
             (overlay, orbFlash, orbIdle, orbLanding, orbResume) = YearOfTheDragonOrbTrails.AddToOverlay(overlay);
@@ -234,10 +247,11 @@ public static class YearOfTheDragonObjectiveCode
             actorBounds = default;
         int compactActorOffset = compactActors ? CompactActorOffset(placed, actorBounds.Length) : 0;
         uint[] actorCode = [];
+        List<(int From, int To)> spaces = [];
         if (rescueCamera && classes.ContainsKey(YotdObjectiveKind.Dragon))
             (overlay, cameraStart, voicePutAway, actorCode, crystalOpening) = YearOfTheDragonRescueCamera.AddToOverlay(overlay, rescueCaption,
                 voiced && rescueCaption != null, departureEffects, counterArt, localDeparture, compactVoice, compactHud, compactShots,
-                rescueActorSight, compactActorOffset, actorBounds);
+                rescueActorSight, compactActorOffset, actorBounds, (from, to) => spaces.Add((from, packedTableAt > from ? Math.Min(to, packedTableAt) : to)));
         uint at = OverlayBase + (uint)overlay.Length;
         uint tableAt = packedTableAt == 0 ? 0 : OverlayBase + (uint)packedTableAt;
         var (words, labels) = Program(placed, at, cameraStart, voicePutAway, orbFlash, orbIdle, orbLanding, tableAt, crystalOpening);
@@ -260,15 +274,18 @@ public static class YearOfTheDragonObjectiveCode
                 Put(result, result.Length - 4, (uint)actorBounds.Length);
             }
         }
-        // Use only slack beyond the table, before any actor program or footer. Small objective
-        // tables often fill a sector exactly, in which case try the stock overlay's resident tail.
-        int limit = actorCode.Length > 0 ? overlay.Length + compactActorOffset : result.Length - (packedTableAt == 0 ? 0 : 4);
-        if (!Objectives.GuidebookIcons.Install(result, OverlayBase, labels["DrawRowGo"], overlay.Length + 4 * words.Length, limit, third: true))
+        if (standOff && classes.ContainsKey(YotdObjectiveKind.Dragon))
         {
-            int tail = YearOfTheDragonRescueCamera.UncheckedTailAt(overlay, 4);
-            if (tail <= 0 || !Objectives.GuidebookIcons.Install(result, OverlayBase, labels["DrawRowGo"], tail,
-                    packedTableAt > 0 ? packedTableAt : PaddedBytes(tail), third: true))
-                needResidentGuide?.Invoke((int)(labels["DrawRowGo"] - OverlayBase));
+            // The space after the table, before any actor program or footer, is free too.
+            int update = (int)(labels["UpdateDragon"] - OverlayBase);
+            spaces.Add((overlay.Length + 4 * words.Length, actorCode.Length > 0 ? overlay.Length + compactActorOffset : result.Length - (packedTableAt == 0 ? 0 : 4)));
+            if (standOffAt != 0) StandOffFirst(result, update, standOffAt);
+            else if (YearOfTheDragonStandOff.Place(result, spaces) is var spot && spot > 0)
+            {
+                YearOfTheDragonStandOff.Write(result, spot, OverlayBase + (uint)spot);
+                StandOffFirst(result, update, OverlayBase + (uint)spot);
+            }
+            else needResidentStandOff?.Invoke(update);
         }
         if (classes.Count == 0) return result;
         var entries = classes.ToDictionary(kv => kv.Value, kv => labels[kv.Key == YotdObjectiveKind.Dragon ? "UpdateDragon" : "UpdateOrb"]);
@@ -286,7 +303,7 @@ public static class YearOfTheDragonObjectiveCode
             uint tag = U32(overlay, start);
             if (tag is not (Magic or PackedMagic)) continue;
             var (empty, labels) = Program([], OverlayBase + (uint)start);
-            if (U32(overlay, start + 4) != empty[1]) continue;
+            if (U32(overlay, start + 4) != empty[1] && !StandsOff(overlay, start)) continue;
             int count = (int)((labels["Count"] - OverlayBase - (uint)start) / 4);
             int table = tag == PackedMagic ? ReadPackedTableAt(overlay, start)
                 : Objectives.ObjectiveOverlayTable.Find(overlay, OverlayBase, start, empty.AsSpan(count, 6));
@@ -303,19 +320,48 @@ public static class YearOfTheDragonObjectiveCode
         return null;
     }
 
-    /// <summary>The Atlas (WAD entry 178) with its seven hooks sent through the trampolines into the program of
+    /// <summary>Whether the program at <paramref name="start"/> sends its dragons through <see cref="YearOfTheDragonStandOff"/>.</summary>
+    internal static bool StandsOff(byte[] overlay, int start, uint routine) => StandsOff(overlay, start) && U32(overlay, start + 4) == JumpTo(routine);
+    private static uint JumpTo(uint address) => 0x08000000u | address >> 2 & 0x03FFFFFF;
+    internal static bool StandsOff(byte[] overlay, int start) => U32(overlay, start + 4) >> 26 == 2 && U32(overlay, start + 8) == GoOnAt(start + 4);
+    /// <summary>ori t9, zero, words from the overlay's start to Update (after UpdateDragon's two words and UpdateOrb's one).</summary>
+    private static uint GoOnAt(int updateDragon) => 0x34190000u | (uint)((updateDragon + 12) / 4);
+
+    /// <summary>A level's UpdateDragon (<paramref name="at"/> in its overlay) sent through the stand-off at <paramref name="routine"/>
+    /// first: its two words (a branch to Update, t9 = 0) become a jump that leaves the game's return address alone and tells the
+    /// routine, which every level may share, where this level's Update is. (A call would not do: its delay slot already reads the
+    /// new return address.)</summary>
+    internal static void StandOffFirst(byte[] overlay, int at, uint routine)
+    {
+        var (empty, _) = Program([], OverlayBase);
+        if (U32(overlay, at) != empty[1] || U32(overlay, at + 4) != empty[2]) throw new InvalidOperationException("Unexpected dragon update.");
+        if ((at + 12) / 4 > 0xFFFF) throw new InvalidOperationException("The dragon update is too far into the level's code.");
+        Put(overlay, at, JumpTo(routine));
+        Put(overlay, at + 4, GoOnAt(at));
+    }
+
+    /// <summary>The Atlas (WAD entry 178) with its eight hooks sent through the trampolines into the program of
     /// <paramref name="blockBytes"/> bytes at the end of the level's overlay.</summary>
-    public static byte[] PatchAtlas(byte[] atlas, int blockBytes)
+    public static byte[] PatchAtlas(byte[] atlas, int blockBytes) => PatchAtlas(atlas, blockBytes, null);
+
+    /// <summary>The same with the kinds' <paramref name="pictures"/> (<see cref="GuidebookIcons.Block"/>) on its picture sheet.</summary>
+    internal static byte[] PatchAtlas(byte[] atlas, int blockBytes, byte[]? pictures)
     {
         if (AtlasRefusal(atlas) is { } why) throw new InvalidDataException(why);
         var (words, labels) = Trampolines(blockBytes);
         byte[] result = (byte[])atlas.Clone();
         for (int i = 0; i < words.Length; i++) Put(result, (int)(TrampolineAt - OverlayBase) + 4 * i, words[i]);
-        AtlasData.CopyTo(result, (int)(AtlasNames - OverlayBase));
+        AtlasData.CopyTo(result, (int)(AtlasFormat - OverlayBase));
+        if (pictures != null)
+        {
+            if (atlas.Length < SheetOffset + 2 * SheetWords * SheetRows) throw new InvalidDataException("This is not the Year of the Dragon (USA) Atlas.");
+            GuidebookIcons.Stamp(result, SheetOffset + 2 * (Pictures.Y * SheetWords + Pictures.X - SheetX), 2 * SheetWords, pictures);
+        }
         foreach (uint call in PercentCalls) Put(result, (int)(call - OverlayBase), Jal(labels["TPercent"]));
         Put(result, (int)(ContentsSums - OverlayBase), Jal(labels["TContents"]));
         Put(result, (int)(ContentsComplete - OverlayBase), Jal(labels["TContentsLine"]));
         Put(result, (int)(LevelComplete - OverlayBase), Jal(labels["TLevelLine"]));
+        Put(result, (int)(ContentsTotal - OverlayBase), Jal(labels["TTotalLine"]));
         return result;
     }
 
@@ -333,6 +379,7 @@ public static class YearOfTheDragonObjectiveCode
         Hook("TPercent", GamePercent, "Percent");
         Hook("TContentsLine", DrawText, "ContentsLine");
         Hook("TLevelLine", DrawText, "LevelLine");
+        Hook("TTotalLine", DrawText, "TotalLine");
         t.Label("TContents").La("t4", "ContentsNone").J("Find").Li("t5", (int)entry["AddTotals"]);
         // The contents page's sums as the game had them (its next instruction uses t1: the load is done first).
         t.Label("ContentsNone").Lw("t1", 0x68, "sp").Nop().Jr("ra").Nop();
@@ -356,7 +403,7 @@ public static class YearOfTheDragonObjectiveCode
         Dictionary<string, uint> labels = [];
         foreach (var (name, index) in t.Labels) labels[name] = TrampolineAt + 4 * (uint)index;
         var words = t.Encode(labels);
-        if (TrampolineAt + 4 * (uint)words.Length > AtlasNames) throw new InvalidOperationException($"The trampolines take {words.Length} words.");
+        if (TrampolineAt + 4 * (uint)words.Length > AtlasFormat) throw new InvalidOperationException($"The trampolines take {words.Length} words.");
         return (words, labels);
     }
 
@@ -504,84 +551,35 @@ public static class YearOfTheDragonObjectiveCode
         c.Addu("t1", "t1", "v0").Addu("t2", "t2", "v1").Sw("t2", 24 + 0x58, "sp");
         c.Lw("t0", 20, "sp").Jr("ra").Addiu("sp", "sp", 24);
 
-        // ---- Row(a0 level or -1, a1 kinds: 1 dragons, 2 orbs, 3 both) -> v0 the length of "Dragons f/p Orbs f/p" in the
-        // Atlas's text (of the kinds asked for, those present only; put together with the game's sprintf), v1 1 when every
-        // one of them is found.
-        c.Label("Row");
-        c.Addiu("sp", "sp", -48).Sw("ra", 44, "sp").Sw("s0", 40, "sp").Sw("s1", 36, "sp").Sw("s4", 32, "sp").Sw("s5", 28, "sp").Sw("s6", 24, "sp");
-        c.Move("s0", "a0").Move("s4", "a1").La("s1", AtlasText).Li("s5", 1).Move("s6", "zero").Sb("zero", 0, "s1");
-        c.Label("RowLoop");
-        c.Srlv("t0", "s4", "s6").Andi("t0", "t0", 1).Beqz("t0", "RowNext").Move("a0", "s0");
-        c.Jal("Count").Move("a1", "s6");
-        c.Beqz("v1", "RowNext").Sw("v1", 16, "sp");                          // placed: sprintf's third number
-        c.Beq("v0", "v1", "RowAll").Move("a3", "v0").Move("s5", "zero");        // found
-        c.Label("RowAll");
-        c.La("a1", AtlasFormatFirst).La("t0", AtlasText).Beq("s1", "t0", "RowName").Nop().La("a1", AtlasFormatNext);
-        c.Label("RowName");
-        c.La("a2", AtlasNames).Sll("t0", "s6", 3).Sll("t1", "s6", 2).Addu("a2", "a2", "t0").Addu("a2", "a2", "t1");    // 12 bytes a name
-        c.Jal(Sprintf).Move("a0", "s1").Addu("s1", "s1", "v0");
-        c.Label("RowNext");
-        c.Addiu("s6", "s6", 1).Slti("t0", "s6", 2).Bnez("t0", "RowLoop").Nop();
-        c.La("t0", AtlasText).Subu("v0", "s1", "t0").Move("v1", "s5");
-        c.Lw("ra", 44, "sp").Lw("s0", 40, "sp").Lw("s1", 36, "sp").Lw("s4", 32, "sp").Lw("s5", 28, "sp").Lw("s6", 24, "sp");
-        c.Jr("ra").Addiu("sp", "sp", 48);
+        // ---- Rows (GuidebookIcons): each kind's picture and its count, put together with the game's sprintf and drawn with the
+        // Atlas's font (0x80076320: text, x, y, colour): its dark red, or its gold when all are found.
+        GuidebookIcons.Emit(c, Cursor, AddPrimitive, RowStep, (Pictures, Pictures), n =>
+        {
+            n.Lw("a2", GuidebookIcons.Found, "sp").Lw("a3", GuidebookIcons.Placed, "sp").La("a0", AtlasText).LuiHi("a1", AtlasFormat).Jal(Sprintf).LoLoad(0x09, "a1", "a1", AtlasFormat);
+            n.Lw("t0", GuidebookIcons.Found, "sp").Lw("t1", GuidebookIcons.Placed, "sp").La("a3", TextColour).La("a0", AtlasText).Bne("t0", "t1", "RowsText").Addiu("a1", "s1", GuidebookIcons.NumberX);
+            n.La("a3", DoneColour);
+            n.Label("RowsText").Jal(DrawText).Addiu("a2", "s2", NumberY);
+        });
 
-        // ---- DrawRow(a0 x, a1 y, a2 every one found): Text with the Atlas's font (0x80076320: text, x, y, colour).
-        c.Label("DrawRow");
-        c.Move("t0", "a2").Move("a2", "a1").Move("a1", "a0").La("a0", AtlasText);
-        c.LuiHi("a3", TextColour).Beqz("t0", "DrawRowGo").LoLoad(0x09, "a3", "a3", TextColour);
-        c.LuiHi("a3", DoneColour).LoLoad(0x09, "a3", "a3", DoneColour);
-        c.Label("DrawRowGo").J(DrawText).Nop();
-
-        // ---- Lines(a0 level or -1, a1 x or -1 to centre on ContentsCentre, a2 y, a3 the right edge): the row on one line when
-        // it fits, else the dragons' line then the orbs' a line lower.
-        c.Label("Lines");
-        c.Addiu("sp", "sp", -40).Sw("ra", 32, "sp").Sw("s0", 28, "sp").Sw("s1", 24, "sp").Sw("s2", 20, "sp").Sw("s3", 16, "sp");
-        c.Move("s0", "a0").Move("s1", "a1").Move("s2", "a2").Move("s3", "a3");
-        c.Jal("LineAt").Li("a1", 3);
-        c.YBgez("v0", "LinesOut").Nop();
-        c.Jal("LineAt").Li("a1", 1);
-        c.YBlez("v0", "LinesOrbs").Nop().Addiu("s2", "s2", SecondLine);
-        c.Label("LinesOrbs").Jal("LineAt").Li("a1", 2);
-        c.Label("LinesOut");
-        c.Lw("ra", 32, "sp").Lw("s0", 28, "sp").Lw("s1", 24, "sp").Lw("s2", 20, "sp").Lw("s3", 16, "sp").Jr("ra").Addiu("sp", "sp", 40);
-        // LineAt(a1 kinds) -> v0 1 drawn, 0 none present, -1 too wide for both kinds on one line (Lines' s0-s3: level, x, y, edge).
-        c.Label("LineAt");
-        c.Addiu("sp", "sp", -32).Sw("ra", 24, "sp").Sw("s4", 20, "sp").Sw("s5", 16, "sp");
-        c.Move("s5", "a1").Jal("Row").Move("a0", "s0");
-        c.Beqz("v0", "LineAtOut").Move("s4", "v1");
-        c.LuiHi("a0", AtlasText).Jal(TextWidth).LoLoad(0x09, "a0", "a0", AtlasText);
-        c.Move("a0", "s1").YBgez("s1", "LineAtX").Sra("t0", "v0", 1);
-        c.Li("a0", ContentsCentre).Subu("a0", "a0", "t0");
-        c.Label("LineAtX");
-        c.Addu("t0", "a0", "v0").YSlt("t1", "s3", "t0").Beqz("t1", "LineAtDraw").Li("t2", 3);
-        c.Bne("s5", "t2", "LineAtDraw").Nop().B("LineAtOut").Li("v0", -1);
-        c.Label("LineAtDraw");
-        c.Move("a1", "s2").Jal("DrawRow").Move("a2", "s4").Li("v0", 1);
-        c.Label("LineAtOut");
-        c.Lw("ra", 24, "sp").Lw("s4", 20, "sp").Lw("s5", 16, "sp").Jr("ra").Addiu("sp", "sp", 32);
-
-        // ---- ContentsLine: the contents page's "% complete" (a0-a3 as the game gave them), then the whole game's line under it,
-        // centred on its page as it is (the left-hand page is drawn over afterwards); a line lower when the game shows its
-        // epilogue hint there (0x800775F4: the flag 0x8007166F and 0x8007AF1E of 10 or more).
-        c.Label("ContentsLine");
-        c.Addiu("sp", "sp", -32).Sw("ra", 24, "sp").Sw("s0", 20, "sp");
-        c.Jal(DrawText).Addiu("s0", "a2", LineStep);
-        c.LuiHi("t0", EpilogueFlag).LoLoad(0x24, "t0", "t0", EpilogueFlag).LuiHi("t1", EpilogueCount).LoLoad(0x21, "t1", "t1", EpilogueCount);
-        c.Beqz("t0", "ContentsLineGo").Slti("t1", "t1", 10).Bnez("t1", "ContentsLineGo").Nop().Addiu("s0", "s0", HintLine);
-        c.Label("ContentsLineGo");
-        c.Li("a0", -1).Li("a1", -1).Move("a2", "s0").Jal("Lines").Li("a3", ContentsCentre + ContentsWidest / 2);
-        c.Lw("ra", 24, "sp").Lw("s0", 20, "sp").Jr("ra").Addiu("sp", "sp", 32);
+        // ---- ContentsLine and TotalLine: the contents page's "% complete" and the left-hand page's "Total" (a0-a3 as the game
+        // gave them), then the whole game's row: under "% complete", centred on its page, or, when the game's epilogue hint takes
+        // that place (0x800775F4: the flag 0x8007166F and 0x8007AF1E of 10 or more), under "Total" on the left-hand page. Each
+        // page draws its own: the left one's frame comes after the right one's text, and a turning page bends what it drew.
+        c.Label("TotalLine").Li("t0", 1).Li("t1", TotalCentre).B("BookLine").Addiu("t2", "a2", TotalStep);
+        c.Label("ContentsLine").Move("t0", "zero").Li("t1", ContentsCentre).Addiu("t2", "a2", LineStep);
+        c.Label("BookLine").Addiu("sp", "sp", -32).Sw("ra", 28, "sp").Sw("t0", 24, "sp").Sw("t1", 20, "sp").Jal(DrawText).Sw("t2", 16, "sp");
+        c.LuiHi("t0", EpilogueFlag).LoLoad(0x24, "t0", "t0", EpilogueFlag).LuiHi("t1", EpilogueCount).LoLoad(0x21, "t1", "t1", EpilogueCount).Lw("t2", 24, "sp");
+        // t1: 1 when the hint shows (the flag is set and the count is not below 10), as t2 is on the left-hand page.
+        c.Sltu("t0", "zero", "t0").Slti("t1", "t1", 10).YSlt("t1", "t1", "t0").Bne("t1", "t2", "BookLineDone").Lw("a1", 20, "sp");
+        c.Lw("a2", 16, "sp").Li("a0", -1).Jal("Rows").Move("a3", "zero");
+        c.Label("BookLineDone").Lw("ra", 28, "sp").Nop().Jr("ra").Addiu("sp", "sp", 32);
 
         // ---- LevelLine: a level page's "% complete" (a0-a3 as the game gave them; its level in s3), then the level's line
-        // under it, kept within its page (the left page's right edge, or the right page's).
+        // under it, from the same left edge.
         c.Label("LevelLine");
         c.Addiu("sp", "sp", -32).Sw("ra", 28, "sp").Sw("a1", 24, "sp");
         c.Jal(DrawText).Sw("a2", 20, "sp");
-        c.Lw("a1", 24, "sp").Lw("a2", 20, "sp").Slti("t0", "a1", 0x100);
-        c.Bnez("t0", "LevelLineLeft").Li("a3", LeftPageRight).Li("a3", RightPageRight);
-        c.Label("LevelLineLeft");
-        c.Move("a0", "s3").Addiu("a2", "a2", LevelLineStep).Lw("ra", 28, "sp").J("Lines").Addiu("sp", "sp", 32);
+        c.Lw("a1", 24, "sp").Lw("a2", 20, "sp").Move("a0", "s3").Li("a3", 1).Addiu("a2", "a2", LevelLineStep).Lw("ra", 28, "sp").J("Rows").Addiu("sp", "sp", 32);
 
         // Keep the Atlas's entry offsets shared with levels that have a short rescue or no camera.
         if (crystalOpening != 0)

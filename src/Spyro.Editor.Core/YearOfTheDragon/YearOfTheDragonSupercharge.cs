@@ -76,6 +76,25 @@ public static class YearOfTheDragonSupercharge
     /// <summary>The metal chest's key among the kinds of other games (Spyro the Dragon's metal chest).</summary>
     public const string MetalChestKind = YearOfTheDragonForeign.Spyro1Prefix + "metal-chest";
 
+    /// <summary>Takes the metal chests out of a main area whose ground goes (only that ground's track leads to them) and
+    /// brings back the baskets taken out for them, each with its gems and at its released place. A chest left behind by an
+    /// older version, whose basket is back already, goes too. Returns how many went.</summary>
+    public static int TakeOutChests(YotdAreaEdits main)
+    {
+        int gone = 0;
+        foreach (var chest in main.Foreign.Where(f => f.Kind == MetalChestKind).ToArray())
+        {
+            // (Projects from before the chest named its basket: the one taken out at the chest's own place.)
+            var basket = chest.Replaces is int own ? main.Find(own)
+                : main.Objects.FirstOrDefault(c => c.Removed && c.Position is { } p && MathF.Abs(p.X - chest.Position.X) <= 24 && MathF.Abs(p.Y - chest.Position.Y) <= 24
+                    && !main.Foreign.Any(f => f.Replaces == c.Index));
+            if (basket is { Removed: true }) { basket.Removed = false; basket.Position = null; basket.Heading = null; basket.PlacesFollow = null; }
+            main.Foreign.Remove(chest);
+            gone++;
+        }
+        return gone;
+    }
+
     /// <summary>The guard a metal chest's class runs instead of the basket's code (the class table's entry for it): a
     /// basket breaks when its hit word (+0x18, which Spyro's flame or charge sets before it runs) is not zero (measured:
     /// Sunny Villa's basket code, 0x80077C2C); while Spyro is not supercharged (state 61, or 25 its jump) the guard clears

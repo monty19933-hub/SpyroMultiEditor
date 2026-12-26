@@ -124,6 +124,62 @@ public sealed record UniversalTextureReport(int Groups, int PixelBytes, int Clut
 public sealed record UniversalSoundReport(int SlotsBound, int SlotsReused, int DescriptorsAppended, int SampleBytesAppended, int SlotsSilenced)
 {
     public int BankBytesReclaimed { get; init; }
+    /// <summary>Slots that play a sound the level has already, for want of room for their own.</summary>
+    public int SlotsBorrowed { get; init; }
+
+    /// <summary>Both together (one model's sounds imported in two goes).</summary>
+    public UniversalSoundReport Plus(UniversalSoundReport more) => new(SlotsBound + more.SlotsBound, SlotsReused + more.SlotsReused,
+        DescriptorsAppended + more.DescriptorsAppended, SampleBytesAppended + more.SampleBytesAppended, SlotsSilenced + more.SlotsSilenced)
+    {
+        BankBytesReclaimed = BankBytesReclaimed + more.BankBytesReclaimed,
+        SlotsBorrowed = SlotsBorrowed + more.SlotsBorrowed,
+    };
+}
+
+/// <summary>The sounds a level's new models bring. What the game's own objects play is required: it goes in as it is asked
+/// for, or the level is refused. What the sequels' things play of their own is not: it waits until everything required is in
+/// (<see cref="Finish"/>) and takes only what is left, every kind's break or defeat sound before any kind's others. A kind
+/// without room for that one sounds like the level's own (<see cref="Spyro2.BroughtSounds.LevelNumber"/>).</summary>
+internal sealed class UniversalModelSounds(UniversalLevelData level, byte[]? executable)
+{
+    private readonly List<(int Id, byte[] Package, UniversalLevelData Source, int DonorClass, Spyro2ToSpyro1.Spyro2IntoSpyro1Category Category)> _waiting = [];
+    private readonly List<(int Class, byte[] Package)> _own = [];
+
+    public UniversalSoundReport Required(int cls, byte[] package, UniversalLevelData source)
+    {
+        var report = UniversalAssetImport.ImportSounds(package, source, level, executable);
+        _own.Add((cls, package));
+        return report;
+    }
+
+    /// <summary>A brought kind over the behaviour of <paramref name="donorClass"/>.</summary>
+    public void Wait(int id, byte[] package, UniversalLevelData source, int donorClass, Spyro2ToSpyro1.Spyro2IntoSpyro1Category category) =>
+        _waiting.Add((id, package, source, donorClass, category));
+
+    /// <summary>Puts the waiting ones in: what became of each, and whether the level's data grew for their settings
+    /// (<paramref name="grow"/>: whether it may, which costs game memory).</summary>
+    public (IReadOnlyList<(int Id, UniversalSoundReport Report)> Reports, bool Grew) Finish(bool grow)
+    {
+        int before = level.Subfiles()[1].Length;
+        UniversalSoundReport Import(int i, IEnumerable<int> slots) =>
+            UniversalAssetImport.ImportSounds(_waiting[i].Package, _waiting[i].Source, level, executable, optional: true, grow, [.. slots]);
+        var first = _waiting.Select(w => Spyro2.BroughtSounds.FirstSlot(w.Package)).ToList();
+        var reports = _waiting.Select((_, i) => Import(i, first[i] < 0 ? [] : [first[i]])).ToList();
+        var placed = Enumerable.Range(0, _waiting.Count).Where(i => reports[i].SlotsBound > 0).ToList();
+        for (int i = 0; i < _waiting.Count; i++)
+        {
+            if (reports[i].SlotsSilenced > 0)
+            {
+                byte number = Spyro2.BroughtSounds.LevelNumber(level, _own, _waiting[i].DonorClass, _waiting[i].Category);
+                if (number == 0xFF && placed.FindIndex(p => _waiting[p].Category == _waiting[i].Category) is >= 0 and var like)
+                    number = _waiting[placed[like]].Package[4 + first[placed[like]]];
+                _waiting[i].Package[4 + first[i]] = number;
+                if (number != 0xFF) reports[i] = reports[i] with { SlotsSilenced = 0, SlotsBorrowed = 1 };
+            }
+            reports[i] = reports[i].Plus(Import(i, Enumerable.Range(0, 16).Where(s => s != first[i])));
+        }
+        return ([.. _waiting.Select((w, i) => (w.Id, reports[i]))], level.Subfiles()[1].Length > before);
+    }
 }
 
 /// <summary>Texture and sound dependencies of a copied Moby model package.</summary>
@@ -403,19 +459,24 @@ public static class UniversalAssetImport
     }
 
     /// <summary>Rebinds the package's 16 local sound slots (bytes 4..19) to equivalent destination sounds,
-    /// appending descriptors and ADPCM samples to the destination bank when absent.</summary>
-    public static UniversalSoundReport ImportSounds(byte[] pkg, UniversalLevelData source, UniversalLevelData dest, byte[]? nativeExecutable = null)
+    /// appending descriptors and ADPCM samples to the destination bank when absent. (<paramref name="optional"/>: a slot the
+    /// destination has no room for is left silent and counted, rather than refused; <paramref name="grow"/>: whether the level's
+    /// data may grow, which costs game memory, for the settings of one; <paramref name="slots"/>: only these.)</summary>
+    public static UniversalSoundReport ImportSounds(byte[] pkg, UniversalLevelData source, UniversalLevelData dest, byte[]? nativeExecutable = null, bool optional = false, bool grow = true,
+        IReadOnlyList<int>? slots = null)
     {
         if (BinaryPrimitives.ReadInt32LittleEndian(pkg) <= 0) return new(0, 0, 0, 0, 0);
         var src = new NativeLevelSoundLayout(source.Bytes);
         int bound = 0, reused = 0, appended = 0, sampleBytes = 0, silenced = 0, reclaimed = 0;
-        for (int slot = 0; slot < 16; slot++)
+        foreach (int slot in slots ?? [.. Enumerable.Range(0, 16)])
         {
             byte b = pkg[4 + slot];
             if (b == 0xFF) continue;
             if (b >= src.Sound.Descriptors.Count)
                 throw new InvalidDataException($"Model sound slot {slot} references missing source descriptor {b}; sound dependency cannot be imported.");
-            var sound = ImportLocalSound(src.Sound.Descriptors[b], dest, nativeExecutable, descriptorLimit: 0xFE);
+            (int Index, bool Reused, int SampleBytes, int ReclaimedBytes) sound;
+            try { sound = ImportLocalSound(src.Sound.Descriptors[b], dest, nativeExecutable, descriptorLimit: 0xFE, grow); }
+            catch (InvalidDataException) when (optional) { pkg[4 + slot] = 0xFF; silenced++; continue; }
             pkg[4 + slot] = (byte)sound.Index;
             if (sound.Reused) reused++; else appended++;
             bound++;
@@ -426,7 +487,7 @@ public static class UniversalAssetImport
     }
 
     internal static (int Index, bool Reused, int SampleBytes, int ReclaimedBytes) ImportLocalSound(
-        NativeSoundDescriptor source, UniversalLevelData destination, byte[]? nativeExecutable, int descriptorLimit)
+        NativeSoundDescriptor source, UniversalLevelData destination, byte[]? nativeExecutable, int descriptorLimit, bool grow = true)
     {
         var target = new NativeLevelSoundLayout(destination.Bytes);
         byte[] descriptor = source.CopyDescriptor();
@@ -437,6 +498,8 @@ public static class UniversalAssetImport
 
         if (target.Sound.Descriptors.Count >= descriptorLimit)
             throw new InvalidDataException("The destination has no free sound descriptor slot; import would otherwise silence a required sound.");
+        if (!grow && target.SoundEnd + 20 > target.DataOffset + target.DataLength)
+            throw new InvalidDataException("The destination has no room for the sound's settings without growing.");
 
         int? sampleOffset = target.Sound.Descriptors.Where(d => d.Sample.Sha256 == source.Sample.Sha256)
             .Select(d => (int?)d.Sample.BankOffset).FirstOrDefault();

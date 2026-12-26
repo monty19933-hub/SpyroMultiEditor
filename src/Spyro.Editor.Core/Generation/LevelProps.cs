@@ -5,7 +5,11 @@ namespace Spyro.Editor.Core.Generation;
 
 /// <summary>A face of one of the game's levels as the level stores it: corners in the game's own order (editor units),
 /// texture, the colours it is painted with, and whether its front is its other side or both.</summary>
-public sealed record SourceFace(Vector3f[] Corners, int TextureId, ColorRgba[] Near, bool Flip, bool TwoSided);
+public sealed record SourceFace(Vector3f[] Corners, int TextureId, ColorRgba[] Near, bool Flip, bool TwoSided)
+{
+    /// <summary><see cref="AuthoredSurface.Order"/>.</summary>
+    public int Order { get; init; }
+}
 
 /// <summary>The terrain of the level a look is taken from, read from the user's own disc (the editor's level cache):
 /// the generator lifts that level's towers, trees, rocks and arches out of it and stands them in the new level.</summary>
@@ -20,15 +24,18 @@ public sealed record LevelPropSource(string LevelKey, IReadOnlyList<SourceFace> 
             if (p.ZValues.Length != p.Points.Count) continue;
             // A triangle is stored as four corners with one doubled (CornerPointIndexes 0, 0, 1, 2): each of its three
             // points takes the paint of the first corner that is it.
-            ColorRgba[] near;
-            if (p.NearColors.Count == p.Points.Count) near = [.. p.NearColors];
-            else if (p.Points.Count == 3 && p.NearColors.Count == 4 && p.CornerPointIndexes.Count == 4 && p.CornerPointIndexes.All(i => i >= 0 && i < 3) &&
+            // The colours a face is lit with up close: the level's first table (the cache calls it the far one). Its second is
+            // for the near distance, where a texture has faded to grey and its own colour is in the table already: painted on
+            // the texture it is that colour twice. Stone Hill's grey towers came out green, Misty Bog all one mud.
+            ColorRgba[] near; var close = p.FarColors.Count == p.NearColors.Count ? p.FarColors : p.NearColors;
+            if (close.Count == p.Points.Count) near = [.. close];
+            else if (p.Points.Count == 3 && close.Count == 4 && p.CornerPointIndexes.Count == 4 && p.CornerPointIndexes.All(i => i >= 0 && i < 3) &&
                 Enumerable.Range(0, 3).All(k => p.CornerPointIndexes.Contains(k)))
-                near = [.. Enumerable.Range(0, 3).Select(k => p.NearColors[p.CornerPointIndexes.ToList().IndexOf(k)])];
+                near = [.. Enumerable.Range(0, 3).Select(k => close[p.CornerPointIndexes.ToList().IndexOf(k)])];
             else continue;
             var corners = new Vector3f[p.Points.Count];
             for (int k = 0; k < corners.Length; k++) corners[k] = new(p.Points[k].X, p.Points[k].Y, p.ZValues[k]);
-            faces.Add(new(corners, p.NativeTextureId, near, p.FaceFlip, (p.NativeFaceWord3 & 0x04) != 0));
+            faces.Add(new(corners, p.NativeTextureId, near, p.FaceFlip, (p.NativeFaceWord3 & 0x04) != 0) { Order = (int)(p.NativeFaceWord3 >> 3 & 7) });
         }
         return new(levelKey, faces);
     }

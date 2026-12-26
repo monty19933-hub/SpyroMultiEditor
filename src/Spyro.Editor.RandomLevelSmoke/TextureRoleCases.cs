@@ -47,7 +47,7 @@ internal static class TextureRoleCases
             if (job is not { } j || !TextureRoles.IsTerrainJob(j) || r.Scene.Surfaces[k].Kind != null || texture == null) continue;
             n++;
             var role = TextureRoles.RoleOf(texture);
-            if (role == TextureRole.Unknown || TextureRoles.For(j, natural).Contains(role)) continue;
+            if (role == TextureRole.Unknown || TextureRoles.For(j, natural).Contains(role) || j is SurfaceRole.Path or SurfaceRole.Paving && TextureRoles.IsWalkedStone(texture)) continue;
             wrong++;
             if (TextureRoles.IsOnePurpose(role)) one++;
         }

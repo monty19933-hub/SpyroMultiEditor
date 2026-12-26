@@ -100,6 +100,8 @@ public partial class MainWindow
     {
         note.Text = "Reading what this level can take…";
         list.ItemsSource = null;
+        // (Another list picked while this one is read: its answer comes too late to show.)
+        object? turn = list.Tag;
         var source = _yotdSource;
         if (source == null) return;
         string? snapshot = game == YotdForeignGame.SpyroTheDragon && _bonusDiscs != default ? _yotdEdits.ToJson() : null;
@@ -114,20 +116,16 @@ public partial class MainWindow
                     var level = YearOfTheDragonLevels.All[here.Level];
                     var foreign = source.Foreign;
                     // Check on a private copy. Some levels have a donor but too little model memory.
-                    YotdForeignChoice Fit(YotdForeignChoice c)
-                    {
-                        if (!c.CanAdd || !CrossoverBonus.IsBonus(c.Kind)) return c;
-                        var trial = YotdEdits.FromJson(snapshot);
-                        trial.For(new YearOfTheDragonArea(level, here.Area)).AddForeign(c.Kind.Key, new(4096, 4096, 64), 0);
-                        return c with { Refusal = YearOfTheDragonExport.CampaignRefusal(disc, level, trial, foreign) };
-                    }
+                    YotdForeignChoice Fit(YotdForeignChoice c) => !c.CanAdd || !CrossoverBonus.IsBonus(c.Kind) ? c
+                        : c with { Refusal = YearOfTheDragonExport.AddRefusal(disc, level, here.Area, snapshot, c.Kind.Key, foreign) };
                     all = [.. all.Select(Fit)];
                 }
             }
-            catch (Exception e) when (e is IOException or InvalidDataException) { Dispatcher.UIThread.Post(() => note.Text = e.Message); return; }
+            catch (Exception e) when (e is IOException or InvalidDataException) { Dispatcher.UIThread.Post(() => { if (list.Tag == turn) note.Text = e.Message; }); return; }
             var choices = all.Where(c => c.Kind.Game == game).OrderBy(c => c.Refusal != null).ThenBy(c => c.Kind.Role).ToList();
             Dispatcher.UIThread.Post(() =>
             {
+                if (list.Tag != turn) return;
                 shown(choices);
                 var pictures = new List<Image>();
                 list.ItemsSource = choices.Select(c =>

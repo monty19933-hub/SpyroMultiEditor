@@ -4,7 +4,12 @@ namespace Spyro.Editor.Core.Universal;
 
 /// <summary>Exact original Dark Passage dog35/36 transitions and lantern selection.
 /// Foreign placement is limited to original -1 variants; lantern environment banks
-/// are destination context and have not been imported by this adapter.</summary>
+/// are destination context and have not been imported by this adapter.
+/// <para>The level has two creatures that change form, each by writing its own class number (these six writes are all
+/// there are in the 35 levels, flights apart; DarkPassageShapeshifterSmoke scans them): the turtle (0x35 in the light,
+/// 0x36 in the dark) and the dog (0x32 a puppy, 0x33 a devil dog). One without a lantern takes its dark form in its
+/// first frame, so the form comes along with its model and its code. The dog's did not until 2026-12-23: a random game's
+/// Twilight Harbor stopped when the game drew a devil dog without a model.</para></summary>
 internal static class UniversalDarkPassageShapeshifterOwnership
 {
  internal const string Key="darkpassage";
@@ -13,6 +18,11 @@ internal static class UniversalDarkPassageShapeshifterOwnership
  private const string BindingSha="55a205e94483da3ff00ec094e190790a37b855f779077b7422f3ff4db87a304d";
  private static bool IsSource(string key)=>string.Equals(key,Key,StringComparison.OrdinalIgnoreCase);
  private static bool IsDog(int c)=>c is 0x35 or 0x36;
+ /// <summary>The puppy and the devil dog (<see cref="IsDog"/>, the older name, means the turtle's two forms).</summary>
+ private static bool IsPuppy(int c)=>c is 0x32 or 0x33;
+ /// <summary>Where a form is written: the instruction that sets the number, the store, and the form.</summary>
+ internal static readonly (uint Producer,uint Store,int Class)[] TurtleForms=[(0x8007DB10,0x8007DB18,0x36),(0x8007DD8C,0x8007DD94,0x36),(0x8007DEF8,0x8007DEFC,0x35)];
+ internal static readonly (uint Producer,uint Store,int Class)[] PuppyForms=[(0x8007CA14,0x8007CA1C,0x33),(0x8007D150,0x8007D158,0x33),(0x8007D370,0x8007D37C,0x32)];
  internal static bool Applies(UniversalRowTemplate t)=>IsSource(t.SourceLevelKey)&&IsDog(t.ClassId);
  internal static void RequireSource(UniversalOverlay source)
  {
@@ -23,13 +33,16 @@ internal static class UniversalDarkPassageShapeshifterOwnership
  }
  internal static void AddDependencies(string key,UniversalOverlay source,int c,ISet<int> dependencies)
  {
-  RequireLabel(key,source,[c]);if(!IsSource(key)||!IsDog(c))return;RequireSource(source);dependencies.Add(c==0x35?0x36:0x35);
+  RequireLabel(key,source,[c]);if(!IsSource(key)||!IsDog(c)&&!IsPuppy(c))return;RequireSource(source);
+  dependencies.Add(c switch{0x35=>0x36,0x36=>0x35,0x32=>0x33,_=>0x32});
  }
  internal static IReadOnlyList<uint> Patch(UniversalAsmPart part,string key,UniversalOverlay source,IReadOnlyList<int> classes,IReadOnlyDictionary<int,int> map,byte[] exe)
  {
-  RequireLabel(key,source,classes);if(!IsSource(key)||!classes.Any(IsDog))return [];
+  RequireLabel(key,source,classes);bool turtle=classes.Any(IsDog),puppy=classes.Any(IsPuppy);if(!IsSource(key)||!turtle&&!puppy)return [];
   RequireSource(source);
-  if(!classes.Contains(0x35)||!classes.Contains(0x36)||!classes.Contains(0x9B)||!map.ContainsKey(0x35)||!map.ContainsKey(0x36)||!map.ContainsKey(0x9B)||map[0x35]==map[0x36]||map[0x35] is <=0 or >=0x200||map[0x36] is <=0 or >=0x200||map[0x9B] is <=0 or >=0x200||new[]{map[0x35],map[0x36],map[0x9B]}.Distinct().Count()!=3)
+  if(puppy&&(!classes.Contains(0x32)||!classes.Contains(0x33)||!map.TryGetValue(0x32,out int light)||!map.TryGetValue(0x33,out int dark)||light==dark||light is <=0 or >=0x200||dark is <=0 or >=0x200))
+   throw new InvalidDataException("Dark Passage's dog needs both its forms, the puppy and the devil dog, with their models and code.");
+  if(turtle&&(!classes.Contains(0x35)||!classes.Contains(0x36)||!classes.Contains(0x9B)||!map.ContainsKey(0x35)||!map.ContainsKey(0x36)||!map.ContainsKey(0x9B)||map[0x35]==map[0x36]||map[0x35] is <=0 or >=0x200||map[0x36] is <=0 or >=0x200||map[0x9B] is <=0 or >=0x200||new[]{map[0x35],map[0x36],map[0x9B]}.Distinct().Count()!=3))
    throw new InvalidDataException("Copied Dark Passage dog behavior requires both source-owned transition classes and the child attack class, models and handlers.");
   // An installed save map keeps these routines' native behaviour; prove the original code beneath it.
   exe=Spyro.Editor.Core.Exporting.NativeMobySaveMap.OriginalView(exe);
@@ -47,7 +60,7 @@ internal static class UniversalDarkPassageShapeshifterOwnership
   if(!part.Items.SequenceEqual(expected.Items)||part.Tables.Count!=expected.Tables.Count||expected.Tables.Any(t=>!part.Tables.TryGetValue(t.Key,out var a)||!a.SequenceEqual(t.Value)))
    throw new InvalidDataException("Dark Passage dog emitted owner changed operands, flow, delay slots, entries or duplicate consumers.");
   List<uint> stores=[];
-  foreach(var (producer,store,c) in new[]{(0x8007DB10u,0x8007DB18u,0x36),(0x8007DD8Cu,0x8007DD94u,0x36),(0x8007DEF8u,0x8007DEFCu,0x35)})
+  foreach(var (producer,store,c) in (turtle?TurtleForms:[]).Concat(puppy?PuppyForms:[]))
   {
    int p=part.Items.FindIndex(x=>x.Orig==producer),s=part.Items.FindIndex(x=>x.Orig==store);
    if(p<0||s<0||part.Items[p].Word!=UniversalMips.EncodeI(9,0,2,c)||part.Items[s].Word!=0xA6620036||part.Items.Count(x=>x.Orig==producer)!=1||part.Items.Count(x=>x.Orig==store)!=1)

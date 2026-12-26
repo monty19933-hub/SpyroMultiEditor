@@ -36,6 +36,17 @@ public sealed record Spyro2IntoSpyro1Kind(string Id, string Name, Spyro2IntoSpyr
     /// <summary>The collision block: a capsule round the model (containers: Spyro stands on it and breaks it where it is
     /// drawn), the donor's own (creatures: the hit and contact shapes their code was tuned to), or none (decoration).</summary>
     public Spyro2IntoSpyro1Collision Collision { get; init; } = Spyro2IntoSpyro1Collision.Capsule;
+    /// <summary>For a creature on the Stone Hill ram's behaviour: what it plays for each of the ram's animations, at its own
+    /// speed (<see cref="BroughtMove"/>), and how it goes about it (<see cref="BroughtTemper"/>). Empty: the donor's timing.</summary>
+    public IReadOnlyList<BroughtMove> Moves { get; private init; } = [];
+    public BroughtTemper? Temper { get; private init; }
+    /// <summary>The kind on the Stone Hill ram's behaviour with its own moves for the ram's (standing; running at Spyro and back
+    /// to its place; beaten; the attack; what it does after it).</summary>
+    internal Spyro2IntoSpyro1Kind Fights(BroughtTemper temper, BroughtMove stand, BroughtMove run, BroughtMove beaten, BroughtMove attack, BroughtMove after)
+    {
+        BroughtMove[] moves = [stand with { Loops = true }, run with { Loops = true }, beaten, attack, after];
+        return this with { DonorClass = BroughtRam.Class, Collision = Spyro2IntoSpyro1Collision.Donor, Temper = temper, Moves = moves, Animations = [.. moves.Select(m => m.Clips[0].Animation)] };
+    }
     /// <summary>Pieces the donor's code throws when the object breaks (classes it spawns, in the donor level), drawn as
     /// Spyro 2's own pieces of the kind (a Spyro 2 class's static part): the pot breaks into pot shards.</summary>
     public IReadOnlyList<(int DonorClass, int Spyro2Class, int Part)> Pieces { get; init; } = [];
@@ -143,10 +154,13 @@ public static class Spyro2IntoSpyro1
         // 0), 1 running at Spyro and back to its place (states 1 and 100), 2 defeated by a flame (state 2), 3 the charge
         // that hits (state 3), 4 getting over it (state 4).
         // Skelos Badlands' bone warrior: 0 tossing its bone up and catching it, 1 standing with it raised, 2 swinging it
-        // down, 3 a bounding leap, 4 struck and falling flat.
-        new("bone-warrior", "Spyro 2 bone warrior (Skelos Badlands)", Spyro2IntoSpyro1Category.Enemy, "Skelos Badlands", 89, "stonehill", 0,
-            "Behaves as Spyro the Dragon's ram in Stone Hill, with Skelos Badlands' bone warrior's own moves: it stands with its bone raised, bounds at Spyro when he comes near and swings its bone at him (a Sparx level), then tosses its bone and goes back to its place; a flame knocks it flat and it drops its gem (green, 2), counted toward the level's treasure.")
-        { DonorClass = 0x079, Animations = [1, 3, 4, 2, 0], Collision = Spyro2IntoSpyro1Collision.Donor, MaxFrames = 6, HidesParts = [2] },
+        // down, 3 a bounding leap, 4 struck and falling flat. (Its own moves in their own time: BroughtMoves.cs.)
+        new Spyro2IntoSpyro1Kind("bone-warrior", "Spyro 2 bone warrior (Skelos Badlands)", Spyro2IntoSpyro1Category.Enemy, "Skelos Badlands", 89, "stonehill", 0,
+            "Behaves much like Spyro the Dragon's ram in Stone Hill, with Skelos Badlands' bone warrior's own moves: it stands with its bone raised, bounds at Spyro when he comes near and swings its bone at him (a Sparx level), then tosses its bone and goes back to its place, and stops before a drop; a flame or a charge knocks it flat and it drops its gem (green, 2), counted toward the level's treasure.")
+        { HidesParts = [2] }.Fights(new() { Run = 95, Back = 90, Lunge = 60, Brake = 10, Reach = 88 },
+            stand: new(4, new BroughtClip(1)), run: new(8, new BroughtClip(3)) { Pace = 1.8, Leaps = true },
+            beaten: new(6, new BroughtClip(4)) { Hold = 1 },
+            attack: new(6, new BroughtClip(2)) { Blow = 5, Pace = 1.4 }, after: new(5, new BroughtClip(0)) { Pace = 1.2 }),
         // Withdrawn: the caveman as an enemy. Skelos Badlands' caveman (0 standing, 1 looking about, 2 shouting with his
         // arms out, 3 sitting down, 4 sat, 5 waving his arms, 6 a hop) has no attack, hurt or defeat moves; as the ram he
         // slid at Spyro standing still. Kept, with his nearest moves, only so cavemen placed before still come in; Add
@@ -239,6 +253,7 @@ public static class Spyro2IntoSpyro1
         var data = new UniversalLevelData(donorData.Bytes.ToArray());
         var sheet = new Spyro2PictureSheet(donorData.Vram().ToArray(), new byte[Spyro2PictureSheet.Side * Spyro2PictureSheet.Side * 2], Spyro2PictureSheet.DonorAreas(donorData));
         List<(int Class, byte[] Package)> models = [];
+        List<(byte[] Package, BroughtSounds.Plan Plan, byte[]? Donor, Spyro2IntoSpyro1Category Category)> voices = [];
         foreach (var kind in kinds)
         {
             int cls = BinaryPrimitives.ReadUInt16LittleEndian(data.Row(kind.DonorRow).AsSpan(0x36));
@@ -246,7 +261,14 @@ public static class Spyro2IntoSpyro1
             if (models.Any(m => m.Class == cls)) throw new InvalidDataException($"Two objects of '{sourceKey}' take the behaviour of one class (0x{cls:X3}).");
             bool local = data.Registrations().Any(r => r.ClassId == cls);
             byte[] donorPackage = local ? data.Package(cls) : library.SharedModelPackage(cls);
-            models.Add((cls, Model(disc, kind, donorPackage, sheet)));
+            var moves = Moves(disc, kind);
+            var voice = OwnSounds(disc, kind, donorPackage, moves);
+            byte[] own = Model(disc, kind, donorPackage, sheet, voice, moves);
+            if (kind.Temper is { } temper && moves is not null) overlay = BroughtRam.With(overlay, temper, moves[BroughtMoves.Attack]);
+            models.Add((cls, own));
+            // Its moves have their own counts of poses: the donor's row starts at one that they need not have.
+            if (moves is not null) data.SetRowFirstPose(kind.DonorRow);
+            if (voice is not null) voices.Add((own, voice, local ? donorPackage : null, kind.Category));
             foreach (var (pieceClass, s2class, part) in kind.Pieces)
             {
                 if (models.Any(m => m.Class == pieceClass) || !data.Registrations().Any(r => r.ClassId == pieceClass)) continue;
@@ -255,6 +277,7 @@ public static class Spyro2IntoSpyro1
                 models.Add((pieceClass, PieceModel(disc, kind, s2class, part, piece, sheet)));
             }
         }
+        BroughtSounds.AddTo(data, voices);
         var replaced = models.Select(m => m.Class).Where(c => data.Registrations().Any(r => r.ClassId == c)).ToArray();
         if (replaced.Length > 0) data.RemoveModels(replaced);
         // Back to back before the donor's first model, so each package ends where the next begins (the composer copies a
@@ -274,7 +297,9 @@ public static class Spyro2IntoSpyro1
     /// <summary>A kind's converted model over a donor package (its pictures laid into <paramref name="sheet"/>): a
     /// donor drawn with the game's simple model (the shared gems) takes a simple shine model of the Spyro 2 cut
     /// (<see cref="Spyro2ToSpyro1Model.ShineGem"/>), any other an animated model with the donor's animations.</summary>
-    public static byte[] Model(Spyro2Disc disc, Spyro2IntoSpyro1Kind kind, byte[] donorPackage, Spyro2PictureSheet sheet)
+    public static byte[] Model(Spyro2Disc disc, Spyro2IntoSpyro1Kind kind, byte[] donorPackage, Spyro2PictureSheet sheet) => Model(disc, kind, donorPackage, sheet, null, Moves(disc, kind));
+
+    private static byte[] Model(Spyro2Disc disc, Spyro2IntoSpyro1Kind kind, byte[] donorPackage, Spyro2PictureSheet sheet, BroughtSounds.Plan? sounds, IReadOnlyList<BroughtTimed>? moves)
     {
         var s2level = Spyro2Levels.Find(kind.Spyro2Level);
         var models = Spyro2Models.Read(disc, s2level);
@@ -287,6 +312,8 @@ public static class Spyro2IntoSpyro1
             return Spyro2ToSpyro1Model.ShineGem(cut, Spyro2ToSpyro1Model.HostGemSize(cut, donorPackage));
         }
         var donor = Spyro2ToSpyro1Model.Donor.Of(donorPackage);
+        // (With its own sounds the slots are filled once the source level holds them: BroughtSounds.AddTo.)
+        if (sounds is not null) donor = donor with { SoundSlots = [.. donor.SoundSlots.Select(_ => (byte)0xFF)] };
         Spyro2Shape shape;
         double size = kind.Size;
         if (entry.Animated)
@@ -299,9 +326,32 @@ public static class Spyro2IntoSpyro1
         int count = shape.Animations.Count;
         var pick = Enumerable.Range(0, donor.FrameCounts.Count).Select(a => Math.Min(a, count - 1)).ToArray();
         sheet.Source = models.Vram;
-        return Spyro2ToSpyro1Model.Build(shape, donor, pick, sheet, size, kind.LitColour,
+        return Spyro2ToSpyro1Model.Build(shape, donor, pick, sheet, moves, size, kind.LitColour,
             collision: kind.Collision != Spyro2IntoSpyro1Collision.None, donorCollision: kind.Collision == Spyro2IntoSpyro1Collision.Donor, maxFrames: kind.MaxFrames,
-            hidesParts: kind.HidesParts).Package;
+            hidesParts: kind.HidesParts, frameSounds: sounds?.Frames).Package;
+    }
+
+    /// <summary>A creature's own moves in the ram's place (<see cref="Spyro2IntoSpyro1Kind.Moves"/>); null for any other kind.</summary>
+    internal static IReadOnlyList<BroughtTimed>? Moves(Spyro2Disc disc, Spyro2IntoSpyro1Kind kind)
+    {
+        if (kind.Moves.Count == 0) return null;
+        var level = Spyro2Levels.Find(kind.Spyro2Level);
+        var models = Spyro2Models.Read(disc, level);
+        var entry = models.Find(kind.Spyro2Class) ?? throw new InvalidDataException($"{level.Name} has no model for Spyro 2 class {kind.Spyro2Class}.");
+        return BroughtMoves.Time(kind, models.Animations(entry), Spyro2Spyro1Convert.Host(ModelBytes(disc, level, entry), Spyro2Models.ShiftTable(disc.Executable())));
+    }
+
+    /// <summary>What the kind plays in Spyro 2, laid over its donor (null: the donor's sounds stay).</summary>
+    private static BroughtSounds.Plan? OwnSounds(Spyro2Disc disc, Spyro2IntoSpyro1Kind kind, byte[] donorPackage, IReadOnlyList<BroughtTimed>? moves)
+    {
+        try
+        {
+            var level = Spyro2Levels.Find(kind.Spyro2Level);
+            var source = Spyro2SourceLevel.From(level, Spyro2Levels.ReadEntry(disc, level), Spyro2Levels.ReadOverlay(disc, level));
+            return source.Model(kind.Spyro2Class) is { } model
+                ? BroughtSounds.InSpyro1(kind, BroughtSounds.Sequel(model.Bytes, Spyro2Models.ShiftTable(disc.Executable()), source.Sounds), donorPackage, moves) : null;
+        }
+        catch (InvalidDataException) { return null; }
     }
 
     /// <summary>A piece the donor throws when it breaks, drawn as a part of a Spyro 2 static model (its own origin kept).</summary>

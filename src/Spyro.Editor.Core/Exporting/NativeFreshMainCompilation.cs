@@ -153,7 +153,7 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
             // Check the same sectors against the same source, without writing a
             // complete intermediate game that the replacement never opens.
             await using var input = new FileStream(originalUSA, FileMode.Open, FileAccess.Read, FileShare.Read);
-            _ = NativeId65FreshDiscStreaming.Measure(issued.DiscPlan, input, token);
+            await NativeId65FreshDiscStreaming.RequireChangedSectorsAsync(issued.DiscPlan, input, token);
             return kernel;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(scratchBaselinePath)!);
@@ -213,7 +213,7 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
         string? stagedRetailImage=null,IReadOnlyList<(int LevelIndex,int Row,int Colour)>? retailEggs=null,IReadOnlySet<string>? retailSignLevels=null,
         IReadOnlyList<LevelTextReplacement>? retailNames=null,bool startInAuthoredLevel=true,int? startLevelId=null,PortalRouteDocument? portalRoutes=null,
         IReadOnlyDictionary<int,IReadOnlyList<NativePortalReturnClass>>? retailReturnClasses=null,Spyro.Editor.Core.Crash.CrashWarpedDisc? crash=null,
-        Spyro.Editor.Core.Music.YearOfTheDragonDisc? yotd=null)
+        Spyro.Editor.Core.Music.YearOfTheDragonDisc? yotd=null,IReadOnlySet<string>? rebuilt=null)
     {
         if(Path.GetFullPath(outputImage)==Path.GetFullPath(donors.ImagePath))throw new InvalidDataException("Fresh export cannot replace its original source image.");
         if(portalRoutes?.Destinations.Any(d=>d.DestinationLevelId==65)==true)
@@ -244,7 +244,8 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
             new(overlayData,UniversalExeBindings.Read(exe,65)),compose?.FreshParticleBinding);
         HashSet<string> signLevels=new(retailSignLevels??new HashSet<string>(),StringComparer.OrdinalIgnoreCase);
         if(placements.Any(p=>!p.Retired&&UniversalSpecialCatalog.NeedsRenderHook(p.SpecialId)))signLevels.Add(Target.Key);
-        UniversalSpecialBehaviors.PatchExeCave(exe,donors.Disc.Exe,signLevels.Count>0,eggs,eggs.Count>0?japanese?.InventoryEggModel():null);
+        byte[]? pictures=Objectives.PickupPictures.ForGame(donors,yotd,eggs.Select(e=>e.Colour));
+        UniversalSpecialBehaviors.PatchExeCave(exe,donors.Disc.Exe,signLevels.Count>0,eggs,eggs.Count>0?japanese?.InventoryEggModel():null,pictures!=null);
         Powers.Spyro1Powers.ApplyForExport(exe,placements.Where(p=>!p.Retired).Select(p=>p.SpecialId));
         if (_flight != null) exe = _flight.ApplyToExecutable(exe);
         var title = new TextTargetEntry(Target.Key, Target.ScriptKey, Document.Name, "LAB", 3, 19, LevelTextTableKind.LevelNames, 35);
@@ -259,7 +260,8 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
                     :"The complete authored scene exceeds the native normal-buffer memory budget.");
         }
         Dictionary<int,byte[]> replacements = new() {{79,overlayData},{80,levelData}};
-        UniversalEggUnlocks.PatchOverlays(nativeCatalog,donors.Disc.EntryBytes,baseline.EntryBytes,replacements,UniversalSpecialBehaviors.CountedInColumn(eggs));
+        if(pictures!=null)replacements[Objectives.PickupPictures.WadEntry]=Objectives.PickupPictures.Append(baseline.EntryBytes,donors.Disc.EntryBytes,pictures);
+        UniversalEggUnlocks.PatchOverlays(nativeCatalog,donors.Disc.EntryBytes,baseline.EntryBytes,replacements,UniversalSpecialBehaviors.CountedInColumn(eggs),rebuilt);
         if(signLevels.Count>0)
             UniversalMobyExport.RequireSignMarkersOnlyIn(exe,new LevelCatalog(nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target)),signLevels,
                 entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry));
@@ -296,6 +298,8 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),token);   // Spyro's look
         await NativeSwimAnimations.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),token);   // Spyro 2's swims where levels swim
+        // A balloon's model waits where no homeworld loads, however large the one it flies to is.
+        NativeBalloonModelRoom.ApplyForExport(replacements,baseline.EntryBytes,donors.Disc.EntryBytes,nativeCatalog.Levels);
         NativeExtendedRam.ApplyForExport(exe,entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry),
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),donors.Disc);
         // Spyro's colours (Game Settings): every level (this one too), the title screen and the cutscenes.

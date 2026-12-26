@@ -51,6 +51,25 @@ internal static class SceneryBuildingCases
                 $"shaft at {z} has six centred sides with the right course, texture and collision");
         }
         check(ReferenceEquals(TowerGeometry.Freestanding(fixedTower), fixedTower), "complete tower is idempotent");
+        // How deep a building stands: a hut that widens from a ring its level keeps in the earth, one cut from a slope, and one
+        // that already stands flat.
+        SceneryPiece Hut(List<SceneryFace> faces) => Piece("hut", SceneryGame.Spyro2, "test", SceneryKind.Hut, SceneryLook.Grassy, faces);
+        var ring = SceneryStanding.Grounded(Hut(Rings([(0, 160, 0), (50, 200, 1), (202, 150, 2), (354, 100, 3), (506, 0, 4)]))); var flat = Hut(tower);
+        var slope = SceneryStanding.Grounded(Hut([.. tower.Select(f => f with { Corners = [.. f.Corners.Select(v => v.Z == 0 && v.X > 0 ? new Vector3f(v.X, v.Y, 40) : v)] })]));
+        var foot = ring.Faces.SelectMany(f => f.Corners).Where(v => v.Z == 0).ToList();
+        check(ring.Height == 456 && ring.Faces.All(f => f.Corners.All(v => v.Z >= 0)) && foot.Count > 0 && foot.All(v => Math.Abs(MathF.Sqrt(v.X * v.X + v.Y * v.Y) - 200) < 2)
+            && slope.Height == 460 && slope.Faces.Min(f => f.Corners.Min(v => v.Z)) == -40 && ReferenceEquals(SceneryStanding.Grounded(flat), flat),
+            "a hut stands on its widest ring, one cut from a slope as deep as its uneven foot, a flat one as it is");
+        // A side missing (its roof would hang in the air seen from there), and a round room seen from outside.
+        var half = Piece("half", SceneryGame.Spyro2, "test", SceneryKind.Tower, SceneryLook.Castle, [.. tower.Where((_, i) => i >= 24 || i % 6 < 3)]);
+        var room = Piece("room", SceneryGame.Spyro2, "test", SceneryKind.Tower, SceneryLook.Castle, [.. tower.Select(f => f with { FrontReversed = !f.FrontReversed })]);
+        check(SceneryStanding.Bare(fixedTower) == 0 && SceneryStanding.Free(fixedTower) && SceneryStanding.Bare(half) > 0.3 && !SceneryStanding.Free(half) && SceneryStanding.Bare(room) > 0.9 && !SceneryStanding.Free(room),
+            $"a building may stand in the open only with walls all round ({SceneryStanding.Bare(half):0.00} of a half tower and {SceneryStanding.Bare(room):0.00} of a room are bare)");
+        // The same two mended: the backs that show in the half are drawn too, the room is turned round (closed, so no back shows);
+        // a piece not on the lists stays.
+        var whole = SceneryStanding.Mended(half with { Id = "s1:artisans:b9" }); var outside = SceneryStanding.Mended(room with { Id = "s1:artisans:12" });
+        check(SceneryStanding.Free(whole) && SceneryStanding.Free(outside) && outside.Faces.Zip(tower).All(x => x.First.FrontReversed == x.Second.FrontReversed && !x.First.TwoSided) && whole.Faces.Any(f => f.TwoSided) && ReferenceEquals(SceneryStanding.Mended(half), half),
+            $"a tower cut from a wall gets the backs that show ({whole.Faces.Count(f => f.TwoSided)} of {whole.Faces.Count} walls), and a round room is turned round into a building");
         void Reject(SceneryPiece piece, string why) => check(ReferenceEquals(piece, TowerGeometry.Freestanding(piece)), why);
         Reject(input with { Reviewed = false }, "unreviewed scenery is unchanged");
         Reject(input with { Kind = SceneryKind.Arch }, "a passage stays open");

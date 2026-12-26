@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Spyro.Editor.Core.Music;
+using Spyro.Editor.Core.Music.NewSongs;
 using Spyro.Editor.Core.Spyro2;
 
 namespace Spyro.Editor.App.Views;
@@ -51,6 +52,21 @@ public partial class MainWindow
             }
             rows.Add(new($"{y.Name} (Year of the Dragon)  ({Spyro2SongsFromSpyro1.SongLength(y.TrackId)})", null, y.TrackId, why));
         }
+        // The brand-new songs the game's levels play ("Make a new song…" makes more).
+        var made = Spyro2Levels.All.Select(l => Spyro2LookEditing.Spyro1SongOf(_spyro2Edits, l)).OfType<int>().Where(NewSong.IsNew).Distinct().Order().ToList();
+        if (made.Count > 0) rows.Add(new(MusicTrackCatalog.NewSongs, null, null, "a heading"));
+        foreach (int track in made)
+        {
+            string? why = NewSongDiscs.Missing(NewSong.Of(track)!, NewSongGames());
+            if (why == null && Spyro2LookEditing.Spyro1SongOf(_spyro2Edits, level) != track)
+            {
+                var trial = Spyro2Edits.FromJson(_spyro2Edits.ToJson());
+                var look = trial.For(level).EnsureLook();
+                look.Song = null; look.Spyro1Song = track;
+                why = Spyro2SongsFromSpyro1.Plan(trial).Problem;
+            }
+            rows.Add(new($"{Spyro2SongsFromSpyro1.SongName(track)}  ({Spyro2SongsFromSpyro1.SongLength(track)})", null, track, why));
+        }
         return rows;
     }
 
@@ -82,7 +98,9 @@ public partial class MainWindow
         var note = Spyro2Line("", true);
         note.Name = "Spyro2SongNote";
         void Explain() => note.Text = Spyro2LookEditing.Spyro1SongOf(_spyro2Edits, level) is { } t
-            ? Spyro2SongsFromSpyro1.IsYotd(t)
+            ? NewSong.IsNew(t)
+                ? $"Plays a brand-new song, {NewSong.Of(t)!.Title} ({Spyro2SongsFromSpyro1.SongLength(t)}): Create BIN makes it again from the music on your own discs and puts it where a song no level plays any more was."
+            : Spyro2SongsFromSpyro1.IsYotd(t)
                 ? $"Plays Year of the Dragon's {YearOfTheDragonDisc.SongOf(t)!.Name} ({Spyro2SongsFromSpyro1.SongLength(t)}): Create BIN copies it from your Year of the Dragon disc onto the end of the Spyro 2 disc, which grows by the song (a 74-minute CD-R holds 20 minutes more than the game)."
                 : $"Plays Spyro the Dragon's {Spyro1Music.Name(t)} ({Spyro1Music.Length(t)}): Create BIN copies it from your Spyro the Dragon disc onto the end of the Spyro 2 disc, which grows by the song (a 74-minute CD-R holds 20 minutes more than the game)."
             : "Any of Spyro 2's songs, or one of Spyro the Dragon's or Year of the Dragon's (copied from its disc at Create BIN).";
@@ -104,6 +122,8 @@ public partial class MainWindow
             Explain();
         };
         panel.Children.Add(song);
+        panel.Children.Add(NewSongButtons("Spyro2", MakeSpyro2NewSongAsync, HasSongBefore(EditorGame.Spyro2, level.Index.ToString()), PutBackSpyro2Song,
+            level.IsExtraPlace ? "A level of your extra homeworld plays Spyro 2's own songs only." : null));
         panel.Children.Add(note);
     }
 }

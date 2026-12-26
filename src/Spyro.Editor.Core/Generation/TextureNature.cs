@@ -182,7 +182,11 @@ public static class TextureNature
     {
         // Spyro the Dragon
         ["alpineridge:36"] = SurfaceRole.Water, ["artisans:27"] = SurfaceRole.Water, ["stonehill:32"] = SurfaceRole.Water,
-        ["gnastygnorc:14"] = SurfaceRole.Lava, ["drycanyon:24"] = SurfaceRole.Goo,
+        ["gnastygnorc:14"] = SurfaceRole.Lava, ["drycanyon:24"] = SurfaceRole.Goo, ["mistybog:38"] = SurfaceRole.Goo,
+        ["clifftown:33"] = SurfaceRole.Goo, ["icecavern:13"] = SurfaceRole.Goo, ["beastmakers:41"] = SurfaceRole.Goo, ["terracevillage:53"] = SurfaceRole.Goo, ["metalhead:67"] = SurfaceRole.Goo, ["peacekeepers:26"] = SurfaceRole.Goo, ["peacekeepers:2"] = SurfaceRole.Water, ["darkhollow:16"] = SurfaceRole.Water,
+        ["townsquare:0"] = SurfaceRole.Water, ["magiccrafters:52"] = SurfaceRole.Water, ["highcaves:67"] = SurfaceRole.Water, ["wizardpeak:67"] = SurfaceRole.Water,
+        ["loftycastle:78"] = SurfaceRole.Water, ["darkpassage:30"] = SurfaceRole.Water, ["dreamweavers:13"] = SurfaceRole.Water, ["hauntedtowers:79"] = SurfaceRole.Water,
+        ["gnorccove:10"] = SurfaceRole.Water,
         // Spyro 2: Ripto's Rage!
         ["spyro2:summerforest:87"] = SurfaceRole.Water, ["spyro2:idolsprings:45"] = SurfaceRole.Water, ["spyro2:aquariatowers:58"] = SurfaceRole.Water,
         ["spyro2:sunnybeach:2"] = SurfaceRole.Water, ["spyro2:autumnplains:86"] = SurfaceRole.Water, ["spyro2:wintertundra:2"] = SurfaceRole.Water,

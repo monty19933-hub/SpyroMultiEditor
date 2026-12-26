@@ -12,6 +12,8 @@ using Spyro.Editor.App.Views;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Logic;
 using Spyro.Editor.Core.Levels;
+using Spyro.Editor.Core.Editing;
+using Spyro.Editor.Core.Scene;
 
 /// <summary><c>--random-game-ui-only</c>: Create › Random Game… on a throwaway project with no disc (the game's level list
 /// only). The real window: its choices, the places (the 17 ordinary levels ticked; homeworlds, bosses' levels and Gnasty's
@@ -44,6 +46,9 @@ internal static class RandomGameUiCases
             Check(!splitReview[0].Complete && splitReview[0].OrbsWanted == 1 && splitReview[0].DragonsWanted == 0 &&
                 splitReview[0].Notes.Any(n => n.Contains("Icy Peak")) && splitReview[1].Complete &&
                 fleet.DragonsWanted == 1 && fleet.Notes.Count == 0, "A redistributed dragon preserves the initial split and a real orb warning");
+            Check(!WaitLimit.IsOver(30, WaitLimit.Longest, 31, 5) && !WaitLimit.IsOver(30, WaitLimit.Longest, 29, 40) &&
+                WaitLimit.IsOver(30, WaitLimit.Longest, 31, 31) && WaitLimit.IsOver(30, WaitLimit.Longest, 301, 5),
+                "a wait lasts longer only while the test gets little processor time, and never past five minutes");
             Check(MainWindow.ReviewDistribution([fleet with { Orbs = 1 }, ice]).All(m => m.Complete) &&
                 !MainWindow.ReviewDistribution([fleet with { Orbs = 1 }, ice with { Made = false }])[0].Complete,
                 "Only successful levels can take the campaign's extra collectibles");
@@ -195,6 +200,8 @@ internal static class RandomGameUiCases
                 RandomSources? Read() => (RandomSources?)picker.GetType().GetProperty("Value")!.GetValue(picker);
                 CheckBox Field(string name) => Find<CheckBox>(panel, "Test" + name);
                 Check(Read() == null, "simple mode by default");
+                bool NewSongs() => (bool)picker.GetType().GetProperty("NewSongs")!.GetValue(picker)!;
+                Check(!NewSongs() && Field("NewSongs").Content as string == "Brand-new songs", "brand-new songs are there to tick, without choosing sources");
                 Field("Sources").IsChecked = true;
                 Field("FromGemsSpyro1").IsChecked = false;
                 Field("FromGemsSpyro3").IsChecked = false;
@@ -227,6 +234,7 @@ internal static class RandomGameUiCases
                 Check(Read() == manual, "adapting a mix keeps the saved sources intact");
                 Field("Chaos").IsChecked = true;
                 Check(Read() is { Chaos: true, Collectibles: SourceGames.All, Music: SourceGames.All, Gems: SourceGames.All }, "Chaos uses all available games");
+                Check(NewSongs() && Read()!.NewSongs, "Chaos brings brand-new songs");
                 var count = Find<ComboBox>(panel, "TestEggsPerLevel");
                 count.SelectedIndex = 2;
                 Check(Read() is { Chaos: true, EggsPerLevel: 3 }, "hunt size can be changed inside Chaos");
@@ -234,7 +242,10 @@ internal static class RandomGameUiCases
                 Check(Read()!.ForHost(host, SourceGames.All, BonusAssets.None).HuntSize == 0, "missing disc disables hunt");
                 count.SelectedIndex = 0;
                 Field("Chaos").IsChecked = false;
-                Check(Read() == manual, "leaving Chaos restores the hand-picked sources");
+                Check(Read() == manual && !NewSongs(), "leaving Chaos restores the hand-picked sources");
+                Field("NewSongs").IsChecked = true;
+                Check(Read() == manual! with { NewSongs = true }, "brand-new songs go with any mix");
+                Field("NewSongs").IsChecked = false;
                 Field("Chaos").IsChecked = true;
                 Field("Sources").IsChecked = false;
                 Check(Read() == null && preset.IsEnabled && Field("Chaos").IsChecked == false, "return to presets");
@@ -334,8 +345,18 @@ internal static class RandomGameUiCases
                 var text = Find<TextBlock>(level, prefix + "Summary");
                 seedBox.Text = "abc"; Pump();
                 Check(!makeLevel.IsEnabled && picture.Source == null && text.Text!.Contains("whole number"), prefix + " rejects an invalid seed");
+                if (prefix == "RandomLevel")
+                {
+                    // The preview held back for good: a new seed before every look, so none is ever finished.
+                    int heldLooks = 0;
+                    bool ranOut = false;
+                    try { Wait(() => { seedBox.Text = $"{9000 + ++heldLooks}"; return makeLevel.IsEnabled && picture.Source != null; }, "a preview held back", 0.5, longest: 3); }
+                    catch (TimeoutException) { ranOut = true; }
+                    Check(ranOut && heldLooks > 1 && !makeLevel.IsEnabled && picture.Source == null, "a preview that never comes fails its wait");
+                }
                 seedBox.Text = "125"; seedBox.Text = "1207"; nameBox.Text = "CLIFF WALK";
-                Wait(() => makeLevel.IsEnabled && picture.Source != null, prefix + " preview");
+                try { Wait(() => makeLevel.IsEnabled && picture.Source != null, prefix + " preview"); }
+                catch (TimeoutException e) { throw new TimeoutException($"{e.Message}: the window says \"{text.Text}\" (seed {seedBox.Text}, Make {makeLevel.IsEnabled}, map {picture.Source != null})"); }
                 var original = text.Text;
                 Check(nameBox.Text == "CLIFF WALK" && original!.Contains("CLIFF WALK"), prefix + " keeps a typed name");
                 var oldPicture = picture.Source;
@@ -619,6 +640,97 @@ internal static class RandomGameUiCases
             Check(!logic.Finishable && logic.Refusal.Contains("Gnasty's Loot's doorway in Gnasty's World needs 12,000 treasure found; only 11,990 can be reached before it.", StringComparison.Ordinal) && logic.Offending.SequenceEqual(["drycanyon"]),
                 "the game made before cannot reach Gnasty's Loot, and says why: " + logic.Refusal);
             Check((string)Invoke(window, "ProjectLogicWarning")! == "" && Invoke(window, "ProjectLogicGame") == null, "nothing built in the game's places: the project's logic says nothing");
+            // One object off the route, in a level the project holds (1.0.3 stopped Create BIN for it everywhere, with no way on):
+            // a project that is no Random Game's is told and made; a Random Game's is fixed first and stopped only when that
+            // cannot be done; Fix It For Me's own runs only say it.
+            File.Delete(RandomGameRecord.PathFor(root));
+            static string Id() => Guid.NewGuid().ToString("N");
+            string statue = Id();
+            var ledge = SceneDocument.New("SHADY HILLS") with
+            {
+                Spawn = new(80, 112, 100),
+                Surfaces = [new(Id(), [new(0, 0, 100), new(1024, 0, 100), new(1024, 512, 100), new(0, 512, 100)], new(90, 140, 60), null),
+                    new(Id(), [new(300, 100, 900), new(500, 100, 900), new(500, 300, 900), new(300, 300, 900)], new(90, 140, 60), null)],
+                Objects = [new(statue, new Moby { SourceByte36 = LevelCompletionCheck.DragonStatueClass, Position = new(400, 200, 900) })],
+                Design = [new("end", new(900, 200, 100), default, 0)], RandomObjects = [statue],
+            };
+            string ledgePath = SceneDocumentStore.PathForTarget(root, "stonehill");
+            File.WriteAllBytes(ledgePath, ledge.Serialize());
+            string told = (string?)Invoke(window, "ProjectLogicWarning") ?? "";
+            Check(told.Contains("no return route", StringComparison.Ordinal), "the dragon on the ledge is off the route: " + told);
+            bool Asked(bool quiet)
+            {
+                Set(window!, "_quietCreate", quiet); Set(window!, "_createBinLogicLine", "");
+                try { var go = (Task<bool>)Invoke(window!, "RandomGameLogicBeforeCreateBinAsync")!; Wait(() => go.IsCompleted, "Create BIN's check"); return go.Result; }
+                finally { Set(window!, "_quietCreate", false); }
+            }
+            string Line() => Get<string>(window!, "_createBinLogicLine");
+            Check(Asked(quiet: false) && Line().StartsWith(" Note:", StringComparison.Ordinal) && Line().Contains("no return route", StringComparison.Ordinal),
+                "Create BIN makes a project's own level and says which object is off the route: " + Status(window) + Line());
+            made.Save(root);
+            Check(Asked(quiet: true) && Line().Contains("no return route", StringComparison.Ordinal), "Fix It For Me's runs of a Random Game only say it: " + Line());
+            // (The place is not one the game made, so its fix leaves it alone.)
+            RandomGameRecord.From(new RandomGameOptions { Seed = 31337, Levels = [21] }, "spyro1", [made.Made[1] with { Made = false }]).Save(root);
+            Check(!Asked(quiet: false) && Status(window).StartsWith("Create BIN stopped", StringComparison.Ordinal) && Status(window).Contains("no return route", StringComparison.Ordinal),
+                "a Random Game that cannot be fixed is stopped, with the object named: " + Status(window));
+            File.WriteAllText(ledgePath, "{");
+            Check(!Asked(quiet: false) && Status(window).Contains("Could not verify the saved level for Stone Hill", StringComparison.Ordinal), "a damaged saved level is stopped before anything is written: " + Status(window));
+            Check(Asked(quiet: true), "and left to Create BIN's own refusal in Fix It For Me, which can leave the level out");
+            // A Spyro 2 Random Game made before 1.0.3 without its displaced rewards as pickups: it can be finished, not to 100%,
+            // and Create BIN still makes it. One that asked for the rewards, or made since, needs them all.
+            string? Spyro2Refusal(bool? keep, params bool[] checkedGrounds)
+            {
+                new RandomGameRecord { Host = "spyro2", Seed = 7, Spyro2Settings = new(true, false, false, false, 0, 0, KeepRewards: keep) }.Save(root);
+                var edits = new Spyro.Editor.Core.Spyro2.Spyro2Edits();
+                for (int i = 0; i < checkedGrounds.Length; i++)
+                    edits.For(Spyro.Editor.Core.Spyro2.Spyro2Levels.All[1 + i]).NewGround = new() { Level = 1 + i, Name = "made", Sectors = [1], CheckCompletion = checkedGrounds[i] };
+                return window!.Spyro2RandomGameRefusal(edits);
+            }
+            Check(Spyro2Refusal(false, false, false) == null && Spyro2Refusal(null, false) == null, "an older Spyro 2 game without its rewards is still made: " + Spyro2Refusal(false, false, false));
+            Check(Spyro2Refusal(false, false, true) == null, "also with one of its levels made again since");
+            Check(Spyro2Refusal(true, false)?.Contains("100%", StringComparison.Ordinal) == true && Spyro2Refusal(false, true)?.Contains("100%", StringComparison.Ordinal) == true,
+                "a game that keeps every reward, or made since 1.0.3, is stopped when one is lost");
+
+            // From Make until the first level: the other games' looks are measured (the first time only). It is said at once and a
+            // second game is turned away; Stop leaves the game made before as it was. (Discs nothing reads.)
+            var cross = new RandomGameOptions { Seed = 7, Levels = [1, 11], Looks = LookGames.AllGames };
+            var slow = new TaskCompletionSource<RandomLevelLooks>();
+            window.RandomLevelLooksMeasuringForTesting = told => { told?.Report("Measuring the look of Glimmer…"); return slow.Task; };
+            string standIn = Path.Combine(root, "stand-in.bin"); File.WriteAllBytes(standIn, new byte[2352]);
+            Get<TextBox>(window, "_discImagePathBox").Text = standIn;
+            // (The window's answer, given once: what follows is as the user has it.)
+            window.RandomGameChoiceForTesting = () => { window.RandomGameChoiceForTesting = null; return new(cross); };
+            string kept = File.ReadAllText(RandomGameRecord.PathFor(root));
+            var first = (Task)Invoke(window, "RandomGameAsync")!; Pump(3);
+            var second = (Task)Invoke(window, "RandomGameAsync")!; Pump(3);
+            string said = Status(window);
+            var working = window.OwnedWindows.Single();
+            bool turnedAway = second.IsCompletedSuccessfully && !first.IsCompleted && Find<TextBlock>(working, "RandomGameProgressText").Text == said;
+            Click(Find<Button>(working, "RandomGameStop")); slow.SetResult(RandomLevelLooks.Spyro1Only);
+            Wait(() => first.IsCompleted, "the stopped game");
+            Check(turnedAway && said == "Measuring the look of Glimmer… (from your disc, only the first time)" && first.IsCompletedSuccessfully && Status(window) == "Random Game stopped. Nothing was changed."
+                && File.ReadAllText(RandomGameRecord.PathFor(root)) == kept && !Get<bool>(window, "_randomGameBusy") && window.OwnedWindows.Count == 0, "Make says at once that the looks are measured, a second game is turned away, Stop changes nothing: " + said + " | " + Status(window));
+
+            slow = new TaskCompletionSource<RandomLevelLooks>();
+            Set(window, "_spyro2Source", new Spyro2StandIn());
+            window.Spyro2RandomGameChoiceForTesting = () => { window.Spyro2RandomGameChoiceForTesting = null; return new(cross, FillIn: true, OwnSky: false, ClearObjects: false) { KeepRewards = true }; };
+            first = window.Spyro2RandomGameAsync(); Pump(3);
+            second = window.Spyro2RandomGameAsync(); Pump(3);
+            said = Get<TextBlock>(window, "_spyro2Status").Text ?? "";
+            working = window.OwnedWindows.Single();
+            turnedAway = second.IsCompletedSuccessfully && !first.IsCompleted && Find<TextBlock>(working, "Spyro2RandomGameProgressText").Text == said;
+            slow.SetException(new InvalidOperationException("The looks could not be read."));
+            Wait(() => first.IsCompleted, "Spyro 2's game to end");
+            Check(turnedAway && said == MainWindow.MeasuringLooksWords && first.IsFaulted && !Get<bool>(window, "_spyro2RandomGameBusy") && window.OwnedWindows.Count == 0,
+                "Spyro 2: the same, and the tab is free again when the looks can't be measured: " + said);
+            window.RandomLevelLooksMeasuringForTesting = null; Set(window, "_spyro2Source", null);
+
+            // A level laid out again until it fitted is not read as one Create BIN refuses (seed 612230442's Autumn Plains said so six times).
+            const string noRoom = "Create BIN would refuse it (Autumn Plains has no memory left for the power shrines' code).";
+            List<string> fitted = ["No selected track fits this song slot.", noRoom, noRoom], small = [noRoom, "Made small to fit its memory."], clean = ["Made without places from the games, which left no room here."];
+            MainWindow.ForgetRefusals(fitted, [noRoom, noRoom], said: false); MainWindow.ForgetRefusals(small, [noRoom], said: true); MainWindow.ForgetRefusals(clean, [], said: false);
+            Check(fitted.SequenceEqual(["No selected track fits this song slot.", "Laid out again until it fitted its memory."]) && small.SequenceEqual(["Made small to fit its memory."]) && clean.Count == 1,
+                "Spyro 2: a level that fits after all keeps none of its earlier layouts' refusals: " + string.Join(" | ", fitted));
             Console.WriteLine($"RANDOM_GAME_UI_OK checks={checks} sourceOpened=false nativeOutputWritten=false fixtures={root}");
         }
         finally
@@ -628,7 +740,18 @@ internal static class RandomGameUiCases
         }
     }
 
-    private static string FindCatalogFolder()
+    /// <summary>A Spyro 2 game with a disc nothing reads.</summary>
+    private sealed class Spyro2StandIn : ISpyro2Source
+    {
+        public IReadOnlyList<Spyro2LevelRow> Levels => [];
+        public Spyro2Disc? Disc { get; } = (Spyro2Disc)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Spyro2Disc));
+        public bool IsGemHolder(int cls) => false;
+        public IReadOnlyList<string> Check(Spyro2Edits edits) => [];
+        public Task<Spyro2LevelShown> LoadAsync(Spyro2LevelRow level, string pictureFolder, CancellationToken token) => throw new NotSupportedException();
+        public Task<string> BuildAsync(Spyro2Edits edits, string outputBin, CancellationToken token) => throw new NotSupportedException();
+    }
+
+    internal static string FindCatalogFolder()
     {
         foreach (string start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
             for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)
@@ -638,10 +761,10 @@ internal static class RandomGameUiCases
     }
     private static string Status(MainWindow w) => Get<TextBlock>(w, "_statusText").Text ?? "";
     private static void Pump(int times = 1) { for (int i = 0; i < times; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); } }
-    private static void Wait(Func<bool> predicate, string what)
+    private static void Wait(Func<bool> predicate, string what, double seconds = 30, double longest = WaitLimit.Longest)
     {
-        var until = DateTime.UtcNow.AddSeconds(30);
-        while (!predicate()) { Pump(); if (DateTime.UtcNow > until) throw new TimeoutException("Random Game: " + what); }
+        var limit = new WaitLimit(seconds, longest);
+        while (!predicate()) { Pump(); if (limit.Over) throw new TimeoutException($"Random Game: {what} ({limit})"); }
         Pump();
     }
     private static void Click(Button button) { button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(3); }
