@@ -10,15 +10,17 @@ public enum SpyroLook
     SpyroTheDragon = 0,
     /// <summary>Spyro 2's own Spyro, with his animations, where the look covers his moves.</summary>
     Spyro2 = 1,
+    /// <summary>Hunter the cheetah from Year of the Dragon, with his bow, his run on all fours and his speedway wings.</summary>
+    Hunter = 2,
 }
 
 /// <summary>The project's choice of Spyro's look, for the Game tab. Saved as spyro-look.json in the project folder:
-/// {"schemaVersion": 1, "look": "spyro2"}; no file means Spyro the Dragon's own look.</summary>
+/// {"schemaVersion": 1, "look": "spyro2"} (or "hunter"); no file means Spyro the Dragon's own look.</summary>
 public static class SpyroLookSettings
 {
     public const string FileName = "spyro-look.json";
     public const int SchemaVersion = 1;
-    public const string Spyro2Key = "spyro2";
+    public const string Spyro2Key = "spyro2", HunterKey = "hunter";
 
     public static string PathFor(string workspaceRoot) => Path.Combine(workspaceRoot, FileName);
 
@@ -30,8 +32,13 @@ public static class SpyroLookSettings
             ?? throw new InvalidDataException($"{FileName} is not a settings object.");
         if ((root["schemaVersion"] as System.Text.Json.Nodes.JsonValue)?.TryGetValue(out int version) != true || version != SchemaVersion)
             throw new InvalidDataException($"{FileName} has an unknown version.");
-        return (root["look"] as System.Text.Json.Nodes.JsonValue)?.TryGetValue(out string? look) == true && look == Spyro2Key ? SpyroLook.Spyro2
-            : throw new InvalidDataException($"{FileName} names a look this editor does not know.");
+        string? look = (root["look"] as System.Text.Json.Nodes.JsonValue)?.TryGetValue(out string? name) == true ? name : null;
+        return look switch
+        {
+            Spyro2Key => SpyroLook.Spyro2,
+            HunterKey => SpyroLook.Hunter,
+            _ => throw new InvalidDataException($"{FileName} names a look this editor does not know.")
+        };
     }
 
     /// <summary>Saves the choice; Spyro the Dragon's own look removes the file.</summary>
@@ -39,7 +46,7 @@ public static class SpyroLookSettings
     {
         string path = PathFor(workspaceRoot);
         if (look == SpyroLook.SpyroTheDragon) { if (File.Exists(path)) File.Delete(path); return; }
-        var root = new JsonObject { ["schemaVersion"] = SchemaVersion, ["look"] = Spyro2Key };
+        var root = new JsonObject { ["schemaVersion"] = SchemaVersion, ["look"] = look == SpyroLook.Hunter ? HunterKey : Spyro2Key };
         string temp = path + ".tmp";
         File.WriteAllText(temp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         File.Move(temp, path, overwrite: true);

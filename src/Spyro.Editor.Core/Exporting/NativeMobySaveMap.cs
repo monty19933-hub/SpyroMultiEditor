@@ -108,11 +108,14 @@ public static class NativeMobySaveMap
         return head;
     }
 
-    /// <summary>Where a level's update goes on to past the map heads in front of it (the update itself when it has none).</summary>
+    /// <summary>Where a level's update goes on to past the map heads and Sparx's treasure finder in front of it (the update itself
+    /// when it has none).</summary>
     public static uint Behind(ReadOnlySpan<byte> overlay,uint update)
     {
-        for(int i=0;i<8&&Leaf(overlay,update)!=null;i++)
+        for(int i=0;i<8;i++)
         {
+            if(NativeSparxFinder.NextUpdate(overlay,update) is {} next){update=next;continue;}
+            if(Leaf(overlay,update)==null)break;
             uint jump=BinaryPrimitives.ReadUInt32LittleEndian(overlay[(int)(update-UniversalOverlay.Base)..]);
             if(UniversalMips.Op(jump)!=2)break;
             update=UniversalMips.BranchTarget(jump,update);

@@ -60,6 +60,10 @@ public sealed class YearOfTheDragonModels
     private YearOfTheDragonModels(byte[] models, byte[] vram, uint[] shift, byte[] bank, byte[] sounds)
     { _models = models; Vram = vram; _shift = shift; _bank = bank; _sounds = sounds; }
 
+    /// <summary>The same models with other pictures (as large as a level's half of texture memory).</summary>
+    public YearOfTheDragonModels WithVram(byte[] vram) => vram.Length == VramBytes ? new(_models, vram, _shift, _bank, _sounds)
+        : throw new InvalidDataException("A level's texture memory is 512 KB.");
+
     /// <summary>Lost Fleet's main-area models and textures.</summary>
     public static YearOfTheDragonModels LostFleet(YearOfTheDragonDisc disc)
     {

@@ -220,6 +220,28 @@ internal static class UnifiedShellUiCases
             Check(rows.Children.OfType<StackPanel>().First().IsVisible && ShellRows.Words(Find<Button>(window, "YotdNavigatorArea_1_0")).StartsWith("Sunny Villa", StringComparison.Ordinal),
                 "…and back; the open level stands out.");
 
+            // Game › Who you play as: Spyro until Hunter is chosen; the choice is one of the game's changes, and can be taken back.
+            foreach (var (game, name, chosen, empty) in new (EditorGame, string, Func<bool>, Func<bool>)[]
+            {
+                (EditorGame.Spyro2, "Spyro2", () => Spyro.Editor.Core.Spyro2.Spyro2Hunter.Chosen(Get<Spyro.Editor.Core.Spyro2.Spyro2Edits>(window, "_spyro2Edits")), () => Get<Spyro.Editor.Core.Spyro2.Spyro2Edits>(window, "_spyro2Edits").WholeGame is null),
+                (EditorGame.YearOfTheDragon, "Yotd", () => Get<Spyro.Editor.Core.YearOfTheDragon.YotdEdits>(window, "_yotdEdits").PlayAsHunter, () => !Get<Spyro.Editor.Core.YearOfTheDragon.YotdEdits>(window, "_yotdEdits").PlayAsHunter)
+            })
+            {
+                window.SelectEditorGame(game); Pump();
+                var card = Find<Expander>(window, name + "CardPlayAs"); card.IsExpanded = true; Pump();
+                RadioButton Pick(string who) => card.GetLogicalDescendants().OfType<RadioButton>().Single(b => b.Name == name + "PlayAs" + who);
+                TextBlock State() => card.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Name == name + "PlayAsState");
+                Check((card.Header as TextBlock)?.Text == MainWindow.PlayAsTitle && Pick("Spyro").IsChecked == true && Pick("Hunter").IsChecked == false && !State().IsVisible && !chosen(), $"{name}: Game has Who you play as, on Spyro.");
+                Pick("Hunter").IsChecked = true; Pump();
+                Check(chosen() && Pick("Spyro").IsChecked == false && State().IsVisible && State().Text!.Contains("Hunter"), $"{name}: Hunter is kept with the game's changes, and the card says what that means.");
+                if (Environment.GetEnvironmentVariable("UNIFIED_SHELL_UI_PICTURES") is { Length: > 0 } pictures)
+                {
+                    Get<TabControl>(window, name == "Yotd" ? "_yotdTabs" : "_spyro2Tabs").SelectedIndex = 4; Pump(); card.BringIntoView(); Pump(); Directory.CreateDirectory(pictures);
+                    if (window.CaptureRenderedFrame() is { } frame) frame.Save(Path.Combine(pictures, $"play-as-{name}.png"));
+                }
+                Pick("Spyro").IsChecked = true; Pump();
+                Check(!chosen() && empty() && !State().IsVisible, $"{name}: choosing Spyro again leaves no change behind.");
+            }
             Console.WriteLine($"UNIFIED_SHELL_UI_OK checks={checks}");
         }
         finally

@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Spyro.Editor.Core.Diagnostics;
+using Spyro.Editor.Core.SkillPoints;
 using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Persistence;
 using Spyro.Editor.Core.Universal;
@@ -527,8 +528,10 @@ public sealed partial class MainWindow
         if (NativeEggThiefColours.Enabled) parts.Add("the egg thieves' colour");
         if (NativeCreatureColours.Enabled) parts.Add("the creatures' colours");
         if (NativeHover.Enabled) parts.Add("the hover");
-        if (NativeSpyroLook.Enabled && NativeSpyroLook.CurrentInstalls.Count > 0) parts.Add("Spyro 2's Spyro");
-        return (parts.Count == 0 ? "" : " With " + (parts.Count <= 2 ? string.Join(" and ", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1]) + " from the Game tab.") + HoverFlapNote() + SpyroLookExportNote();
+        if (NativeSparxFinder.Enabled) parts.Add("Sparx pointing to treasure (hold L2 and R2)");
+        if (NativeSkillPoints.Enabled) parts.Add(NativeSkillPoints.CurrentSkillPoints.Count is 1 ? "a skill point" : $"{NativeSkillPoints.CurrentSkillPoints.Count} skill points (listed on the pause screen)");
+        if (NativeSpyroLook.Enabled && NativeSpyroLook.CurrentInstalls.Count > 0) parts.Add(NativeSpyroLook.Who);
+        return (parts.Count == 0 ? "" : " With " + (parts.Count <= 2 ? string.Join(" and ", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1]) + " from the Game tab.") + HoverFlapNote() + NativeSparxFinder.NoRoomNote(NativeSparxFinder.CurrentLevelsWithout) + NativeSkillPoints.WithoutNote(NativeSkillPoints.CurrentLevelsWithout) + SpyroLookExportNote();
     }
 
     /// <summary>The levels of the export just made where Spyro hovers without flapping (no room for the flap).</summary>

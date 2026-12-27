@@ -190,7 +190,7 @@ internal static class MultiEditorReleaseCases
         Check((await CheckAsync(multi, m104, multi104List, m104Package)).Update == null,
             "Multi-Editor 1.0.4 does not offer to reinstall itself");
 
-        // The first update offered to a 1.0.4 installation must match this release's tag and asset names.
+        // The first update offered to a 1.0.4 installation must match the 2.0 release's tag and asset names.
         EditorStableReleaseVersion.TryParse("2.0", out var m20, multi);
         byte[] m20Package = Package(m20, multiDll, multi);
         object[] multi20List = [Release(m20, m20Package, multiRepo), .. multi104List];
@@ -200,6 +200,17 @@ internal static class MultiEditorReleaseCases
             "Multi-Editor 1.0.4 selects the 2.0 update for the current platform");
         Check((await CheckAsync(multi, m20, multi20List, m20Package)).Update == null,
             "Multi-Editor 2.0 does not offer to reinstall itself");
+
+        // The first update offered to a 2.0 installation must match this release's tag and asset names.
+        EditorStableReleaseVersion.TryParse("2.1", out var m21, multi);
+        byte[] m21Package = Package(m21, multiDll, multi);
+        object[] multi21List = [Release(m21, m21Package, multiRepo), .. multi20List];
+        var (offered21, _) = await CheckAsync(multi, m20, [.. strays, .. editorList, .. multi21List], m21Package);
+        Check(offered21?.DisplayName == "Spyro Multi-Editor 2.1" && offered21.ReleaseTag == "v2.1" &&
+              offered21.Asset.Name == $"SpyroMultiEditor-V2.1-{platform}.zip",
+            "Multi-Editor 2.0 selects the 2.1 update for the current platform");
+        Check((await CheckAsync(multi, m21, multi21List, m21Package)).Update == null,
+            "Multi-Editor 2.1 does not offer to reinstall itself");
 
         // The download: the Multi-Editor's package verifies; one with another product's README, manifest or app does not.
         string root = Path.Combine(Path.GetTempPath(), "spyro-multi-update-" + Guid.NewGuid().ToString("N"));

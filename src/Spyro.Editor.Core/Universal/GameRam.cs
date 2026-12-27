@@ -57,6 +57,13 @@ public static class GameRam
     /// (<see cref="Scope.MustFitPlayStation"/>): what the composer may choose the size of is chosen to fit there.</summary>
     public static bool HeldToPlayStation(int levelId) => Extended && Current?.MustFitPlayStation.ContainsKey(levelId) == true;
 
+    /// <summary>Whether something small of the player's choice may go into a level (its data, its copy buffer before and after): the
+    /// level fits the current mode with it, give or take <paramref name="margin"/> bytes of the safety margin, and one held to a
+    /// PlayStation's 2 MB that fits there still does.</summary>
+    public static bool HasRoomFor(int levelId, UniversalLevelData d, uint copyBefore, uint copyAfter, int margin = 0) =>
+        Shortfall(d, copyAfter) <= margin && (!HeldToPlayStation(levelId) || !FitsPlayStation(d, copyBefore) ||
+            UniversalMobyComposer.RuntimeEnd(d, copyAfter) <= LowLimit + margin);
+
     /// <summary>The open project's choice, for checks made outside an export (the editor sets it on every project or
     /// level load and when the setting changes).</summary>
     public static void SetProjectMode(GameMemoryMode mode) => Volatile.Write(ref s_projectMode, (int)mode);
@@ -94,6 +101,16 @@ public static class GameRam
         /// one that does not fit.</summary>
         public IReadOnlyDictionary<int, string> MustFitPlayStation { get { lock (_mustFitPlayStation) return new Dictionary<int, string>(_mustFitPlayStation); } }
         public void RequirePlayStation(int levelId, string words) { lock (_mustFitPlayStation) _mustFitPlayStation[levelId] = words; }
+        private readonly Dictionary<int, (long Bytes, long InMargin)> _byChoice = [];
+        /// <summary>Notes what the Game tab's choices added to a level of this export: who the player plays as, Sparx pointing to
+        /// treasure, a skill point. <see cref="MustFitPlayStation"/> holds the level Random Game made, not them: with 8 MB chosen
+        /// Hunter goes into every level, and Create BIN says which then need it. <paramref name="inMargin"/>: a few bytes that may
+        /// use the safety margin on a 2 MB console too.</summary>
+        internal void AddedByChoice(int levelId, long bytes, bool inMargin = false)
+        {
+            lock (_byChoice) { _byChoice.TryGetValue(levelId, out var had); _byChoice[levelId] = (had.Bytes + bytes, had.InMargin + (inMargin ? bytes : 0)); }
+        }
+        internal (long Bytes, long InMargin) ByChoice(int levelId) { lock (_byChoice) return _byChoice.GetValueOrDefault(levelId); }
         internal void Record(IEnumerable<string> levels)
         {
             lock (_needExtended)

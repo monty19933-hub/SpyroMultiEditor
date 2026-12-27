@@ -21,7 +21,7 @@ public static class Spyro2LookWriter
     public static Spyro2LevelEdits? Find(Spyro2Edits edits, Spyro2Level level)
     {
         var own = edits.Find(level.Index);
-        if (edits.WholeGame is not { IsEmpty: false } game) return own;
+        if (edits.WholeGame is not { HasColours: true } game) return own;
         // Colours the editor cannot read are refused once, by Check and Build (OtherEntries), not once per level.
         try { _ = Spyro2SpyroColours.Colours(game); }
         catch (InvalidDataException) { return own; }

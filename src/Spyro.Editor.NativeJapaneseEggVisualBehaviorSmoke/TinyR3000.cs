@@ -36,6 +36,8 @@ internal sealed class TinyR3000
                     case 0:Set(rd,b<<shift);break;case 2:Set(rd,b>>shift);break;case 3:Set(rd,unchecked((uint)((int)b>>shift)));break;
                     case 8:pendingJump=a;break;case 16:Set(rd,Hi);break;case 18:Set(rd,Lo);break;case 17:Hi=a;break;case 19:Lo=a;break;
                     case 24:long product=(long)(int)a*(int)b;Lo=(uint)product;Hi=(uint)(product>>32);break;
+                    case 25:ulong whole=(ulong)a*b;Lo=(uint)whole;Hi=(uint)(whole>>32);break;
+                    case 27:Lo=b==0?uint.MaxValue:a/b;Hi=b==0?a:a%b;break;
                     case 32:case 33:Set(rd,unchecked(a+b));break;case 34:case 35:Set(rd,unchecked(a-b));break;
                     case 36:Set(rd,a&b);break;case 37:Set(rd,a|b);break;case 38:Set(rd,a^b);break;
                     case 42:Set(rd,(int)a<(int)b?1u:0);break;case 43:Set(rd,a<b?1u:0);break;

@@ -4,6 +4,7 @@ using Spyro.Editor.Core.Analysis;
 using Spyro.Editor.Core.Levels;
 using Spyro.Editor.Core.Persistence;
 using Spyro.Editor.Core.Spyro2;
+using Spyro.Editor.Core.Hunter;
 using Spyro.Editor.Core.Spyro2ToSpyro1;
 using Spyro.Editor.Core.Universal;
 
@@ -45,7 +46,7 @@ public sealed record NativeSpyroLookInstall(byte[] Overlay, byte[] LevelData, IR
 /// model table's entry for it points at the package only while the controller and the draw run (put back after), so no
 /// class of the level is touched.</item>
 /// </list></summary>
-public static class NativeSpyroLook
+public static partial class NativeSpyroLook
 {
     // ---- What shows ----
     /// <summary>The swims, in package order where the level swims (then the hover).</summary>
@@ -175,30 +176,45 @@ public static class NativeSpyroLook
     // ---- Setting (an export scope, opened by Create BIN with the project's setting) ----
     private static Scope? s_scope;
     /// <summary>Whether the export in progress draws Spyro 2's Spyro.</summary>
-    public static bool Enabled => Volatile.Read(ref s_scope) is { Spyro2Disc: not null };
+    public static bool Enabled => Volatile.Read(ref s_scope) is { Someone: true };
     /// <summary>Opens the export scope with the project's look and the user's Spyro 2 disc (<see cref="Spyro2DiscLocator"/>).</summary>
-    public static Scope Use(SpyroLook look, string? spyro2Disc) => new(look == SpyroLook.Spyro2 ? spyro2Disc : null);
+    public static Scope Use(SpyroLook look, string? spyro2Disc, string? yearOfTheDragonDisc = null) =>
+        new(look == SpyroLook.Spyro2 ? spyro2Disc : null, look == SpyroLook.Hunter ? yearOfTheDragonDisc : null);
+    /// <summary>Opens the export scope for playing as Hunter, from the user's Year of the Dragon disc.</summary>
+    public static Scope UseHunter(string yearOfTheDragonDisc) => new(null, yearOfTheDragonDisc);
+    /// <summary>Whether the export in progress is played as Hunter.</summary>
+    public static bool AsHunter => Volatile.Read(ref s_scope) is { HunterDisc: not null };
+    /// <summary>Who takes Spyro's place in the export in progress, for its notes.</summary>
+    public static string Who => AsHunter ? "Hunter" : "Spyro 2's Spyro";
     public sealed class Scope : IDisposable
     {
         private readonly Scope? _previous;
         internal string? Spyro2Disc { get; }
+        internal string? HunterDisc { get; }
+        internal bool Someone => Spyro2Disc != null || HunterDisc != null;
+        private HunterModel? _hunter;
+        /// <summary>Hunter, read once an export.</summary>
+        internal HunterModel HunterModel => _hunter ??= HunterModel.Read(new Spyro.Editor.Core.Music.YearOfTheDragonDisc(HunterDisc!));
         internal List<string> LevelsWithout { get; } = [];
         internal List<(string Level, int Bytes)> Costs { get; } = [];
         internal List<(string Level, NativeSpyroLookInstall Install)> Installed { get; } = [];
         internal List<string> Reasons { get; } = [];
         internal List<string> Plain { get; } = [];
+        internal List<string> Small { get; } = [];
         internal List<(string Level, LookPlan Plan)> Plans { get; } = [];
         private Spyro2SpyroModel? _model;
         /// <summary>Spyro 2's Spyro with the pieces of <see cref="Spyro2SpyroModel.MoveLevels"/>, read once an export.</summary>
         internal Spyro2SpyroModel Model => _model ??= Spyro2SpyroModel.Read(new Spyro2Disc(Spyro2Disc!), Spyro2SpyroModel.MoveLevels);
         internal Dictionary<(string, bool), Spyro.Editor.Core.Crash.CrashSpyroModel.Result> Packages { get; } = [];
-        internal Scope(string? disc) { Spyro2Disc = disc; _previous = Interlocked.Exchange(ref s_scope, this); }
+        internal Scope(string? disc, string? hunterDisc) { Spyro2Disc = disc; HunterDisc = hunterDisc; _previous = Interlocked.Exchange(ref s_scope, this); }
         public void Dispose() => Interlocked.CompareExchange(ref s_scope, _previous, this);
     }
     /// <summary>Levels of the export in progress without room for the look (they keep the game's Spyro).</summary>
     public static IReadOnlyList<string> CurrentLevelsWithout => Volatile.Read(ref s_scope)?.LevelsWithout ?? [];
     /// <summary>Levels of the export in progress whose texture memory had no room for his pictures: there he has his colours
     /// painted on, without pictures.</summary>
+    /// <summary>The levels whose texture memory took Hunter's pictures only at half size, some or "(all)".</summary>
+    public static IReadOnlyList<string> CurrentSmallPictures => Volatile.Read(ref s_scope)?.Small ?? [];
     public static IReadOnlyList<string> CurrentPlainLevels => Volatile.Read(ref s_scope)?.Plain ?? [];
     /// <summary>Why each level of <see cref="CurrentLevelsWithout"/> went without (the owner's words).</summary>
     public static IReadOnlyList<string> CurrentReasons => Volatile.Read(ref s_scope)?.Reasons ?? [];
@@ -210,8 +226,12 @@ public static class NativeSpyroLook
     public static IReadOnlyList<(string Level, int Bytes)> CurrentCosts => Volatile.Read(ref s_scope)?.Costs ?? [];
 
     /// <summary>Why a project's look can't be built, in the owner's words (null: it can).</summary>
-    public static string? WhyNot(SpyroLook look, string? spyro2Disc, bool playsAsCrash)
+    public static string? WhyNot(SpyroLook look, string? spyro2Disc, bool playsAsCrash, string? yearOfTheDragonDisc = null)
     {
+        if (look == SpyroLook.Hunter)
+            return string.IsNullOrEmpty(yearOfTheDragonDisc) || !File.Exists(yearOfTheDragonDisc)
+                ? "Playing as Hunter needs your Spyro: Year of the Dragon (USA) disc: choose it in the Year of the Dragon tab first."
+                : playsAsCrash ? "Playing as Hunter and Play as Crash both draw someone else in Spyro's place: choose one of them." : null;
         if (look != SpyroLook.Spyro2) return null;
         if (string.IsNullOrEmpty(spyro2Disc) || !File.Exists(spyro2Disc))
             return "Spyro's look needs your Spyro 2: Ripto's Rage! (USA) disc: choose it in the Spyro 2 tab first.";
@@ -228,12 +248,12 @@ public static class NativeSpyroLook
         List<string> parts = [];
         if (main.Count > 0) parts.Add($"only his main moves in {string.Join(", ", main)}");
         if (swims.Count > 0) parts.Add($"only his swims and hover in {string.Join(", ", swims)}");
-        return $" Spyro 2's Spyro has {string.Join(", and ", parts)} (no memory to spare there; the game's own Spyro does the rest).";
+        return $" {Who} has {string.Join(", and ", parts)} (no memory to spare there; the game's own Spyro does the rest).";
     }
 
     /// <summary>What Create BIN says about levels without room (nothing when every level had room).</summary>
     public static string NoRoomNote(IReadOnlyCollection<string> levels) => levels.Count == 0 ? ""
-        : $" Spyro's look: no room for Spyro 2's Spyro in {string.Join(", ", levels)}, so the game's own Spyro shows there" +
+        : $" Spyro's look: no room for {Who} in {string.Join(", ", levels)}, so the game's own Spyro shows there" +
           (GameRam.Extended ? "." : " (the 8 MB memory setting gives every level room).");
 
     // ---- Executable ----
@@ -275,11 +295,13 @@ public static class NativeSpyroLook
         if (Word(exe, SpyroDraw) != 0x3C018007)
             throw new InvalidDataException("Spyro's look and Play as Crash both draw someone else in Spyro's place: choose one of them.");
         uint[] host = HostCode();
+        if (AsHunter) TalkHost().CopyTo(host, TalkHostAt);
         if (IsInstalled(exe))
         {
             for (int i = 0; i < HostWords - 1; i++)
                 if (Word(exe, Host + 4 * (uint)i) != host[i]) throw new InvalidDataException("The executable's Spyro's look hook differs from this editor's.");
             if (Word(exe, RendererCheck) != 0) throw new InvalidDataException("The executable's Spyro's look hook differs from this editor's.");
+            if (AsHunter) PatchHunter(exe);
             return;
         }
         if (!RendererPreimage.MatchesAt(exe, Off(RendererFirst)))
@@ -289,6 +311,7 @@ public static class NativeSpyroLook
         for (int i = 0; i < HostWords; i++) Put(exe, Host + 4 * (uint)i, host[i]);
         Put(exe, RendererCheck, 0);
         Put(exe, RendererCall, UniversalMips.EncodeJ(3, Host));
+        if (AsHunter) PatchHunter(exe);
     }
 
     // ---- A level's code ----
@@ -382,7 +405,11 @@ public static class NativeSpyroLook
     /// </list>
     /// Returns the bytes and the entry's, the draw's, the data's and the package's addresses.</summary>
     public static (byte[] Bytes, uint Entry, uint Draw, uint Data, uint Package) LevelCode(uint at, uint levelUpdate, byte[] package,
-        IReadOnlyList<int> ids, uint swimMode, uint swimFloor, byte[]? map = null)
+        IReadOnlyList<int> ids, uint swimMode, uint swimFloor, byte[]? map = null) => LevelCode(at, levelUpdate, package, ids, swimMode, swimFloor, map, null);
+
+    /// <summary>The same with Hunter's own moves (<paramref name="hunter"/>: playing as Hunter; none: Spyro 2's Spyro).</summary>
+    internal static (byte[] Bytes, uint Entry, uint Draw, uint Data, uint Package) LevelCode(uint at, uint levelUpdate, byte[] package,
+        IReadOnlyList<int> ids, uint swimMode, uint swimFloor, byte[]? map, HunterParts? hunter)
     {
         if ((at & 7) != 0) throw new ArgumentException("The look's code starts 8-aligned.", nameof(at));
         map ??= Enumerable.Repeat((byte)0xFF, MapBytes).ToArray();
@@ -394,7 +421,16 @@ public static class NativeSpyroLook
         a.I(9, Sp, Sp, -0x28); a.Sw(Ra, Sp, 0x24); a.Sw(A0, Sp, 0x10); a.Sw(A1, Sp, 0x14); a.Sw(A2, Sp, 0x18); a.Sw(A3, Sp, 0x1C);
         a.Jal("look");
         a.Lw(Ra, Sp, 0x24); a.I(35, Sp, A0, 0x10); a.I(35, Sp, A1, 0x14); a.I(35, Sp, A2, 0x18); a.I(35, Sp, A3, 0x1C);
-        a.Part.Emit(UniversalMips.EncodeJ(2, levelUpdate)); a.I(9, Sp, Sp, 0x28);
+        if (hunter == null) { a.Part.Emit(UniversalMips.EncodeJ(2, levelUpdate)); a.I(9, Sp, Sp, 0x28); }
+        else
+        {
+            // The bow after the level's own update: only then does the game's list of near objects hold (the drawing uses its
+            // memory for something else), and what the arrow hits is answered next tick, as with the game's own flame.
+            a.Call(levelUpdate); a.Sw(V0, Sp, 0x20);
+            a.LwAbs(T0, GameState); a.Bne(T0, Zero, "entry_done"); a.Jal("bow");
+            a.L("entry_done");
+            a.Lw(V0, Sp, 0x20); a.Lw(Ra, Sp, 0x24); a.Part.Emit(UniversalMips.JrRa); a.I(9, Sp, Sp, 0x28);
+        }
 
         // The controller (s0 the data): in play, the package relocated once, the hide flag and the routine's draw set.
         a.L("look");
@@ -414,8 +450,9 @@ public static class NativeSpyroLook
 
         // pick: v0 = the package animation to show, or -1; v1 = how it is timed (0 Spyro's body, 1 its own, 2 his head).
         a.L("pick");
-        EmitPick(a, ids, swimMode, swimFloor, map);
+        EmitPick(a, ids, swimMode, swimFloor, map, hunter);
         a.Ret();
+        if (hunter != null) EmitBow(a, hunter, swimMode);
 
         // swap / unswap: the model table's entry for the row's class points at the package (s0 the data).
         a.L("swap");
@@ -434,10 +471,13 @@ public static class NativeSpyroLook
         a.LaLabel(S0, "data");
         a.I(9, S0, S2, DRow);
         a.Lw(T0, S0, DRelocated); a.Beq(T0, Zero, "draw_original");
+        if (hunter != null) EmitTalkBegin(a);
         // In play (0), paused (2, 3, 6) and losing a life (4, 5); not loading (1) nor in the scenes with their own drawing.
         a.LwAbs(T0, GameState);
+        if (hunter != null) { a.Li(T1, RescueState); a.Beq(T0, T1, "draw_state"); }
         a.I(11, T0, T1, 7); a.Beq(T1, Zero, "draw_original");
         a.Li(T1, 1); a.Beq(T0, T1, "draw_original");
+        a.L("draw_state");
         a.Jal("pick");
         a.Bltz(V0, "draw_original");
         a.Move(S1, V0); a.Move(S3, V1);
@@ -475,15 +515,30 @@ public static class NativeSpyroLook
         }
         // The animation: the swims and the hover at their own speed (advanced by the game's step in play), the rest in step
         // with Spyro's own.
+        if (hunter != null)
+        {
+            a.Li(T0, DrivenTiming); a.Bne(S3, T0, "draw_notdriven"); EmitHunterDriven(a); a.J("draw_now");
+            a.L("draw_notdriven");
+        }
         a.Li(T0, OwnTiming); a.Bne(S3, T0, "draw_synced");
         a.Lbu(T0, S2, 0x3D); a.Beq(T0, S1, "own_same");
-        a.Sb(S1, S2, 0x3C); a.Sb(S1, S2, 0x3D); a.Sb(Zero, S2, 0x3E); a.Li(T1, 1); a.Sb(T1, S2, 0x3F); a.Sb(Zero, S2, 0x40);
-        a.LaLabel(T1, "speeds"); a.Addu(T1, T1, S1); a.Lbu(T1, T1, 0); a.Sb(T1, S2, 0x41);
+        if (hunter != null) EmitHunterChange(a, hunter);
+        else { a.Sb(S1, S2, 0x3C); a.Sb(S1, S2, 0x3D); a.Sb(Zero, S2, 0x3E); a.Li(T1, 1); a.Sb(T1, S2, 0x3F); a.Sb(Zero, S2, 0x40);
+        a.LaLabel(T1, "speeds"); a.Addu(T1, T1, S1); a.Lbu(T1, T1, 0); a.Sb(T1, S2, 0x41); }
         a.L("own_same");
-        a.LwAbs(T0, GameState); a.Bne(T0, Zero, "draw_now");
+        if (hunter != null) EmitHunterSpeed(a);
+        a.LwAbs(T0, GameState);
+        if (hunter != null) { a.Li(T1, RescueState); a.Beq(T0, T1, "own_step"); }
+        a.Bne(T0, Zero, "own_inside");
+        a.L("own_step");
         a.Jal("swap");
         a.I(9, S0, A0, DList); a.Move(A1, Zero); a.Call(Animate);
         a.Jal("unswap");
+        // The game's step into another movement goes one frame on without asking whether there is one (its own always start at
+        // the first): legs taken over at the last frame would show what lies behind the movement, and crash the drawing.
+        a.L("own_inside");
+        a.Lbu(T0, S2, 0x3D); a.LaLabel(T1, "frames2"); a.Addu(T1, T1, T0); a.Lbu(T1, T1, 0);
+        a.Lbu(T0, S2, 0x3F); a.R(T0, T1, At, 0, 0x2B); a.Bne(At, Zero, "draw_now"); a.Sb(Zero, S2, 0x3F);
         a.J("draw_now");
         a.L("draw_synced");
         a.Jal("sync");
@@ -492,6 +547,7 @@ public static class NativeSpyroLook
         // from; the stars over a hurt or dazed head): his body's faces it adds (Gouraud polygons, GPU codes 0x30-0x3F) are
         // emptied again: each such packet it wrote (from the packet pointer before to the one after) gets a word count
         // of 0, so the GPU's list passes over it. Its other packets (the stars) stay.
+        if (hunter != null) { UnlessTalk(a, "draw_his"); a.J("empty_done"); a.L("draw_his"); }
         a.LwAbs(T0, PacketPointer); a.Sw(T0, S0, DPackets);
         a.Call(SpyroDraw);
         a.Lw(T0, S0, DPackets); a.LwAbs(T1, PacketPointer);
@@ -508,11 +564,13 @@ public static class NativeSpyroLook
         a.Jal("swap");
         a.La(A1, ObjectList);
         a.I(9, S0, T0, DRow); a.Sw(T0, A1, 0);
+        if (hunter != null) EmitHunterRows(a);
         a.Part.Emit(UniversalMips.EncodeJ(3, ObjectPass)); a.Sw(Zero, A1, 4);      // the list: the row, then the end
         a.La(A0, ObjectList); a.Move(A1, Zero); a.Part.Emit(UniversalMips.EncodeJ(3, ListClear)); a.Li(A2, ObjectListBytes);
         a.Call(ObjectDraw);
         a.Jal("unswap");
         a.Lw(T7, S0, DSavedEnd); a.SwAbs(T7, CloseRecordsEnd);
+        if (hunter != null) EmitTalkEnd(a);
         a.Lw(Ra, Sp, 0x28); a.Lw(S0, Sp, 0x10); a.Lw(S1, Sp, 0x14); a.Lw(S2, Sp, 0x18); a.Lw(S3, Sp, 0x1C);
         a.Part.Emit(UniversalMips.JrRa); a.I(9, Sp, Sp, 0x30);
         // The game's own Spyro: on to his drawing, which returns into the renderer.
@@ -533,6 +591,12 @@ public static class NativeSpyroLook
         Bytes("speeds", speeds);
         Bytes("frames2", ids.Select((_, i) => (byte)Math.Min(255, (int)BinaryPrimitives.ReadUInt16LittleEndian(package.AsSpan(Header(i))))));
         Bytes("map", map);
+        if (hunter != null)
+        {
+            Bytes("own", hunter.Own); Bytes("paces", hunter.Paces); Bytes("least", hunter.Least);
+            Bytes("shot", ShotTicks.SelectMany(t => new[] { t.Frame, t.Blend }));
+            EmitHunterData(a, hunter);
+        }
 
         a.L("data");
         byte[] data = new byte[DataBytes];
@@ -554,9 +618,10 @@ public static class NativeSpyroLook
 
     /// <summary>pick: v0 = the package animation to show now, or -1 for the game's own Spyro; v1 = how it is timed
     /// (t registers only).</summary>
-    private static void EmitPick(Asm a, IReadOnlyList<int> ids, uint swimMode, uint swimFloor, byte[] map)
+    private static void EmitPick(Asm a, IReadOnlyList<int> ids, uint swimMode, uint swimFloor, byte[] map, HunterParts? hunter = null)
     {
         int Index(int id) { for (int i = 0; i < ids.Count; i++) if (ids[i] == id) return i; return -1; }
+        if (hunter != null) EmitHunterPick(a, hunter, swimMode);
         a.LwAbs(T0, MovementState);
         a.Li(V1, OwnTiming);
         if (swimMode != 0 && Index(Spyro2SpyroModel.Dive) >= 0)
@@ -568,10 +633,12 @@ public static class NativeSpyroLook
             a.I(9, T0, T1, -15); a.Beq(T1, Zero, "pick_under");
             a.I(9, T0, T1, -23); a.Bne(T1, Zero, "pick_hover");
             a.L("pick_under");
-            // The swim controller's own buttons: □ swims fast, ✕ swims; neither, he drifts (his speed only slowly falls).
-            a.LwAbs(T4, Held);
+            // What the swim controller makes of the buttons (it has taken them from the game by now, and lets a stroke end):
+            // □ swims fast, ✕ swims; neither, he drifts (his speed only slowly falls), except while the dive takes him down.
+            a.LwAbs(T4, swimMode + NativeSwimming.UnderThrustOffset);
             a.I(12, T4, T1, ButtonSquare); a.Li(V0, Index(Spyro2SpyroModel.Dash)); a.Bne(T1, Zero, "pick_done");
             a.I(12, T4, T1, ButtonCross); a.Li(V0, Index(Spyro2SpyroModel.Dive)); a.Bne(T1, Zero, "pick_done");
+            a.LwAbs(T4, swimMode + NativeSwimming.TimerOffset); a.I(10, T4, T1, NativeSwimming.PlungeFrames + 1); a.Bne(T1, Zero, "pick_done");
             a.Li(V0, Index(Spyro2SpyroModel.UnderwaterIdle)); a.J("pick_done");
             a.L("pick_notunder");
             a.Li(T1, 1); a.Bne(T2, T1, "pick_hover");
@@ -592,7 +659,7 @@ public static class NativeSpyroLook
         }
         a.L("pick_moves");
         a.Move(V1, Zero);
-        if (map[FlameAnimation] != 0xFF)
+        if (map[FlameAnimation] != 0xFF && hunter == null)
         {
             // Flaming while he stands (the flame plays on his head): Spyro 2's flame, in step with the head.
             a.LbuAbs(T1, SpyroAnimation + 3); a.Li(T2, FlameAnimation); a.Bne(T1, T2, "pick_body");
@@ -607,6 +674,7 @@ public static class NativeSpyroLook
         a.LbuAbs(T1, SpyroAnimation + 1);
         a.I(11, T1, T2, MapBytes); a.Beq(T2, Zero, "pick_none");
         a.LaLabel(T2, "map"); a.Addu(T2, T2, T1); a.Lbu(V0, T2, 0);
+        if (hunter != null) { a.LaLabel(T2, "own"); a.Addu(T2, T2, V0); a.Lbu(V1, T2, 0); }
         a.Li(T3, 0xFF); a.Bne(V0, T3, "pick_done");
         a.L("pick_none");
         a.Li(V0, -1);
@@ -699,12 +767,12 @@ public static class NativeSpyroLook
         try { if (textured) UniversalAssetImport.ImportTextures(package, model.Vram, dest.Vram(), new UniversalVramAllocator(protectedVram)); }
         catch (InvalidDataException e)
         {
-            throw new NoPictureRoomException($"{levelName} has no room in its texture memory for Spyro 2's Spyro's pictures ({e.Message}).");
+            throw new NoPictureRoomException($"{levelName} has no room in its texture memory for {Who}'s pictures ({e.Message}).");
         }
-        var (bytes, bound, newCopy, bytesOfCode, entry, draw, dataAt, packageAt) = LayCode(overlay, update, copy, package, model.Animations, model.SwimMode, model.SwimFloor, model.Map);
+        var (bytes, bound, newCopy, bytesOfCode, entry, draw, dataAt, packageAt) = LayCode(overlay, update, copy, package, model.Animations, model.SwimMode, model.SwimFloor, model.Map, model.Hunter);
         var after = new UniversalLevelData(data);
         if (!GameRam.Fits(after, newCopy))
-            throw new InvalidDataException($"{levelName} has no room for Spyro 2's Spyro: he needs {bytesOfCode.Length:N0} bytes and the level would then be " +
+            throw new InvalidDataException($"{levelName} has no room for {Who}: he needs {bytesOfCode.Length:N0} bytes and the level would then be " +
                 $"{GameRam.Shortfall(after, newCopy):N0} bytes over the {(GameRam.Extended ? "8 MB layout's" : "PlayStation's")} memory.");
         UniversalExeBindings.Patch(exe, bindings[UniversalExeBindings.UpdateGlobal], bound);
         UniversalExeBindings.Patch(exe, bindings[UniversalExeBindings.CopyBufferGlobal], newCopy);
@@ -718,22 +786,20 @@ public static class NativeSpyroLook
     /// it, and the save map's head at it (a level whose rows are saved through a map, <see cref="NativeMobySaveMap.Head"/>:
     /// without it the level's collected bits land on their physical rows and the inventory's orb/egg column counts none).</summary>
     public static (byte[] Overlay, uint Update, uint CopyBuffer, byte[] Code, uint Entry, uint Draw, uint Data, uint Package) LayCode(byte[] overlay,
-        uint update, uint copy, byte[] package, IReadOnlyList<int> animations, uint swimMode, uint swimFloor, byte[]? map = null)
+        uint update, uint copy, byte[] package, IReadOnlyList<int> animations, uint swimMode, uint swimFloor, byte[]? map = null) =>
+        LayCode(overlay, update, copy, package, animations, swimMode, swimFloor, map, null);
+
+    private static (byte[] Overlay, uint Update, uint CopyBuffer, byte[] Code, uint Entry, uint Draw, uint Data, uint Package) LayCode(byte[] overlay,
+        uint update, uint copy, byte[] package, IReadOnlyList<int> animations, uint swimMode, uint swimFloor, byte[]? map, HunterParts? hunter)
     {
-        int oldUpdate = checked((int)(update - UniversalOverlay.Base));
-        bool signs = oldUpdate >= 12 && BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan(oldUpdate - 12)) == UniversalSpecialBehaviors.SignHookMarker;
-        // The code: 8-aligned, after the sign marker when the level's update carries one, and after the map's head when the
-        // level's rows are saved through a map.
-        uint? leaf = NativeMobySaveMap.Leaf(overlay, update);
-        uint prefix = (copy + 7) & ~7u, start = signs ? prefix + 16 : prefix, at = leaf == null ? start : start + NativeMobySaveMap.HeadBytes;
-        var (code, entry, draw, data, packageAt) = LevelCode(at, update, package, animations, swimMode, swimFloor, map);
-        uint newCopy = (uint)((at + code.Length + 15) & ~15);
-        byte[] bytes = new byte[UniversalLevelData.Align(checked((int)(newCopy - UniversalOverlay.Base)), 0x800)];
-        overlay.AsSpan(0, checked((int)(copy - UniversalOverlay.Base))).CopyTo(bytes);
-        if (signs) overlay.AsSpan(oldUpdate - 12, 12).CopyTo(bytes.AsSpan(checked((int)(start - 12 - UniversalOverlay.Base))));
-        code.CopyTo(bytes, checked((int)(at - UniversalOverlay.Base)));
-        if (leaf is { } mapLeaf) NativeMobySaveMap.Head(start, entry, mapLeaf).CopyTo(bytes, checked((int)(start - UniversalOverlay.Base)));
-        return (bytes, leaf == null ? entry : start, newCopy, code, entry, draw, data, packageAt);
+        byte[] code = [];
+        uint entry = 0, draw = 0, data = 0, packageAt = 0;
+        var laid = NativeLevelProgram.Lay(overlay, update, copy, at =>
+        {
+            (code, entry, draw, data, packageAt) = LevelCode(at, update, package, animations, swimMode, swimFloor, map, hunter);
+            return (code, entry);
+        });
+        return (laid.Overlay, laid.Update, laid.CopyBuffer, code, entry, draw, data, packageAt);
     }
 
     /// <summary>A level's texture memory has no room for his pictures (the look then paints his colours on).</summary>
@@ -744,7 +810,11 @@ public static class NativeSpyroLook
     /// <paramref name="Map"/>: Spyro the Dragon's animations to the package's (<see cref="LevelMoves"/>; none: the swims and the
     /// hover only).
     public sealed record CrashSpyroModelPackage(byte[] Package, byte[] Vram, IReadOnlyList<int> Animations, uint SwimMode, uint SwimFloor,
-        byte[]? Map = null);
+        byte[]? Map = null)
+    {
+        /// <summary>Hunter's own moves, when he is the one played.</summary>
+        internal HunterParts? Hunter { get; init; }
+    }
 
     /// <summary>His pictures' image with Spyro's colours (part key: colour, Spyro the Dragon's parts) on his Spyro 2 palettes
     /// (<see cref="Spyro2SpyroColours"/>, the same parts); his own image when there are none.</summary>
@@ -795,7 +865,7 @@ public static class NativeSpyroLook
     public static Task ApplyForExportAsync(string originalUSA, IDictionary<int, byte[]> replacements, Func<int, byte[]> entryBytes,
         byte[] exe, IEnumerable<LevelDefinition> levels, CancellationToken token = default) => Task.Run(() =>
     {
-        if (Volatile.Read(ref s_scope) is not { Spyro2Disc: not null } scope) return;
+        if (Volatile.Read(ref s_scope) is not { Someone: true } scope) return;
         bool any = false;
         foreach (var level in levels)
         {
@@ -804,20 +874,28 @@ public static class NativeSpyroLook
             byte[] Current(int entry) => replacements.TryGetValue(entry, out var bytes) ? bytes : entryBytes(entry);
             byte[] overlay = Current(level.SourceWadEntry - 1), data = Current(level.SourceWadEntry);
             if (Carries(exe, level.LevelId, overlay)) { any = true; continue; }                // an earlier step added it
+            uint CopyBuffer() => UniversalExeBindings.Read(exe, level.LevelId)[UniversalExeBindings.CopyBufferGlobal].Value;
+            uint copy = CopyBuffer();
             var installed = InstallBest(scope, exe, level.LevelId, level.Key, level.DisplayName, overlay, data, ProtectedVram(originalUSA, level, data));
             if (installed == null) continue;
+            GameRam.Current?.AddedByChoice(level.LevelId, (long)UniversalMobyComposer.RuntimeEnd(new UniversalLevelData(installed.LevelData), CopyBuffer()) -
+                UniversalMobyComposer.RuntimeEnd(new UniversalLevelData(data), copy));
             replacements[level.SourceWadEntry - 1] = installed.Overlay;
             replacements[level.SourceWadEntry] = installed.LevelData;
             any = true;
         }
-        if (any) PatchExe(exe);
+        if (!any) return;
+        PatchExe(exe);
+        // His face turns on the life counter in every level: the shared models'.
+        if (scope.HunterDisc != null)
+            replacements[HunterHead.SharedEntry] = HunterHead.Put(replacements.TryGetValue(HunterHead.SharedEntry, out var shared) ? shared : entryBytes(HunterHead.SharedEntry), scope.HunterModel);
     }, token);
 
     /// <summary>A level of the new world (slots 70-74, NativeNewWorldExport) with the look, on its template's bindings in
     /// <paramref name="exe"/> (the level window keeps them per level); null with the look off or without room (noted in the
     /// scope). The executable's hook is the finished game's (<see cref="PatchExe"/>).</summary>
     public static NativeSpyroLookInstall? ApplyToWorldLevel(byte[] exe, int templateLevelId, string name, byte[] overlay, byte[] data) =>
-        Volatile.Read(ref s_scope) is { Spyro2Disc: not null } scope && !Carries(exe, templateLevelId, overlay)
+        Volatile.Read(ref s_scope) is { Someone: true } scope && !Carries(exe, templateLevelId, overlay)
             ? InstallBest(scope, exe, templateLevelId, "", name, overlay, data, NonZeroVram(data)) : null;
 
     /// <summary>One level's look: the first <see cref="LookPlan"/> its memory has room for (his pictures where its texture
@@ -825,6 +903,7 @@ public static class NativeSpyroLook
     private static NativeSpyroLookInstall? InstallBest(Scope scope, byte[] exe, int levelId, string key, string name, byte[] overlay, byte[] data,
         IReadOnlyList<(long Offset, int Length)> protectedVram)
     {
+        if (scope.HunterDisc != null) return InstallHunter(scope, exe, levelId, name, overlay, data, protectedVram);
         var model = scope.Model;
         var available = model.Available.ToHashSet();
         bool hover = NativeHover.Enabled;

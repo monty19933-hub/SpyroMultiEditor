@@ -13,7 +13,8 @@ public static class ExportParts
     public const string SkippedChanges = "changes-the-game-cannot-take";
     public const string Hover = "setting:hover", SpyroColours = "setting:spyro-colours", CreatureColours = "setting:creature-colours",
         EggThieves = "setting:egg-thieves", FlyAnywhere = "setting:fly-anywhere", Doorways = "setting:doorways", PlayAsCrash = "setting:play-as-crash",
-        SpyroLook = "setting:spyro-look", EndGoal = "setting:end-goal";
+        SpyroLook = "setting:spyro-look", EndGoal = "setting:end-goal", SparxTreasure = "setting:sparx-treasure",
+        SkillPoints = "setting:skill-points";
     /// <summary>The kinds of saved change to one of the game's own levels.</summary>
     public const string Objects = "objects", Terrain = "terrain", Sky = "sky", Music = "music", Name = "name";
     public static readonly IReadOnlyList<string> LevelKinds = [Objects, Terrain, Sky, Music, Name];

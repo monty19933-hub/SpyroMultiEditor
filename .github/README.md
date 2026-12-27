@@ -1,13 +1,12 @@
 # Spyro Multi-Editor
 
-**Current release: Spyro Multi-Editor 2.0.** Download it from this repository's
-[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V2.0-osx-arm64.zip`
-for an Apple Silicon Mac, `SpyroMultiEditor-V2.0-win-x64.zip` for Windows x64. Spyro Multi-Editor 1.0.4 and earlier
+**Current release: Spyro Multi-Editor 2.1.** Download it from this repository's
+[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V2.1-osx-arm64.zip`
+for an Apple Silicon Mac, `SpyroMultiEditor-V2.1-win-x64.zip` for Windows x64. Spyro Multi-Editor 2.0 and earlier
 offer it under **Check for Updates**.
 
-**New in 2.0** — **Brand-new songs**, made on the spot with sounds from your own discs, for one level or a whole
-random game. Random levels have better light, ground and walls. Orbs in Spyro the Dragon use Spyro 2's own counter,
-and many places where Spyro could fall through or get stuck are fixed.
+**New in 2.1** — **Play as Hunter** in all three games: he shoots his bow, runs on all fours and glides on wings.
+Every level of Spyro the Dragon can have a **skill point**, random levels too, and Sparx points to treasure there.
 [Read the release notes](docs/multi-editor/CHANGELOG.md).
 
 Spyro Multi-Editor is [Spyro Editor](https://github.com/monty19933-hub/Spyro1Editor), the level editor for the
@@ -98,8 +97,8 @@ This repository is the same code as Spyro Editor; a build-time switch makes the 
 
 ```sh
 dotnet build src/Spyro.Editor.App/Spyro.Editor.App.csproj -c Release -p:SpyroProduct=MultiEditor
-SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.0
-SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.0
+SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1
+SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1
 ```
 
 Without `-p:SpyroProduct=MultiEditor` the same code builds Spyro Editor. Every name, folder and repository of each app

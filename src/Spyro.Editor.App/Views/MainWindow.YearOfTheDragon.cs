@@ -225,6 +225,7 @@ public partial class MainWindow
         all.Add(ShellPlace("Music", "Look", _yotdTabs, 2, () => In(_yotdLookPanel, "YotdCard" + ShellTitleKey("Music")), "song track"));
         all.Add(ShellPlace("Sky", "Look", _yotdTabs, 2, () => In(_yotdLookPanel, "YotdCard" + ShellTitleKey("Sky")), "skybox"));
         all.Add(ShellPlace("This level's areas", "Links", _yotdTabs, 3, () => In(_yotdLinksPanel, "YotdCardAreas"), "sub-areas challenge race"));
+        all.Add(ShellPlace(PlayAsTitle, "Game", _yotdTabs, 4, () => In(_yotdGamePanel, "YotdCardPlayAs"), "hunter spyro character bow cheetah"));
         all.Add(ShellPlace("Export check", "Game", _yotdTabs, 4, () => In(_yotdGamePanel, "YotdExportCheck"), "problems fix"));
         if (_yotdSource != null)
             foreach (var area in _yotdSource.Areas)
@@ -468,6 +469,7 @@ public partial class MainWindow
             _yotdGamePanel.Children.Add(Spyro2Line($"{mains.Count} levels in {mains.Select(a => a.Homeworld).Distinct().Count()} homeworlds, with {_yotdSource.Areas.Count - mains.Count} sub-areas."));
             _yotdGamePanel.Children.Add(Spyro2Line(_yotdSource.Disc is { } disc ? "Disc: " + disc.ImagePath : "A made-up game (tests).", true));
         }
+        if (_yotdSource != null) _yotdGamePanel.Children.Add(BuildYotdPlayAsCard());
         var game = new StackPanel { Spacing = 8 };
         game.Children.Add(TerrainNote().With("Levels made anew from one seed (new grounds where proven, objects re-laid elsewhere), checked so the game can still be finished; its window also brings in Spyro the Dragon's dragons and Spyro 2's orbs."));
         game.Children.Add(ShellCardButton(NewAsyncButton("Random Game…", YotdGuarded("Random Game…", YotdRandomGameAsync)), "YotdGameRandomGame", "Make Year of the Dragon's levels anew from one seed."));

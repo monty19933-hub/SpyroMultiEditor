@@ -202,6 +202,21 @@ internal static class DoorwaysUiCases
                 $"Your game: a row whose name and tags fit keeps them side by side, 6 apart, tags at the right (name {shortName.Bounds}, tags {shortTags.Bounds})");
             navigator.Children.Remove(longRow); navigator.Children.Remove(shortRow);
 
+            // The list marks the level that is open: it is drawn when a level is chosen (the one before still open), and
+            // again once the chosen one is. (2.0 went on marking the level before.)
+            var open = Get<LevelDefinition>(window, "_currentLevel");
+            var chosen = Get<ComboBox>(window, "_levelJumpBox").ItemsSource!.OfType<LevelDefinition>().First(l => l.LevelId != open.LevelId);
+            string? Marked() => navigator.GetLogicalDescendants().OfType<Button>().Where(b => b.FontWeight == Avalonia.Media.FontWeight.SemiBold && b.Name!.StartsWith("GameNavigatorLevel_")).Select(b => b.Name!["GameNavigatorLevel_".Length..]).SingleOrDefault();
+            Get<Dictionary<int, bool>>(window, "_gameNavigatorOpen")[chosen.LevelId / 10] = true;
+            Get<Dictionary<int, bool>>(window, "_gameNavigatorOpen")[open.LevelId / 10] = true;
+            Invoke(window, "SyncLevelPickers", chosen); Pump(5);
+            Check(Marked() == open.Key, "Your game: the level still open stays marked while another loads: " + Marked());
+            typeof(MainWindow).GetField("_currentLevel", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, chosen);
+            Invoke(window, "SyncLevelPickers", chosen); Pump(5);
+            Check(Marked() == chosen.Key, "Your game: the level just opened is the one marked: " + Marked());
+            typeof(MainWindow).GetField("_currentLevel", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, open);
+            Invoke(window, "SyncLevelPickers", open); Pump(5);
+
             // Bug 11: a tip that has to open above the pointer (no room under it at the foot of the screen) no longer lies
             // over the pointer, so the press goes to the button and not to the tip.
             int pressed = 0;

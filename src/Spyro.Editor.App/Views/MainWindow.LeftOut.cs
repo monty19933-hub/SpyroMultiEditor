@@ -163,13 +163,15 @@ public sealed partial class MainWindow
             }
         });
         Try(() => { if (SpyroMovesSettings.LoadHover(root)) Add(new(ExportParts.Hover, "Hover (Game tab)", ["Hover"])); });
+        Try(() => { if (SpyroMovesSettings.LoadSparxTreasure(root)) Add(new(ExportParts.SparxTreasure, "Sparx points to treasure (Game tab)", ["Sparx"])); });
+        Try(() => { if (SpyroMovesSettings.LoadSkillPoints(root)) Add(new(ExportParts.SkillPoints, "skill points (Game tab)", ["skill point", "Skill point"])); });
         Try(() => { if (CreatureColourSettings.Load(root).Count > 0) Add(new(ExportParts.CreatureColours, "this level's colours (Look tab)", ["creatures' colours", "Creatures' colours"])); });
         Try(() => { var book = SpyroColourSettings.LoadAll(root); if (book.Whole.Count > 0 || book.Levels.Count > 0) Add(new(ExportParts.SpyroColours, "Spyro's colours (Game tab)", ["Spyro's colours"])); });
         Try(() => { if (EggThiefColourSettings.Load(root) != null) Add(new(ExportParts.EggThieves, "the egg thieves' colour (Game tab)", ["egg thieves' colour"])); });
         Try(() => { if (NativeFreeFlightProjectExportIntent.Capture(root).RequiresRebuild) Add(new(ExportParts.FlyAnywhere, "Fly Anywhere (Game tab)", ["Fly Anywhere"])); });
         Try(() => { if (PortalRouteStore.Capture(root).Document.HasEdits) Add(new(ExportParts.Doorways, "the doorways you sent to other levels", ["portal", "Portal", "doorway"])); });
         Try(() => { if (CrashPlayerSettings.Load(root).Count > 0) Add(new(ExportParts.PlayAsCrash, "Play as Crash", ["Crash"])); });
-        Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) Add(new(ExportParts.SpyroLook, "Spyro's look (Game tab)", ["Spyro's look", "Spyro 2's Spyro"])); });
+        Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) Add(new(ExportParts.SpyroLook, "Spyro's look (Game tab)", ["Spyro's look", "Spyro 2's Spyro", "Hunter"])); });
         Try(() => { if (Spyro.Editor.Core.Objectives.ObjectiveEndGoal.Load(root).Kind != Spyro.Editor.Core.Objectives.ObjectiveGoalKind.Everything) Add(new(ExportParts.EndGoal, "the Gnasty's Loot doorway (Game tab)", ["Gnasty's Loot doorway", "end goal"])); });
         return parts;
     }
@@ -221,6 +223,8 @@ public sealed partial class MainWindow
         return id switch
         {
             ExportParts.Hover => "Hover (Game tab)",
+            ExportParts.SparxTreasure => "Sparx points to treasure (Game tab)",
+            ExportParts.SkillPoints => "skill points (Game tab)",
             ExportParts.SpyroColours => "Spyro's colours (Game tab)",
             ExportParts.CreatureColours => "this level's colours (Look tab)",
             ExportParts.EggThieves => "the egg thieves' colour (Game tab)",

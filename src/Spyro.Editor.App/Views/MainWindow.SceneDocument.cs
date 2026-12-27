@@ -270,6 +270,8 @@ public sealed partial class MainWindow
     {
         using var memory = UseProjectMemoryMode();
         using var hover = UseProjectHover();
+        using var sparxTreasure = UseProjectSparxTreasure();
+        using var skillPoints = UseProjectSkillPoints();
         using var spyroColours = UseProjectSpyroColours();
         using var spyroLook = UseProjectSpyroLook();
         using var swims = UseProjectSwimAnimations();
@@ -435,7 +437,7 @@ public sealed partial class MainWindow
         CreatedGameFiles.RemoveOlderNamed(outputFolder,CreatedGameFiles.Kind.AuthoredLevel);
         var (cue,where)=await PutCreatedGameAwayAsync(Path.ChangeExtension(output,".cue"));
         RememberExportedGame(cue);
-        _statusText.Text=$"Created {cue}. New Game starts in {startName}. {included}"+NewLevelWayInNote(saved,portalSnapshot.Document,startLevelId)+worldNote+flightNote+placedEntrance+totals+objectivesNote+PreservedResearchExportNote()+MemoryModeExportNote(memory)+HoverFlapNote()+SpyroLookExportNote()+SwimAnimationsExportNote()+skippedNote+LeftOutNote()+_createBinLogicLine+where;
+        _statusText.Text=$"Created {cue}. New Game starts in {startName}. {included}"+NewLevelWayInNote(saved,portalSnapshot.Document,startLevelId)+worldNote+flightNote+placedEntrance+totals+objectivesNote+PreservedResearchExportNote()+MemoryModeExportNote(memory)+GameSettingsExportNote()+SwimAnimationsExportNote()+skippedNote+LeftOutNote()+_createBinLogicLine+where;
         _createdGameCue=cue;
         if(!_quietCreate)RevealCreatedGame(cue);
         }

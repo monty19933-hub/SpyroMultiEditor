@@ -281,6 +281,8 @@ public static class NativeAuthoredProjectExporter
         await NativeSpyroLook.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,catalog.Levels,token);   // Spyro's look
         // Spyro 2's swims on Spyro's own body in the levels that swim (not where the look draws Spyro 2's Spyro).
         await NativeSwimAnimations.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,catalog.Levels,token);
+        NativeSparxFinder.ApplyForExport(replacements,baseline.EntryBytes,exe,catalog.Levels);   // Sparx points to treasure
+        SkillPoints.NativeSkillPoints.ApplyForExport(replacements,baseline.EntryBytes,exe,catalog.Levels,donors.Disc.EntryBytes);   // a challenge in every level
         // A balloon's model waits where no homeworld loads, however large the one it flies to is.
         NativeBalloonModelRoom.ApplyForExport(replacements,baseline.EntryBytes,donors.Disc.EntryBytes,catalog.Levels);
         NativeExtendedRam.ApplyForExport(exe,entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry),catalog.Levels,donors.Disc);

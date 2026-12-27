@@ -52,6 +52,7 @@ internal sealed class NativeCaveAssembler
         public Block Sltu(string rd, string rs, string rt) => Rr(rs, rt, rd, 0, 0x2B);
         public Block Andi(string rt, string rs, int imm) => I(0x0C, rs, rt, imm);
         /// <summary>rd = rt >> rs (logical).</summary>
+        public Block Sllv(string rd, string rt, string rs) => Rr(rs, rt, rd, 0, 0x04);
         public Block Srlv(string rd, string rt, string rs) => Rr(rs, rt, rd, 0, 0x06);
         public Block Jal(uint target) { Items.Add(new(3u << 26, Fix.Jump, null, target)); return this; }
         public Block Ori(string rt, string rs, int imm) => I(0x0D, rs, rt, imm);

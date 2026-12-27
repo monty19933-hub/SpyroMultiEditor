@@ -169,8 +169,10 @@ public sealed class YotdEdits
     [JsonIgnore] public YotdOtherDiscs? Discs { get; set; }
     /// <summary>The extra homeworld and its two levels (<see cref="YearOfTheDragonNewWorld"/>), or null.</summary>
     public YotdNewWorldPlan? NewWorld { get; set; }
+    /// <summary>The whole game is played as Hunter (<see cref="YearOfTheDragonHunter"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PlayAsHunter { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => Areas.All(a => a.IsEmpty) && Looks.All(l => l.IsEmpty) && NewWorld is null;
+    [JsonIgnore] public bool IsEmpty => Areas.All(a => a.IsEmpty) && Looks.All(l => l.IsEmpty) && NewWorld is null && !PlayAsHunter;
 
     /// <summary>A level's look edits (created when missing).</summary>
     public YotdLevelLook Look(YearOfTheDragonLevel level)

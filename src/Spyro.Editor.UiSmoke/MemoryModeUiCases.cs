@@ -105,6 +105,31 @@ internal static class MemoryModeUiCases
             Check(!NativeHover.Enabled, "no export is running, so no hover scope is left open");
             File.Delete(hoverFile);
 
+            // Sparx points to treasure, the card above Hover, saved in the same file without touching Hover's choice.
+            var sparx = Find<CheckBox>(hw, "SparxTreasure");
+            Check(Find<Control>(hw, "SparxTreasureSection").Parent == Find<Control>(hw, "HoverSection").Parent && sparx.IsChecked == false, "Sparx is a card beside Hover, off by default");
+            sparx.IsChecked = true; Pump();
+            Check(SpyroMovesSettings.LoadSparxTreasure(root) && !SpyroMovesSettings.LoadHover(root) && Status(hw).Contains("Sparx points to the nearest treasure"), "ticking Sparx saves it at once: " + Status(hw));
+            Check(Find<CheckBox>(Measure(), "SparxTreasure").IsChecked == true, "a reopened editor shows Sparx ticked");
+            using (var sparxScope = (IDisposable)typeof(MainWindow).GetMethod("UseProjectSparxTreasure", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(hw, null)!)
+                Check(NativeSparxFinder.Enabled, "Create BIN uses the choice");
+            sparx.IsChecked = false; Pump();
+            Check(!File.Exists(hoverFile) && !NativeSparxFinder.Enabled, "unticking removes the file, and no export is left open");
+
+            // Skill points, the card between them, saved in the same file: with the list of the game's own challenges.
+            var skill = Find<CheckBox>(hw, "SkillPoints");
+            Check(Find<Control>(hw, "SkillPointsSection").Parent == Find<Control>(hw, "HoverSection").Parent && skill.IsChecked == false, "Skill points are a card beside Hover, off by default");
+            var challenges = Find<StackPanel>(hw, "SkillPointsList").Children.OfType<TextBlock>().Select(t => t.Text).ToList();
+            Check(challenges.SequenceEqual(["Stone Hill: King of the hill. Glide 200 feet in one go", "Toasty: Perfect toast. Beat Toasty without a scratch"]),
+                "it lists the challenge of each of the project's levels in plain words: " + string.Join(" | ", challenges));
+            skill.IsChecked = true; Pump();
+            Check(SpyroMovesSettings.LoadSkillPoints(root) && !SpyroMovesSettings.LoadSparxTreasure(root) && Status(hw).Contains("skill point in every level"), "ticking it saves it at once: " + Status(hw));
+            Check(Find<CheckBox>(Measure(), "SkillPoints").IsChecked == true, "a reopened editor shows it ticked");
+            using (var skillScope = (IDisposable)typeof(MainWindow).GetMethod("UseProjectSkillPoints", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(hw, null)!)
+                Check(Spyro.Editor.Core.SkillPoints.NativeSkillPoints.Enabled, "Create BIN uses the choice");
+            skill.IsChecked = false; Pump();
+            Check(!File.Exists(hoverFile) && !Spyro.Editor.Core.SkillPoints.NativeSkillPoints.Enabled, "unticking removes the file, and no export is left open");
+
             // Spyro's look (Spyro 2's Spyro), the card after Hover: the game's own Spyro by default with nothing saved,
             // saved as soon as it is chosen, removed when the game's own is chosen again; without a Spyro 2 disc it says so
             // and Create BIN stops in the same words; a damaged choice stops Create BIN.
@@ -132,6 +157,26 @@ internal static class MemoryModeUiCases
                 bool on;
                 using (useLook.Invoke(lw, null) as IDisposable) on = NativeSpyroLook.Enabled;
                 Check(on && lookSummary.StartsWith("Spyro 2's Spyro", StringComparison.Ordinal), "with a Spyro 2 disc Create BIN puts Spyro 2's Spyro in: " + lookSummary);
+            }
+            // Playing as Hunter: the third choice, saved the same way, from the Year of the Dragon disc.
+            RadioButton cheetah = Find<RadioButton>(lw, "SpyroLookHunter");
+            cheetah.IsChecked = true; Pump();
+            Check(SpyroLookSettings.Load(root) == SpyroLook.Hunter && s2.IsChecked == false && Status(lw).StartsWith("You play as Hunter", StringComparison.Ordinal),
+                "choosing Hunter saves it at once: " + Status(lw));
+            Check(Find<RadioButton>(Measure(), "SpyroLookHunter").IsChecked == true, "a reopened editor shows Hunter chosen");
+            lookSummary = Find<TextBlock>(lw, "SpyroLookSummary").Text ?? "";
+            if (string.IsNullOrEmpty(Spyro.Editor.Core.Music.YearOfTheDragonDiscLocator.Find(new Spyro.Editor.Core.Workspace.EditorWorkspace(root))))
+            {
+                bool noDisc = false;
+                try { ((IDisposable)useLook.Invoke(lw, null)!).Dispose(); }
+                catch (TargetInvocationException e) when (e.InnerException is InvalidDataException d && d.Message.Contains("Year of the Dragon (USA) disc")) { noDisc = true; }
+                Check(noDisc && lookSummary.Contains("needs your Spyro: Year of the Dragon"), "without a Year of the Dragon disc the card says so and Create BIN stops in those words: " + lookSummary);
+            }
+            else
+            {
+                bool asHunter;
+                using (useLook.Invoke(lw, null) as IDisposable) asHunter = NativeSpyroLook.AsHunter;
+                Check(asHunter && lookSummary.StartsWith("Hunter: you play as him", StringComparison.Ordinal), "with the disc Create BIN puts Hunter in: " + lookSummary);
             }
             own.IsChecked = true; Pump();
             Check(!File.Exists(lookFile) && Status(lw).StartsWith("Spyro's look is the game's own Spyro", StringComparison.Ordinal), "choosing the game's own Spyro removes the file");

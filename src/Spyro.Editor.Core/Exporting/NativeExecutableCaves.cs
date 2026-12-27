@@ -66,6 +66,7 @@ public static class NativeExecutableCaves
         new(UniversalCrashPlayer.SceneDrawHost, UniversalCrashPlayer.SceneDrawHost + 4 * (uint)UniversalCrashPlayer.SceneDrawHostWords, nameof(UniversalCrashPlayer) + " (scene draw)"),
         new(UniversalCrashPlayer.DrawHookHost, UniversalCrashPlayer.DrawHookHost + 4 * (uint)UniversalCrashPlayer.DrawHookHostWords, nameof(UniversalCrashPlayer) + " (draw hook)"),
         new(0x8007314C, 0x8007354C, "helper payload, one owner at a time: NativeEnvironmentGradeExporter, SpringChestInGamePatchBuilder, NativeSkyOcclusionPatcher (0x80073400)"),
+        .. SkillPoints.NativeSkillPoints.Caves,
         .. LevelWindow,
     ];
 

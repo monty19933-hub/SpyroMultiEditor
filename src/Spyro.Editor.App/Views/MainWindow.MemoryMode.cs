@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Spyro.Editor.Core.Diagnostics;
 using Spyro.Editor.Core.Exporting;
 using Spyro.Editor.Core.Persistence;
+using Spyro.Editor.Core.SkillPoints;
 using Spyro.Editor.Core.Universal;
 
 namespace Spyro.Editor.App.Views;
@@ -153,10 +154,10 @@ public sealed partial class MainWindow
         bool disposable = IsDisposableCombinedBuildImage(currentImage, tempDir);
         balloons = balloons && disposable && await Task.Run(() =>
             NativeBalloonModelRoom.Needed(UniversalDiscImage.Read(currentImage).EntryBytes, UniversalDiscImage.Read(sourceImage).EntryBytes, catalog.Levels));
-        if (!GameRam.Extended && !NativeHover.Enabled && !NativeSpyroColours.Enabled && !NativeSpyroLook.Enabled && !balloons)
+        if (!GameRam.Extended && !NativeHover.Enabled && !NativeSpyroColours.Enabled && !NativeSpyroLook.Enabled && !NativeSparxFinder.Enabled && !NativeSkillPoints.Enabled && !balloons)
             return (currentImage, currentCue);
-        // From the original game itself only for Hover, Spyro's colours or Spyro's look: they alone make a game worth creating.
-        if (!disposable && !(PathsEqual(currentImage, sourceImage) && (NativeHover.Enabled || NativeSpyroColours.Enabled || NativeSpyroLook.Enabled)))
+        // From the original game itself only for Hover, Sparx's help, skill points, Spyro's colours or Spyro's look: they alone make a game worth creating.
+        if (!disposable && !(PathsEqual(currentImage, sourceImage) && (NativeHover.Enabled || NativeSpyroColours.Enabled || NativeSpyroLook.Enabled || NativeSparxFinder.Enabled || NativeSkillPoints.Enabled)))
             return (currentImage, currentCue);
         string image = Path.Combine(tempDir, $"{step:00}-game-settings.bin");
         await Task.Run(async () =>
@@ -167,8 +168,10 @@ public sealed partial class MainWindow
             // Hover's wing flap in every level that lacks it (the levels grow, so the WAD is rebuilt).
             Dictionary<int, byte[]> replacements = [];
             await NativeHoverFlap.ApplyForExportAsync(sourceImage, replacements, disc.EntryBytes, exe, catalog.Levels);
-            // Spyro 2's Spyro (Spyro's look) in every level with room for him.
+            // Spyro 2's Spyro or Hunter (Spyro's look) in every level with room for him.
             await NativeSpyroLook.ApplyForExportAsync(sourceImage, replacements, disc.EntryBytes, exe, catalog.Levels);
+            NativeSparxFinder.ApplyForExport(replacements, disc.EntryBytes, exe, catalog.Levels);   // Sparx points to treasure
+            if (NativeSkillPoints.Enabled) NativeSkillPoints.ApplyForExport(replacements, disc.EntryBytes, exe, catalog.Levels, UniversalDiscImage.Read(sourceImage).EntryBytes);   // a challenge in every level
             if (balloons) NativeBalloonModelRoom.ApplyForExport(replacements, disc.EntryBytes, UniversalDiscImage.Read(sourceImage).EntryBytes, catalog.Levels);
             byte[] Entry(int entry) => replacements.TryGetValue(entry, out var bytes) ? bytes : disc.EntryBytes(entry);
             if (GameRam.Extended) NativeExtendedRam.ApplyForExport(exe, Entry, catalog.Levels, UniversalDiscImage.Read(sourceImage));

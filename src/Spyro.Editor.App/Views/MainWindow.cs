@@ -2481,6 +2481,8 @@ public sealed partial class MainWindow : Window
         {
             _syncingLevelSelection = false;
         }
+        // The list on the left was drawn when the level was chosen, before it was open: it marks the open one now.
+        if (_gameNavigatorMarks != _currentLevel?.Key) RefreshGameNavigator();
     }
 
     private void RefreshLevelSelectionAvailability()
@@ -13626,6 +13628,8 @@ public sealed partial class MainWindow : Window
     {
         using var memory = UseProjectMemoryMode();
         using var hover = UseProjectHover();
+        using var sparxTreasure = UseProjectSparxTreasure();
+        using var skillPoints = UseProjectSkillPoints();
         using var spyroColours = UseProjectSpyroColours();
         using var spyroLook = UseProjectSpyroLook();
         using var swims = UseProjectSwimAnimations();

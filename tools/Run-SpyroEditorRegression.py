@@ -328,7 +328,7 @@ CORE_CASES = (
     # Emulator only (8 MB RAM): the scene-placement check's words and both loader hooks on a test CPU (2 MB mirror and
     # 8 MB), install refusals and recognition of its own patch, the split budget (the 2 MB arithmetic equal to the old
     # checks), the export scope and its sentence, the project setting, and the scene-address features refusing 8 MB.
-    ("ExtendedRamSmoke", "EXTENDED_RAM_FREE_OK checks=93"),
+    ("ExtendedRamSmoke", "EXTENDED_RAM_FREE_OK checks=94"),
     # The level window (world 7, ids 70-74): the shared executable-cave registry has no overlaps; the window's patch on a
     # synthetic executable (hooks, records, inventory, save layout, names), re-install and refusals; its routines run on
     # a test CPU (record swap, save, Load Game, New Game, names, doorway arrival, card offsets, page 7); the card menu.
@@ -416,7 +416,7 @@ CORE_CASES = (
     # and without supercharge ground and tampers with them, gives every original level the records or refuses it, and
     # runs Create BIN's object stage on Artisans and Dark Passage).
     ("SuperchargeSmoke", "SUPERCHARGE_FREE_OK checks=77"),
-    ("HoverSmoke", "HOVER_FREE_OK checks=55"),
+    ("HoverSmoke", "HOVER_FREE_OK checks=90"),
     # Swimming for levels made for Spyro 2 or Year of the Dragon (NativeSwimming): the swim-water kind, which levels swim,
     # the swim floors Create BIN compiles (off: the water that costs a life, byte for byte), the importer's marking, the
     # controller's code (his stroke and glide through his animation fields, never the game's tables; the camera's pitch,
@@ -428,8 +428,9 @@ CORE_CASES = (
     # New Game starting outside Artisans marks Artisans visited as a level is entered, so Load Game lists its saves.
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_FREE_OK checks=45"),
     # Spyro's look (Spyro 2's Spyro in Spyro's place, his moves in step with Spyro's): the setting, the refusals, the
-    # executable's routine, the moves and each level's plan, a level's code; --source hooks the USA game's renderer and adds the look to Dark Hollow (Twilight Harbor refused).
-    ("SpyroLookSmoke", "SPYRO_LOOK_FREE_OK checks=62"),
+    # executable's routine, the moves and each level's plan, a level's code; Hunter in all three games (his choice, the bow's
+    # program, his arrow, its sound; --hunter-sequels YOTD SPYRO2 by hand: every level of both sequels); --source hooks the USA game's renderer and adds the look to Dark Hollow (Twilight Harbor refused).
+    ("SpyroLookSmoke", "SPYRO_LOOK_FREE_OK checks=119"),
     # Spyro's colours (Game Settings): the saved colours, the recolour (parts, shading, transparency, the mouth) and Create
     # BIN's scope; --source recolours the USA game's WAD: 35 levels, the title screen and 3 cutscenes change only in
     # Spyro's palettes, other objects' copies stay, applying again changes nothing, the whole-WAD form matches.
@@ -562,7 +563,7 @@ ADDITIONAL_CORE_CASES = (
     # level name, the Selected box, the five tabs, the status line's Details and the same column widths in every game;
     # each game's commands, levels and objects found by name; what Spyro 2 and Year of the Dragon can't do yet greyed with
     # why; their features in Spyro the Dragon's cards; the badge checking the game as Create BIN would.
-    ("UiSmoke", "UNIFIED_SHELL_UI_OK checks=105", ["--unified-shell-ui"]),
+    ("UiSmoke", "UNIFIED_SHELL_UI_OK checks=111", ["--unified-shell-ui"]),
     # Create and the menu are one list on the three game tabs (MainWindow.ShellMenus.cs), made-up Spyro 2 and Year of the
     # Dragon games (no disc): the same entries in the same order with the same words, each game greying only what it
     # cannot do (saying why), Random Game... fourth on every tab and a Random Game card on Spyro the Dragon's Game tab; the
@@ -678,11 +679,11 @@ ADDITIONAL_CORE_CASES = (
      ["--free-flight-ui-only"]),
     ("UiSmoke", "PLAY_AS_CRASH_UI_OK checks=",
      ["--play-as-crash-ui-only"]),
-    ("UiSmoke", "MEMORY_MODE_UI_OK checks=30",
+    ("UiSmoke", "MEMORY_MODE_UI_OK checks=44",
      ["--memory-mode-ui-only"]),
     ("UiSmoke", "SPYRO_COLOURS_UI_OK checks=26",
      ["--spyro-colours-ui-only"]),
-    ("UiSmoke", "DOORWAYS_UI_OK checks=52",
+    ("UiSmoke", "DOORWAYS_UI_OK checks=54",
      ["--doorways-ui-only"]),
     # Terrain › World Entrance: balloon-only first (no doorway needed, Add a Doorway As Well…, Build It As Well), then the
     # doorway's own tools, Remove (balloon only again), and Fix It For Me's offers.
@@ -755,7 +756,7 @@ SOURCE_QA_CASES = (
     ("DrawLoadSmoke", "DRAW_LOAD_SOURCE_OK checks=41", ["--source"]),
     # The 8 MB scene placement in the retail executable (read only), every retail level against both layouts, and Tree
     # Tops with imported enemies: refused with 2 MB, composed with 8 MB, named by the export step.
-    ("ExtendedRamSmoke", "EXTENDED_RAM_SOURCE_OK checks=109", ["--source"]),
+    ("ExtendedRamSmoke", "EXTENDED_RAM_SOURCE_OK checks=110", ["--source"]),
     # The level window installed into the retail executable and card menu (read only): USA preimages and caves, the
     # routines on the real executable, re-install, placement inside WAD.WAD and after the image.
     ("LevelWindowSmoke", "LEVEL_WINDOW_SOURCE_OK checks=134", ["--source"]),
@@ -902,11 +903,11 @@ SOURCE_QA_CASES = (
     ("YearOfTheDragonImportSmoke", "YOTD_IMPORT_DISC_OK", ["--disc-qa"]),
     ("NativeKillHeightSmoke", "NATIVE_KILL_HEIGHT_SOURCE_OK checks=172", ["--source"]),
     ("SuperchargeSmoke", "SUPERCHARGE_SOURCE_OK checks=160", ["--source"]),
-    ("HoverSmoke", "HOVER_SOURCE_OK checks=33", ["--source"]),
+    ("HoverSmoke", "HOVER_SOURCE_OK checks=69", ["--source"]),
     ("SwimmingSmoke", "SWIM_SOURCE_OK checks=376", ["--source"]),
     # New Game starting outside Artisans marks Artisans visited (Load Game lists its saves); Artisans: the game's own.
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_SOURCE_OK checks=69", ["--source"]),
-    ("SpyroLookSmoke", "SPYRO_LOOK_SOURCE_OK checks=14", ["--source"]),
+    ("SpyroLookSmoke", "SPYRO_LOOK_SOURCE_OK checks=16", ["--source"]),
     ("SpyroColoursSmoke", "SPYRO_COLOURS_SOURCE_OK checks=112", ["--source"]),
     # The USA game: its twelve thieves found where it counts them, nothing written for it, its own completion routine
     # equal to the new one for twelve eggs, every level's egg counter, thieves added (Dark Hollow, Beast Makers) and

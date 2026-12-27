@@ -143,6 +143,14 @@ public sealed partial class MainWindow
             : Spyro.Editor.Core.Powers.Spyro1Powers.NoSpyro2);
         ToolTip.SetShowOnDisabled(powers, true);
         left.Children.Add(powers);
+        // Sparx's help (Game tab › Sparx): on for the first random game of a project, afterwards as the project has it.
+        var sparx = new CheckBox { Name = "RandomGameSparx", Content = "Sparx points to treasure (hold L2 and R2)", IsChecked = previous == null || SparxTreasureChosen() };
+        ToolTip.SetTip(sparx, "Hold L2 and R2 together, or click the left stick, and Sparx points to the nearest treasure you haven't found. The same choice is on the Game tab, under Sparx.");
+        left.Children.Add(sparx);
+        // Skill points (Game tab › Skill points): likewise.
+        var skills = new CheckBox { Name = "RandomGameSkillPoints", Content = "Skill points: a secret challenge in every level", IsChecked = previous == null || SkillPointsChosen() };
+        ToolTip.SetTip(skills, "Each level gets one challenge made for what stands in it, such as beating every enemy without being hurt. The pause screen says which; earning one gives an extra life. The same choice is on the Game tab, under Skill points.");
+        left.Children.Add(skills);
         left.Children.Add(Label("Collectibles in the new levels"));
         var orbs = new NumericUpDown { Name = "RandomGameOrbs", Minimum = 0, Maximum = 204, Increment = 1, Value = spyro2Disc ? previous?.Orbs ?? 0 : 0, FormatString = "0", IsEnabled = spyro2Disc, Width = 130 };
         var eggs = new NumericUpDown { Name = "RandomGameYotdEggs", Minimum = 0, Maximum = 48, Increment = 1, Value = yotdDisc ? previous?.YotdEggs ?? 0 : 0, FormatString = "0", IsEnabled = yotdDisc, Width = 130 };
@@ -341,7 +349,7 @@ public sealed partial class MainWindow
         Show();
         RandomGameRequest? answer = null;
         cancel.Click += (_, _) => dialog.Close();
-        make.Click += (_, _) => { answer = new(Read()); dialog.Close(); };
+        make.Click += (_, _) => { ChooseSparxTreasure(sparx.IsChecked == true); ChooseSkillPoints(skills.IsChecked == true); answer = new(Read()); dialog.Close(); };
         if (remake != null)
             remake.Click += (_, _) =>
             {

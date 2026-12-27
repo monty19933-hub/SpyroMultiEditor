@@ -240,6 +240,8 @@ public sealed partial class MainWindow
         RefreshCrashPlayerSettings();
         RefreshMemoryModeSettings();
         RefreshHoverSettings();
+        RefreshSparxTreasureSettings();
+        RefreshSkillPointSettings();
         RefreshSpyroLookSettings();
         RefreshEndGoalSettings();
         RefreshSpyroColourSettings();

@@ -302,6 +302,7 @@ public partial class MainWindow
         all.Add(ShellPlace("This level's colours", "Look", _spyro2Tabs, 2, () => In(_spyro2LookPanel, "Spyro2Card" + ShellTitleKey("This level's colours")), "enemies creatures randomize"));
         all.Add(ShellPlace("Fly-in", "Look", _spyro2Tabs, 2, () => In(_spyro2LookPanel, "Spyro2Card" + ShellTitleKey("Fly-in")), "entering glide gems chest"));
         all.Add(ShellPlace("Portals", "Links", _spyro2Tabs, 3, () => In(_spyro2LinksPanel, "Spyro2CardWays"), "ways in out vortex exit"));
+        all.Add(ShellPlace(PlayAsTitle, "Game", _spyro2Tabs, 4, () => In(_spyro2GamePanel, "Spyro2CardPlayAs"), "hunter spyro character bow cheetah"));
         all.Add(ShellPlace("Spyro's colours", "Game", _spyro2Tabs, 4, () => In(_spyro2GamePanel, "Spyro2Card" + ShellTitleKey("Spyro's colours")), "spyro colour skin"));
         all.Add(ShellPlace("Export check", "Game", _spyro2Tabs, 4, () => In(_spyro2GamePanel, "Spyro2ExportCheck"), "problems fix"));
         if (_spyro2Source != null)
@@ -542,6 +543,7 @@ public partial class MainWindow
         _spyro2GamePanel.Children.Add(ShellTabNote("For every level of the Spyro 2 game you create. Saved as soon as you choose; Create BIN puts it in the game."));
         _spyro2GamePanel.Children.Add(_spyro2Source == null ? Spyro2Line("Open your Spyro 2 disc to see the game.", true)
             : Spyro2Line($"{_spyro2Source.Levels.Count} levels in {_spyro2Source.Levels.Select(l => l.Homeworld).Distinct().Count()} homeworlds."));
+        if (_spyro2Source != null) _spyro2GamePanel.Children.Add(BuildSpyro2PlayAsCard());
         var colours = new StackPanel();
         AddSpyro2GameControls(colours);
         foreach (var card in ShellCards(colours, null, disclosures: true, expanded: ["Spyro's colours"]))

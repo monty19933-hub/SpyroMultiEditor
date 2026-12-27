@@ -220,6 +220,8 @@ finally { Directory.Delete(folder, recursive: true); }
         words.Contains("Enable 8MB RAM") && words.Contains("locks up") && words.Contains("Fix It For Me makes Dream Weavers's level again"), "said in plain words: " + words);
     Check(NativeExtendedRam.OverPlayStation([peace, beast], must) == null, "a level of yours past 2 MB that Random Game did not make is not refused (8 MB is the project's setting)");
     Check(NativeExtendedRam.OverPlayStation([peace, beast, dw], new Dictionary<int, string>()) == null, "a game with no Random Game level: nothing held to 2 MB");
+    // 2026-12-26: a Random Game with Hunter (or Spyro 2's Spyro) chosen was refused in the 8 MB mode, for the room he takes himself.
+    Check(NativeExtendedRam.OverPlayStation([peace, beast, dw with { FitsPlayStationAsMade = true }], must) == null, "a level past 2 MB only for who you play as is not refused (Create BIN says it needs 8 MB)");
     using (var outer = GameRam.Use(GameMemoryMode.Emulator8MB))
     {
         outer.RequirePlayStation(50, "WHITE SUMMIT");

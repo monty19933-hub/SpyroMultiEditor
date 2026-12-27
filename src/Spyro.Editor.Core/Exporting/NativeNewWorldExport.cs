@@ -229,6 +229,8 @@ public static class NativeNewWorldExport
             // Spyro 2's swims on his body, as the game's places that swim have them (with a Spyro 2 disc; not under the look).
             if (NativeSwimming.Applies(source))
                 (overlay, data) = await NativeSwimAnimations.ApplyToWorldLevelAsync(donors.ImagePath, exe, bound, overlay, data, doc.Name, token);
+            // Sparx points to treasure, as in the rest of the game.
+            if (NativeSparxFinder.ApplyToWorldLevel(exe, bound, doc.Name, overlay, data) is { } pointing) overlay = pointing;
             // The music table holds the track number itself (LevelMusicPatchExporter's level-track word).
             int music = doc.MusicTrack;
             int originalKill = (int)Word(original, Kill + 4 * (uint)(id == NewWorldDocument.Homeworld ? 0 : NativeLevelWindow.WindowIndex));

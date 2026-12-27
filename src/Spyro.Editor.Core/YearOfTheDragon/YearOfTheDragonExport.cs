@@ -612,6 +612,9 @@ public static class YearOfTheDragonExport
             written[i] = written[i] with { DrawingKiB = YearOfTheDragonMemory.DrawingSize(original, room) };
         }
 
+        // Hunter in Spyro's place (YearOfTheDragonHunter): over everything the levels were given, in the same sizes.
+        if (YearOfTheDragonHunter.Chosen(edits)) YearOfTheDragonHunter.Apply(disc, levels, replaced);
+
         string? folder = Path.GetDirectoryName(output);
         if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
         string temp = output + "." + Guid.NewGuid().ToString("N") + ".part";

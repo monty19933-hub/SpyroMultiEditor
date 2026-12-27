@@ -100,6 +100,7 @@ public static class Spyro2Export
         List<Spyro2ObjectivePlaced> objectives = [];
         // Power-ups and shrines (Powers.Spyro2Powers): the shrines' requirement sets numbered.
         if (Powers.Spyro2Powers.Refusal(edits, Powers.Spyro2Powers.Totals(edits)) is { } powerProblem) Add(null, powerProblem);
+        if (Spyro2Hunter.Chosen(edits) && options.YearOfTheDragonDisc is not { Length: > 0 }) Add(null, Spyro2Hunter.NeedsDisc);
         var (powerEdits, powerSets) = Powers.Spyro2Powers.Prepare(edits);
         edits = UpgradeOldGrounds(disc, powerEdits, options);
         options = options with { ObjectiveCount = edits.Levels.Sum(Spyro2Spyro1Import.ObjectiveCount) };
@@ -550,6 +551,8 @@ public static class Spyro2Export
                 DrawList(place with { Index = k == 0 ? Spyro2NewWorld.HomeIndex : Spyro2NewWorld.LevelIndices[k - 1] }, world.Entries[2 * k], world.Entries[2 * k + 1]);
             }
         }
+        // Hunter in Spyro's place, on the levels as they will be written.
+        var hunter = Spyro2Hunter.Chosen(edits) ? Spyro2Hunter.Apply(disc, options.YearOfTheDragonDisc, replaced, world?.Entries) : exe => exe;
         // Levels that shrink (a new ground smaller than the level's own) leave the WAD's end where it was: the entries
         // after them move up, and the sectors after the last one keep the release's bytes, which the game never reads (it
         // finds every entry through the table); the file keeps its size and its end-of-file mark.
@@ -625,8 +628,8 @@ public static class Spyro2Export
                     }
                 }
                 // (The lists' sizes after the extra homeworld's tables, which start as copies of its sources'.)
-                Func<byte[], byte[]> last = exe => Spyro2DrawList.Write(world == null ? exe : Spyro2NewWorld.Executable(exe, edits.NewWorld!,
-                    [.. Enumerable.Range(Spyro2NewWorld.FirstFilmRow, 6).Select(i => (table[i].Offset, table[i].Size))], newRows, edits, disc.Executable()), lists);
+                Func<byte[], byte[]> last = exe => hunter(Spyro2DrawList.Write(world == null ? exe : Spyro2NewWorld.Executable(exe, edits.NewWorld!,
+                    [.. Enumerable.Range(Spyro2NewWorld.FirstFilmRow, 6).Select(i => (table[i].Offset, table[i].Size))], newRows, edits, disc.Executable()), lists));
                 changed += Spyro2LookWriter.WriteExecutable(fs, disc, edits, objectives, imageEnd + worldSectors, last);
                 // Songs from Spyro the Dragon: after the end of the image, which grows (Spyro2SongsFromSpyro1).
                 if (songsPlan is { } songs)

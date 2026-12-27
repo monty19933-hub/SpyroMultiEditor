@@ -99,7 +99,7 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_year_of_the_dragon_tab_registration(self):
         self.assertIn(("UiSmoke", "YOTD_TAB_UI_OK checks=57", ["--yotd-tab-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn(("UiSmoke", "UNIFIED_SHELL_UI_OK checks=105", ["--unified-shell-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "UNIFIED_SHELL_UI_OK checks=111", ["--unified-shell-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "MENUS_UNIFIED_UI_OK checks=49", ["--menus-unified-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "OBJECTS_EVERYWHERE_UI_OK checks=19", ["--objects-everywhere-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "YOTD_EDIT_UI_OK checks=30", ["--yotd-edit-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
@@ -237,17 +237,17 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_extended_ram_smoke_registration(self):
         name = "ExtendedRamSmoke"
-        self.assertIn((name, "EXTENDED_RAM_FREE_OK checks=93"), RUNNER.CORE_CASES)
-        self.assertIn((name, "EXTENDED_RAM_SOURCE_OK checks=109", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "EXTENDED_RAM_FREE_OK checks=94"), RUNNER.CORE_CASES)
+        self.assertIn((name, "EXTENDED_RAM_SOURCE_OK checks=110", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_REPORT_CASES)
-        self.assertIn(("UiSmoke", "MEMORY_MODE_UI_OK checks=30", ["--memory-mode-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "MEMORY_MODE_UI_OK checks=44", ["--memory-mode-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
 
     def test_hover_smoke_registration(self):
         name = "HoverSmoke"
-        self.assertIn((name, "HOVER_FREE_OK checks=55"), RUNNER.CORE_CASES)
-        self.assertIn((name, "HOVER_SOURCE_OK checks=33", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "HOVER_FREE_OK checks=90"), RUNNER.CORE_CASES)
+        self.assertIn((name, "HOVER_SOURCE_OK checks=69", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
 
@@ -267,8 +267,8 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_spyro_look_smoke_registration(self):
         name = "SpyroLookSmoke"
-        self.assertIn((name, "SPYRO_LOOK_FREE_OK checks=62"), RUNNER.CORE_CASES)
-        self.assertIn((name, "SPYRO_LOOK_SOURCE_OK checks=14", ["--source"]), RUNNER.SOURCE_QA_CASES)
+        self.assertIn((name, "SPYRO_LOOK_FREE_OK checks=119"), RUNNER.CORE_CASES)
+        self.assertIn((name, "SPYRO_LOOK_SOURCE_OK checks=16", ["--source"]), RUNNER.SOURCE_QA_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
 
@@ -301,7 +301,7 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertNotIn(name, RUNNER.CASE_ARGUMENTS)
         self.assertNotIn(name, RUNNER.SOURCE_QA_CUE_CASES)
         self.assertNotIn(name, RUNNER.SOURCE_QA_WORKSPACE_CASES)
-        self.assertIn(("UiSmoke", "DOORWAYS_UI_OK checks=52", ["--doorways-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("UiSmoke", "DOORWAYS_UI_OK checks=54", ["--doorways-ui-only"]), RUNNER.ADDITIONAL_CORE_CASES)
         project = RUNNER.ROOT / "src" / ("Spyro.Editor." + name) / ("Spyro.Editor." + name + ".csproj")
         self.assertIn('ProjectReference Include="../Spyro.Editor.Core/Spyro.Editor.Core.csproj"', project.read_text())
 
@@ -1315,7 +1315,7 @@ class RunnerOptionsTests(unittest.TestCase):
                     (name, "YOTD_OBJECTIVES_UI_OK checks=13", ["--yotd-objectives-ui"]),
                     (name, "YOTD_RANDOM_UI_OK checks=23", ["--yotd-random-ui"]),
                     (name, "YOTD_RANDOM_GAME_UI_OK checks=42", ["--yotd-random-game-ui"]),
-                    (name, "UNIFIED_SHELL_UI_OK checks=105", ["--unified-shell-ui"]),
+                    (name, "UNIFIED_SHELL_UI_OK checks=111", ["--unified-shell-ui"]),
                     (name, "MENUS_UNIFIED_UI_OK checks=49", ["--menus-unified-ui"]),
                     (name, "OBJECTS_EVERYWHERE_UI_OK checks=19", ["--objects-everywhere-ui"]),
                     (name, "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
@@ -1327,9 +1327,9 @@ class RunnerOptionsTests(unittest.TestCase):
                     (name, "START_BLANK_UI_OK checks=28", ["--start-blank-ui-only"]),
                     (name, "FREE_FLIGHT_UI_OK", ["--free-flight-ui-only"]),
                     (name, "PLAY_AS_CRASH_UI_OK checks=", ["--play-as-crash-ui-only"]),
-                    (name, "MEMORY_MODE_UI_OK checks=30", ["--memory-mode-ui-only"]),
+                    (name, "MEMORY_MODE_UI_OK checks=44", ["--memory-mode-ui-only"]),
                     (name, "SPYRO_COLOURS_UI_OK checks=26", ["--spyro-colours-ui-only"]),
-                    (name, "DOORWAYS_UI_OK checks=52", ["--doorways-ui-only"]),
+                    (name, "DOORWAYS_UI_OK checks=54", ["--doorways-ui-only"]),
                     (name, "WORLD_ENTRANCE_UI_OK checks=51", ["--world-entrance-ui-only"]),
                     (name, "CLEAR_PROJECT_UI_OK checks=23", ["--clear-project-ui-only"]),
                     (name, "COPY_PROJECT_IN_UI_OK checks=24", ["--copy-project-in-ui-only"]),

@@ -2,6 +2,8 @@
 //   (no arguments)                      source-free checks
 //   --source USA.bin                    the executable hook and a level's install on the original game (read only)
 //   --spyro2 SPYRO2.bin                 manual: his model read from the user's Spyro 2 disc and packaged
+//   --yotd YOTD.bin                     manual: Hunter, his movements and his package read from the user's Year of the Dragon disc
+//   --hunter-sequels YOTD.bin SPYRO2.bin  manual: every level of both games as Create BIN writes it with Hunter
 //   --build IMAGE USA SPYRO2 WORKSPACE OUT [--8mb] [--start LEVEL]   manual: Create BIN's game-settings step with the look
 //   --room / --vram IMAGE WORKSPACE      research: each level's free memory / free texture memory
 //   --template USA.bin                  research: Dark Hollow's basket object row (the puppet's template)
@@ -37,8 +39,8 @@ if (args.Length >= 5 && args[0] == "--build")
     bool eight = args.Contains("--8mb");
     var catalog = Spyro.Editor.Core.Levels.LevelCatalog.Load(workspace);
     using var ram = GameRam.Use(eight ? GameMemoryMode.Emulator8MB : GameMemoryMode.PlayStation2MB);
-    using var hover = NativeHover.Use(true);
-    using var look = NativeSpyroLook.Use(SpyroLook.Spyro2, spyro2);
+    using var hover = NativeHover.Use(!args.Contains("--no-hover"));
+    using var look = args.Contains("--hunter") ? NativeSpyroLook.UseHunter(spyro2) : NativeSpyroLook.Use(SpyroLook.Spyro2, spyro2);   // --hunter: SPYRO2 is the Year of the Dragon disc
     var disc = UniversalDiscImage.Read(image);
     byte[] exe = disc.Exe.ToArray();
     NativeHover.ApplyForExport(exe);
@@ -67,6 +69,7 @@ if (args.Length >= 5 && args[0] == "--build")
     Console.WriteLine("without the look: " + string.Join(", ", NativeSpyroLook.CurrentLevelsWithout));
     foreach (var r in NativeSpyroLook.CurrentReasons) Console.WriteLine("  " + r);
     Console.WriteLine("painted, without pictures: " + string.Join(", ", NativeSpyroLook.CurrentPlainLevels));
+    Console.WriteLine("half-size pictures: " + string.Join(", ", NativeSpyroLook.CurrentSmallPictures));
     Console.WriteLine("without the flap: " + string.Join(", ", NativeHover.CurrentLevelsWithoutFlap));
     return 0;
 }
@@ -188,4 +191,6 @@ if (args.Length >= 2 && args[0] == "--s1anims")
 }
 if (args.Length >= 2 && args[0] == "--source") return Checks.Source(args[1]);
 if (args.Length >= 2 && args[0] == "--spyro2") return Checks.Spyro2(args[1]);
+if (args.Length >= 2 && args[0] == "--yotd") return Checks.Hunter(args[1]);
+if (args.Length >= 3 && args[0] == "--hunter-sequels") return Checks.HunterSequels(args[1], args[2]);
 return Checks.Free();

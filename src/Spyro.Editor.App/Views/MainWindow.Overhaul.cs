@@ -116,6 +116,7 @@ public sealed partial class MainWindow
 
     private StackPanel? _gameNavigatorRows;
     private TextBox? _gameNavigatorFilter;
+    private string? _gameNavigatorMarks; // the level the list was last drawn for (its key)
     private readonly Dictionary<int, bool> _gameNavigatorOpen = [];
     private static readonly string[] GameWorldNames = ["", "Artisans", "Peace Keepers", "Magic Crafters", "Beast Makers", "Dream Weavers", "Gnasty's World"];
 
@@ -145,6 +146,7 @@ public sealed partial class MainWindow
     {
         if (_gameNavigatorRows == null)
             return;
+        _gameNavigatorMarks = _currentLevel?.Key;
         _gameNavigatorRows.Children.Clear();
         var levels = (_levelJumpBox.ItemsSource as IEnumerable<LevelDefinition>)?.ToList() ?? [];
         if (levels.Count == 0)
@@ -429,6 +431,8 @@ public sealed partial class MainWindow
         randomGame.Children.Add(ShellCardButton(NewAsyncButton("PocketStation…", PocketStationAsync), "GamePocketStation", "Transfer saved dragonfly eggs and hatch them in the nursery."));
         panel.Children.Add(ShellDisclosure("Random Game", randomGame, false, "GameCardRandomGame"));
         panel.Children.Add(BuildEggThiefColourSection());
+        panel.Children.Add(BuildSparxTreasureSection());
+        panel.Children.Add(BuildSkillPointsSection());
         panel.Children.Add(BuildHoverSection());
         panel.Children.Add(BuildSpyroLookSection());
         var flight = BuildModernDisclosure("Fly Anywhere", BuildFreeFlightSettingsPanel(), false);

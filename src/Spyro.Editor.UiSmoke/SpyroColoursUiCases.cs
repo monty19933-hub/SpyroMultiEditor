@@ -182,7 +182,10 @@ internal static class SpyroColoursUiCases
                 if (File.Exists(Path.Combine(repo, name))) File.Copy(Path.Combine(repo, name), Path.Combine(support, name));
         }
         // Hover too (Game Settings › Hover): its code and wing flap go in with the colours.
-        if (hover) SpyroMovesSettings.SaveHover(workspace, true);
+        // And Sparx pointing to treasure (Game Settings › Sparx), and skill points.
+        // A new project is made for 8 MB; this one for a PlayStation, whose program is the USA game's but for these.
+        if (project == null) GameMemorySettings.Save(workspace, GameMemoryMode.PlayStation2MB);
+        if (hover) { SpyroMovesSettings.SaveHover(workspace, true); SpyroMovesSettings.SaveSparxTreasure(workspace, true); SpyroMovesSettings.SaveSkillPoints(workspace, true); }
         foreach (string name in IsolatedRoots) Environment.SetEnvironmentVariable(name, Directory.CreateDirectory(Path.Combine(outDir, "isolated", name)).FullName);
         Environment.SetEnvironmentVariable("SPYRO_EDITOR_WORKSPACE", workspace);
         Environment.SetEnvironmentVariable("SPYRO_EDITOR_RELEASE", "1");
@@ -286,7 +289,16 @@ internal static class SpyroColoursUiCases
             if (hover)
             {
                 byte[] expected = original.Exe.ToArray(); NativeHover.Install(expected);
-                Check(project != null || made.Exe.AsSpan().SequenceEqual(expected), "from Game Settings alone the executable is the USA game's with Hover");
+                var everyLevel = Get<Spyro.Editor.Core.Levels.LevelCatalog>(window, "_retailCatalog").Levels;
+                Dictionary<int, byte[]> after = [];
+                byte[] Flapping(int e) => everyLevel.Any(l => l.SourceWadEntry == e) ? made.EntryBytes(e) : original.EntryBytes(e);   // (after the flap, which takes room first)
+                using (NativeSparxFinder.Use(true)) NativeSparxFinder.ApplyForExport(after, Flapping, expected, everyLevel);
+                using (Spyro.Editor.Core.SkillPoints.NativeSkillPoints.Use(true)) Spyro.Editor.Core.SkillPoints.NativeSkillPoints.ApplyForExport(after, Flapping, expected, everyLevel, original.EntryBytes);
+                Check(project != null || made.Exe.AsSpan().SequenceEqual(expected), "from Game Settings alone the executable is the USA game's with Hover, Sparx's help and skill points");
+                Check(Spyro.Editor.Core.SkillPoints.NativeSkillPoints.Installed(made.Exe) && (project != null || created.Contains("skill points (listed on the pause screen)")), "the game has skill points: " + created);
+                int pointing = everyLevel.Count(l => NativeSparxFinder.Carries(made.Exe.ToArray(), l.LevelId, made.EntryBytes(l.SourceWadEntry - 1)));
+                Check(pointing >= 33 && created.Contains("Sparx pointing to treasure") && created.Contains("Sparx can't point to treasure in") == pointing < everyLevel.Count,
+                    $"Sparx points to treasure in {pointing} of {everyLevel.Count} levels, and Create BIN names the others: " + created);
                 Check(NativeHover.IsInstalled(made.Exe.ToArray()), "the game has Hover");
                 var flap = Task.Run(() => NativeHoverFlap.CaptureAsync(sourceImage)).GetAwaiter().GetResult();
                 var catalog = Get<Spyro.Editor.Core.Levels.LevelCatalog>(window, "_retailCatalog");

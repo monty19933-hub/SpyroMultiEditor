@@ -134,13 +134,15 @@ public sealed partial class MainWindow
         });
         List<string> settings = [];
         Try(() => { if (SpyroMovesSettings.LoadHover(root)) settings.Add("Hover"); });
+        Try(() => { if (SpyroMovesSettings.LoadSparxTreasure(root)) settings.Add("Sparx points to treasure"); });
+        Try(() => { if (SpyroMovesSettings.LoadSkillPoints(root)) settings.Add("skill points"); });
         Try(() => { var book = SpyroColourSettings.LoadAll(root); if (book.Whole.Count > 0 || book.Levels.Count > 0) settings.Add("Spyro's colours"); });
         Try(() => { if (CreatureColourSettings.Load(root).Count > 0) settings.Add("the creatures' colours"); });
         Try(() => { if (EggThiefColourSettings.Load(root) != null) settings.Add("the egg thieves' colour"); });
         Try(() => { if (NativeFreeFlightProjectExportIntent.Capture(root).RequiresRebuild) settings.Add("Fly Anywhere"); });
         Try(() => { if (PortalRouteStore.Capture(root).Document.HasEdits) settings.Add("doorways sent to other levels"); });
         Try(() => { if (CrashPlayerSettings.Load(root).Count > 0) settings.Add("Play as Crash"); });
-        Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) settings.Add("Spyro's look"); });
+        Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) settings.Add(SpyroLookSettings.Load(root) == SpyroLook.Hunter ? "playing as Hunter" : "Spyro's look"); });
         Try(() => { if (File.Exists(Path.Combine(root, CrossoverHatchlingSettings.FileName))) settings.Add("crossover hatchling"); });
         Try(() => { if (Spyro.Editor.Core.Objectives.ObjectiveEndGoal.Load(root).Kind != Spyro.Editor.Core.Objectives.ObjectiveGoalKind.Everything) settings.Add("the Gnasty's Loot doorway"); });
         if (settings.Count > 0) holds.Add("game settings (" + string.Join(", ", settings) + ")");

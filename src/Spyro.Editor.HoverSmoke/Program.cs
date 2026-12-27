@@ -33,8 +33,12 @@ if (args.Length == 0)
         Refuse(() => SpyroMovesSettings.LoadHover(root), "a file without the choice is refused, not read as off");
         File.WriteAllText(SpyroMovesSettings.PathFor(root), "{\"schemaVersion\":2,\"hover\":true}");
         Refuse(() => SpyroMovesSettings.LoadHover(root), "an unknown version is refused");
+        SparxCases.Saved(root, Check, Refuse);
+        SkillPointCases.Saved(root, Check, Refuse);
     }
     finally { Directory.Delete(root, recursive: true); }
+    SparxCases.Program(Check);
+    SkillPointCases.Rules(Check);
 
     // The new entry: 24 words in place, the hover and the drop, the flap only when the level has its record.
     uint[] code = NativeHover.EnterCode();
@@ -120,8 +124,11 @@ if (args.Length == 0)
     return 0;
 }
 
+if (args.Length == 4 && args[0] == "--sparx-image") { SparxCases.WriteImage(args[1], args[2], int.Parse(args[3])); return 0; }
 if (args.Length >= 2 && args[0] == "--source")
 {
+    SparxCases.Source(args[1], Check);
+    SkillPointCases.Source(args[1], Check);
     var disc = UniversalDiscImage.Read(args[1]);
     byte[] original = disc.Exe.ToArray();
     Check(!NativeHover.IsInstalled(original), "the USA game has no hover");

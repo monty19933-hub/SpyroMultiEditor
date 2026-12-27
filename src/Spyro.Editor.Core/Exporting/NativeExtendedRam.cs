@@ -106,7 +106,11 @@ public static class NativeExtendedRam
     }
 
     /// <summary>One level of an exported game: whether it fits a 2 MB console and the 8 MB layout.</summary>
-    public sealed record LevelFit(int LevelId, string Name, bool FitsPlayStation, bool FitsExtended, uint RuntimeEnd, uint LowEnd, int SceneBytes);
+    public sealed record LevelFit(int LevelId, string Name, bool FitsPlayStation, bool FitsExtended, uint RuntimeEnd, uint LowEnd, int SceneBytes)
+    {
+        /// <summary>Whether it fits a 2 MB console without what the Game tab's choices added (<see cref="GameRam.Scope.AddedByChoice"/>).</summary>
+        public bool FitsPlayStationAsMade { get; init; } = FitsPlayStation;
+    }
 
     /// <summary>Every level of a finished game (<paramref name="entry"/> reads its WAD entries) against both layouts.
     /// A level that is past the 2 MB limit but takes no more than it did in <paramref name="original"/> (Twilight Harbor
@@ -120,12 +124,14 @@ public static class NativeExtendedRam
             if (!UniversalExeBindings.Read(exe, level.LevelId).TryGetValue(UniversalExeBindings.CopyBufferGlobal, out var copy)) continue;
             var data = new UniversalLevelData(entry(level.SourceWadEntry));
             uint end = UniversalMobyComposer.RuntimeEnd(data, copy.Value);
-            bool fits2 = end <= GameRam.LowLimit;
-            if (!fits2 && original != null && level.LevelId != 65 &&
+            uint limit = GameRam.LowLimit;
+            if (end > limit && original != null && level.LevelId != 65 &&
                 UniversalExeBindings.Read(original.Exe, level.LevelId).TryGetValue(UniversalExeBindings.CopyBufferGlobal, out var originalCopy))
-                fits2 = end <= UniversalMobyComposer.RuntimeEnd(new UniversalLevelData(original.EntryBytes(level.SourceWadEntry)), originalCopy.Value);
+                limit = Math.Max(limit, UniversalMobyComposer.RuntimeEnd(new UniversalLevelData(original.EntryBytes(level.SourceWadEntry)), originalCopy.Value));
+            var (chosen, inMargin) = GameRam.Current?.ByChoice(level.LevelId) ?? default;
+            bool fits2 = end <= limit || end - inMargin <= limit && end <= GameRam.LowLimit + UniversalMobyComposer.RamSafetyMargin / 2;
             fits.Add(new(level.LevelId, level.DisplayName, fits2, GameRam.FitsExtended(data, copy.Value), end, GameRam.LowEnd(data, copy.Value),
-                (int)GameRam.SceneBytes(data)));
+                (int)GameRam.SceneBytes(data)) { FitsPlayStationAsMade = fits2 || end - chosen <= limit });
         }
         return fits;
     }
@@ -160,9 +166,9 @@ public static class NativeExtendedRam
     }
 
     /// <summary>The refusal of the first level of <paramref name="fits"/> that <paramref name="must"/> holds to a
-    /// PlayStation's 2 MB (level id: the words for it) and that does not fit it (null: none).</summary>
+    /// PlayStation's 2 MB (level id: the words for it) and that does not fit it as it was made (null: none).</summary>
     public static InvalidDataException? OverPlayStation(IEnumerable<LevelFit> fits, IReadOnlyDictionary<int, string> must) =>
-        fits.FirstOrDefault(f => !f.FitsPlayStation && must.ContainsKey(f.LevelId)) is { } over ? PlayStationRefusal(over, must[over.LevelId]) : null;
+        fits.FirstOrDefault(f => !f.FitsPlayStationAsMade && must.ContainsKey(f.LevelId)) is { } over ? PlayStationRefusal(over, must[over.LevelId]) : null;
 
     /// <summary>The refusal of a level Random Game made (<paramref name="words"/>: "NAME, the level Random Game made in
     /// PLACE's place") that does not fit a PlayStation's 2 MB, with its repair: Fix It For Me makes that place again under

@@ -1,6 +1,6 @@
-# Spyro Multi-Editor 2.0
+# Spyro Multi-Editor 2.1
 
-Internal build: `2.0.0`.
+Internal build: `2.1.0`.
 
 Spyro Multi-Editor changes the levels of the original PlayStation games *Spyro the Dragon*
 (USA), *Spyro 2: Ripto's Rage!* (USA) and *Spyro: Year of the Dragon* (USA) and builds new,
@@ -34,7 +34,7 @@ or try a different layout. Check the return trip, side areas and guidebook total
 
 ## Spyro Multi-Editor and Spyro Editor
 
-Spyro Multi-Editor 2.0 is a separate app from Spyro Editor:
+Spyro Multi-Editor 2.1 is a separate app from Spyro Editor:
 
 - **Its own app.** **Spyro Multi-Editor.app** on a Mac (bundle `local.spyro.multieditor`),
   **Launch Spyro Multi-Editor.bat** on Windows. It can be installed beside Spyro Editor;
@@ -67,7 +67,7 @@ Spyro Multi-Editor 2.0 is a separate app from Spyro Editor:
   (USA) for Crash's boxes and enemies and Play as Crash.
 
 Everything below is the same as in Spyro Editor (version numbers in it are Spyro Editor's:
-Spyro Multi-Editor 2.0 has everything of Spyro Editor 2.6), except where it names the Multi-Editor's own app and folders.
+Spyro Multi-Editor 2.1 has everything of Spyro Editor 2.6), except where it names the Multi-Editor's own app and folders.
 
 ## The short version
 
@@ -829,6 +829,19 @@ with only these settings, without any level edits.
   Tops, Haunted Towers and Twilight Harbor have none, so there Spyro hovers
   without flapping. In levels where Fly Anywhere is on, Spyro flies instead of
   gliding, so there is no glide to hover from.
+- **Sparx points to treasure**: tick it and, in the games you create, holding L2
+  and R2 together (or clicking the left stick) sends Sparx out toward the nearest
+  treasure you haven't found: a gem on the ground, or a chest or enemy that still
+  holds one. When nothing is left he faces you and shakes his head. Spyro needs
+  Sparx with him. Each button alone turns the camera as before. A few levels have
+  no memory to spare for it on a PlayStation's 2 MB (Create BIN names them).
+- **Skill points in every level**: tick it and each level of the games you create
+  gets one extra challenge, as in Spyro 2 and Year of the Dragon. Pause the game to
+  read the level's challenge and how many you have. Earning one gives an extra life
+  and is saved with your game; losing a life starts the count again. A level you
+  make anew, or change a lot, gets a challenge made for what stands in it. The
+  original levels' challenges are listed on the card, closed at first because they
+  give the surprises away. A new world's own levels have none yet.
 - **Spyro's look**: choose **Spyro 2's Spyro (from your Spyro 2 disc)** and, in
   the games you create, Spyro 2's own Spyro takes Spyro's place, with Spyro 2's
   own animations in step with every move: standing, running, jumping, gliding,
@@ -843,6 +856,22 @@ with only these settings, without any level edits.
   levels with no picture memory to spare he has his colours painted on. It
   needs your Spyro 2: Ripto's Rage! (USA) disc, chosen on the Spyro 2 tab, and it
   can't go with Play as Crash. **Spyro the Dragon's own Spyro** puts him back.
+- **Play as Hunter**: under **Spyro's look**, choose **Play as Hunter (Year of
+  the Dragon disc)** and Hunter the cheetah takes Spyro's place in the
+  games you create. Circle shoots his bow instead of flaming: the arrow goes to
+  the nearest enemy, chest or vase in front of him and does what Spyro's flame
+  does. Hold Square and he runs on all fours, faster than Spyro charges, and
+  rams what the charge rams. Gliding brings out the wings he wears in Year of
+  the Dragon's speedways; with Hover on he flaps them. He talks to the dragons
+  he frees, and swims in levels from Spyro 2 and Year of the Dragon. The life
+  counter shows his face. His legs keep pace with the ground, so he walks, jogs or
+  runs by how fast he goes, also round a dragon he has freed. Flying into or out
+  of a level and the title still show Spyro, and Spyro's colours don't colour him.
+  With the 8 MB setting every level has him, but for a few very full random ones (Create
+  BIN names them). On a PlayStation's
+  2 MB, 18 of the game's levels have no room and keep Spyro (Create BIN names
+  them), though the faster charge is there too. It needs your Spyro: Year of the
+  Dragon (USA) disc, chosen on its tab, and it can't go with Play as Crash.
 - **Fly Anywhere**: tick **Let Spyro fly in every level** and the game you
   export lets Spyro fly in every normal level the way he does in Gnasty's Loot:
   jump, then press ✕ again in the air. Steer with the direction buttons; land by
@@ -2500,6 +2529,16 @@ On the **Ground** tab the view works on the ground:
 - **Game → Spyro's colours**: his body, belly, horns, head spikes, wing frame and skin, tail
   tip, eyes and pupils, as #RRGGBB, for the whole game (every level, the films and the
   title screen). **Original** puts a part back.
+- **Game → Who you play as**: **Spyro**, or **Hunter (from your Year of the Dragon disc)** in
+  the games you create. Circle shoots his bow instead of flaming: the arrow goes to the
+  nearest enemy, chest or vase in front of him and does what Spyro's flame does. Hold Square
+  and he runs on all fours, a quarter faster than Spyro charges, and rams what the charge
+  rams. Gliding brings out the wings he wears in Year of the Dragon's speedways, and he flaps
+  them to hover. His legs keep pace with the ground, and he has his own strokes for the surface
+  and under water. The life counter shows his face. Everything else works as it does for Spyro.
+  The films keep Spyro, and
+  **Spyro's colours** don't colour Hunter. It needs your Spyro: Year of the Dragon (USA) disc,
+  chosen on its tab.
 - **Look → This level's colours**: the open level's enemies, vases and baskets, animals,
   characters and other things, each given a colour of its own (#RRGGBB) in this level only.
   Each keeps its light and shade; eyes, teeth, metal and the like keep their colours.
@@ -2899,7 +2938,10 @@ Level…**.
   *Fly-in* greyed, saying why.
 - **Links**: *This level's areas* (the main area and its sub-areas), *The whole game*
   (**Extra Homeworld…**).
-- **Game**: *Random Game* (**Random Game…**), *Before you play* (the export check);
+- **Game**: *Who you play as* (**Spyro**, or **Hunter** with his bow, his run on all fours
+  and his wings, as on the Spyro 2 tab; the films keep Spyro, and the parts you play as
+  Sheila, Sgt. Byrd, Bentley, Agent 9 or Sparx stay theirs), *Random Game* (**Random
+  Game…**), *Before you play* (the export check);
   Spyro's colours, moves, Fly Anywhere, Play as Crash and memory greyed, saying why.
 - **☰** has **Undo Last Change**, as on every tab (see *Create ▾ and ☰ on every tab*).
 

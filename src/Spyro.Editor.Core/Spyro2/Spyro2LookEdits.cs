@@ -44,7 +44,11 @@ public sealed class Spyro2GameEdits
     /// its colours.</summary>
     public Dictionary<string, string>? SpyroColours { get; set; }
 
-    [JsonIgnore] public bool IsEmpty => SpyroColours is null || SpyroColours.Count == 0;
+    /// <summary>Play as Hunter the cheetah instead of Spyro (<see cref="Spyro2Hunter"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PlayAsHunter { get; set; }
+
+    [JsonIgnore] public bool HasColours => SpyroColours is { Count: > 0 };
+    [JsonIgnore] public bool IsEmpty => !HasColours && !PlayAsHunter;
 }
 
 /// <summary>Setting and reading the look of Spyro 2 levels in the edits, with the checks the game needs (refusals are

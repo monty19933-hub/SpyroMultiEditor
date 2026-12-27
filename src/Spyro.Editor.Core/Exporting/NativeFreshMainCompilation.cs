@@ -298,6 +298,10 @@ public sealed class NativeFreshMainCompilation : INativeAuthoredCompilation
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),token);   // Spyro's look
         await NativeSwimAnimations.ApplyForExportAsync(donors.ImagePath,replacements,baseline.EntryBytes,exe,
             nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),token);   // Spyro 2's swims where levels swim
+        NativeSparxFinder.ApplyForExport(replacements,baseline.EntryBytes,exe,
+            nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target));   // Sparx points to treasure
+        SkillPoints.NativeSkillPoints.ApplyForExport(replacements,baseline.EntryBytes,exe,
+            nativeCatalog.Levels.Where(l=>l.LevelId!=65).Append(Target),donors.Disc.EntryBytes);   // a challenge in every level
         // A balloon's model waits where no homeworld loads, however large the one it flies to is.
         NativeBalloonModelRoom.ApplyForExport(replacements,baseline.EntryBytes,donors.Disc.EntryBytes,nativeCatalog.Levels);
         NativeExtendedRam.ApplyForExport(exe,entry=>replacements.TryGetValue(entry,out var bytes)?bytes:baseline.EntryBytes(entry),
