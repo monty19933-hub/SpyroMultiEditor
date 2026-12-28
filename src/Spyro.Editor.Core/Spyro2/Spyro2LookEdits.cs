@@ -46,9 +46,17 @@ public sealed class Spyro2GameEdits
 
     /// <summary>Play as Hunter the cheetah instead of Spyro (<see cref="Spyro2Hunter"/>).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PlayAsHunter { get; set; }
+    /// <summary>Play as Ripto (<see cref="Ripto.RiptoModel"/>), from the same disc.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PlayAsRipto { get; set; }
+    /// <summary>The two above as one choice.</summary>
+    [JsonIgnore] public Hunter.PlayAs PlayAs
+    {
+        get => PlayAsRipto ? Hunter.PlayAs.Ripto : PlayAsHunter ? Hunter.PlayAs.Hunter : Hunter.PlayAs.Spyro;
+        set => (PlayAsHunter, PlayAsRipto) = (value == Hunter.PlayAs.Hunter, value == Hunter.PlayAs.Ripto);
+    }
 
     [JsonIgnore] public bool HasColours => SpyroColours is { Count: > 0 };
-    [JsonIgnore] public bool IsEmpty => !HasColours && !PlayAsHunter;
+    [JsonIgnore] public bool IsEmpty => !HasColours && PlayAs == Hunter.PlayAs.Spyro;
 }
 
 /// <summary>Setting and reading the look of Spyro 2 levels in the edits, with the checks the game needs (refusals are

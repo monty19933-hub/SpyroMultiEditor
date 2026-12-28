@@ -111,6 +111,18 @@ static class Talk
             "a line whose words stay keeps its voice and gives nothing");
         Check(Throws(() => MadeUp[1].Words(Thanks)) && Throws(() => MadeUp[0].Words(Wall[..60])), "a kept piece whose line is missing or too short is refused, never guessed");
         // Another level, or a level the table doesn't name: the same array; the release table knows none of the made-up lines.
+        // Somebody hands the placed orb over for a new objective: words that send nobody looking for it, where the table has some.
+        var orb1 = new HashSet<string> { "summerforest.orb1" };
+        IReadOnlyList<Spyro2TalkRewrite> other = [MadeUp[0], MadeUp[1] with { Asked = [new(null, 0, 9), " See you!"] }];
+        Check(Spyro2Talk.Lines(0, Spyro2Talk.ApplyToLogic(0, "Summer Forest", logic, orb1, other, asked: orb1).Logic, "Summer Forest")[2].Text == "Well run! See you!"
+            && Spyro2Talk.Lines(0, Spyro2Talk.ApplyToLogic(0, "Summer Forest", logic, orb1, other).Logic, "Summer Forest")[2].Text == ThanksSays
+            && Spyro2Talk.Lines(0, Spyro2Talk.ApplyToLogic(0, "Summer Forest", logic, orb1, MadeUp, asked: orb1).Logic, "Summer Forest")[2].Text == ThanksSays, "an orb somebody hands over: the words for that, only then, and only where there are some");
+        // A task that is no more shows no difficulty; a line about a place keeps what it has.
+        byte[] stars = [.. logic];
+        new byte[] { 8, 0x28, 16, 2, 113, 0x2D, 4, 0x26 }.CopyTo(stars, lines[2].At); new byte[] { 6, 0x28, 43, 0x2D, 3, 0x26 }.CopyTo(stars, lines[0].At);
+        var (plain, n4) = Spyro2Talk.ApplyToLogic(0, "Summer Forest", stars, orb1, MadeUp);
+        Check(n4 == 2 && plain.AsSpan(lines[2].At, 2).SequenceEqual(new byte[] { 2, 0x26 }) && plain.AsSpan(lines[0].At, 4).SequenceEqual(new byte[] { 4, 0x2D, 3, 0x26 }), "the stars of a task that is no more go with it");
+        Check(Spyro2Talk.DifficultyAt([5, 0x28, 0x2D, 0x27, 1]) == -1 && Spyro2Talk.DifficultyAt([5, 0x28, 6, 0x2D, 2]) == 3, "a speech's number is never taken for stars");
         Check(ReferenceEquals(Spyro2Talk.ApplyToLogic(7, "Ocean Speedway", logic, new HashSet<string>(), MadeUp).Logic, logic), "a level whose lines stay (a speedway): the same bytes");
         Check(Spyro2Talk.RewriteOf(0, Ask, MadeUp) is null && ReferenceEquals(Spyro2Talk.ApplyToLogic(0, "Summer Forest", logic, new HashSet<string> { "summerforest.talisman" }).Logic, logic),
             "the question stays; the release table changes none of the made-up lines, and nobody hands over what is laid out");
@@ -120,10 +132,14 @@ static class Talk
         Check(table.Count == 165 && table.All(r => r.Level is >= 0 and < 29 && r.Length is > 0 and < 400 && r.Pieces.Count > 0), "165 lines, each of a level, with its length and new words");
         Check(table.All(r => r.IsPlace || Spyro2Rewards.CanPlace(r.Why)), "every line's reason is a place or a placeable reward");
         Check(table.All(r => r.OwnWords.All(c => char.IsAsciiLetterOrDigit(c) || " !',-./:?%@&[^<>{}".Contains(c))), "our words use only the characters the game's lines use");
-        Check(table.All(r => r.Pieces.All(p => p.Words is { Length: > 0 } || p.Length > 0 && p.Start >= 0 && p.Start + p.Length <= (p.LineLength > 0 ? p.LineLength : r.Length))),
+        Check(table.All(r => r.Pieces.Concat(r.Asked ?? []).All(p => p.Words is { Length: > 0 } || p.Length > 0 && p.Start >= 0 && p.Start + p.Length <= (p.LineLength > 0 ? p.LineLength : r.Length))),
             "each kept piece lies inside its line");
-        Check(table.All(r => r.Pieces.Sum(p => p.Words?.Length ?? p.Length) is >= 8 and <= 300), "the new words are lines, not fragments");
-        Check(table.All(r => r.Pieces.Sum(p => p.Words?.Length ?? p.Length) <= r.Length + 2), "the new words fit the line's room (the speech's two bytes freed at most)");
+        Check(table.All(r => r.Asked is null || r.Why.Contains(".orb")), "only an orb is handed over for a new objective");
+        foreach (var words in new Func<Spyro2TalkRewrite, IReadOnlyList<Spyro2TalkPiece>>[] { r => r.Pieces, r => r.Asked ?? r.Pieces })
+        {
+            Check(table.All(r => words(r).Sum(p => p.Words?.Length ?? p.Length) is >= 8 and <= 300), "the new words are lines, not fragments");
+            Check(table.All(r => words(r).Sum(p => p.Words?.Length ?? p.Length) <= r.Length + 2), "the new words fit the line's room (the speech's two bytes freed at most)");
+        }
         Check(table.GroupBy(r => (r.Level, r.Length, r.Hash)).All(g => g.Count() == 1), "no line is named twice");
         return _checks;
     }

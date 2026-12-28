@@ -202,16 +202,31 @@ public partial class MainWindow
     /// a metal box (null: none).</summary>
     private static (int Index, int Value)? YotdBoxGem(Spyro.Editor.Core.Music.YearOfTheDragonDisc disc, YearOfTheDragonLevel level, YotdAreaEdits main)
     {
-        try
+        try { return YotdLooseGems(disc, level, main).Where(g => main.Find(g.Index) is not { } change || !change.Removed && change.GemValue is null).Select(g => ((int, int)?)g).FirstOrDefault(); }
+        catch (Exception e) when (e is IOException or InvalidDataException) { return null; }
+    }
+
+    /// <summary>The main area's own loose gems (not one whose place a brought thing has: taking it out changes nothing).</summary>
+    private static List<(int Index, int Value)> YotdLooseGems(Spyro.Editor.Core.Music.YearOfTheDragonDisc disc, YearOfTheDragonLevel level, YotdAreaEdits main)
+    {
+        var given = main.Foreign.Select(f => f.Replaces).OfType<int>().ToHashSet();
+        return [.. YearOfTheDragonAreaData.Read(disc, new YearOfTheDragonArea(level, 0)).Objects.Where(o => o.Class == 1 && YearOfTheDragonClasses.Gems(o) > 0 && !given.Contains(o.Index))
+            .Select(o => (o.Index, YearOfTheDragonClasses.Gems(o)))];
+    }
+
+    /// <summary>A level's edits as they were before its power-ups, shrines and metal chests came: the gems of each chest lie where they
+    /// lay (the gem <see cref="YotdBoxGem"/> took for it: the last one gone before the first that still lies there).</summary>
+    private static void YotdWithoutPowers(Spyro.Editor.Core.Music.YearOfTheDragonDisc disc, YearOfTheDragonLevel level, YotdAreaEdits main)
+    {
+        var chests = main.Foreign.Where(f => f.Kind == YotdPowers.Box.Key).ToList();
+        main.Foreign.RemoveAll(f => YotdPowers.IsPowerKind(f.Kind));
+        if (chests.Count == 0) return;
+        var gems = YotdLooseGems(disc, level, main);
+        foreach (var chest in chests.AsEnumerable().Reverse())
         {
-            var data = YearOfTheDragonAreaData.Read(disc, new YearOfTheDragonArea(level, 0));
-            // (Not one whose place a brought thing has: taking it out changes nothing.)
-            var given = main.Foreign.Select(f => f.Replaces).OfType<int>().ToHashSet();
-            foreach (var o in data.Objects.Where(o => o.Class == 1 && YearOfTheDragonClasses.Gems(o) > 0 && !given.Contains(o.Index)))
-                if (main.Find(o.Index) is not { } change || !change.Removed && change.GemValue is null) return (o.Index, YearOfTheDragonClasses.Gems(o));
+            int first = YotdBoxGem(disc, level, main)?.Index ?? int.MaxValue;
+            if (gems.Where(g => g.Index < first && g.Value == chest.GemValue && main.Find(g.Index)?.Removed == true).Select(g => (int?)g.Index).LastOrDefault() is { } taken) main.Change(taken).Removed = false;
         }
-        catch (Exception e) when (e is IOException or InvalidDataException) { }
-        return null;
     }
 
     /// <summary>A metal chest beside its power-up holds the gems of one of the level's own gems, taken out for it. Where that gem lies
@@ -294,7 +309,7 @@ public partial class MainWindow
             var standing = data.Objects.Where(o => main.Find(o.Index)?.Removed != true).Select(o => (o.Class, At: main.Find(o.Index)?.Position ?? o.Position)).ToList();
             var foes = standing.Where(o => YearOfTheDragonClasses.Find(o.Class).Kind is "enemy" or "fodder").Select(o => o.At).ToList();
             int creatures = Math.Min(foes.Count, asked);
-            List<Vector3f> taken = [start, .. standing.Select(o => o.At), .. main.Added.Select(o => o.Position), .. main.Foreign.Select(f => f.Position)];
+            List<Vector3f> taken = [start, .. standing.Select(o => o.At), .. main.Added.Select(o => o.Position), .. main.Foreign.Select(f => f.Position), .. YearOfTheDragonTasks.Places(main.NewGround)];
             return PowerPlaces.Find(PowerPlaces.Cells(floor, start), foes, taken, creatures, rng, p => YearOfTheDragonSubDoorways.InApproach(main.NewGround?.SubDoors, p, 96)) is var (gate, chest)
                 ? (gate, chest, creatures) : null;
         }

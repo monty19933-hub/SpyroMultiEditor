@@ -96,7 +96,7 @@ static class SourceFree
         Pictures();
         Edits();
         CreateBinMeasure();
-        return _checks + Talk.Run();
+        return _checks + Talk.Run() + TaskTest.Run();
     }
 
     static void DemoHatchCamera()

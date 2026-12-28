@@ -40,7 +40,7 @@ if (args.Length >= 5 && args[0] == "--build")
     var catalog = Spyro.Editor.Core.Levels.LevelCatalog.Load(workspace);
     using var ram = GameRam.Use(eight ? GameMemoryMode.Emulator8MB : GameMemoryMode.PlayStation2MB);
     using var hover = NativeHover.Use(!args.Contains("--no-hover"));
-    using var look = args.Contains("--hunter") ? NativeSpyroLook.UseHunter(spyro2) : NativeSpyroLook.Use(SpyroLook.Spyro2, spyro2);   // --hunter: SPYRO2 is the Year of the Dragon disc
+    using var look = args.Contains("--hunter") ? NativeSpyroLook.UseHunter(spyro2) : args.Contains("--ripto") ? NativeSpyroLook.UseRipto(spyro2) : NativeSpyroLook.Use(SpyroLook.Spyro2, spyro2);   // --hunter: SPYRO2 is the Year of the Dragon disc
     var disc = UniversalDiscImage.Read(image);
     byte[] exe = disc.Exe.ToArray();
     NativeHover.ApplyForExport(exe);
@@ -192,5 +192,7 @@ if (args.Length >= 2 && args[0] == "--s1anims")
 if (args.Length >= 2 && args[0] == "--source") return Checks.Source(args[1]);
 if (args.Length >= 2 && args[0] == "--spyro2") return Checks.Spyro2(args[1]);
 if (args.Length >= 2 && args[0] == "--yotd") return Checks.Hunter(args[1]);
+if (args.Length >= 2 && args[0] == "--ripto") return Checks.Ripto(args[1]);
 if (args.Length >= 3 && args[0] == "--hunter-sequels") return Checks.HunterSequels(args[1], args[2]);
+if (args.Length >= 3 && args[0] == "--ripto-sequels") return Checks.HunterSequels(args[1], args[2], Spyro.Editor.Core.Hunter.PlayAs.Ripto);
 return Checks.Free();

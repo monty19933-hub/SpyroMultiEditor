@@ -275,6 +275,10 @@ public static class YearOfTheDragonForeign
         0x223, 0x219, 0x201, 0x1FF, 0x1FE, 0x1E5, 0x1E0, 0x1C9, 0x1C8, 0x1C6, 0x1B5,
     ];
 
+    /// <summary>The ones of them for what no fire opens (<see cref="Spyro2.ChestGuard.Shut"/>, Spyro 2's striped vase and the like); any other kind gets one only when nothing else is left.</summary>
+    internal static IReadOnlyList<int> ShutClasses { get; } = [0x1E0, 0x1C9, 0x1C8, 0x1C6];
+    internal static bool Shut(YotdForeignKind kind) => kind.Game == YotdForeignGame.SpyroTheDragon ? Spyro2.ChestGuard.Shut(kind.SourceClass) : Spyro2.Spyro2Containers.Shut.Contains(kind.SourceClass);
+
     /// <summary>One more of them, kept for the arrow of Hunter's bow (<see cref="Hunter.HunterBow"/>).</summary>
     public const int ArrowClass = 0x25E;
 

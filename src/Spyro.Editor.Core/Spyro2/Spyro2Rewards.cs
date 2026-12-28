@@ -106,7 +106,7 @@ public static class Spyro2Rewards
                 objects.Any(o => o.Index == f.Index && o.Class == Spyro2ObjectImport.OrbGiver)));
     }
 
-    private static void AddOrb(Spyro2Level level, Spyro2LevelEdits edits, int bit, Vector3f at)
+    internal static void AddOrb(Spyro2Level level, Spyro2LevelEdits edits, int bit, Vector3f at)
     {
         edits.Imported ??= new Spyro2ImportEdits();
         var (donorLevel, donorIndex) = DonorFor(level);
@@ -137,6 +137,10 @@ public static class Spyro2Rewards
     /// <summary>Whether a map id is an orb or talisman the rewards can place (an extra homeworld's copy too).</summary>
     public static bool CanPlace(string id) => OrbBits.ContainsKey(Spyro2NewWorldLogic.Bare(id)) || id.EndsWith(".talisman", StringComparison.Ordinal);
 
+    /// <summary>The orbs somebody hands over for a new objective (<see cref="Spyro2Tasks"/>; map ids).</summary>
+    public static IReadOnlySet<string> Asked(Spyro2Level level, Spyro2LevelEdits? edits) =>
+        (edits?.Tasks ?? []).Select(t => OrbId(level, t.Orb)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
     /// <summary>The orbs and talismans placed as collectibles in a level's edits (map ids): copies of a free orb with their
     /// orb number set, the level's own free orbs moved (a homeworld's), and a placed talisman.</summary>
     public static IReadOnlySet<string> Placed(Spyro2Level level, Spyro2LevelEdits? edits)
@@ -149,6 +153,7 @@ public static class Spyro2Rewards
         foreach (var (l, index, bit) in FreeOrbs)
             if (l == level.TemplateIndex && edits.Find(index) is { Position: not null, Removed: false } && OrbId(level, bit) is { } id)
                 ids.Add(id);
+        ids.UnionWith(Asked(level, edits));
         if (edits.FromSpyro1?.Objects.Any(o => o.Objective == true && o.Class == Spyro2Objectives.TalismanId) == true) ids.Add(TalismanId(level));
         return ids;
     }
@@ -188,6 +193,12 @@ public static class Spyro2Rewards
             if (IsDonor(orb) && orb.OwnWords?.ContainsKey(OrbWord) == true) Require(orb.Position, $"orb #{orb.Id}");
         foreach (var (l, index, _) in FreeOrbs)
             if (l == level.TemplateIndex && edits.Find(index) is { Position: { } at, Removed: false }) Require(at, $"orb #{index}");
+        foreach (var task in edits.Tasks ?? [])
+        {
+            Require(task.Position, $"whoever gives orb {task.Orb + 1}");
+            if (task.FriendAt is { } friend) Require(friend, "the friend an orb is given for");
+            foreach (var at in task.Places ?? []) Require(at, "a lost animal");
+        }
         foreach (var arrival in Spyro2Homeworlds.Arrivals(edits.NewGround.Returns))
             Require(arrival, "a homeworld return or load point");
         if (Spyro2LampChase.Active(level, edits) is { } lamps)
@@ -265,8 +276,14 @@ public static class Spyro2Rewards
     {
         int n = edits.Imported?.Objects.RemoveAll(o => IsDonor(o) && o.OwnWords is not null) ?? 0;
         n += edits.FromSpyro1?.Objects.RemoveAll(o => o.Objective == true && o.Class == Spyro2Objectives.TalismanId) ?? 0;
+        n += edits.Tasks?.Count ?? 0;
+        edits.Tasks = null;
         return n;
     }
+
+    /// <summary>The placed orb of that number in a level's edits (null: it doesn't lie there).</summary>
+    internal static Spyro2ImportedObject? OrbLying(Spyro2LevelEdits edits, int bit) =>
+        edits.Imported?.Objects.FirstOrDefault(o => IsDonor(o) && o.OwnWords is { } words && words.TryGetValue(OrbWord, out int w) && w >> 16 == bit);
 
     /// <summary>Places the rewards of <paramref name="ids"/> (map ids of the level's orbs and talisman) on the level's new
     /// ground, as Create BIN writes it (<paramref name="data"/>, <see cref="Spyro2Export.Preview"/>), into its edits: the

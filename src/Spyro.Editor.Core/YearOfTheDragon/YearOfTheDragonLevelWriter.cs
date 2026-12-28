@@ -16,6 +16,8 @@ public sealed record YotdLevelWriteResult(YearOfTheDragonLevel Level, byte[] Ent
     /// <see cref="YearOfTheDragonForeignWriter"/>), and what those objects brought.</summary>
     public byte[]? Overlay { get; init; }
     internal int[] DragonflyBits { get; init; } = [];
+    /// <summary>The classes its new objectives' people and animals took (<see cref="YearOfTheDragonTasks"/>).</summary>
+    internal IReadOnlyList<int> TaskClasses { get; init; } = [];
     /// <summary>What the main area's own chests are worth on the player's disc (<see cref="YearOfTheDragonHolders.Worth"/>), when it has a new ground.</summary>
     internal int? OwnHolderGems { get; init; }
     public YotdForeignReport? Foreign { get; init; }
@@ -435,6 +437,14 @@ public static class YearOfTheDragonLevelWriter
             added.Add(r);
             index++;
         }
+        // An egg somebody gives for a new objective lies nowhere (YearOfTheDragonTasks).
+        if (edits.NewGround?.Tasks is { Count: > 0 })
+            foreach (var (i, words) in YearOfTheDragonEverythingNew.OwnWords(logic, name, 1))
+                if (i < count && Class(records[i]) == YearOfTheDragonEverythingNew.EggClass && records[i][0x48] != RemovedState && YearOfTheDragonTasks.Gives(edits.NewGround, words[0]))
+                {
+                    records[i][0x48] = RemovedState;
+                    W32(records[i], 0x14, I32(records[i], 0x14) - RemovedDrop);
+                }
         // "Everything new": the eggs of tasks that needed the old ground, placed after the area's objects as the game's own
         // placed eggs (class 0x084, own data [its number, -1, 0, 0, 0, 0]; YearOfTheDragonEverythingNew).
         if (edits.NewGround?.TaskEggs is { Count: > 0 } taskEggs)
@@ -444,6 +454,7 @@ public static class YearOfTheDragonLevelWriter
             foreach (var row in taskEggs)
             {
                 if (row.Length != 5 || row[0] is < 0 or > 7) throw new InvalidDataException($"An egg to pick up in {name} is written wrongly (the ground was saved by another version: make the level again).");
+                if (YearOfTheDragonTasks.Gives(edits.NewGround, row[0])) continue;
                 if (!lying.Add(row[0])) throw new InvalidDataException($"{name} would hold egg {row[0]} twice: make the level again.");
                 if (index > MaxRememberedIndex) throw new InvalidDataException($"{name}'s egg to pick up cannot be added: the area already numbers its objects up to {index - 1}, and the game counts eggs only among an area's first {MaxRememberedIndex + 1} objects.");
                 byte[] r = YearOfTheDragonEverythingNew.EggRecord(records);

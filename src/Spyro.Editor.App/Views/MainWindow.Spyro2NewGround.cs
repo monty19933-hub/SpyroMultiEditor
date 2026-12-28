@@ -243,9 +243,14 @@ public partial class MainWindow
             Directory.CreateDirectory(Path.GetDirectoryName(before)!);
             File.WriteAllText(before, kept.ToJson());
         }
+        // Another new ground: laid out for the level's objects as they were before the first one. Where that ground had put
+        // them, or taken them out, says nothing about this one (made again the same way, a level came out different).
+        else (levelEdits.Objects, levelEdits.Start) = Spyro2BeforeNewGround(level);
         Spyro2Supercharge.TakeOutTrackBoxes(levelEdits, SuperchargeGround.Runs(Spyro2Supercharge.Tracks(levelEdits.NewGround, null, level.Name)));
         // (What an earlier filling brought goes first, or what it stood for would come back after the new ground had put it away.)
         if (choice.FillIn) Spyro2Scatter.TakeOutBrought(levelEdits);
+        // (So do the rewards and objectives given for the last ground: this one gets its own once it is filled.)
+        if (result.Ground.CheckCompletion) Spyro2Rewards.Clear(levelEdits);
         result.ApplyTo(levelEdits);
         // The objects the new ground moved, stood on it as the game stands its own (MainWindow.Grounding.cs).
         GroundSpyro2(level);
@@ -385,24 +390,29 @@ public partial class MainWindow
     private string Spyro2BeforeNewGroundPath(Spyro2Level level) =>
         Path.Combine(_workspace.RootPath, "_local", "spyro2", $"before-new-ground-{level.Index:00}.json");
 
+    /// <summary>The level's object changes and start from before its (first) new ground; none kept: the game's own.</summary>
+    private (List<Spyro2ObjectChange> Objects, Spyro2StartChange? Start) Spyro2BeforeNewGround(Spyro2Level level)
+    {
+        string before = Spyro2BeforeNewGroundPath(level);
+        Spyro2LevelEdits? kept = null;
+        try { if (File.Exists(before)) kept = Spyro2Edits.FromJson(File.ReadAllText(before)).Find(level.Index); }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or InvalidDataException) { }
+        return (kept?.Objects ?? [], kept?.Start);
+    }
+
     internal void PutBackSpyro2Ground()
     {
         if (CurrentSpyro2Edits() is not { NewGround: not null } edits || _spyro2Level is not { } row || CurrentSpyro2Level() is not { } level) { _spyro2Status.Text = "This level has its own ground."; return; }
         Spyro2Supercharge.TakeOutTrackBoxes(edits, SuperchargeGround.Runs(Spyro2Supercharge.Tracks(edits.NewGround, null, level.Name)));
         edits.NewGround = null;
         // The objects and start as they were before the new ground (the user's own changes); none kept: the game's own.
-        string before = Spyro2BeforeNewGroundPath(level);
-        Spyro2LevelEdits? kept = null;
-        try { if (File.Exists(before)) kept = Spyro2Edits.FromJson(File.ReadAllText(before)).Find(level.Index); }
-        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or InvalidDataException) { }
-        edits.Objects = kept?.Objects ?? [];
-        edits.Start = kept?.Start;
+        (edits.Objects, edits.Start) = Spyro2BeforeNewGround(level);
         // What Random objects brought from the other games for the new ground (Spyro the Dragon's gems stand in for the
         // level's own, which are back) and the rewards placed for tasks the new ground lost go with it: else the level's
         // gems add up twice (a Random Game's level that kept its own ground, 2026-11-29: 461 of 400).
         Spyro2Scatter.TakeOutBrought(edits);
         Spyro2Rewards.Clear(edits);
-        try { File.Delete(before); } catch (IOException) { }
+        try { File.Delete(Spyro2BeforeNewGroundPath(level)); } catch (IOException) { }
         Spyro2Changed();
         SaveSpyro2Edits();
         _ = OpenSpyro2LevelAsync(row);

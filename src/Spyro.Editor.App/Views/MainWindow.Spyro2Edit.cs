@@ -124,6 +124,7 @@ public partial class MainWindow
         }
         rows.AddRange(Spyro2ImportedRows());
         rows.AddRange(Spyro2FromSpyro1Rows());
+        rows.AddRange(Spyro2TaskRows());
         if (_spyro2Shown is { } shown)
         {
             var start = edits?.Start;
@@ -187,6 +188,7 @@ public partial class MainWindow
         marker.Position = to;
         var edits = EditCurrentSpyro2Level();
         if (row.Index == Spyro2StartMarker) edits.SetStart(to, marker.YawByte);
+        else if (row.Task is { } task) Spyro2Tasks.Move(task, row.TaskPart, to, null);
         else if (row.ImportId is int brought) edits.Imported!.Move(brought, to);
         else if (row.Spyro1Id is int fromSpyro1) edits.FromSpyro1!.Move(fromSpyro1, to);
         else if (row.AddedId is int id) edits.MoveAdded(id, to);
@@ -211,6 +213,7 @@ public partial class MainWindow
         marker.YawByte = heading;
         var edits = EditCurrentSpyro2Level();
         if (row.Index == Spyro2StartMarker) edits.SetStart(marker.Position, heading);
+        else if (row.Task is { } task) Spyro2Tasks.Move(task, row.TaskPart, null, heading);
         else if (row.ImportId is int brought) edits.Imported!.Turn(brought, heading);
         else if (row.Spyro1Id is int fromSpyro1) edits.FromSpyro1!.Turn(fromSpyro1, heading);
         else if (row.AddedId is int id) edits.TurnAdded(id, heading);
@@ -226,6 +229,7 @@ public partial class MainWindow
     {
         if (row.Index == Spyro2StartMarker) { _spyro2Status.Text = "Spyro's start can be moved but not removed."; return; }
         var edits = EditCurrentSpyro2Level();
+        if (row.Task is { } task) { TakeAwaySpyro2Task(row, task); return; }
         if (row.ImportId is int brought) edits.Imported!.Remove(brought);
         else if (row.Spyro1Id is int fromSpyro1) edits.FromSpyro1!.Remove(fromSpyro1);
         else if (row.AddedId is int id) edits.RemoveAdded(id); else edits.Remove(row.Index);
@@ -235,6 +239,18 @@ public partial class MainWindow
         ShowSpyro2Selection(null);
         string warning = row.Kind is "character" or "portal" ? " Removing a character or a portal can leave the level impossible to finish." : "";
         _spyro2Status.Text = $"Removed {row.Name}.{(row.AddedId == null && row.ImportId == null && row.Spyro1Id == null ? " Put it back from the Objects tab." : "")}{warning}";
+    }
+
+    /// <summary>Takes away somebody of a new objective: a lost animal fewer to find, or the whole objective, whose orb then lies there.</summary>
+    private void TakeAwaySpyro2Task(Spyro2ObjectRow row, Spyro2LevelTask task)
+    {
+        if (CurrentSpyro2Level() is not { } level) return;
+        bool whole = Spyro2Tasks.TakeAway(level, EditCurrentSpyro2Level(), task, row.TaskPart, row.Position);
+        RebuildSpyro2Rows();
+        Spyro2Changed();
+        RefreshSpyro2Panels();
+        ShowSpyro2Selection(null);
+        _spyro2Status.Text = whole ? "Took away the objective: its orb lies there to pick up now." : $"Took away {row.Name}: {task.Need} to find now.";
     }
 
     internal void PutBackSpyro2Object(Spyro2ObjectRow row)
@@ -267,6 +283,7 @@ public partial class MainWindow
             _spyro2Status.Text = $"Added another {row.Name} beside it: drag it where you want it.";
             return;
         }
+        if (row.Task != null) { _spyro2Status.Text = "Somebody of a new objective can be moved, turned or taken away, but not copied."; return; }
         if (row.ImportId != null && CurrentSpyro2Level() is { } here)
         {
             // A copy of an object from another level: brought from there again.
@@ -307,6 +324,15 @@ public partial class MainWindow
         RefreshSpyro2Panels();
         ShowSpyro2Selection(_spyro2Markers.FirstOrDefault(m => m.Index == row.Index));
         _spyro2Status.Text = $"{row.Name} now gives {value} ({Spyro2Classes.GemColour(value)}).";
+    }
+
+    /// <summary>What a new objective is, for the selection card.</summary>
+    private string Spyro2TaskNote(Spyro2LevelTask task)
+    {
+        var level = CurrentSpyro2Level();
+        string orb = level != null && Spyro2Rewards.OrbId(level, task.Orb) is { } id && Spyro.Editor.Core.Logic.Spyro2GameLogic.Map(_spyro2Edits.NewWorld).Location(id)?.Name is { } name ? $"the orb \"{name}\"" : "one of the level's orbs";
+        var cast = _spyro2Source?.Disc is { } disc && level != null ? Spyro2Tasks.Cast(disc, level, [task]) : [];
+        return cast.Count == 0 ? $"New objective for {orb}." : $"New objective for {orb}. {cast[0].Name}: {Spyro2Tasks.Words(task, cast)}.";
     }
 
     /// <summary>The Selected box's actions for a Spyro 2 object.</summary>
@@ -350,11 +376,12 @@ public partial class MainWindow
                     Children = { new TextBlock { Text = "Gives", VerticalAlignment = VerticalAlignment.Center, FontSize = 12 }, pick }
                 });
             }
-            actions.Children.Add(Action("Add a Copy", "Spyro2AddCopy", () => CopySpyro2Object(row)));
-            actions.Children.Add(Action(row.AddedId != null || row.ImportId != null || row.Spyro1Id != null ? "Take Away" : "Remove", "Spyro2Remove", () => RemoveSpyro2Object(row)));
-            bool changed = row.AddedId == null && row.ImportId == null && row.Spyro1Id == null && CurrentSpyro2Edits()?.Find(row.Index) != null;
+            if (row.Task is { } asked) _spyro2SelectedLines.Children.Add(Spyro2Line(Spyro2TaskNote(asked), true));
+            else actions.Children.Add(Action("Add a Copy", "Spyro2AddCopy", () => CopySpyro2Object(row)));
+            actions.Children.Add(Action(row.AddedId != null || row.ImportId != null || row.Spyro1Id != null || row.Task != null ? "Take Away" : "Remove", "Spyro2Remove", () => RemoveSpyro2Object(row)));
+            bool changed = row.AddedId == null && row.ImportId == null && row.Spyro1Id == null && row.Task == null && CurrentSpyro2Edits()?.Find(row.Index) != null;
             if (changed) actions.Children.Add(Action("Put Back", "Spyro2PutBack", () => PutBackSpyro2Object(row)));
-            _spyro2SelectedLines.Children.Add(Spyro2Line("Drag to move (it keeps its height above the ground), turn with its arrow, Delete removes, ⌘C ⌘V copies.", true));
+            _spyro2SelectedLines.Children.Add(Spyro2Line("Drag to move (it keeps its height above the ground), turn with its arrow, Delete removes" + (row.Task != null ? "." : ", ⌘C ⌘V copies."), true));
         }
         if (actions.Children.Count > 0) _spyro2SelectedLines.Children.Add(ShellActionGrid(actions));
 

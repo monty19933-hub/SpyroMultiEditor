@@ -120,6 +120,12 @@ internal static class UnifiedShellShots
         window.InvalidateVisual(); Spyro2TabLabCases.Pump(); Thread.Sleep(30); Spyro2TabLabCases.Pump();
         using var image = window.CaptureRenderedFrame();
         image?.Save(path);
+        // (SHOTS_DARK=1: the same picture in dark mode beside it, switched while the window is open.)
+        if (Environment.GetEnvironmentVariable("SHOTS_DARK") != "1") return;
+        Appearance.FolderForTesting = Path.Combine(Path.GetTempPath(), "spyro-shots-appearance");
+        Appearance.Set(true); Spyro2TabLabCases.Pump(); window.InvalidateVisual(); Spyro2TabLabCases.Pump(); Thread.Sleep(30); Spyro2TabLabCases.Pump();
+        using (var dark = window.CaptureRenderedFrame()) dark?.Save(Path.ChangeExtension(path, null) + "-dark.png");
+        Appearance.Set(false); Spyro2TabLabCases.Pump();
     }
 
     /// <summary>Three pictures at half size in a row, with a thin gap.</summary>

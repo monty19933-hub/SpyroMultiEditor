@@ -14,20 +14,18 @@ public static class HunterPackage
     public const double Size = 0.65;
     /// <summary>Spyro's position is this much above the ground he stands on.</summary>
     public const int Feet = 352;
-    /// <summary>The winged Hunter's middle is moved down to where Spyro glides.</summary>
-    private const float WingsDown = 330;
     /// <summary>How far above Spyro's position the top of his head is on the surface: treading water and swimming.</summary>
     private const float TreadingTop = 290, PaddlingTop = 240;
     /// <summary>How much lower he floats under water than he stands, so that his middle is where Spyro's is.</summary>
     private const float DriftingDown = 230;
 
     /// <summary>How much lower a movement is than its own ground.</summary>
-    private static float Down(HunterModel.Clip clip, IReadOnlyList<Vector3[]> frames)
+    private static float Down(PlayerFigure who, HunterModel.Clip clip, IReadOnlyList<Vector3[]> frames)
     {
-        float ToTop(double above) => (float)((-above - Feet) / Size) - frames.Min(f => f.Take(HunterModel.BodyVertices).Min(p => p.Z));
+        float ToTop(double above) => (float)((-above - Feet) / Size) - who.Top(frames);
         return clip switch
         {
-            HunterModel.Clip.WingsFlap or HunterModel.Clip.WingsGlide => WingsDown,
+            HunterModel.Clip.WingsFlap or HunterModel.Clip.WingsGlide => who.GlideDown.First,
             HunterModel.Clip.Treading => ToTop(TreadingTop),
             HunterModel.Clip.Paddling => ToTop(PaddlingTop),
             HunterModel.Clip.Drifting => DriftingDown,
@@ -36,14 +34,14 @@ public static class HunterPackage
     }
 
     /// <summary>How far he gets in one round of a movement on the ground (units; 0: it keeps its own time).</summary>
-    private static double Stride(int id) => Size * id switch
+    private static double Stride(PlayerFigure who, int id) => Size * id switch
     {
-        Walking => HunterModel.WalkStride, Jogging => HunterModel.JogStride, Running or ShootRunning or ShootRunningAway => HunterModel.RunStride, Gallop => HunterModel.GallopStride, _ => 0,
+        Walking => who.Strides.Walk, Jogging => who.Strides.Jog, Running or ShootRunning or ShootRunningAway => who.Strides.Run, Gallop => who.Strides.Charge, _ => 0,
     };
     /// <summary>For each unit he gets on: 1/256 of a frame's 64 parts (a movement of <paramref name="frames"/> frames).</summary>
-    public static byte Pace(Move move, int frames) => Stride(move.Id) is > 0 and var stride ? (byte)Math.Clamp(Math.Round(256 * 64 * frames / stride), 1, 255) : (byte)0;
+    public static byte Pace(PlayerFigure who, Move move, int frames) => Stride(who, move.Id) is > 0 and var stride ? (byte)Math.Clamp(Math.Round(256 * 64 * frames / stride), 1, 255) : (byte)0;
     /// <summary>The least a movement on the ground goes in a tick: he never freezes in the middle of a step.</summary>
-    public static int Least(Move move) => move.Id == Gallop ? 34 : Stride(move.Id) > 0 ? 12 : 0;
+    public static int Least(Move move) => move.Id == Gallop ? 34 : move.Id is Walking or Jogging or Running or ShootRunning or ShootRunningAway ? 12 : 0;
 
     public enum Timing { WithSpyro = 0, Own = 1 }
     /// <summary>One movement of the package: its id (Spyro 2's numbers for the swims and the hover, so the look's own picking
@@ -51,7 +49,7 @@ public static class HunterPackage
     public sealed record Move(int Id, HunterModel.Clip Clip, Timing Timing = Timing.WithSpyro, int Speed = 32);
 
     public const int Standing = 100, Running = 101, Stopping = 102, Jumping = 103, Falling = 104, Gallop = 106, GallopLeap = 107, Glide = 108,
-        Flap = 109, Shoot = 112, ShootRunning = 113, ShootRunningAway = 114, ShootAir = 115, Hurt = 116, Dying = 117, Rolling = 118, Talking = 119, Walking = 120, Jogging = 121;
+        Flap = 109, Shoot = 112, ShootRunning = 113, ShootRunningAway = 114, ShootAir = 115, Hurt = 116, Dying = 117, Rolling = 118, Talking = 119, Walking = 120, Jogging = 121, Blow = 122;
     public static readonly IReadOnlyList<Move> Moves =
     [
         new(Standing, HunterModel.Clip.Standing, Timing.Own, 16), new(Running, HunterModel.Clip.Running, Timing.Own, 36),
@@ -61,7 +59,7 @@ public static class HunterPackage
         new(Glide, HunterModel.Clip.WingsGlide, Timing.Own, 8), new(Flap, HunterModel.Clip.WingsFlap, Timing.Own, 40),
         new(Shoot, HunterModel.Clip.Shoot), new(ShootRunning, HunterModel.Clip.ShootRunning, Timing.Own, 36),
         new(ShootRunningAway, HunterModel.Clip.ShootRunningAway, Timing.Own, 36), new(ShootAir, HunterModel.Clip.ShootAir),
-        new(Hurt, HunterModel.Clip.Hurt), new(Dying, HunterModel.Clip.Dying), new(Rolling, HunterModel.Clip.Rolling),
+        new(Blow, HunterModel.Clip.Blow), new(Hurt, HunterModel.Clip.Hurt), new(Dying, HunterModel.Clip.Dying), new(Rolling, HunterModel.Clip.Rolling),
         new(Talking, HunterModel.Clip.Talking, Timing.Own, 24),
         new(Spyro2SpyroModel.SurfaceIdle, HunterModel.Clip.Treading, Timing.Own, 20), new(Spyro2SpyroModel.SurfaceSwim, HunterModel.Clip.Paddling, Timing.Own, 26),
         new(Spyro2SpyroModel.Dive, HunterModel.Clip.Swimming, Timing.Own, 22), new(Spyro2SpyroModel.UnderwaterIdle, HunterModel.Clip.Drifting, Timing.Own, 16),
@@ -83,7 +81,7 @@ public static class HunterPackage
     public enum Detail { Full, Mixed, Half }
 
     /// <summary>The package with <paramref name="moves"/> in order, then the arrow; every <paramref name="step"/>-th frame of the longer ones.</summary>
-    public static CrashSpyroModel.Result Build(HunterModel hunter, IReadOnlyList<Move> moves, int step = 1, Detail detail = Detail.Full)
+    public static CrashSpyroModel.Result Build(PlayerFigure hunter, IReadOnlyList<Move> moves, int step = 1, Detail detail = Detail.Full)
     {
         var (faces, pictures) = Smaller(hunter, detail);
         var art = new YearOfTheDragonSpyroModel.Art(pictures);
@@ -93,23 +91,26 @@ public static class HunterPackage
         var steps = moves.Select((m, i) => StepFor(clips[i].Count, m, step)).ToArray();
         var world = moves.Select((m, i) =>
         {
-            float down = Down(m.Clip, clips[i]);
+            float down = Down(hunter, m.Clip, clips[i]);
             return clips[i].Where((_, k) => k % steps[i] == 0).Select(f => f.Select(p => Put(p, down)).ToArray()).ToArray();
         }).ToArray();
-        var meta = moves.Select((m, i) => new CrashSpyroModel.Animation($"Hunter {m.Clip}", true, HidesParts: true)).ToArray();
-        var body = CrashSpyroModel.Package("Hunter", meta, world, triangles, collision: false, sounds: null, art.Vram, YearOfTheDragonSpyroModel.StoredLimit, shareFrames: true);
+        var meta = moves.Select((m, i) => new CrashSpyroModel.Animation($"{hunter.Name} {m.Clip}", true, HidesParts: true)).ToArray();
+        var body = CrashSpyroModel.Package(hunter.Name, meta, world, triangles, collision: false, sounds: null, art.Vram, YearOfTheDragonSpyroModel.StoredLimit, shareFrames: true);
         for (int i = 0; i < moves.Count; i++)
         {
             int header = BinaryPrimitives.ReadInt32LittleEndian(body.Package.AsSpan(0x38 + 4 * i));
             body.Package[header + 0xC] = (byte)Math.Max(1, moves[i].Speed / steps[i]);
         }
-        var arrow = CrashSpyroModel.Package("Hunter's arrow", [new("arrow", false)],
-            [[[.. HunterGear.FlyingArrow().Shape.Select(p => ((p.X - 260) * Size, p.Y * Size, p.Z * Size))]]], Triangles([.. HunterGear.FlyingArrow().Faces], art), false, null, art.Vram);
+        var shot = hunter.Shot;
+        (double, double, double)[] flying = [.. shot.Shape.Select(p => ((double)((p.X - hunter.ShotMiddle) * Size), (double)(p.Y * Size), (double)(p.Z * Size)))];
+        // (Lightning comes apart into small sparks: the same at half the size.)
+        (double, double, double)[][][] shots = hunter.Glow == null ? [[flying]] : [[flying], [[.. flying.Select(p => (p.Item1 * HunterBow.SmallShot, p.Item2 * HunterBow.SmallShot, p.Item3 * HunterBow.SmallShot))]]];
+        var arrow = CrashSpyroModel.Package("Hunter's arrow", [.. shots.Select(_ => new CrashSpyroModel.Animation("arrow", false, HidesParts: true))], shots, Triangles(shot.Faces, art), false, null, art.Vram);
         return body with { Package = Join(body.Package, arrow.Package) };
     }
 
     /// <summary>His faces and pictures with the tiles <paramref name="detail"/> names at half size (each in its own old place).</summary>
-    private static (IReadOnlyList<YotdFace> Faces, YearOfTheDragonModels Pictures) Smaller(HunterModel hunter, Detail detail)
+    private static (IReadOnlyList<YotdFace> Faces, YearOfTheDragonModels Pictures) Smaller(PlayerFigure hunter, Detail detail)
     {
         if (detail == Detail.Full) return (hunter.Faces, hunter.Pictures);
         static (int Page, int Clut, int U, int V) Tile(YotdTexture t) => (t.Page, t.ClutY * 1024 + t.ClutX, t.Uv.Min(p => p.U) & ~31, t.Uv.Min(p => p.V) & ~31);
@@ -144,14 +145,19 @@ public static class HunterPackage
         return r * r + g * g + l * l;
     }
 
-    /// <summary>The fewest frames he is written with.</summary>
-    public const int Leanest = 5;
+    /// <summary>The fewest frames he is written with (<see cref="Lean"/>: where the long ones begin to be thinned hard), and the
+    /// movements he does without then: another one shows in their place.</summary>
+    public const int Leanest = 7, Lean = 5, Thin = 6;
+    /// <summary>The movements <paramref name="step"/> has: fewer of them as it gets leaner.</summary>
+    public static bool Has(int step, int move) => !(step >= 3 && move is Talking or Jogging || step >= Lean && move == ShootRunningAway || step >= Thin && move is ShootAir or GallopLeap || step >= Leanest && move == Blow);
     /// <summary>Every how many frames of a movement are written: those that go round only by a share that leaves equal steps, those on the ground at every other one at least.</summary>
     private static int StepFor(int frames, Move move, int step)
     {
         if (move.Clip is HunterModel.Clip.Shoot or HunterModel.Clip.ShootAir) return 1;
-        if (move.Clip is HunterModel.Clip.GallopLeap or HunterModel.Clip.Dying or HunterModel.Clip.Stopping) return step >= Leanest ? 2 : 1;
-        int most = Stride(move.Id) > 0 ? step >= 3 ? 2 : 1 : frames > 12 ? Math.Min(step >= Leanest ? 6 : 4, 2 * step) : frames > 6 ? step : 1;
+        if (move.Clip is HunterModel.Clip.GallopLeap or HunterModel.Clip.Dying or HunterModel.Clip.Stopping) return step >= Lean ? 2 : 1;
+        if (move.Clip is HunterModel.Clip.Blow) return step >= Lean ? 2 : 1;
+        if (move.Clip is HunterModel.Clip.WingsGlide or HunterModel.Clip.Hurt && step >= Thin) return frames % 2 == 0 ? 2 : 1;
+        int most = Least(move) > 0 ? step >= 3 ? 2 : 1 : frames > 12 ? Math.Min(step >= Lean ? 6 : 4, 2 * step) : frames > 6 ? step : 1;
         while (move.Timing == Timing.Own && frames % most != 0) most--;
         return most;
     }
@@ -168,7 +174,7 @@ public static class HunterPackage
                 int[] k = face.TwoSided ? part : [part[0], part[2], part[1]];
                 byte[]? field = null; (byte, byte, byte) average = (128, 128, 128);
                 if (face.Texture is { } t) (field, average) = art.Field(t, k);
-                triangles.Add(new([.. k.Select(i => face.Vertices[i])], [.. k.Select(i => face.Colours[i])], face.TwoSided, field, average));
+                triangles.Add(new([.. k.Select(i => face.Vertices[i])], [.. k.Select(i => face.Colours[i])], face.TwoSided, field, average) { Nearer = face.Nearer });
             }
         }
         return triangles;
@@ -213,9 +219,9 @@ public static class HunterPackage
     }
 
     /// <summary>Where the bow is in his standing shot, from Spyro's position: ahead, to his right and up.</summary>
-    public static (int Ahead, int Right, int Up) Bow(HunterModel hunter)
+    public static (int Ahead, int Right, int Up) Bow(PlayerFigure hunter)
     {
-        var grip = hunter.BowGrip;
+        var grip = hunter.Grip;
         return ((int)(grip.X * Size), (int)(grip.Y * Size), (int)(-grip.Z * Size - Feet));
     }
 }

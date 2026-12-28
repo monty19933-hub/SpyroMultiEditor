@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Spyro.Editor.Core.Diagnostics;
 
 namespace Spyro.Editor.App.Views;
 
@@ -20,7 +21,7 @@ internal static class ShellMenuWords
     public const string OpenGame = "Open Game…", SaveLevel = "Save Level", UndoLastChange = "Undo Last Change", OpenCreatedLevel = "Open Created Level…",
         CopyProjectIn = MainWindow.CopyProjectInCommand, StartBlank = "Start Blank in Current Level…", FillIn = "Fill In What the Level Needs…",
         RestoreBeforeClear = "Restore Before Clear…", FreeSaveRows = "Free Deleted Objects' Save Rows…", CheckExport = "Check for Export Issues…",
-        LeftOut = "Left Out of the Game…", ShowGameFile = "Show Game File", CreatedGamesFolder = "Save Created Games To…", ClearProject = MainWindow.ClearProjectCommand, ProjectData = "Project Data",
+        LeftOut = "Left Out of the Game…", ShowGameFile = "Show Game File", CreatedGamesFolder = "Save Created Games To…", ClearProject = MainWindow.ClearProjectCommand, ProjectData = "Project Data", DarkMode = "Dark Mode",
         CheckUpdates = "Check for Updates", Diagnostics = "Diagnostics", Help = "Help";
 
     /// <summary>Create ▾ on every tab, in this order.</summary>
@@ -38,7 +39,7 @@ internal static class ShellMenuWords
         StartBlank, FillIn, Line,
         RestoreBeforeClear, FreeSaveRows, CheckExport, LeftOut, CrossoverHatchling, ShowGameFile, CreatedGamesFolder, Line,
         ClearProject, Line,
-        ProjectData, CheckUpdates, Diagnostics, Help,
+        DarkMode, ProjectData, CheckUpdates, Diagnostics, Help,
     ];
 
     /// <summary>The reason an entry about another game's levels is greyed on that game's own tab.</summary>
@@ -71,11 +72,20 @@ public sealed partial class MainWindow
             if (label == ShellMenuWords.CopyProjectIn && !OffersCopyProjectIn) continue;
             if (label == ShellMenuWords.Diagnostics && _releaseMode) continue;
             var entry = game(label);
-            actions.Add(entry.Run is { } run ? new ToolbarAction(label, run)
+            actions.Add(entry.Run is { } run ? new ToolbarAction(label, run) { On = label == ShellMenuWords.DarkMode ? () => Appearance.Dark : null }
                 : new ToolbarAction(label, () => Task.CompletedTask) { Unavailable = entry.Why ?? "Not on this game yet." });
         }
         if (actions.Count > 0 && ReferenceEquals(actions[^1], MenuSeparator)) actions.RemoveAt(actions.Count - 1);
         return [.. actions];
+    }
+
+    /// <summary>☰ › Dark Mode on every tab: the whole editor light or dark, remembered for the next start.</summary>
+    private Task SwitchDarkModeAsync()
+    {
+        string? why = Appearance.Set(!Appearance.Dark);
+        EditorDiagnostics.RecordAction("Appearance", Appearance.Dark ? "dark" : "light");
+        _statusText.Text = (Appearance.Dark ? "Dark mode is on." : "Dark mode is off.") + (why == null ? "" : $" It could not be remembered for the next start: {why}");
+        return Task.CompletedTask;
     }
 
     /// <summary>A command of the whole project (Clear Entire Project…, Project Data…) run from Spyro 2's or Year of the

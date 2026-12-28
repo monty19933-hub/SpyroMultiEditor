@@ -163,6 +163,7 @@ public partial class MainWindow
         ShellMenuWords.ShowGameFile => (Func<Task>)(() => { ShowYotdGame(); return Task.CompletedTask; }),
         ShellMenuWords.CreatedGamesFolder => (Func<Task>)ProjectCommandOn(_yotdStatus, ChooseCreatedGamesFolderAsync),
         ShellMenuWords.ClearProject => (Func<Task>)ProjectCommandOn(_yotdStatus, ClearEntireProjectAsync),
+        ShellMenuWords.DarkMode => (Func<Task>)ProjectCommandOn(_yotdStatus, SwitchDarkModeAsync),
         ShellMenuWords.ProjectData => (Func<Task>)ProjectCommandOn(_yotdStatus, ShowProjectDataAsync),
         ShellMenuWords.CheckUpdates => (Func<Task>)ShowUpdatesAsync,
         ShellMenuWords.Diagnostics => (Func<Task>)ShowDiagnosticsAsync,
@@ -225,7 +226,7 @@ public partial class MainWindow
         all.Add(ShellPlace("Music", "Look", _yotdTabs, 2, () => In(_yotdLookPanel, "YotdCard" + ShellTitleKey("Music")), "song track"));
         all.Add(ShellPlace("Sky", "Look", _yotdTabs, 2, () => In(_yotdLookPanel, "YotdCard" + ShellTitleKey("Sky")), "skybox"));
         all.Add(ShellPlace("This level's areas", "Links", _yotdTabs, 3, () => In(_yotdLinksPanel, "YotdCardAreas"), "sub-areas challenge race"));
-        all.Add(ShellPlace(PlayAsTitle, "Game", _yotdTabs, 4, () => In(_yotdGamePanel, "YotdCardPlayAs"), "hunter spyro character bow cheetah"));
+        all.Add(ShellPlace(PlayAsTitle, "Game", _yotdTabs, 4, () => In(_yotdGamePanel, "YotdCardPlayAs"), "hunter ripto spyro character bow cheetah scepter lightning"));
         all.Add(ShellPlace("Export check", "Game", _yotdTabs, 4, () => In(_yotdGamePanel, "YotdExportCheck"), "problems fix"));
         if (_yotdSource != null)
             foreach (var area in _yotdSource.Areas)
@@ -521,7 +522,7 @@ public partial class MainWindow
             Name = "YotdObjectList",
             ItemsSource = items,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<YotdObjectListItem>((item, _) => item == null ? new TextBlock() :
-                ShellObjectRow(Spyro2PictureImage(YotdIcon(item.Marker), 22, keepPlace: true), item.Row.Name + (item.Row.Removed ? " · removed" : item.Row.AddedId != null ? " · added" : item.Row.TaskEgg ? " · new ground" : ""),
+                ShellObjectRow(Spyro2PictureImage(YotdIcon(item.Marker), 22, keepPlace: true), item.Row.Name + (item.Row.Removed ? " · removed" : item.Row.AddedId != null ? " · added" : item.Row.TaskEgg || item.Row.Task != null ? " · new ground" : ""),
                     item.Row.Index == YotdStartMarker ? "Where Spyro begins" : $"{char.ToUpperInvariant(item.Row.Kind[0])}{item.Row.Kind[1..]} · class 0x{item.Row.Class:X3}" + (item.Row.Gems > 0 ? $" · {(item.Row.Kind == "gem" ? "worth" : "gives")} {item.Row.Gems}" : ""),
                     item.Marker.Color, item.Row.Removed)),
         };
@@ -614,7 +615,7 @@ public partial class MainWindow
             }
         });
         string kind = char.ToUpperInvariant(row.Kind[0]) + row.Kind[1..];
-        _yotdSelectedLines.Children.Add(Spyro2Line(row.Index == YotdStartMarker ? "Start" : $"{kind} · class 0x{row.Class:X3} · " + (row.TaskEgg ? "comes with the new ground" : row.AddedId is int id ? $"added ({id})" : $"object {row.Index}") + (row.Gems > 0 ? $" · {(row.Kind == "gem" ? "worth" : "gives")} {row.Gems}" : ""), true));
+        _yotdSelectedLines.Children.Add(Spyro2Line(row.Index == YotdStartMarker ? "Start" : $"{kind} · class 0x{row.Class:X3} · " + (row.TaskEgg ? "comes with the new ground" : row.Task != null ? "part of a new objective" : row.AddedId is int id ? $"added ({id})" : $"object {row.Index}") + (row.Gems > 0 ? $" · {(row.Kind == "gem" ? "worth" : "gives")} {row.Gems}" : ""), true));
         _yotdSelectedLines.Children.Add(Spyro2Line($"At {row.Position.X:0}, {row.Position.Y:0}, {row.Position.Z:0}; faces {Moby.YawByteToDegrees(row.Heading):0.#}°.", true));
         if (!row.Named) _yotdSelectedLines.Children.Add(Spyro2Line("The editor has no name for this kind yet: its picture is drawn from its own model on your disc.", true));
         AddYotdSelectionActions(row);

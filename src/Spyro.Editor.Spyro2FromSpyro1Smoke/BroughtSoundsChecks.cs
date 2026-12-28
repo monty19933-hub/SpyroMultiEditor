@@ -88,7 +88,7 @@ internal static class BroughtSoundsChecks
         }
         var (with, warned) = apply(plainBank, Own);
         var table = Table(with);
-        byte slot = model(with, 224)[4];
+        byte slot = model(with, 244)[4];
         check(slot == 2 && table.Count == 3 && table.Sample(slot).AsSpan().SequenceEqual(broken.Sample) && U16(table.Descriptor(slot), 6) == 0x2CCC, "sounds in a level: the chest's slot 0 plays its own sample, added after the level's");
         check(!warned.Any(w => w.Contains("sound")), "sounds in a level: nothing to say when all fit");
         var (without, _) = apply(plainBank, null);
@@ -99,6 +99,6 @@ internal static class BroughtSoundsChecks
         for (int at = 0x110; at < full.Length; at++) full[at] = (byte)(at % 16 == 1 ? 0 : 0x11);
         full[^15] = 1;
         var (silent, said) = apply(full, Own);
-        check(model(silent, 224)[4] == 0xFF && Table(silent).Count == 2 && said.Count(w => w.Contains("makes no sound")) == 1, "sounds in a level: with the sound memory full and no basket or vase of the level's the chest is silent, and that is said, not refused");
+        check(model(silent, 244)[4] == 0xFF && Table(silent).Count == 2 && said.Count(w => w.Contains("makes no sound")) == 1, "sounds in a level: with the sound memory full and no basket or vase of the level's the chest is silent, and that is said, not refused");
     }
 }

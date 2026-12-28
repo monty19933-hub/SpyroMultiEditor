@@ -292,7 +292,7 @@ CORE_CASES = (
     # textures, a gem's still model), Spyro 2 models written and read back by the game's decoder, palette stacks, the
     # edits file, a gem, a chest and a prop converted into a synthetic level, the host code run on a test CPU under the
     # new classes (own-class tests renamed, chained after objects from other Spyro 2 levels), refusals.
-    ("Spyro2FromSpyro1Smoke", "SPYRO2_FROM_SPYRO1_FREE_OK checks=137"),
+    ("Spyro2FromSpyro1Smoke", "SPYRO2_FROM_SPYRO1_FREE_OK checks=139"),
     # Spyro 2 as the objectives' host (no disc): Spyro the Dragon's dragons and Year of the Dragon's eggs as Spyro 2
     # collectibles: kinds and classes, the level percentage rule (core kinds exactly 100, at least 1 once anything is
     # found), the executable's code and table written into a release-like executable and read back, refusals; the code
@@ -300,7 +300,7 @@ CORE_CASES = (
     # (the game's own with the objectives counted in, put back after), the rows on the level page and the world page, and
     # the per-frame pass (touch box, collected bit, hidden when collected, sparkles, sound, eggs turning, registers kept),
     # the routine each level's overlay carries (copies the program into place, then on as the update went), texture gaps.
-    ("Spyro2ObjectivesSmoke", "SPYRO2_OBJECTIVES_FREE_OK checks=2619"),
+    ("Spyro2ObjectivesSmoke", "SPYRO2_OBJECTIVES_FREE_OK checks=2720"),
     # The fly-in like Spyro the Dragon's in Spyro 2 levels (Spyro2FlyIn; no disc): which levels are offered (ordinary
     # levels only) with words for the others, the switch kept in the project's edits, the update's return sent through
     # the program's routine (whole sectors, chained either way with the objectives' program, both still read back), and
@@ -308,7 +308,7 @@ CORE_CASES = (
     # lettering, the chest ahead, only the gems found fly into it (each game's with its own model), the count, the gem's
     # sound, everything hidden again; ✕ (fresh, not held) skips; a pause or talk ends it with Spyro on the start; nothing
     # while the level loads or another level's object list is in place.
-    ("FlyInSmoke", "FLYIN_FREE_OK checks=130"),
+    ("FlyInSmoke", "FLYIN_FREE_OK checks=131"),
     # Spyro 2 Random objects on a made-up level (no disc): the floor model (walk, jumps onto ledges, glides, walls, water,
     # openness, kinds of place, doorways), creatures' homes and paths in their own data (never small numbers: Crystal
     # Glacier's green bug's object numbers), a whole arrangement (what moves,
@@ -429,8 +429,8 @@ CORE_CASES = (
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_FREE_OK checks=45"),
     # Spyro's look (Spyro 2's Spyro in Spyro's place, his moves in step with Spyro's): the setting, the refusals, the
     # executable's routine, the moves and each level's plan, a level's code; Hunter in all three games (his choice, the bow's
-    # program, his arrow, its sound; --hunter-sequels YOTD SPYRO2 by hand: every level of both sequels); --source hooks the USA game's renderer and adds the look to Dark Hollow (Twilight Harbor refused).
-    ("SpyroLookSmoke", "SPYRO_LOOK_FREE_OK checks=119"),
+    # program, his arrow, its sound; --hunter-sequels YOTD SPYRO2 by hand: every level of both sequels), and Ripto the same way (his lightning, his orbs, the strong hits; --ripto SPYRO2 and --ripto-sequels YOTD SPYRO2 by hand); --source hooks the USA game's renderer and adds the look to Dark Hollow (Twilight Harbor refused).
+    ("SpyroLookSmoke", "SPYRO_LOOK_FREE_OK checks=192"),
     # Spyro's colours (Game Settings): the saved colours, the recolour (parts, shading, transparency, the mouth) and Create
     # BIN's scope; --source recolours the USA game's WAD: 35 levels, the title screen and 3 cutscenes change only in
     # Spyro's palettes, other objects' copies stay, applying again changes nothing, the whole-WAD form matches.
@@ -563,13 +563,17 @@ ADDITIONAL_CORE_CASES = (
     # level name, the Selected box, the five tabs, the status line's Details and the same column widths in every game;
     # each game's commands, levels and objects found by name; what Spyro 2 and Year of the Dragon can't do yet greyed with
     # why; their features in Spyro the Dragon's cards; the badge checking the game as Create BIN would.
-    ("UiSmoke", "UNIFIED_SHELL_UI_OK checks=111", ["--unified-shell-ui"]),
+    ("UiSmoke", "UNIFIED_SHELL_UI_OK checks=113", ["--unified-shell-ui"]),
     # Create and the menu are one list on the three game tabs (MainWindow.ShellMenus.cs), made-up Spyro 2 and Year of the
     # Dragon games (no disc): the same entries in the same order with the same words, each game greying only what it
     # cannot do (saying why), Random Game... fourth on every tab and a Random Game card on Spyro the Dragon's Game tab; the
     # entries Spyro 2 and Year of the Dragon gained (Random Homeworld, Start Blank, Fill In, Restore Before Clear, Left Out
     # of the Game, New Level from Spyro the Dragon) run and say what they need; the blank ground; levels left out.
     ("UiSmoke", "MENUS_UNIFIED_UI_OK checks=49", ["--menus-unified-ui"]),
+    # Dark Mode in the menu of every tab (Appearance.cs), made-up games (no disc): the open window turns dark and back to the
+    # brushes it had, every text on every tab reads well on what it stands on, colour samples keep their colour, a window opened
+    # or a card put away meanwhile follows, the choice is remembered, a damaged one means light.
+    ("UiSmoke", "DARK_MODE_UI_OK checks=29", ["--dark-mode-ui"]),
     # The owner's crash of 2026-11-24 and what came with its fix (no disc: a made-up Year of the Dragon game): background
     # work that fails is logged and said in one plain-words window and the editor keeps running (a task nobody waits for,
     # a second one, a cancelled one saying nothing, a step on the window's thread, a button's async handler, a guarded step);
@@ -631,7 +635,10 @@ ADDITIONAL_CORE_CASES = (
     # edits and copies too) and refusing one too near the start. 2026-11-29: Lost Fleet's Crazy Ed walks up to Spyro on his
     # first arrival and Spyro waits for him: a new ground stands him near the start on a clear way (old edits moved at Create
     # BIN), and his treasure spot that hid an egg is left out so the egg lies to pick up.
-    ("YearOfTheDragonImportSmoke", "YOTD_ARRIVAL_TALK_FREE_OK checks=131", ["--arrival-talk-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_ARRIVAL_TALK_FREE_OK checks=132", ["--arrival-talk-free"]),
+    # 2026-12-28: new objectives of Year of the Dragon's made levels: the words, the program played on a small processor (asking,
+    # counting, a lost life, another visit, creatures the game leaves out by itself), people added to an object file.
+    ("YearOfTheDragonImportSmoke", "YOTD_TASKS_FREE_OK checks=110", ["--tasks-free"]),
     # 2026-11-22: randomizer logic stage 2 (Year of the Dragon): sub-area doorways on new grounds, door code, checker.
     ("YearOfTheDragonImportSmoke", "YOTD_LOGIC_STAGE2_FREE_OK checks=64", ["--logic-stage2-free"]),
     # 2026-11-24: "everything new" (Year of the Dragon): task eggs to pick up, groups kept whole, the chase, the checker to 100%.
@@ -679,7 +686,7 @@ ADDITIONAL_CORE_CASES = (
      ["--free-flight-ui-only"]),
     ("UiSmoke", "PLAY_AS_CRASH_UI_OK checks=",
      ["--play-as-crash-ui-only"]),
-    ("UiSmoke", "MEMORY_MODE_UI_OK checks=44",
+    ("UiSmoke", "MEMORY_MODE_UI_OK checks=47",
      ["--memory-mode-ui-only"]),
     ("UiSmoke", "SPYRO_COLOURS_UI_OK checks=26",
      ["--spyro-colours-ui-only"]),
@@ -907,7 +914,7 @@ SOURCE_QA_CASES = (
     ("SwimmingSmoke", "SWIM_SOURCE_OK checks=376", ["--source"]),
     # New Game starting outside Artisans marks Artisans visited (Load Game lists its saves); Artisans: the game's own.
     ("NewGameVisitSmoke", "NEW_GAME_VISIT_SOURCE_OK checks=69", ["--source"]),
-    ("SpyroLookSmoke", "SPYRO_LOOK_SOURCE_OK checks=16", ["--source"]),
+    ("SpyroLookSmoke", "SPYRO_LOOK_SOURCE_OK checks=21", ["--source"]),
     ("SpyroColoursSmoke", "SPYRO_COLOURS_SOURCE_OK checks=112", ["--source"]),
     # The USA game: its twelve thieves found where it counts them, nothing written for it, its own completion routine
     # equal to the new one for twelve eggs, every level's egg counter, thieves added (Dark Hollow, Beast Makers) and
@@ -1330,9 +1337,11 @@ def main():
             ("--yotd-random-game-ui",): "-yotd-random-game-ui",
             ("--unified-shell-ui",): "-unified-shell-ui",
             ("--menus-unified-ui",): "-menus-unified-ui",
+            ("--dark-mode-ui",): "-dark-mode-ui",
             ("--objects-everywhere-ui",): "-objects-everywhere-ui",
             ("--random-game-free",): "-random-game-free",
             ("--arrival-talk-free",): "-arrival-talk-free",
+            ("--tasks-free",): "-tasks-free",
             ("--logic-stage2-free",): "-logic-stage2-free",
             ("--allnew-free",): "-allnew-free",
             ("--grounding-free",): "-grounding-free",

@@ -65,7 +65,7 @@ public sealed partial class MainWindow
             var chip = new Border
             {
                 Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderBrush = new SolidColorBrush(ModernLine), BorderThickness = new Thickness(1),
-                Background = new SolidColorBrush(colour is { } c ? Color.FromRgb(c.R, c.G, c.B) : Color.Parse("#3280A6")), VerticalAlignment = VerticalAlignment.Center
+                Background = Appearance.Real(colour is { } c ? Color.FromRgb(c.R, c.G, c.B) : Color.Parse("#3280A6")), VerticalAlignment = VerticalAlignment.Center
             };
             var face = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { chip, new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center } } };
             var button = new Button { Name = "EggThiefColour" + name.Replace(" ", ""), Content = face, Margin = new Thickness(0, 0, 6, 6) };

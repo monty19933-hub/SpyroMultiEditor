@@ -105,6 +105,9 @@ if (args.Length >= 5 && args[0] == "--sky-lab") return SkiesLab.Run(args[1], arg
 if (args.Length >= 5 && args[0] == "--songs-lab") return SongsSkiesLab.Songs(args[1], args[2], args[3], args[4], args[5..]);
 if (args.Length == 1 && args[0] == "--foreign-free") return ForeignFree.Run();
 if (args.Length == 1 && args[0] == "--objectives-free") return ObjectivesFree.Run();
+// New objectives in the levels made anew (YearOfTheDragonTasks; 2026-12-28).
+if (args.Length == 1 && args[0] == "--tasks-free") return TasksFree.Run();
+if (args.Length == 9 && args[0] == "--yotd-tasks-lab") return TasksLab.Run(args[1], args[2], args[3], args[4], args[5], long.Parse(args[6]), args[7], args[8]);
 if (args.Length == 4 && args[0] == "--yotd-objectives-models") return ObjectivesLab.Models(args[1], args[2], args[3]);
 if (args.Length == 2 && args[0] == "--yotd-objectives-read") return ObjectivesLab.Read(args[1]);
 if (args.Length == 1 && args[0] == "--yotd-objectives-sizes") return ObjectivesLab.Sizes();

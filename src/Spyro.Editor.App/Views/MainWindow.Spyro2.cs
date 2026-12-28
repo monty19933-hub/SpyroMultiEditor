@@ -27,7 +27,7 @@ public sealed record Spyro2LevelRow(int Index, string Name, string Homeworld, st
 /// (+0x3C: the part of a static model the game draws), which its picture follows.</summary>
 public sealed record Spyro2ObjectRow(int Index, int Class, string Name, string Kind, Vector3f Position, int Heading,
     int Gems = 0, bool Removed = false, int? AddedId = null, int Source = -1, int? ImportId = null, int SourceLevel = -1, int? Spyro1Id = null,
-    int Part = 0);
+    int Part = 0, Spyro.Editor.Core.Spyro2.Spyro2LevelTask? Task = null, int TaskPart = 0);
 
 /// <summary>A Spyro 2 level ready to show: its terrain as a scene (each surface's material carries its picture file),
 /// its objects, its sky colour and a line about it.</summary>
@@ -243,6 +243,7 @@ public partial class MainWindow
         ShellMenuWords.ShowGameFile => (Func<Task>)(() => { ShowSpyro2Game(); return Task.CompletedTask; }),
         ShellMenuWords.CreatedGamesFolder => (Func<Task>)ProjectCommandOn(_spyro2Status, ChooseCreatedGamesFolderAsync),
         ShellMenuWords.ClearProject => (Func<Task>)ProjectCommandOn(_spyro2Status, ClearEntireProjectAsync),
+        ShellMenuWords.DarkMode => (Func<Task>)ProjectCommandOn(_spyro2Status, SwitchDarkModeAsync),
         ShellMenuWords.ProjectData => (Func<Task>)ProjectCommandOn(_spyro2Status, ShowProjectDataAsync),
         ShellMenuWords.CheckUpdates => (Func<Task>)ShowUpdatesAsync,
         ShellMenuWords.Diagnostics => (Func<Task>)ShowDiagnosticsAsync,
@@ -302,7 +303,7 @@ public partial class MainWindow
         all.Add(ShellPlace("This level's colours", "Look", _spyro2Tabs, 2, () => In(_spyro2LookPanel, "Spyro2Card" + ShellTitleKey("This level's colours")), "enemies creatures randomize"));
         all.Add(ShellPlace("Fly-in", "Look", _spyro2Tabs, 2, () => In(_spyro2LookPanel, "Spyro2Card" + ShellTitleKey("Fly-in")), "entering glide gems chest"));
         all.Add(ShellPlace("Portals", "Links", _spyro2Tabs, 3, () => In(_spyro2LinksPanel, "Spyro2CardWays"), "ways in out vortex exit"));
-        all.Add(ShellPlace(PlayAsTitle, "Game", _spyro2Tabs, 4, () => In(_spyro2GamePanel, "Spyro2CardPlayAs"), "hunter spyro character bow cheetah"));
+        all.Add(ShellPlace(PlayAsTitle, "Game", _spyro2Tabs, 4, () => In(_spyro2GamePanel, "Spyro2CardPlayAs"), "hunter ripto spyro character bow cheetah scepter lightning"));
         all.Add(ShellPlace("Spyro's colours", "Game", _spyro2Tabs, 4, () => In(_spyro2GamePanel, "Spyro2Card" + ShellTitleKey("Spyro's colours")), "spyro colour skin"));
         all.Add(ShellPlace("Export check", "Game", _spyro2Tabs, 4, () => In(_spyro2GamePanel, "Spyro2ExportCheck"), "problems fix"));
         if (_spyro2Source != null)
@@ -579,9 +580,10 @@ public partial class MainWindow
         }
         var present = _spyro2Rows.Where(r => !r.Removed && r.Index != Spyro2StartMarker).ToList();
         var kinds = present.GroupBy(o => o.Kind).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}").ToList();
-        int removed = _spyro2Rows.Count(r => r.Removed), copies = _spyro2Rows.Count(r => r.AddedId != null), brought = _spyro2Rows.Count(r => r.ImportId != null || r.Spyro1Id != null);
+        int removed = _spyro2Rows.Count(r => r.Removed), copies = _spyro2Rows.Count(r => r.AddedId != null), brought = _spyro2Rows.Count(r => r.ImportId != null || r.Spyro1Id != null), asked = CurrentSpyro2Edits()?.Tasks?.Count ?? 0;
         browser.Children.Add(Spyro2Line($"{present.Count:N0} objects: " + string.Join(", ", kinds) + "." +
-            (removed + copies + brought > 0 ? $" Your changes: {copies} copied, {brought} from other levels, {removed} removed." : ""), true));
+            (removed + copies + brought > 0 ? $" Your changes: {copies} copied, {brought} from other levels, {removed} removed." : "") +
+            (asked > 0 ? $" {Count(asked, "new objective")} for its orbs." : ""), true));
         // By kind (gems first, then orbs, containers, animals, enemies, characters, ways out, the rest), then by name.
         string[] order = ["start", "gem", "orb", "talisman", "container", "fodder", "enemy", "character", "portal", "other"];
         int Rank(string kind) => Array.IndexOf(order, kind) is int i and >= 0 ? i : order.Length;
@@ -601,7 +603,7 @@ public partial class MainWindow
             Name = "Spyro2ObjectList",
             ItemsSource = items,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<Spyro2ObjectListItem>((item, _) => item == null ? new TextBlock() :
-                ShellObjectRow(Spyro2PictureImage(Spyro2Icon(item.Row), 22, keepPlace: true), item.Row.Name + (item.Row.Removed ? " · removed" : item.Row.AddedId != null || item.Row.ImportId != null || item.Row.Spyro1Id != null ? " · added" : ""),
+                ShellObjectRow(Spyro2PictureImage(Spyro2Icon(item.Row), 22, keepPlace: true), item.Row.Name + (item.Row.Removed ? " · removed" : item.Row.AddedId != null || item.Row.ImportId != null || item.Row.Spyro1Id != null || item.Row.Task != null ? " · added" : ""),
                     item.Row.Index == Spyro2StartMarker ? "Where Spyro begins" : $"{char.ToUpperInvariant(item.Row.Kind[0])}{item.Row.Kind[1..]} · class 0x{item.Row.Class:X3}" + (item.Row.Gems > 0 ? $" · gives {item.Row.Gems}" : ""),
                     Spyro2KindColour(item.Row.Kind), item.Row.Removed)),
         };
@@ -690,6 +692,7 @@ public partial class MainWindow
         string what = row.Index == Spyro2StartMarker ? "Where Spyro begins"
             : row.AddedId is int copy ? $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · copy {copy} of object {row.Source}"
             : row.Spyro1Id != null ? $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · Spyro the Dragon's class 0x{row.Class:X3}, on a Spyro 2 kind's behaviour"
+            : row.Task != null ? $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · part of a new objective"
             : row.ImportId != null ? $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · object {row.Source} of {Spyro.Editor.Core.Spyro2.Spyro2Levels.All[row.SourceLevel].Name}"
             : $"{char.ToUpperInvariant(row.Kind[0])}{row.Kind[1..]} · class 0x{row.Class:X3} · object {row.Index}";
         _spyro2SelectedLines.Children.Add(Spyro2Line(what + (row.Gems > 0 ? $" · gives {row.Gems}" : ""), true));
@@ -814,7 +817,7 @@ public partial class MainWindow
     {
         Index = o.Index, TrueIndex = o.Index, Position = o.Position, OriginalPosition = o.Position, Type = o.Class, OriginalType = o.Class,
         YawByte = o.Heading, OriginalYawByte = o.Heading, Label = o.Name, OriginalLabel = o.Name, CandidateKind = o.Kind,
-        Color = Spyro2KindColour(o.Kind), IsRemoved = o.Removed, IsAdded = o.AddedId != null || o.ImportId != null || o.Spyro1Id != null,
+        Color = Spyro2KindColour(o.Kind), IsRemoved = o.Removed, IsAdded = o.AddedId != null || o.ImportId != null || o.Spyro1Id != null || o.Task != null,
     };
 
     internal static ColorRgba Spyro2KindColour(string kind) => kind switch

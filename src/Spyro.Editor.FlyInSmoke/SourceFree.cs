@@ -55,6 +55,7 @@ static class SourceFree
         int bytes = Spyro2FlyIn.TextAreaBytes(plan.Title);
         bool In(uint at, uint area) => at >= area && at + Spyro2FlyIn.LetterBytes * Spyro2FlyIn.Letters(plan.Title) <= area + bytes;
         bool kept = true, own = true, inOrder = true; int frames = 0;
+        uint longest = 0;
         for (int f = 0; f < 400 && game.Phase != Spyro2FlyIn.Done; f++, frames++)
         {
             var (tail, end) = f % 2 == 0 ? (TailA, EndA) : (TailB, EndB);
@@ -64,6 +65,7 @@ static class SourceFree
             kept &= game.Cpu.Word(Spyro2FlyIn.PrimitivePointer) == tail;
             var mine = writes.Skip(before).ToList();
             uint area = f % 2 == 0 ? area0 : area1;
+            foreach (var w in mine) longest = Math.Max(longest, w.At + (uint)(Spyro2FlyIn.LetterBytes * Spyro2FlyIn.Letters(w.Text)) + Spyro2FlyIn.AfterAt + 2 - area);
             own &= mine.Count > 0 && mine.All(w => w.At >= area && w.At < area + bytes) && mine[0].At == area;
             inOrder &= mine.Zip(mine.Skip(1)).All(p => p.Second.At == p.First.At + (uint)(Spyro2FlyIn.LetterBytes * Spyro2FlyIn.Letters(p.First.Text)));
         }
@@ -72,6 +74,7 @@ static class SourceFree
         Check(inOrder, "every frame: the letters one after another");
         Check(writes.All(w => w.At != TailA && w.At != TailB), "never at the end of the frame the GPU is drawing (where they were overwritten)");
         Check(game.Phase == Spyro2FlyIn.Done && writes.Any(w => w.Text == "Entering Colossus...") && writes.Any(w => w.A0 == Spyro2FlyIn.TreasureFoundText) && writes.Any(w => w.Text == "31"), "the title, then \"Treasure Found\" and the count, all in the areas, to the fly-in's end");
+        Check(area1 - area0 >= longest && area1 - area0 == bytes + Spyro2FlyIn.AfterLetters, $"room behind the last letter for what the game writes there ({longest} of {area1 - area0} bytes)");
         Check(In(area0, area0) && area1 >= area0 + (uint)bytes, "two areas, each room for a frame's letters and the title again");
         // A frame whose update runs twice: the second title goes on after the first; a third finds no room and draws none.
         var twice = new Game(plan);
@@ -92,11 +95,12 @@ static class SourceFree
     /// game ran that code for it); nor one its objects or models use; the highest free first.</summary>
     static void StandInClasses()
     {
-        var top = Spyro2FlyIn.LastFreeClass;
+        var top = Spyro2FlyIn.LastFreeClass - Spyro2Spyro1Import.ShutClasses.Count;
         var free = Spyro2FlyIn.FreeClasses([top - 3], [top, top - 1, top - 4]);
         Check(free.Count > 0 && free.Peek() == top - 2 && !free.Contains(top) && !free.Contains(top - 1) && !free.Contains(top - 3) && !free.Contains(top - 4),
             "the stand-ins' classes: none the level's objects or models use, none its code (or code brought from other levels) handles");
-        Check(free.All(c => c >= Spyro2FlyIn.FirstFreeClass && c <= Spyro2FlyIn.LastFreeClass) && free.SequenceEqual(free.OrderByDescending(c => c)), "the highest free class first, within the editor's free range");
+        Check(free.All(c => c >= Spyro2FlyIn.FirstFreeClass && c <= Spyro2FlyIn.LastFreeClass) && free.SequenceEqual(free.OrderBy(Spyro2Spyro1Import.ShutClasses.Contains).ThenByDescending(c => c)),
+            "the highest free class first, within the editor's free range, the four of chests no fire opens last");
         // Wired up: the fly-in written into a level passes the level's code classes (read from the editor's sources).
         string root = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(root, "spyro-level-catalog.json"))) root = Path.GetDirectoryName(root) ?? throw new DirectoryNotFoundException("spyro-level-catalog.json");

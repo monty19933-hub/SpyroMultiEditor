@@ -178,6 +178,9 @@ internal static class Spyro2RandomGameLab
         window.Spyro2RandomGameChoiceForTesting = () => new(options, FillIn: fillIn, Only: first.LevelId, AnotherWay: false, OwnSky: ownSky, ClearObjects: clear);
         task = window.Spyro2RandomGameAsync(); Wait(() => task.IsCompleted, 3600);
         var after = window.Spyro2EditsForTesting.Find(first.LevelId)!.NewGround!;
+        var againMade = window.LastSpyro2RandomGameForTesting?.Made.FirstOrDefault(m => m.LevelId == first.LevelId);
+        if (after.Faces != before.Faces || after.Name != before.Name || !after.Sectors.AsSpan().SequenceEqual(before.Sectors))
+            Say($"  before: {before.Name}, {before.Faces} faces, {before.Sectors.Length} bytes, seed {first.Seed} (retry of {first.BranchRetryOf}); again: {after.Name}, {after.Faces} faces, {after.Sectors.Length} bytes, seed {againMade?.Seed} (retry of {againMade?.BranchRetryOf}) · {Status(window)}");
         Check(after.Faces == before.Faces && after.Name == before.Name && after.Sectors.AsSpan().SequenceEqual(before.Sectors), $"{first.Place} made again the same way: the same ground");
         if (before.GlimmerHunt is { } hunt)
             Check(after.GlimmerHunt is { } againHunt && hunt.Waypoints.SequenceEqual(againHunt.Waypoints) &&
@@ -307,9 +310,52 @@ internal static class Spyro2RandomGameLab
         }
         Say($"the built game's gems: {total:N0} (the game's own {release:N0})");
         Check(clear || total == release, "the whole game's gems add up as the game's own");
+        Objectives(window, outFolder, Say, Check);
         File.WriteAllLines(Path.Combine(outFolder, "spyro2-random-game.log"), log);
         window.Close(); Pump();
         Console.WriteLine($"SPYRO2_RANDOM_GAME_LAB_OK checks={checks}");
+    }
+
+    /// <summary>The new objectives in the editor: the first made level that has some, opened; who asks and what is lost stand in the
+    /// list and the view with their words; one is moved, a lost animal and a whole objective are taken out, and all is put back.</summary>
+    private static void Objectives(MainWindow window, string outFolder, Action<string> say, Action<bool, string> check)
+    {
+        var level = Spyro2Levels.All.FirstOrDefault(l => window.Spyro2EditsForTesting.Find(l.Index)?.Tasks is { Count: > 0 });
+        if (level == null) return;
+        var source = Spyro2TabLabCases.Get<ISpyro2Source>(window, "_spyro2Source");
+        var open = window.OpenSpyro2LevelAsync(source.Levels.First(l => l.Index == level.Index));
+        Spyro2TabLabCases.Wait(() => open.IsCompleted && window.Spyro2LevelForTesting?.Index == level.Index, 600);
+        Spyro2TabLabCases.Wait(() => window.Spyro2IconsPendingForTesting == 0, 300);
+        var edits = window.Spyro2EditsForTesting.Find(level.Index)!;
+        string before = window.Spyro2EditsForTesting.ToJson();
+        var view = Spyro2TabLabCases.Get<EditorViewport>(window, "_spyro2Viewport");
+        List<Spyro2ObjectRow> Rows() => [.. window.Spyro2RowsForTesting.Where(r => r.Task != null)];
+        void Shot(string name, Spyro2ObjectRow row)
+        {
+            if (view.Mobys.FirstOrDefault(m => m.Index == row.Index) is { } marker) { view.FocusMobys([marker]); view.SelectMoby(marker, true); }
+            for (int i = 0; i < 6; i++) { Spyro2TabLabCases.Pump(); System.Threading.Thread.Sleep(60); }
+            using var picture = window.CaptureRenderedFrame(); picture?.Save(Path.Combine(outFolder, $"spyro2-objective-{name}.png"));
+        }
+        check(Rows().Count == edits.Tasks!.Sum(t => 1 + (t.Friend != null ? 1 : 0) + (t.Places?.Count ?? 0)), $"{level.Name}: everybody of the new objectives is in the list");
+        check(Rows().Where(r => r.TaskPart == 0).All(r => r.Name.Contains("asks to")), $"{level.Name}: the list says what each asks for");
+        foreach (var asks in Rows().Where(r => r.TaskPart == 0)) { say($"  {level.Name}: {asks.Name}"); Shot($"{level.Index}-{asks.Task!.Kind}".ToLowerInvariant(), asks); }
+
+        var who = Rows().First(r => r.TaskPart == 0); var task = who.Task!; var at = task.Position; int heading = task.Heading;
+        window.MoveSpyro2Object(view.Mobys.First(m => m.Index == who.Index), 10, 0, 0);
+        check(MathF.Abs(task.Position.X - at.X - 10) < 0.01f, $"{level.Name}: who asks can be moved");
+        window.TurnSpyro2Object(view.Mobys.First(m => m.Index == who.Index), heading + 32 & 0xFF);
+        check(task.Heading == (heading + 32 & 0xFF), $"{level.Name}: and turned");
+        if (Rows().FirstOrDefault(r => r.TaskPart >= 2) is { } lost)
+        {
+            int need = lost.Task!.Need, places = lost.Task.Places!.Count; Shot($"{level.Index}-lost", lost);
+            window.RemoveSpyro2Object(lost);
+            check(lost.Task.Places.Count == places - 1 && lost.Task.Need == Math.Min(need, places - 1), $"{level.Name}: with a lost animal taken out one fewer is asked for");
+        }
+        int count = edits.Tasks.Count;
+        window.RemoveSpyro2Object(Rows().First(r => r.Task == task && r.TaskPart == 0));
+        check((edits.Tasks?.Count ?? 0) == count - 1 && Spyro2Rewards.OrbLying(edits, task.Orb) != null, $"{level.Name}: with the person taken out the orb lies there to be picked up");
+        window.Spyro2EditsForTesting.For(level).Tasks = Spyro2Edits.FromJson(before).Find(level.Index)!.Tasks;
+        check(Spyro2Edits.FromJson(before).ToJson() == before, "the new objectives are saved and read back unchanged");
     }
 
     /// <summary>The game made through the Random Game window as a user makes it: <paramref name="ticks"/> "defaults" (the window

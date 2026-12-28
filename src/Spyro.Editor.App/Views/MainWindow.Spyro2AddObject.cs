@@ -15,6 +15,8 @@ public partial class MainWindow
 {
     /// <summary>Markers of objects brought from other levels are numbered from here.</summary>
     private const int Spyro2ImportMarkerBase = 200000;
+    /// <summary>Marker numbers of whoever the level's new objectives put into it.</summary>
+    private const int Spyro2TaskMarkerBase = 400000;
     private readonly Dictionary<int, IReadOnlyList<Spyro2TravelClass>> _spyro2Catalogs = [];
     private readonly Dictionary<int, Spyro2LevelData> _spyro2SourceLevels = [];
 
@@ -52,6 +54,21 @@ public partial class MainWindow
             yield return new Spyro2ObjectRow(Spyro2ImportMarkerBase + o.Id, source.Class, Spyro2PowerRowName(o) ?? $"{Spyro2Classes.Label(source)} (from {from})", Spyro2Display.Kind(cls.Category),
                 o.Position, o.Heading, o.GemValue ?? source.Gems, ImportId: o.Id, Source: o.SourceIndex, SourceLevel: o.SourceLevel);
         }
+    }
+
+    /// <summary>The rows of whoever the open level's new objectives put into it: who asks, a friend to look up, lost animals.</summary>
+    private IEnumerable<Spyro2ObjectRow> Spyro2TaskRows()
+    {
+        if (CurrentSpyro2Edits()?.Tasks is not { Count: > 0 } tasks || _spyro2Source?.Disc is not { } disc || CurrentSpyro2Level() is not { } level) return [];
+        List<Spyro2Tasks.Shown> cast;
+        try { cast = Spyro2Tasks.Cast(disc, level, tasks); }
+        catch (Exception e) when (e is IOException or InvalidDataException) { return []; }
+        return cast.Select((c, i) => new Spyro2ObjectRow(Spyro2TaskMarkerBase + i, c.Class, c.Part switch
+        {
+            0 => $"{c.Name} ({Spyro2Tasks.Words(c.Task, cast)})",
+            1 => $"{c.Name} (who {cast.First(x => x.Task == c.Task && x.Part == 0).Name} asks after)",
+            _ => c.Name,
+        }, c.Part < 2 ? "character" : "fodder", c.Position, c.Heading, Source: c.Source, Task: c.Task, TaskPart: c.Part));
     }
 
     /// <summary>Where a new object goes: beside the selected object, else beside Spyro's start, on the ground.</summary>

@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Styling;
-using Avalonia.Themes.Fluent;
 using Spyro.Editor.App.Views;
 
 namespace Spyro.Editor.App;
@@ -10,8 +8,9 @@ public sealed class App : Application
 {
     public override void Initialize()
     {
-        RequestedThemeVariant = ThemeVariant.Light;
-        Styles.Add(new FluentTheme());
+        Styles.Add(Appearance.Theme());
+        // Light or dark, as it was left (☰ › Dark Mode).
+        Appearance.Install();
     }
 
     /// <summary>Set by Program when the project could not be prepared: the editor then explains instead of opening.</summary>

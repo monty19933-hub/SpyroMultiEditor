@@ -223,8 +223,8 @@ internal static class UnifiedShellUiCases
             // Game › Who you play as: Spyro until Hunter is chosen; the choice is one of the game's changes, and can be taken back.
             foreach (var (game, name, chosen, empty) in new (EditorGame, string, Func<bool>, Func<bool>)[]
             {
-                (EditorGame.Spyro2, "Spyro2", () => Spyro.Editor.Core.Spyro2.Spyro2Hunter.Chosen(Get<Spyro.Editor.Core.Spyro2.Spyro2Edits>(window, "_spyro2Edits")), () => Get<Spyro.Editor.Core.Spyro2.Spyro2Edits>(window, "_spyro2Edits").WholeGame is null),
-                (EditorGame.YearOfTheDragon, "Yotd", () => Get<Spyro.Editor.Core.YearOfTheDragon.YotdEdits>(window, "_yotdEdits").PlayAsHunter, () => !Get<Spyro.Editor.Core.YearOfTheDragon.YotdEdits>(window, "_yotdEdits").PlayAsHunter)
+                (EditorGame.Spyro2, "Spyro2", () => Get<Spyro.Editor.Core.Spyro2.Spyro2Edits>(window, "_spyro2Edits").WholeGame?.PlayAsHunter == true, () => Get<Spyro.Editor.Core.Spyro2.Spyro2Edits>(window, "_spyro2Edits").WholeGame is null),
+                (EditorGame.YearOfTheDragon, "Yotd", () => Get<Spyro.Editor.Core.YearOfTheDragon.YotdEdits>(window, "_yotdEdits").PlayAsHunter, () => Get<Spyro.Editor.Core.YearOfTheDragon.YotdEdits>(window, "_yotdEdits").PlayAs == Spyro.Editor.Core.Hunter.PlayAs.Spyro)
             })
             {
                 window.SelectEditorGame(game); Pump();
@@ -239,6 +239,12 @@ internal static class UnifiedShellUiCases
                     Get<TabControl>(window, name == "Yotd" ? "_yotdTabs" : "_spyro2Tabs").SelectedIndex = 4; Pump(); card.BringIntoView(); Pump(); Directory.CreateDirectory(pictures);
                     if (window.CaptureRenderedFrame() is { } frame) frame.Save(Path.Combine(pictures, $"play-as-{name}.png"));
                 }
+                // Ripto in his place: one of the three at a time.
+                Pick("Ripto").IsChecked = true; Pump();
+                Check(!chosen() && !empty() && Pick("Hunter").IsChecked == false && Pick("Spyro").IsChecked == false && State().IsVisible
+                    && (State().Text!.StartsWith("You play as Ripto", StringComparison.Ordinal) || State().Text!.StartsWith("Ripto is read from your Spyro 2", StringComparison.Ordinal)),
+                    $"{name}: Ripto takes Hunter's place among the game's changes, and the card says what that means: {State().Text}");
+                if (Environment.GetEnvironmentVariable("UNIFIED_SHELL_UI_PICTURES") is { Length: > 0 } more && window.CaptureRenderedFrame() is { } second) second.Save(Path.Combine(more, $"play-as-ripto-{name}.png"));
                 Pick("Spyro").IsChecked = true; Pump();
                 Check(!chosen() && empty() && !State().IsVisible, $"{name}: choosing Spyro again leaves no change behind.");
             }

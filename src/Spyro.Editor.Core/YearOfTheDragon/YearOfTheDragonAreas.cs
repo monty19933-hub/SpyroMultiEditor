@@ -106,6 +106,10 @@ public sealed record YotdAreaObject(int Index, int Class, Vector3f Position, int
     /// <summary>The game remembers it once collected (record byte +0x3B is 125: gems, gem holders, eggs and a few unseen
     /// kinds).</summary>
     public bool Remembered { get; init; }
+    /// <summary>For which of the game's own difficulties the object is there (record byte +0x53: 1 easy, 2 normal, 4 hard; the game
+    /// moves between them by itself as it is played): 7, always. When a level is loaded without it, its gem lies in its place.</summary>
+    public int Difficulties { get; init; } = 7;
+    public bool AlwaysThere => Difficulties == 7;
 }
 
 /// <summary>A model an area registers: its slot, the class it draws, where it lies in its model block, its length and its
@@ -312,7 +316,7 @@ public sealed class YearOfTheDragonAreaData
         {
             int r = at + 8 + i * YotdAreaObject.RecordBytes;
             list.Add(new(i, BinaryPrimitives.ReadUInt16LittleEndian(logic.AsSpan(r + 0x36)),
-                new(I32(logic, r + 0x0C) / 16f, I32(logic, r + 0x10) / 16f, I32(logic, r + 0x14) / 16f), logic[r + 0x46], logic[r + 0x3C], logic[r + 0x50]) { Remembered = logic[r + 0x3B] == 125 });
+                new(I32(logic, r + 0x0C) / 16f, I32(logic, r + 0x10) / 16f, I32(logic, r + 0x14) / 16f), logic[r + 0x46], logic[r + 0x3C], logic[r + 0x50]) { Remembered = logic[r + 0x3B] == 125, Difficulties = logic[r + 0x53] & 7 });
         }
         return list;
     }

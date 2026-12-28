@@ -59,6 +59,7 @@ public sealed partial class MainWindow
         ShellMenuWords.ShowGameFile => (Func<Task>)(() => { ShowExportedGame(); return Task.CompletedTask; }),
         ShellMenuWords.CreatedGamesFolder => (Func<Task>)ChooseCreatedGamesFolderAsync,
         ShellMenuWords.ClearProject => (Func<Task>)ClearEntireProjectAsync,
+        ShellMenuWords.DarkMode => (Func<Task>)SwitchDarkModeAsync,
         ShellMenuWords.ProjectData => (Func<Task>)ShowProjectDataAsync,
         ShellMenuWords.CheckUpdates => (Func<Task>)ShowUpdatesAsync,
         ShellMenuWords.Diagnostics => (Func<Task>)ShowDiagnosticsAsync,

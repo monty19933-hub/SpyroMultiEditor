@@ -28,6 +28,23 @@ public static partial class NativeSpyroLook
         /// <summary>For each movement on the ground: 1/256 of a frame's 64 parts for each unit he gets on, and the least it goes a tick; 0: its own time.</summary>
         public byte[] Paces { get; init; } = [];
         public byte[] Least { get; init; } = [];
+        /// <summary>His shot: units a tick, ticks it flies, and how many fly at once.</summary>
+        public int ShotSpeed { get; init; } = ArrowSpeed;
+        public int ShotTicks { get; init; } = HunterBow.Updates;
+        public int Shots => Glow != null ? HunterBow.MightyShots : Arrows;
+        /// <summary>An arrow sinks at the end of its way; lightning crackles, and comes apart into small sparks.</summary>
+        public bool Sinks { get; init; }
+        public bool Crackles => Glow != null;
+        /// <summary>His blow (-1: this level has no room for it), its last frame, and his first movement in which there is none (gliding).</summary>
+        public int Blow { get; init; } = -1;
+        public int BlowLast { get; init; }
+        public int InTheAir { get; init; }
+        /// <summary>The level's classes that are no plain targets (<see cref="FirstGameTargets.Of"/>), and whether his shot's sound and its clink lie in the level's sounds.</summary>
+        public (int[] Classes, int Idle, int Counting) Kinds { get; init; } = ([], 0, 0);
+        public bool Clinks { get; init; }
+        /// <summary>His eyes with a fairy's power on him (with it he shoots three at once), and where their colours lie in the level's picture memory.</summary>
+        internal GlowingEyes? Glow { get; init; }
+        public (int X, int Y) EyePlace { get; init; }
     }
 
     // ---- The bow ----
@@ -35,10 +52,10 @@ public static partial class NativeSpyroLook
     /// <see cref="ReleaseTick"/>, and from <see cref="NextShotTick"/> on Circle draws the next one.</summary>
     internal static readonly (byte Frame, byte Blend)[] ShotTicks = [(0, 0), (0, 32), (1, 0), (1, 32), (2, 0), (3, 0), (3, 16), (3, 32), (3, 48), (4, 0), (4, 0)];
     public const int ReleaseTick = 5, NextShotTick = 8;
-    /// <summary>An arrow: units a tick (and Spyro's own speed / 32 on top), ticks it flies, how near it must pass, and its room to walls.</summary>
-    public const int ArrowSpeed = 700, ArrowTicks = 22, ArrowReach = 260, ArrowRadius = 0x40, Arrows = 2;
+    /// <summary>An arrow: units a tick (and Spyro's own speed / 32 on top), how near it must pass, and its room to walls.</summary>
+    public const int ArrowSpeed = 700, ArrowReach = 260, ArrowRadius = 0x40, Arrows = 2;
     /// <summary>What he aims at: at most this far ahead, and to the side by at most a share (eighths) of the way there.</summary>
-    public const int AimFar = 7600, AimNear = 100, AimSideEighths = 4;
+    public const int AimFar = HunterBow.AimFar, AimNear = 100, AimSideEighths = 4;
     private const uint FlameHit = 0x10000;
     private const uint Cosines = 0x8006CC78, Sines = 0x8006CBF8, ActiveObjects = 0x800700F4, ParticleSpawn = 0x800758E4, Pressed = 0x80077378,
         VecMagnitude = 0x800171FC, VecScaleTo = 0x800175B8, SphereHit = 0x8004BE4C, Atan2 = 0x80016AB4;
@@ -57,11 +74,11 @@ public static partial class NativeSpyroLook
     /// <summary>The dragon rescue's three places that draw Spyro, and the fade when he loses a life: they draw Hunter instead.</summary>
     internal static readonly uint[] SceneCalls = [0x8001D178, 0x8001D4B0, 0x8001D5CC, 0x8001CD6C];
 
-    /// <summary>The executable's part of Hunter (after <see cref="PatchExe"/>; again: no change).</summary>
+    /// <summary>The executable's part of Hunter, or of Ripto, who charges as fast as Spyro (after <see cref="PatchExe"/>; again: no change).</summary>
     public static void PatchHunter(byte[] exe)
     {
-        uint own = UniversalMips.EncodeI(9, Zero, V0, SpyroThrust), fast = UniversalMips.EncodeI(9, Zero, V0, CheetahThrust);
-        if (Word(exe, ChargeThrust) != own && Word(exe, ChargeThrust) != fast) throw new InvalidDataException("The executable's charge differs from the USA game's, which Hunter's gallop changes.");
+        uint own = UniversalMips.EncodeI(9, Zero, V0, SpyroThrust), cheetah = UniversalMips.EncodeI(9, Zero, V0, CheetahThrust), fast = AsRipto ? own : cheetah;
+        if (Word(exe, ChargeThrust) != own && Word(exe, ChargeThrust) != cheetah) throw new InvalidDataException("The executable's charge differs from the USA game's, which Hunter's gallop changes.");
         uint draw = UniversalMips.EncodeJ(3, SpyroDraw), host = UniversalMips.EncodeJ(3, Host);
         if (SceneCalls.Any(c => Word(exe, c) != draw && Word(exe, c) != host)) throw new InvalidDataException("The executable's rescue scene differs from the USA game's, which Hunter stands in.");
         uint pass = UniversalMips.EncodeJ(3, ObjectPass), talk = UniversalMips.EncodeJ(3, Host + 4 * TalkHostAt);
@@ -104,22 +121,58 @@ public static partial class NativeSpyroLook
         a.L("talk_over");
     }
 
-    // Hunter's data (label "hunter"): the shot's tick, then the arrows: a row each, its step a tick, the ticks it has left.
+    // Hunter's data (label "hunter"): the shot's tick, then the arrows: a row each, its step a tick, the ticks it has left, what it does.
     // Then how he gets on: where he was at the last picture (x, y) and which way he faced, the units since then, and those evened out (sixteenths).
-    private const int HShot = 0, HArrows = 8, ArrowBytes = 0x70, AStep = 0x58, ALife = 0x64, HPlace = HArrows + Arrows * ArrowBytes, HFacing = HPlace + 8, HStep = HPlace + 12, HPace = HPlace + 16,
-        HunterBytes = HPlace + 20;
+    private const int HShot = 0, HArrows = 8, ArrowBytes = 0x74, AStep = 0x58, ALife = 0x64, HPlace = HArrows + Arrows * ArrowBytes, HFacing = HPlace + 8, HStep = HPlace + 12, HPace = HPlace + 16,
+        HunterBytes = HPlace + 36;
+    // Somebody whose eyes glow (Ripto) has more shots, in rows of their own (label "shots"); here stands how far aside a shot goes.
+    private const int HAside = HArrows;
+    /// <summary>Counts down while a fairy's (or a gate's) power is on him; below 0 it stays for good.</summary>
+    private const uint PowerTimer = 0x80078768;
+    /// <summary>What a superflame does to a thing (0x80049310): a flame's hit and one that breaks metal too.</summary>
+    private const int StrongHit = 0x90000;
 
     private static void EmitHunterData(Asm a, HunterParts hunter)
     {
         a.L("hunter");
         byte[] data = new byte[HunterBytes];
-        for (int k = 0; k < Arrows; k++)
+        for (int k = 0; k < Arrows; k++) Row(data, HArrows + k * ArrowBytes, hunter.Arrow);
+        if (hunter.Glow != null) data.AsSpan(HArrows, Arrows * ArrowBytes).Clear();
+        Words(data);
+        if (hunter.Glow == null) return;
+        a.L("eyes"); Words([0, 0, 0, 0, .. hunter.Glow.Bytes(hunter.EyePlace.X, hunter.EyePlace.Y)]);          // (first: for how many ticks they have glown)
+        a.L("shots");
+        byte[] shots = new byte[hunter.Shots * ArrowBytes];
+        for (int k = 0; k < hunter.Shots; k++) Row(shots, k * ArrowBytes, hunter.Arrow);
+        Words(shots);
+        static void Row(byte[] into, int at, int animation)
         {
-            var row = data.AsSpan(HArrows + k * ArrowBytes, 0x58);
+            var row = into.AsSpan(at, 0x58);
             PuppetRow.CopyTo(row);
-            row[0x3C] = row[0x3D] = (byte)hunter.Arrow; row[0x3E] = row[0x3F] = row[0x40] = row[0x41] = 0;
+            row[0x3C] = row[0x3D] = (byte)animation; row[0x3E] = row[0x3F] = row[0x40] = row[0x41] = 0;
         }
-        for (int i = 0; i < data.Length; i += 4) a.Part.Emit(BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(i)));
+        void Words(byte[] all) { for (int i = 0; i < all.Length; i += 4) a.Part.Emit(BinaryPrimitives.ReadUInt32LittleEndian(all.AsSpan(i))); }
+    }
+
+    /// <summary>The first shot's row (<paramref name="s0"/> the data, or 0: from its label).</summary>
+    private static void FirstShot(Asm a, HunterParts hunter, int to, int s0)
+    {
+        if (hunter.Glow != null) a.LaLabel(to, "shots"); else a.I(9, s0, to, HArrows);
+    }
+
+    /// <summary>The game's routine that copies a rectangle into picture memory (LoadImage).</summary>
+    private const uint Picture = 0x8005FA28;
+    /// <summary>His eyes glow while a power is on him: from step to step and back; at its end they get their own colours again.</summary>
+    private static void EmitEyes(Asm a)
+    {
+        a.LaLabel(A0, "eyes"); a.LwAbs(T0, PowerTimer); a.Lw(T1, A0, 0); a.Beq(T0, Zero, "eyes_rest");
+        a.I(9, T1, T2, 1); a.Sw(T2, A0, 0); a.I(12, T1, T2, GlowingEyes.Hold - 1); a.Bne(T2, Zero, "eyes_out");
+        a.R(0, T1, T1, GlowingEyes.HoldBits, 2); a.I(12, T1, T1, 2 * GlowingEyes.StepCount - 1); a.I(11, T1, T2, GlowingEyes.StepCount); a.Bne(T2, Zero, "eyes_step");
+        a.I(14, T1, T1, 2 * GlowingEyes.StepCount - 1);
+        a.L("eyes_step"); a.R(0, T1, T1, 5, 0); a.I(9, A0, A1, 4 + GlowingEyes.StepsAt); a.Addu(A1, A1, T1); a.J("eyes_put");
+        a.L("eyes_rest"); a.Beq(T1, Zero, "eyes_out"); a.Sw(Zero, A0, 0); a.I(9, A0, A1, 4 + GlowingEyes.OwnAt);
+        a.L("eyes_put"); a.I(9, A0, A0, 4); a.Call(Picture);
+        a.L("eyes_out");
     }
 
     /// <summary>The bow (each tick of play, after the level's own update and before the game moves Spyro): Circle taken from the game, the shot's ticks, the arrows' flight.</summary>
@@ -137,6 +190,7 @@ public static partial class NativeSpyroLook
         a.Lw(T1, T0, 0); a.Lw(T2, T0, (int)(Held - Pressed)); a.Li(T3, ~ButtonCircle);
         a.R(T1, T3, T4, 0, 0x24); a.Sw(T4, T0, 0); a.R(T2, T3, T4, 0, 0x24); a.Sw(T4, T0, (int)(Held - Pressed));
         a.I(12, T1, S1, ButtonCircle);                                           // s1: Circle pressed now
+        if (hunter.Blow >= 0) a.Jal("blow");
         // Not while he charges, is hurt or loses a life, nor under water.
         a.LwAbs(T0, MovementState);
         foreach (int state in new[] { 11, 44, 14, 29, 30, 31 }) { a.Li(T1, state); a.Beq(T0, T1, "bow_no"); }
@@ -144,34 +198,62 @@ public static partial class NativeSpyroLook
         a.Lw(T0, S0, HShot);
         a.Bne(T0, Zero, "bow_drawing");
         a.Beq(S1, Zero, "bow_arrows");
-        a.Li(T0, 1); a.Sw(T0, S0, HShot); a.J("bow_arrows");
+        a.Li(T0, 1); a.Sw(T0, S0, HShot);
+        // (Its sound begins with the press, as the sequels start it: the game's own hangs on Spyro's flame movement, which he doesn't make.)
+        if (hunter.Clinks) a.Jal("twang");
+        a.J("bow_arrows");
         a.L("bow_drawing");
         a.I(9, T0, T0, 1); a.Sw(T0, S0, HShot);
         a.Li(T1, ReleaseTick + 1); a.Bne(T0, T1, "bow_notrelease");
-        a.Jal("arrow_away"); a.J("bow_arrows");
+        a.Jal("arrow_away");
+        // With a fairy's power on him two more, one to each side.
+        if (hunter.Glow != null)
+        {
+            a.LwAbs(T0, PowerTimer); a.Beq(T0, Zero, "bow_arrows");
+            foreach (int aside in new[] { HunterBow.MightyAside, -HunterBow.MightyAside }) { a.Li(T0, aside); a.Sw(T0, S0, HAside); a.Jal("arrow_away"); }
+            a.Sw(Zero, S0, HAside);
+        }
+        a.J("bow_arrows");
         a.L("bow_notrelease");
         a.I(10, T0, T1, NextShotTick + 1); a.Bne(T1, Zero, "bow_arrows");
-        a.Beq(S1, Zero, "bow_notagain"); a.Li(T0, 2); a.Sw(T0, S0, HShot); a.J("bow_arrows");
+        a.Beq(S1, Zero, "bow_notagain"); a.Li(T0, 2); a.Sw(T0, S0, HShot);
+        if (hunter.Clinks) a.Jal("twang");
+        a.J("bow_arrows");
         a.L("bow_notagain");
         a.I(10, T0, T1, ShotTicks.Length + 1); a.Bne(T1, Zero, "bow_arrows");
         a.L("bow_no");
         a.Sw(Zero, S0, HShot);
         // The arrows: two half steps a tick, each looking for a hit.
         a.L("bow_arrows");
-        a.Li(S3, Arrows); a.I(9, S0, S2, HArrows);
+        a.Li(S3, hunter.Shots); FirstShot(a, hunter, S2, S0);
         a.L("bow_arrow");
         a.Lw(T0, S2, ALife); a.Beq(T0, Zero, "bow_next");
         a.I(9, T0, T0, -1); a.Sw(T0, S2, ALife);
-        a.Jal("arrow_step"); a.Lw(T0, S2, ALife); a.Beq(T0, Zero, "bow_next");
-        a.Jal("arrow_step");
+        a.Lw(T1, S2, AState); a.Bne(T1, Zero, "bow_notflying");
+        // An arrow sinks at the end of its way.
+        if (hunter.Sinks)
+        {
+            a.I(10, T0, T1, HunterBow.SinkFrom); a.Beq(T1, Zero, "bow_level");
+            a.Lw(T1, S2, AStep + 8); a.I(9, T1, T1, -4 * HunterBow.Sink); a.Sw(T1, S2, AStep + 8); a.Lbu(T1, S2, 0x45); a.I(9, T1, T1, -HunterBow.SinkTurn); a.Sb(T1, S2, 0x45);
+            a.L("bow_level");
+        }
+        a.Jal("arrow_step"); a.Lw(T0, S2, ALife); a.Beq(T0, Zero, "bow_next"); a.Lw(T0, S2, AState); a.Bne(T0, Zero, "bow_next");
+        a.Jal("arrow_step"); a.J("bow_next");
+        EmitLoose(a, hunter);
         a.L("bow_next");
         a.I(9, S3, S3, -1); a.I(9, S2, S2, ArrowBytes); a.Bne(S3, Zero, "bow_arrow");
+        if (hunter.Glow != null) EmitEyes(a);
         a.Lw(Ra, Sp, 0x40); a.Lw(S1, Sp, 0x3C); a.Lw(S2, Sp, 0x38); a.Lw(S3, Sp, 0x34); a.Lw(S0, Sp, 0x30);
         a.Part.Emit(UniversalMips.JrRa); a.I(9, Sp, Sp, Frame);
 
-        // arrow_step: the arrow at s2 half a tick on; into a wall or something that can be hit, it is gone.
+        if (hunter.Blow >= 0) EmitBlow(a, hunter);
+        EmitBounce(a, hunter);
+        EmitAmong(a);
+
+        // arrow_step: the arrow at s2 half a tick on; into a wall it is gone, and at something that can be hit it waits whether that one minds.
         a.L("arrow_step");
         a.I(9, Sp, Sp, -0x20); a.Sw(Ra, Sp, 0x18);
+        if (hunter.Glow != null) { a.Lbu(T0, S2, 0x44); a.I(9, T0, T0, 77); a.Sb(T0, S2, 0x44); }                // (lightning never looks the same twice)
         for (int i = 0; i < 3; i++) { a.Lw(T0, S2, 0xC + 4 * i); a.Lw(T1, S2, AStep + 4 * i); Sra(T1, T1, 1); a.Addu(T0, T0, T1); a.Sw(T0, S2, 0xC + 4 * i); }
         a.La(T9, ActiveObjects);
         a.L("hit_look");
@@ -188,14 +270,22 @@ public static partial class NativeSpyroLook
         a.Lw(T0, S2, 0x14); a.Lw(T1, T8, 0x14); a.Subu(T0, T0, T1);                                     // above its foot, below its top
         a.I(10, T0, T1, -ArrowReach); a.Bne(T1, Zero, "hit_look");
         a.I(37, T7, T1, 0); a.Nop(); a.I(9, T1, T1, ArrowReach); a.Slt(T1, T1, T0); a.Bne(T1, Zero, "hit_look");
-        a.Lw(T0, T8, 0x18); a.I(15, 0, T1, (int)(FlameHit >> 16)); a.R(T0, T1, T0, 0, 0x25); a.Sw(T0, T8, 0x18);
-        a.Li(A0, 10); a.Li(A1, 70); a.Li(A3, 0x20); a.J("arrow_gone");
+        a.Lw(T0, T8, 0x18); a.I(15, 0, T1, (int)(FlameHit >> 16));
+        if (hunter.Glow != null) { a.LwAbs(T2, PowerTimer); a.Beq(T2, Zero, "hit_plain"); a.I(15, 0, T1, StrongHit >> 16); a.L("hit_plain"); }  // with the power on him, as hard as a superflame
+        a.R(T0, T1, T0, 0, 0x25); a.Sw(T0, T8, 0x18);
+        Lhu(a, T9, T8, 0x36); a.Move(A0, T9); Among(a, hunter.Kinds.Idle, hunter.Kinds.Classes.Length);
+        a.Li(A0, 10); a.Li(A1, 70); a.Li(A3, 0x20); a.Bne(V0, Zero, "arrow_gone");
+        a.Li(T0, Waiting); a.Sw(T0, S2, AState); a.Li(T0, BounceWait); a.Sw(T0, S2, ALife);
+        a.Sw(T8, S2, AMet); a.Lbu(T0, T8, 0x48); a.R(0, T0, T0, 16, 0); a.R(T0, T9, T0, 0, 0x25); a.Sw(T0, S2, AWas);
+        for (int i = 0; i < 3; i++) { a.Lw(T0, S2, 0xC + 4 * i); a.Lw(T1, S2, AStep + 4 * i); Sra(T1, T1, 1); a.Subu(T0, T0, T1); a.Sw(T0, S2, 0xC + 4 * i); }      // (a step back: outside of it)
+        a.J("arrow_puff");
         a.L("hit_none");
         a.I(9, S2, A0, 0xC); a.Li(A1, ArrowRadius); a.Li(A2, ArrowRadius); a.Call(SphereHit);
         a.Beq(V0, Zero, "arrow_flies");
         a.Li(A0, 4); a.Li(A1, 2); a.Li(A3, 0);
         a.L("arrow_gone");
         a.Sw(Zero, S2, ALife);
+        a.L("arrow_puff");
         a.LwAbs(V0, ParticleSpawn); a.I(9, S2, A2, 0xC); a.R(V0, 0, Ra, 0, 9); a.Nop();
         a.L("arrow_flies");
         a.Lw(Ra, Sp, 0x18); a.Part.Emit(UniversalMips.JrRa); a.I(9, Sp, Sp, 0x20);
@@ -203,11 +293,16 @@ public static partial class NativeSpyroLook
         // arrow_away: an arrow from the bow at what he aims at (s0 the data).
         a.L("arrow_away");
         a.I(9, Sp, Sp, -0x40); a.Sw(Ra, Sp, 0x3C); a.Sw(S1, Sp, 0x38); a.Sw(S2, Sp, 0x34); a.Sw(S3, Sp, 0x30);
-        a.I(9, S0, S2, HArrows);
-        a.Lw(T0, S2, ALife); a.Beq(T0, Zero, "away_free");
-        a.I(9, S2, S2, ArrowBytes);                                             // the first still flies: the second (over again when it flies too)
+        FirstShot(a, hunter, S2, S0);
+        for (int k = 1; k < hunter.Shots; k++)
+        {
+            a.Lw(T0, S2, ALife); a.Beq(T0, Zero, "away_free");
+            a.I(9, S2, S2, ArrowBytes);                                         // this one still flies: the next (the last over again when all do)
+        }
         a.L("away_free");
-        a.LbuAbs(T0, SpyroFacing); a.R(0, T0, T0, 1, 0);
+        a.LbuAbs(T0, SpyroFacing);
+        if (hunter.Glow != null) { a.Lw(T1, S0, HAside); a.Addu(T0, T0, T1); a.I(12, T0, T0, 0xFF); }
+        a.R(0, T0, T0, 1, 0);
         a.La(T1, Cosines); a.Addu(T1, T1, T0); a.I(33, T1, S1, 0);              // s1: the cosine of the way he faces
         a.La(T1, Sines); a.Addu(T1, T1, T0); a.I(33, T1, S3, 0); a.Nop();       // s3: its sine
         // The bow: ahead, to his right (the sine, minus the cosine) and up.
@@ -218,6 +313,7 @@ public static partial class NativeSpyroLook
         a.Lw(T0, T9, 8); a.I(9, T0, T0, up); a.Sw(T0, S2, 0x14);
         // Straight ahead unless there is something to aim at.
         a.Sw(S1, Sp, 0x10); a.Sw(S3, Sp, 0x14); a.Sw(Zero, Sp, 0x18);
+        if (hunter.Glow != null) { a.Lw(T0, S0, HAside); a.Bne(T0, Zero, "aim_done"); }
         a.Li(T5, 0x7FFF);                                                       // t5: the best so far (its way ahead and twice its way aside)
         a.La(T9, ActiveObjects);
         a.L("aim_look");
@@ -225,6 +321,7 @@ public static partial class NativeSpyroLook
         a.I(9, T9, T9, 4);
         a.Lw(T7, T8, 8); a.R(0, T7, T0, 24, 2); a.Li(T1, 0x80); a.Bne(T0, T1, "aim_look");
         a.Lbu(T0, T8, 0x48); a.I(11, T0, T0, 0x80); a.Beq(T0, Zero, "aim_look");
+        if (hunter.Kinds.Counting > 0) { Lhu(a, A0, T8, 0x36); Among(a, 0, hunter.Kinds.Counting); a.Bne(V0, Zero, "aim_look"); }      // (nothing a shot is good for)
         a.Lw(T1, T8, 0xC); a.Lw(T0, S2, 0xC); a.Subu(T1, T1, T0);               // t1, t2: how far it is
         a.Lw(T2, T8, 0x10); a.Lw(T0, S2, 0x10); a.Subu(T2, T2, T0);
         a.Move(T0, T1); Abs(T0, "aim_abs1"); a.I(10, T0, T0, AimFar); a.Beq(T0, Zero, "aim_look");
@@ -241,13 +338,14 @@ public static partial class NativeSpyroLook
         a.J("aim_look");
         a.L("aim_done");
         a.I(9, Sp, A0, 0x10); a.Li(A1, 1); a.Call(VecMagnitude);
-        a.I(9, Sp, A0, 0x10); a.Move(A1, V0); a.LwAbs(A2, GroundSpeed); Sra(A2, A2, 5); a.I(9, A2, A2, ArrowSpeed); a.Call(VecScaleTo);
+        a.I(9, Sp, A0, 0x10); a.Move(A1, V0); a.LwAbs(A2, GroundSpeed); Sra(A2, A2, 5); a.I(9, A2, A2, hunter.ShotSpeed); a.Call(VecScaleTo);
         for (int i = 0; i < 3; i++) { a.Lw(T0, Sp, 0x10 + 4 * i); a.Sw(T0, S2, AStep + 4 * i); }
         // It points the way it flies.
         a.Lw(A0, Sp, 0x10); a.Lw(A1, Sp, 0x14); a.Move(A2, Zero); a.Call(Atan2); a.Sb(V0, S2, 0x46);
         a.I(9, Sp, A0, 0x10); a.Move(A1, Zero); a.Call(VecMagnitude);
         a.Move(A0, V0); a.Lw(A1, Sp, 0x18); a.Move(A2, Zero); a.Call(Atan2); a.Sb(V0, S2, 0x45); a.Sb(Zero, S2, 0x44);
-        a.Li(T0, ArrowTicks); a.Sw(T0, S2, ALife);
+        a.Li(T0, hunter.ShotTicks); a.Sw(T0, S2, ALife); a.Sw(Zero, S2, AState);
+        if (hunter.Crackles) { a.Li(T0, hunter.Arrow); a.Sb(T0, S2, 0x3C); a.Sb(T0, S2, 0x3D); }
         a.Lw(Ra, Sp, 0x3C); a.Lw(S1, Sp, 0x38); a.Lw(S2, Sp, 0x34); a.Lw(S3, Sp, 0x30);
         a.Part.Emit(UniversalMips.JrRa); a.I(9, Sp, Sp, 0x40);
     }
@@ -309,7 +407,15 @@ public static partial class NativeSpyroLook
         a.LaLabel(T9, "hunter"); a.Lw(T0, T9, HPace); a.I(10, T0, T1, 5 << 4); a.Li(V0, hunter.Standing); a.Bne(T1, Zero, "pick_done");
         a.J("hpick_gait");
         a.L("hpick_play");
-        a.LaLabel(T9, "hunter"); a.Lw(T8, T9, HShot); a.Beq(T8, Zero, "hpick_none");
+        a.LaLabel(T9, "hunter");
+        if (hunter.Blow >= 0)
+        {
+            // (In play and paused; losing a life shows itself.)
+            a.Lw(T8, T9, HBlow); a.Beq(T8, Zero, "hpick_noblow"); a.LwAbs(T0, GameState); a.I(11, T0, T0, 4); a.Beq(T0, Zero, "hpick_noblow");
+            a.Li(V1, DrivenTiming); a.Li(V0, hunter.Blow); a.J("pick_done");
+            a.L("hpick_noblow");
+        }
+        a.Lw(T8, T9, HShot); a.Beq(T8, Zero, "hpick_none");
         a.LwAbs(T0, MovementState);
         foreach (int winged in new[] { 15, 16, 23, 32, 33, 34 }) { a.Li(T1, winged); a.Beq(T0, T1, "hpick_none"); }
         a.Li(V1, DrivenTiming); a.Li(V0, hunter.ShootAir);
@@ -369,24 +475,37 @@ public static partial class NativeSpyroLook
         a.LaLabel(T1, "speeds"); a.Addu(T1, T1, S1); a.Lbu(T1, T1, 0); a.Sb(T1, S2, 0x41);
     }
 
-    /// <summary>The bow drawn tick by tick (s1 the pick, s2 the row).</summary>
-    private static void EmitHunterDriven(Asm a)
+    /// <summary>The bow drawn, and his blow, tick by tick (s1 the pick, s2 the row).</summary>
+    private static void EmitHunterDriven(Asm a, HunterParts hunter)
     {
+        a.Li(T4, ShotTicks[^1].Frame);
+        if (hunter.Blow >= 0)
+        {
+            a.Li(T0, hunter.Blow); a.Bne(S1, T0, "driven_shot"); a.Li(T4, hunter.BlowLast);
+            a.LaLabel(T0, "hunter"); a.Lw(T0, T0, HBlow); a.I(9, T0, T0, -1); a.R(0, T0, T0, 1, 0);
+            a.LaLabel(T1, "blows"); a.Addu(T1, T1, T0); a.Lbu(T2, T1, 0); a.Lbu(T3, T1, 1);
+            a.Lbu(T5, S2, 0x3D); a.Beq(T5, S1, "driven_show");
+            // Out of what he did: half way into it.
+            a.Sb(T5, S2, 0x3C); a.Lbu(T6, S2, 0x3F); a.Sb(T6, S2, 0x3E); a.Sb(S1, S2, 0x3D); a.Sb(T2, S2, 0x3F); a.Li(T3, 32); a.Sb(T3, S2, 0x40); a.Sb(Zero, S2, 0x41); a.J("driven_out");
+            a.L("driven_shot");
+        }
         a.LaLabel(T0, "hunter"); a.Lw(T0, T0, HShot); a.I(9, T0, T0, -1); a.R(0, T0, T0, 1, 0);
         a.LaLabel(T1, "shot"); a.Addu(T1, T1, T0); a.Lbu(T2, T1, 0); a.Lbu(T3, T1, 1);
+        a.L("driven_show");
         a.Sb(S1, S2, 0x3C); a.Sb(S1, S2, 0x3D); a.Sb(T2, S2, 0x3E); a.Sb(T3, S2, 0x40);
-        a.I(9, T2, T2, 1); a.I(10, T2, T1, 5); a.Bne(T1, Zero, "driven_next"); a.Li(T2, 4); a.L("driven_next");
+        a.Beq(T2, T4, "driven_next"); a.I(9, T2, T2, 1); a.L("driven_next");
         a.Sb(T2, S2, 0x3F); a.Sb(Zero, S2, 0x41);
+        a.L("driven_out");
     }
 
-    /// <summary>The arrows in the air, onto the list at a1 after his own row (a1 moves past them).</summary>
-    private static void EmitHunterRows(Asm a)
+    /// <summary>The shots in the air onto the list at a1 after his own row (a1 moves past them).</summary>
+    private static void EmitHunterRows(Asm a, HunterParts hunter)
     {
-        a.LaLabel(T1, "hunter");
-        for (int k = 0; k < Arrows; k++)
+        a.LaLabel(T1, hunter.Glow != null ? "shots" : "hunter"); int first = hunter.Glow != null ? 0 : HArrows;
+        for (int k = 0; k < hunter.Shots; k++)
         {
-            a.Lw(T2, T1, HArrows + k * ArrowBytes + ALife); a.Beq(T2, Zero, "rows_no" + k);
-            a.I(9, T1, T2, HArrows + k * ArrowBytes); a.I(9, A1, A1, 4); a.Sw(T2, A1, 0);
+            a.Lw(T2, T1, first + k * ArrowBytes + ALife); a.Beq(T2, Zero, "rows_no" + k);
+            a.I(9, T1, T2, first + k * ArrowBytes); a.I(9, A1, A1, 4); a.Sw(T2, A1, 0);
             a.L("rows_no" + k);
         }
     }
@@ -394,43 +513,56 @@ public static partial class NativeSpyroLook
     // ---- A level ----
     /// <summary>One level's Hunter: every movement at every other frame of the longer ones, or fewer where memory is short.</summary>
     /// <summary>The bow's sound in place of the flame's, in the level's own sounds.</summary>
-    private static void BowSound(byte[] data)
+    private static bool BowSound(PlayerFigure who, byte[] data)
     {
         var layout = new NativeLevelSoundLayout(data);
-        HunterSound.Put(data.AsSpan(layout.SoundOffset, layout.Sound.ComponentByteLength), data.AsSpan(layout.BankOffset, layout.Sound.BankByteLength), sequel: false);
+        return HunterSound.Put(who, data.AsSpan(layout.SoundOffset, layout.Sound.ComponentByteLength), data.AsSpan(layout.BankOffset, layout.Sound.BankByteLength), sequel: false);
+    }
+
+    /// <summary>A level he was put into, with his weapon's sounds in it. The level's bytes are the install's own (a copy of what it was given):
+    /// up to 2.1 the sounds went into the bytes from before, and Spyro the Dragon kept the flame's hiss for his bow.</summary>
+    internal static NativeSpyroLookInstall WithSounds(PlayerFigure who, NativeSpyroLookInstall installed)
+    {
+        BowSound(who, installed.LevelData);
+        return installed;
     }
 
     private static NativeSpyroLookInstall? InstallHunter(Scope scope, byte[] exe, int levelId, string name, byte[] overlay, byte[] data,
         IReadOnlyList<(long Offset, int Length)> protectedVram)
     {
-        var hunter = scope.HunterModel;
+        var hunter = scope.Figure;
         var swim = NativeSwimming.InstalledController(exe, levelId, overlay);
         string? reason = null;
         var detail = HunterPackage.Detail.Full;
+        var kinds = FirstGameTargets.Of(new UniversalLevelData(data).Registrations().Select(r => r.ClassId), c => scope.BroughtIn.GetValueOrDefault((name, c), c));
+        bool clinks = BowSound(hunter, data.ToArray());
         for (int step = 1; step <= HunterPackage.Leanest; step++)
         {
             var moves = HunterPackage.Moves.Where(m => swim != null || !SwimAnimations.Contains(m.Id)).Where(m => NativeHover.Enabled || m.Id != Spyro2SpyroModel.Hover)
-                .Where(m => step < 3 || m.Id is not (HunterPackage.Talking or HunterPackage.Jogging))
-                .Where(m => step < HunterPackage.Leanest || m.Id != HunterPackage.ShootRunningAway).ToList();
+                .Where(m => HunterPackage.Has(step, m.Id)).ToList();
             var ids = moves.Select(m => m.Id).ToList();
             var key = ("hunter " + step + (swim != null ? " swims" : "") + (NativeHover.Enabled ? " hovers" : "") + " " + detail, true);
             if (!scope.Packages.TryGetValue(key, out var built)) scope.Packages[key] = built = HunterPackage.Build(hunter, moves, step, detail);
-            byte[] map = Enumerable.Range(0, MapBytes).Select(i => (byte)ids.IndexOf(HunterPackage.ForSpyro.GetValueOrDefault(i, HunterPackage.Standing))).ToArray();
+            // (What the leanest does without: the gallop for its leap, the shot from the ground in the air.)
+            int Shown(int move) => ids.Contains(move) ? move : move switch { HunterPackage.GallopLeap => HunterPackage.Gallop, HunterPackage.ShootAir => HunterPackage.Shoot, _ => move };
+            byte[] map = Enumerable.Range(0, MapBytes).Select(i => (byte)ids.IndexOf(Shown(HunterPackage.ForSpyro.GetValueOrDefault(i, HunterPackage.Standing)))).ToArray();
             var parts = new HunterParts(ids.IndexOf(HunterPackage.Standing), ids.IndexOf(HunterPackage.Running), ids.IndexOf(HunterPackage.ShootRunning),
-                ids.IndexOf(ids.Contains(HunterPackage.ShootRunningAway) ? HunterPackage.ShootRunningAway : HunterPackage.ShootRunning), ids.IndexOf(HunterPackage.Shoot), ids.IndexOf(HunterPackage.ShootAir),
+                ids.IndexOf(ids.Contains(HunterPackage.ShootRunningAway) ? HunterPackage.ShootRunningAway : HunterPackage.ShootRunning), ids.IndexOf(HunterPackage.Shoot), ids.IndexOf(Shown(HunterPackage.ShootAir)),
                 Math.Max(ids.IndexOf(HunterPackage.Talking), ids.IndexOf(HunterPackage.Standing)), ids.Count,
                 [.. moves.Select(m => (byte)(m.Timing == HunterPackage.Timing.Own ? OwnTiming : 0))], HunterPackage.Bow(hunter))
             {
                 Walking = ids.IndexOf(HunterPackage.Walking), Stopping = ids.IndexOf(HunterPackage.Stopping), Gallop = ids.IndexOf(HunterPackage.Gallop),
                 Jogging = ids.IndexOf(ids.Contains(HunterPackage.Jogging) ? HunterPackage.Jogging : HunterPackage.Running),
-                Paces = [.. moves.Select((m, i) => HunterPackage.Pace(m, built.FrameCounts[i]))], Least = [.. moves.Select(m => (byte)HunterPackage.Least(m))],
+                Paces = [.. moves.Select((m, i) => HunterPackage.Pace(hunter, m, built.FrameCounts[i]))], Least = [.. moves.Select(m => (byte)HunterPackage.Least(m))],
+                ShotSpeed = 2 * hunter.ShotFlight.Step, ShotTicks = hunter.ShotFlight.Updates, Glow = hunter.Glow, Sinks = hunter.ShotSinks,
+                Blow = ids.IndexOf(HunterPackage.Blow), BlowLast = ids.Contains(HunterPackage.Blow) ? built.FrameCounts[ids.IndexOf(HunterPackage.Blow)] - 1 : 0, InTheAir = ids.IndexOf(HunterPackage.Glide),
+                Kinds = kinds, Clinks = clinks,
             };
             byte[] tryExe = exe.ToArray();
             try
             {
-                var installed = Install(tryExe, levelId, overlay, data, name, new(built.Package, built.Vram, ids, swim?.Mode ?? 0, swim?.Floor ?? 0, map) { Hunter = parts }, protectedVram);
+                var installed = WithSounds(hunter, Install(tryExe, levelId, overlay, data, name, new(built.Package, built.Vram, ids, swim?.Mode ?? 0, swim?.Floor ?? 0, map) { Hunter = parts }, protectedVram));
                 tryExe.CopyTo(exe, 0);
-                BowSound(data);
                 scope.Costs.Add((name, installed.CodeBytes + installed.PackageBytes));
                 scope.Installed.Add((name, installed));
                 scope.Plans.Add((name, step == 1 ? LookPlan.Smooth : step == 2 ? LookPlan.Lighter : LookPlan.Lightest));

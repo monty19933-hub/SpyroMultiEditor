@@ -134,7 +134,7 @@ public static class YearOfTheDragonRandomObjects
         var reserved = data.Objects.Where(o => !moving.Contains(o.Index) && main.Find(o.Index)?.Removed != true
                 && YearOfTheDragonNewGroundObjects.Role(o) is not ("helper" or "start"))
             .Select(o => main.Find(o.Index)?.Position ?? o.Position)
-            .Concat(main.Foreign.Select(f => f.Position)).Concat(main.Added.Select(a => a.Position));
+            .Concat(main.Foreign.Select(f => f.Position)).Concat(main.Added.Select(a => a.Position)).Concat(YearOfTheDragonTasks.Places(main.NewGround));
         var eggs = YearOfTheDragonEverythingNew.TaskEggsOf(data.Level, main.NewGround).Select(e => e.At).ToList();
         var placed = objects.Count == 0 && survey != null ? [] :
             YearOfTheDragonNewGroundObjects.Place(objects, floor, start, heading, seed, data.Level.Name, notes,
@@ -204,7 +204,8 @@ public static class YearOfTheDragonRandomObjects
             Require(new(door[1] / 16f, door[2] / 16f, door[3] / 16f), $"sub-area {door[0]}");
         // Count actual egg numbers, not just models. Two pickups writing the same
         // Atlas bit cannot replace two different tasks. The thief carries his own bit.
-        var want = (ground.Eggs ?? []).Concat((ground.ThiefChases ?? []).Select(t => t.EggNumber)).Distinct().ToArray();
+        var want = (ground.Eggs ?? []).Concat((ground.ThiefChases ?? []).Select(t => t.EggNumber)).Where(e => !YearOfTheDragonTasks.Gives(ground, e)).Distinct().ToArray();
+        YearOfTheDragonTasks.Check(result, ground, data, p => floor.Under(p, 24, 128) is { } cell && walk.ContainsKey(cell), Require);
         if (want.Length > 0)
         {
             var logic = YearOfTheDragonAreaData.Subfiles(result.Entry, result.Level.Name)[3];
@@ -304,7 +305,7 @@ public static class YearOfTheDragonRandomObjects
         int swapped = 0, placed = 0;
         // Room: the game remembers collected gems and gem holders among an area's first 255 objects, and counts defeated
         // objects among its first 256; the swaps come after its objects and the copies added before.
-        int room = YearOfTheDragonLevelWriter.MaxRememberedIndex + 1 - objects.Count - main.Added.Count - main.Foreign.Count - (main.NewGround?.TaskEggs?.Count ?? 0);
+        int room = YearOfTheDragonLevelWriter.MaxRememberedIndex + 1 - objects.Count - main.Added.Count - main.Foreign.Count - (main.NewGround?.TaskEggs?.Count ?? 0) - YearOfTheDragonTasks.RowsKeptFree(main);
         var usable = choices.Where(c =>
         {
             if (CrossoverBonus.IsBonus(c.Kind)) return false;
@@ -380,7 +381,7 @@ public static class YearOfTheDragonRandomObjects
                     float low = plane > 0 ? plane + FallClearance : float.MinValue;
                     hunt ??= new(FloorOf(data, low).Survey(main.Start?.Position ?? data.Start, requireReturn: true), seed, main.NewGround?.RewardSites);
                     var occupied = objects.Where(Present).Select(At).Concat(taken).Concat(main.Added.Select(o => o.Position))
-                        .Concat(YearOfTheDragonEverythingNew.TaskEggsOf(data.Level, main.NewGround).Select(e => e.At)).ToList();
+                        .Concat(YearOfTheDragonEverythingNew.TaskEggsOf(data.Level, main.NewGround).Select(e => e.At)).Concat(YearOfTheDragonTasks.Places(main.NewGround)).ToList();
                     static float D2(Vector3f a, Vector3f b) => (a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y);
                     int wanted = cls == egg ? sources.HuntSize : 1;
                     var sites = hunt.Plan(cls == egg, Math.Min(room, wanted), (p, space) => p.Z >= low && lanes.Clear(p, 150) &&

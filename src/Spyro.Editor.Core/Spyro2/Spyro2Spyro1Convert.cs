@@ -67,7 +67,7 @@ internal static class Spyro2Spyro1Convert
                     tex = new(t.Page, t.Flags, t.Clut, [.. order.Select(i => t.Uv[i])]);
                     average = t.Average;
                 }
-                faces.Add(new([.. corners.Select(c => c.Vertex)], colours, f.TwoSided, tex) { SkipFar = f.SemiTransparent });
+                faces.Add(new([.. corners.Select(c => c.Vertex)], colours, f.TwoSided, tex) { SkipFar = f.SemiTransparent, Nearer = f.Nearer });
                 foreach (var c in colours) farColours.Add(f.Textured ? Modulate(average, c) : c);
             }
             // (Only a gem facet has no blue: Tint.)

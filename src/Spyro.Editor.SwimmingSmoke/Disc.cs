@@ -98,9 +98,12 @@ static class Disc
         // SWIM_CLEAR=0: the water drawn solid, as before clear water (the before pictures).
         NativeSwimming.ClearOff = Environment.GetEnvironmentVariable("SWIM_CLEAR") == "0";
         // SWIM_LOOK=<Spyro 2 disc>: with Spyro's look = Spyro 2's Spyro (his swims where the level swims).
-        // SWIM_HUNTER=<Year of the Dragon disc>: playing as Hunter (his swims).
+        // SWIM_HUNTER=<Year of the Dragon disc>: playing as Hunter (his swims). SWIM_RIPTO=<Spyro 2 disc>: as Ripto.
         using var look = Environment.GetEnvironmentVariable("SWIM_LOOK") is { Length: > 0 } spyro2 ? NativeSpyroLook.Use(Spyro.Editor.Core.Persistence.SpyroLook.Spyro2, spyro2)
-            : Environment.GetEnvironmentVariable("SWIM_HUNTER") is { Length: > 0 } yotd ? NativeSpyroLook.UseHunter(yotd) : null;
+            : Environment.GetEnvironmentVariable("SWIM_HUNTER") is { Length: > 0 } yotd ? NativeSpyroLook.UseHunter(yotd)
+            : Environment.GetEnvironmentVariable("SWIM_RIPTO") is { Length: > 0 } rage ? NativeSpyroLook.UseRipto(rage) : null;
+        // SWIM_8MB=1: made for the emulator's 8 MB of memory.
+        using var room = GameRam.Use(Environment.GetEnvironmentVariable("SWIM_8MB") == "1" ? GameMemoryMode.Emulator8MB : GameMemoryMode.PlayStation2MB);
         // SWIM_S2=<Spyro 2 disc>: Spyro 2's swims on Spyro's own body (as Create BIN with the Spyro 2 disc chosen).
         using var swims = NativeSwimAnimations.Use(Environment.GetEnvironmentVariable("SWIM_S2"));
         // SWIM_GEM_AT=<level>:<row>@x,y,z;x,y,z: that object at those places (editor units; a level without design spots).

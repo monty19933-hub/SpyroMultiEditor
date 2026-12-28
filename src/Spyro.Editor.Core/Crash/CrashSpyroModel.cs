@@ -128,6 +128,8 @@ public static class CrashSpyroModel
         (byte R, byte G, byte B) Average)
     {
         public bool SemiTransparent { get; init; }
+        /// <summary>How much nearer than it is it counts when the faces are put in order (as <see cref="YearOfTheDragon.YotdFace.Nearer"/>).</summary>
+        public int Nearer { get; init; }
     }
 
     /// <summary>Writes a Spyro animated object package from a model's frames (Spyro model space, world units, z down;
@@ -180,14 +182,16 @@ public static class CrashSpyroModel
             int[] ni = t.Colours.Select(Near).ToArray();
             // Bit 0: drawn from both sides (Crash's no-cull triangles).
             uint sided = t.TwoSided ? 1u : 0u;
+            // Bits 28-31 of the colours' word: how much farther it counts, in steps half as large as the later games'.
+            uint farther = (uint)Math.Clamp(-2 * t.Nearer, -8, 7) << 28;
             Word(nearFaces, vertices | sided | (t.Field != null ? 2u : 0u));
-            Word(nearFaces, (uint)(ni[0] << 19 | ni[1] << 10 | ni[2] << 1) | (t.SemiTransparent ? 1u : 0u));
+            Word(nearFaces, (uint)(ni[0] << 19 | ni[1] << 10 | ni[2] << 1) | (t.SemiTransparent ? 1u : 0u) | farther);
             if (t.Field != null) nearFaces.Write(t.Field);
             if (!t.SemiTransparent)
             {
                 int[] fi = t.Colours.Select(c => Far(t.Field == null ? c : Modulate(t.Average, c))).ToArray();
                 Word(farFaces, vertices | sided);
-                Word(farFaces, (uint)(fi[0] << 19 | fi[1] << 10 | fi[2] << 1));
+                Word(farFaces, (uint)(fi[0] << 19 | fi[1] << 10 | fi[2] << 1) | farther);
             }
             faces++;
         }

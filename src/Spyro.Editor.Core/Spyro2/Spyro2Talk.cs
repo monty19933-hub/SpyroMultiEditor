@@ -28,18 +28,22 @@ public sealed record Spyro2TalkRewrite(int Level, int Length, ulong Hash, string
 {
     public bool IsPlace => Why == Spyro2Talk.Place;
 
+    /// <summary>Other words for when the orb does not lie on the ground but somebody hands it over for a new objective
+    /// (<see cref="Spyro2Tasks"/>): nothing "shiny" to look for then. Null: the same words.</summary>
+    public IReadOnlyList<Spyro2TalkPiece>? Asked { get; init; }
+
     /// <summary>Our own words in the new words (the pieces kept from the disc left out).</summary>
-    public string OwnWords => string.Concat(Pieces.Select(p => p.Words ?? ""));
+    public string OwnWords => string.Concat(Pieces.Concat(Asked ?? []).Select(p => p.Words ?? ""));
 
     /// <summary>Whether <paramref name="line"/> (a line's words, in the disc's bytes) is the line this rewrite stands for.</summary>
     public bool Matches(int level, ReadOnlySpan<byte> line) => level == Level && line.Length == Length && Spyro2Talk.Hash(line) == Hash;
 
     /// <summary>The new words, the kept pieces read from <paramref name="line"/> (the release's line) and from
-    /// <paramref name="others"/> (the level's lines).</summary>
-    public string Words(string line, IEnumerable<string>? others = null)
+    /// <paramref name="others"/> (the level's lines); <paramref name="asked"/>: somebody hands the orb over (<see cref="Asked"/>).</summary>
+    public string Words(string line, IEnumerable<string>? others = null, bool asked = false)
     {
         var text = new StringBuilder();
-        foreach (var p in Pieces)
+        foreach (var p in asked && Asked != null ? Asked : Pieces)
         {
             if (p.Words is { } own) { text.Append(own); continue; }
             string from = p.LineLength == 0 ? line : others?.FirstOrDefault(o => Spyro2Talk.Latin1(o) is var b && b.Length == p.LineLength && Spyro2Talk.Hash(b) == p.LineHash)
@@ -178,6 +182,16 @@ public static class Spyro2Talk
         return -1;
     }
 
+    /// <summary>The script command that shows how hard a task is, in stars under the words.</summary>
+    private const byte Difficulty = 0x2D;
+
+    /// <summary>Where in a line's script (the count byte first) the stars of its task stand, or -1.</summary>
+    internal static int DifficultyAt(ReadOnlySpan<byte> script)
+    {
+        for (int at = 1; at + 1 < script.Length; at += CommandBytes(script[at])) if (script[at] == Difficulty) return at;
+        return -1;
+    }
+
     /// <summary>What a line hands over (its script, the count byte first): -1 the level's talisman, 0 to 7 that orb; null:
     /// nothing.</summary>
     public static int? Gives(ReadOnlySpan<byte> script) =>
@@ -211,24 +225,25 @@ public static class Spyro2Talk
     }
 
     /// <summary>The level's lines that a new ground has say other words (<paramref name="placed"/>: the ids of the rewards
-    /// placed on it), each with its rewrite and its new words (read from <paramref name="entry"/>, the disc's level).</summary>
-    public static IReadOnlyList<(Spyro2TalkLine Line, Spyro2TalkRewrite Rewrite, string Words)> Planned(Spyro2Level level, byte[] entry, IReadOnlySet<string> placed)
+    /// placed on it, <paramref name="asked"/> those of them somebody hands over for a new objective), each with its rewrite and its
+    /// new words (read from <paramref name="entry"/>, the disc's level).</summary>
+    public static IReadOnlyList<(Spyro2TalkLine Line, Spyro2TalkRewrite Rewrite, string Words)> Planned(Spyro2Level level, byte[] entry, IReadOnlySet<string> placed, IReadOnlySet<string>? asked = null)
     {
         var subs = Spyro2LevelData.Subfile(entry, level.Name);
         byte[] logic = entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray();
         var lines = Lines(level.Index, logic, level.Name);
         List<(Spyro2TalkLine, Spyro2TalkRewrite, string)> result = [];
         foreach (var line in lines)
-            if (RewriteOf(level.Index, line.Text) is { } r && Applies(r, placed)) result.Add((line, r, r.Words(line.Text, lines.Select(l => l.Text))));
+            if (RewriteOf(level.Index, line.Text) is { } r && Applies(r, placed)) result.Add((line, r, r.Words(line.Text, lines.Select(l => l.Text), asked?.Contains(r.Why) == true)));
         return result;
     }
 
     /// <summary>The level's data entry with the lines a new ground has say their new words (<see cref="Planned"/>), each in its
     /// own bytes (never longer; what is left of the old words zeroed); how many lines changed. The same array when none do.</summary>
-    public static (byte[] Entry, int Lines) Apply(Spyro2Level level, byte[] entry, IReadOnlySet<string> placed)
+    public static (byte[] Entry, int Lines) Apply(Spyro2Level level, byte[] entry, IReadOnlySet<string> placed, IReadOnlySet<string>? asked = null)
     {
         var subs = Spyro2LevelData.Subfile(entry, level.Name);
-        var (logic, changed) = ApplyToLogic(level.Index, level.Name, entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), placed, of: level);
+        var (logic, changed) = ApplyToLogic(level.Index, level.Name, entry.AsSpan(subs[3].Offset, subs[3].Size).ToArray(), placed, of: level, asked: asked);
         if (changed == 0) return (entry, 0);
         byte[] result = (byte[])entry.Clone();
         logic.CopyTo(result, subs[3].Offset);
@@ -237,7 +252,7 @@ public static class Spyro2Talk
 
     /// <summary><see cref="Apply"/> on a level's object file itself (the same array when no line changes); <paramref name="table"/>
     /// in place of <see cref="Table"/> (tests).</summary>
-    internal static (byte[] Logic, int Lines) ApplyToLogic(int level, string name, byte[] logic, IReadOnlySet<string> placed, IReadOnlyList<Spyro2TalkRewrite>? table = null, Spyro2Level? of = null)
+    internal static (byte[] Logic, int Lines) ApplyToLogic(int level, string name, byte[] logic, IReadOnlySet<string> placed, IReadOnlyList<Spyro2TalkRewrite>? table = null, Spyro2Level? of = null, IReadOnlySet<string>? asked = null)
     {
         table ??= Table;
         of ??= Spyro2Levels.All[level];
@@ -253,9 +268,11 @@ public static class Spyro2Talk
             if (rewrite is null && !keeps) continue;
             // (The words as they are keep their voice: the speech command stays before them.)
             if (keeps) { int at = GivingAt(script); script = [(byte)(script[0] - 2), .. script.AsSpan(1, at - 1), .. script.AsSpan(at + 2)]; }
+            // A task that is no more has no difficulty: its stars go.
+            if (rewrite is { IsPlace: false } && DifficultyAt(script) is var stars and >= 0) script = [(byte)(script[0] - 2), .. script.AsSpan(1, stars - 1), .. script.AsSpan(stars + 2)];
             int old = line.Script + line.Room + 1;
             byte[] said = rewrite is null ? [.. script, .. logic.AsSpan(line.At + line.Script, line.Room), 0]
-                : Said(script, rewrite.Words(line.Text, lines.Select(l => l.Text)));
+                : Said(script, rewrite.Words(line.Text, lines.Select(l => l.Text), asked?.Contains(rewrite.Why) == true));
             if (said.Length > old) throw new InvalidDataException($"{name}: {line.Speaker}'s new words are longer than the line's room ({said.Length} of {old} bytes).");
             result ??= (byte[])logic.Clone();
             said.CopyTo(result, line.At);
@@ -296,14 +313,14 @@ public static class Spyro2Talk
         new(1, 22, 0x148120C8B9A55B01, Place, ["Happy climbing, Spyro!"]), // Whiskers the Gemcutter
         new(1, 94, 0x9C2DB3C47E124CDF, Place, ["The ", K(5, 13), K(29, 65)]), // Twitchy the Gemcutter
         new(1, 58, 0xB9804E1A9150CF4D, Place, [K(0, 17), "magic portal ", K(35, 23)]), // Twitchy the Gemcutter
-        new(1, 258, 0xEDA1E7DAEF22F268, "glimmer.orb1", [K(0, 56), K(120, 0x17C65D471A8EC2A8, 73, 29), "something shiny around here, too. Maybe you can find it?"]), // Bounsa the Gemcutter
-        new(1, 120, 0x17C65D471A8EC2A8, "glimmer.orb1", ["Yay! You found the shiny thing that ", K(78, 16), "dropped! Keep it, Spyro."]), // Bounsa the Gemcutter
+        new(1, 258, 0xEDA1E7DAEF22F268, "glimmer.orb1", [K(0, 56), K(120, 0x17C65D471A8EC2A8, 73, 29), "something shiny around here, too. Maybe you can find it?"]) { Asked = [K(0, 56), "I hope they don't like dragons, too!"] }, // Bounsa the Gemcutter
+        new(1, 120, 0x17C65D471A8EC2A8, "glimmer.orb1", ["Yay! You found the shiny thing that ", K(78, 16), "dropped! Keep it, Spyro."]) { Asked = ["Yay! The lizards are gone! Thank you, Spyro!"] }, // Bounsa the Gemcutter
         new(1, 78, 0xD28817E4EACA12F6, Place, [K(0, 35), "how far ", K(38, 8), "spit!"]), // Bounsa the Gemcutter
         new(1, 117, 0xE8058CAE8D0E4554, Place, [K(0, 7), "something ", K(19, 98)]), // Bounsa the Gemcutter
         new(1, 305, 0x207E559AF7DB2F13, "glimmer.orb2", [K(0, 35), "active. It ", K(151, 46), "time."]), // Kanga the Gemcutter
-        new(1, 165, 0xC3236E32A93DDDFB, "glimmer.orb2", ["Our ", K(117, 10), "are acting up today. A fairy left something shiny around here, though. Maybe you'll find it."]), // Kanga the Gemcutter
+        new(1, 165, 0xC3236E32A93DDDFB, "glimmer.orb2", ["Our ", K(117, 10), "are acting up today. A fairy left something shiny around here, though. Maybe you'll find it."]) { Asked = ["Our ", K(117, 10), "are acting up today."] }, // Kanga the Gemcutter
         new(1, 116, 0xC3ABA0E10DF1CD09, "glimmer.orb2", [K(0, 11), "stopping by, ", K(39, 23), "an orb once, ", K(72, 16), "better."]), // Kanga the Gemcutter
-        new(1, 149, 0xC6C967FAA236FB60, "glimmer.orb3", [K(0, 28), "around here ", K(41, 44), "Somebody lost something shiny out there, too."]), // Roo the Gemcutter
+        new(1, 149, 0xC6C967FAA236FB60, "glimmer.orb3", [K(0, 28), "around here ", K(41, 44), "Somebody lost something shiny out there, too."]) { Asked = [K(0, 28), "around here ", K(41, 43)] }, // Roo the Gemcutter
         new(1, 119, 0xB242269BCB1C33D3, "glimmer.orb3", [K(0, 51), "Have fun flying!"]), // Roo the Gemcutter
         new(1, 123, 0xE5D3A8A88257FD57, "glimmer.orb3", ["Our ", K(21, 10), "just won't stay lit today."]), // Roo the Gemcutter
         new(1, 180, 0xA6764349BD9FE204, "glimmer.orb3", [K(0, 11), "stopping by, ", K(39, 83), "game."]), // Roo the Gemcutter
@@ -315,8 +332,8 @@ public static class Spyro2Talk
         new(2, 210, 0x2D3A7D4FEA343186, "idolsprings.orb1", [K(0, 20), "hungry. ", K(81, 66), "him."]), // Foreman Bud
         new(2, 86, 0x911BACD00290DB59, "idolsprings.orb1", [K(0, 18), "hungry..."]), // Foreman Bud
         new(2, 104, 0xC6533717C66A0C87, "idolsprings.orb1", [K(0, 10), "I think that's enough puzzles for today."]), // Foreman Bud
-        new(2, 150, 0xE993B8F404A22D8C, "idolsprings.orb1", [K(0, 38), "tools. I lost something shiny in our tool box, too. Maybe it fell out somewhere around here."]), // Foreman Bud
-        new(2, 210, 0xF50BEF23077E8168, "idolsprings.orb1", [K(53, 7), "find that shiny thing, it's yours. ", K(53, 43), "me."]), // Foreman Bud
+        new(2, 150, 0xE993B8F404A22D8C, "idolsprings.orb1", [K(0, 38), "tools. I lost something shiny in our tool box, too. Maybe it fell out somewhere around here."]) { Asked = [K(0, 38), "tools."] }, // Foreman Bud
+        new(2, 210, 0xF50BEF23077E8168, "idolsprings.orb1", [K(53, 7), "find that shiny thing, it's yours. ", K(53, 43), "me."]) { Asked = ["Those idols can wait. Come back any time, Spyro!"] }, // Foreman Bud
         new(2, 100, 0x1EEF0FA54045956A, "idolsprings.orb1", ["Those idol puzzles are too much for me today. ", K(52, 48)]), // Foreman Bud
         new(2, 76, 0x2B5D8A1071064228, "idolsprings.orb1", [K(0, 12), "over."]), // Foreman Bud
         new(2, 104, 0x9FC027F926F8A353, "idolsprings.orb1", [K(0, 53), "it!"]), // Foreman Bud
@@ -330,19 +347,19 @@ public static class Spyro2Talk
         new(3, 117, 0x8371EB8084AACFB8, "colossus.orb2", ["Good luck out there, Spyro."]), // Brother Kipp
         new(3, 73, 0x62107D09F5D65B27, Place, [K(0, 56), "done ", K(68, 5)]), // Brother Kipp
         // Hurricos
-        new(4, 190, 0x4260278B871962C9, "hurricos.orb1", [K(0, 68), "I found something shiny around here, too, but I've lost it again."]), // Amper the Electroll
-        new(4, 107, 0x1CA520958E695920, "hurricos.orb1", [K(0, 18), "You found that shiny thing. It's yours."]), // Amper the Electroll
+        new(4, 190, 0x4260278B871962C9, "hurricos.orb1", [K(0, 68), "I found something shiny around here, too, but I've lost it again."]) { Asked = [K(0, 67)] }, // Amper the Electroll
+        new(4, 107, 0x1CA520958E695920, "hurricos.orb1", [K(0, 18), "You found that shiny thing. It's yours."]) { Asked = [K(0, 17)] }, // Amper the Electroll
         new(4, 104, 0x6BBB97C3FCB3DC8C, "hurricos.orb1", ["Those ", K(46, 8), "are too fast for me."]), // Amper the Electroll
         new(4, 143, 0x0982BBEA61132E89, "hurricos.orb1", [K(0, 43), "thieves."]), // Amper the Electroll
         new(4, 120, 0x67081A81A6A01C54, Place, [K(0, 17), "Gear Grinders are making an awful racket around here..."]), // Spike the Electroll
-        new(4, 110, 0x5875AA5501FAAEEE, "hurricos.orb2", [K(0, 11), "stopping by, Spyro. ", K(82, 13), "anything shiny you find."]), // Spike the Electroll
+        new(4, 110, 0x5875AA5501FAAEEE, "hurricos.orb2", [K(0, 11), "stopping by, Spyro. ", K(82, 13), "anything shiny you find."]) { Asked = [K(0, 11), "stopping by, Spyro."] }, // Spike the Electroll
         new(4, 187, 0x556B42D18F1D23A7, Place, ["Spyro, the ", K(52, 18), "stealing ", K(88, 35), "stopping them."]), // Kosmo the Electroll
         new(4, 152, 0xDFCB99F9D1D9FD88, Place, ["If a jump is too far, try a glide, then press } to hover at the end of it."]), // Kosmo the Electroll
         new(4, 151, 0x1272D2E134921DF6, "hurricos.orb3", [K(0, 32), K(80, 32), "gliding, ", K(139, 12)]), // Watt the Electroll
         new(4, 119, 0xEE55E67755A8A640, Place, [K(0, 47), "where you're going, ", K(61, 18), "it."]), // Watt the Electroll
         // Aquaria Towers
-        new(5, 169, 0xF8D9C33C739BFE97, "aquariatowers.orb1", [K(0, 23), "been giving us lots of trouble. ", K(103, 0x0BE5ED32554CC472, 38, 32), "orbs. I think I saw one somewhere around here."]), // King Flippy
-        new(5, 148, 0x9355D3CEFB868722, "aquariatowers.orb1", [K(0, 7), "find that orb, it's yours."]), // King Flippy
+        new(5, 169, 0xF8D9C33C739BFE97, "aquariatowers.orb1", [K(0, 23), "been giving us lots of trouble. ", K(103, 0x0BE5ED32554CC472, 38, 32), "orbs. I think I saw one somewhere around here."]) { Asked = [K(0, 23), "been giving us lots of trouble. ", K(103, 0x0BE5ED32554CC472, 38, 32), "orbs. Ask around, somebody here may have one for you."] }, // King Flippy
+        new(5, 148, 0x9355D3CEFB868722, "aquariatowers.orb1", [K(0, 7), "find that orb, it's yours."]) { Asked = ["Have a look around, Spyro. Somebody here may need your help."] }, // King Flippy
         new(5, 103, 0x0BE5ED32554CC472, "aquariatowers.orb1", [K(0, 31), "peace!"]), // King Flippy
         new(5, 82, 0x044D75EDFF8EA29B, "aquariatowers.orb1", ["Good luck, Spyro!"]), // King Flippy
         new(5, 197, 0xED24199B650A33DB, "aquariatowers.orb2", [K(0, 27), "see where he takes you. ", K(89, 72), "up."]), // Hunter
@@ -373,8 +390,8 @@ public static class Spyro2Talk
         new(9, 179, 0xDC613FB889C12FAC, Place, [K(0, 24), K(29, 20), "a stuck ", K(54, 125)]), // Professor
         new(9, 185, 0x6EA29EA3A45BC567, Place, [K(0, 53), "the ", K(58, 127)]), // Moneybags
         // Skelos Badlands
-        new(10, 210, 0x0BF46C00C7EA4D3A, "skelosbadlands.orb1", [K(0, 112), "We lost something shiny around here, too."]), // Lumpy
-        new(10, 99, 0x778D20E96E9453B7, "skelosbadlands.orb1", [K(0, 35), "lizards!"]), // Lumpy
+        new(10, 210, 0x0BF46C00C7EA4D3A, "skelosbadlands.orb1", [K(0, 112), "We lost something shiny around here, too."]) { Asked = [K(0, 53), "Watch your tail out there!"] }, // Lumpy
+        new(10, 99, 0x778D20E96E9453B7, "skelosbadlands.orb1", [K(0, 35), "lizards!"]) { Asked = ["Watch out for the lizards!"] }, // Lumpy
         new(10, 81, 0x1174F4DA4D05710C, "skelosbadlands.orb1", [K(0, 24), "May your journey go well!"]), // Lumpy
         new(10, 124, 0x166A2F2F02A7F613, "skelosbadlands.orb2", ["Uh-oh...those lizards are still around here somewhere..."]), // Lumpy
         new(10, 111, 0xA22376FF7276CA3A, "skelosbadlands.orb2", [K(0, 32), "Spyro!"]), // Lumpy
@@ -383,8 +400,8 @@ public static class Spyro2Talk
         new(11, 264, 0x939603CED1AF0ADA, "crystalglacier.orb1", [K(0, 29), "around here, ", K(45, 8), "it's ", K(62, 14), K(88, 10), K(166, 98)]), // Shaman Tik
         new(11, 167, 0x38FCCA53422F0D3F, "crystalglacier.orb1", [K(0, 21), K(33, 11), K(48, 8), "or ", K(86, 10), "multiply!"]), // Shaman Tik
         new(11, 98, 0x3DDF66AD88E351C7, "crystalglacier.orb1", [K(0, 42), "Thank you, Spyro..."]), // Shaman Tik
-        new(11, 165, 0xAFED610D57B46DAC, "crystalglacier.orb2", [K(0, 125), "draclets."]), // Shaman Tok
-        new(11, 199, 0x60B0A8C5C6A93C49, "crystalglacier.orb2", ["George is safe! ", K(41, 51), "on."]), // Shaman Tok
+        new(11, 165, 0xAFED610D57B46DAC, "crystalglacier.orb2", ["George, my snow leopard, is out catching fish today."]), // Shaman Tok
+        new(11, 199, 0x60B0A8C5C6A93C49, "crystalglacier.orb2", ["George, my snow leopard, is out catching fish today."]), // Shaman Tok
         new(11, 168, 0x20C3667F32A53A1B, "crystalglacier.talisman", [K(0, 28), "caused us lots of trouble. Shaman Tuk lost his crystal somewhere around here. ", K(63, 8), "find it for us?"]), // Kludgie the Icebuilder
         new(11, 60, 0x88BEF1178F210CAF, Place, ["Watch out for those Ice Wizards!"]), // Kludgie the Icebuilder
         new(11, 48, 0x5CE4ACD413D0F42B, Place, ["Watch out for those Ice Wizards!"]), // Iggy the Icebuilder
@@ -393,8 +410,8 @@ public static class Spyro2Talk
         // Breeze Harbor
         new(12, 167, 0x80D99E9CD46439A6, "breezeharbor.talisman", ["We lost our talisman somewhere around here. ", K(0, 13), "find it, we'd be very grateful."]), // Beaky the Breezebuilder
         new(12, 153, 0x42A3564421F0AC16, "breezeharbor.talisman", [K(0, 11), "your help, ", K(38, 53), "Zephyr."]), // Squawk the Breezebuilder
-        new(12, 220, 0x8BC9974DC676F082, "breezeharbor.orb1", [K(0, 66), "something shiny of mine is lost somewhere around here."]), // Fisher the Breezebuilder
-        new(12, 242, 0x74505E97664CE461, "breezeharbor.orb1", ["If you find that shiny thing, it's yours."]), // Fisher the Breezebuilder
+        new(12, 220, 0x8BC9974DC676F082, "breezeharbor.orb1", [K(0, 66), "something shiny of mine is lost somewhere around here."]) { Asked = [K(0, 60), " again."] }, // Fisher the Breezebuilder
+        new(12, 242, 0x74505E97664CE461, "breezeharbor.orb1", ["If you find that shiny thing, it's yours."]) { Asked = ["My machinery won't run today, I'm afraid."] }, // Fisher the Breezebuilder
         new(12, 125, 0xBC6543BAA24D9512, "breezeharbor.orb1", [K(0, 54), "machines."]), // Fisher the Breezebuilder
         new(12, 168, 0x7CA197FE8DCC5D86, "breezeharbor.orb1", ["My machinery is still broken, I'm afraid."]), // Fisher the Breezebuilder
         // Zephyr
@@ -415,10 +432,10 @@ public static class Spyro2Talk
         new(16, 54, 0xE2B77F2AADAB5B67, Place, [K(0, 10), "saw ", K(17, 16), "around here."]), // Shorty the Hippo
         new(16, 137, 0x60E66B31ADBCA453, "shadyoasis.talisman", [K(0, 19), "us, Spyro. ", K(50, 37), "You're a friend of all ", K(127, 10)]), // Shorty the Hippo
         new(16, 63, 0x21316D49DA85773A, Place, [K(0, 45), "friends around here."]), // Shorty the Hippo
-        new(16, 149, 0xE602BD17E745526D, "shadyoasis.orb1", [K(0, 58), "A fairy left an orb with me, too, but I've lost it."]), // Bruno the Hippo
+        new(16, 149, 0xE602BD17E745526D, "shadyoasis.orb1", [K(0, 58), "A fairy left an orb with me, too, but I've lost it."]) { Asked = [K(0, 57)] }, // Bruno the Hippo
         new(16, 75, 0x446ADF0223154039, "shadyoasis.orb1", [K(0, 36), "left."]), // Bruno the Hippo
         new(16, 53, 0xBF38B562C7A53531, "shadyoasis.orb1", [K(0, 11), "Just one thief left..."]), // Bruno the Hippo
-        new(16, 130, 0xE5525DB08AB05FB0, "shadyoasis.orb1", [K(0, 11), "helping us, Spyro. You found that orb the ", K(74, 11), "me? Keep it."]), // Bruno the Hippo
+        new(16, 130, 0xE5525DB08AB05FB0, "shadyoasis.orb1", [K(0, 11), "helping us, Spyro. You found that orb the ", K(74, 11), "me? Keep it."]) { Asked = [K(0, 11), "helping us, Spyro."] }, // Bruno the Hippo
         new(16, 74, 0x3333CCE62A7609AA, "shadyoasis.orb1", ["Those ", K(27, 21), "hiding somewhere around here..."]), // Bruno the Hippo
         new(16, 96, 0x93B8D2831AED4960, "shadyoasis.orb2", [K(0, 19), "us, Spyro!"]), // Grundy the Hippo
         new(16, 117, 0x266B6AFD37A28845, "shadyoasis.orb2", [K(0, 55), "them!"]), // Grundy the Hippo
@@ -441,9 +458,9 @@ public static class Spyro2Talk
         new(21, 141, 0x8A6DF3E2F85A91C1, Place, [K(0, 106), "luck!"]), // Elora
         new(21, 209, 0xAB7338DD4C2D6989, Place, [K(0, 33), "the portal, ", K(45, 164)]), // Moneybags
         // Mystic Marsh
-        new(22, 178, 0xB8013D25C86A1967, "mysticmarsh.orb2", [K(0, 66), "my spark plugs, and I've lost something museum quality around here, too."]), // Basil the Explorer
+        new(22, 178, 0xB8013D25C86A1967, "mysticmarsh.orb2", [K(0, 66), "my spark plugs, and I've lost something museum quality around here, too."]) { Asked = [K(0, 66), "my spark plugs!"] }, // Basil the Explorer
         new(22, 97, 0x21274AF44072B8AF, "mysticmarsh.orb2", [K(0, 49), "afraid."]), // Basil the Explorer
-        new(22, 107, 0xD6138AFEA28C3D98, "mysticmarsh.orb2", ["Wahoo! You found it! ", K(67, 40)]), // Basil the Explorer
+        new(22, 107, 0xD6138AFEA28C3D98, "mysticmarsh.orb2", ["Wahoo! You found it! ", K(67, 40)]) { Asked = ["Wahoo! My spark plugs are back!"] }, // Basil the Explorer
         // Cloud Temples
         new(23, 165, 0x3E0EDBF10002ACD9, Place, [K(0, 78), K(89, 76)]), // Alaric the Wizard
         new(23, 221, 0x95243E0478684438, "cloudtemples.orb1", [K(0, 101), "there."]), // Agent Zero

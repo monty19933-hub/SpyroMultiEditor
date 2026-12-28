@@ -319,6 +319,10 @@ public sealed class YotdNewGround
     /// on the new ground to pick up, per egg [its number in the level, x, y, z in world units, heading] (written after the
     /// main area's objects as the game's own placed eggs; null: none).</summary>
     public List<int[]>? TaskEggs { get; set; }
+    /// <summary>New objectives: people of the level who give an egg for something this ground has (<see cref="YearOfTheDragonTasks"/>; the
+    /// egg's number is the task's <see cref="Spyro2.Spyro2LevelTask.Orb"/>). Such an egg lies nowhere.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Spyro2.Spyro2LevelTask>? Tasks { get; set; }
     /// <summary>The original thieves with their carried eggs and routes on this ground.</summary>
     public List<YotdThiefChase>? ThiefChases { get; set; }
 

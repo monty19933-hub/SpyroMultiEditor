@@ -848,7 +848,7 @@ public sealed partial class MainWindow
         row.Children.Add(words);
         return new Border
         {
-            BorderBrush = new SolidColorBrush(Color.FromRgb(colour.R, colour.G, colour.B)),
+            BorderBrush = Appearance.Real(Color.FromRgb(colour.R, colour.G, colour.B)),
             BorderThickness = new Thickness(4, 0, 0, 0),
             Padding = new Thickness(8, 5),
             Margin = new Thickness(2, 3),

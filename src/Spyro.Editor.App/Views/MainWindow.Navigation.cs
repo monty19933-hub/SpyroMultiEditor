@@ -32,6 +32,12 @@ public sealed partial class MainWindow
                 menu.Items.Add(item);
                 continue;
             }
+            if (action.On is { } on)
+            {
+                item.ToggleType = MenuItemToggleType.CheckBox;
+                item.IsChecked = on();
+                menu.Opening += (_, _) => item.IsChecked = on();
+            }
             item.Click += async (_, _) =>
             {
                 // Menu commands go in the session log as buttons do (a refusal or failure can then be traced).

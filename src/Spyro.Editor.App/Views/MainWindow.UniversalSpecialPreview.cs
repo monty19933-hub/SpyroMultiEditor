@@ -14,7 +14,7 @@ public sealed partial class MainWindow
         var rgb = index >= 0 ? UniversalDragonflyEggs.IconTint(index) : (R: 128, G: 128, B: 128);
         StackPanel row = new() { Orientation = Orientation.Horizontal, Spacing = 9 };
         row.Children.Add(new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(10),
-            Background = new SolidColorBrush(Color.FromRgb((byte)rgb.R, (byte)rgb.G, (byte)rgb.B)),
+            Background = Appearance.Real(Color.FromRgb((byte)rgb.R, (byte)rgb.G, (byte)rgb.B)),
             BorderBrush = new SolidColorBrush(Color.Parse("#8995A3")), BorderThickness = new Thickness(1) });
         row.Children.Add(new TextBlock { Text = EggColourName(name), VerticalAlignment = VerticalAlignment.Center });
         return row;

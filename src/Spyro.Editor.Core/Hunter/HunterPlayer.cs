@@ -101,8 +101,8 @@ public sealed class HunterPlayer
 
     private readonly int[] _order;
     private readonly int _lower;
-    private readonly HunterModel _hunter;
-    internal HunterModel Hunter => _hunter;
+    private readonly PlayerFigure _hunter;
+    internal PlayerFigure Figure => _hunter;
     private readonly byte[] _source;
     private readonly uint[] _steps;
     private readonly Func<int, (int Start, int End)> _loops;
@@ -126,9 +126,9 @@ public sealed class HunterPlayer
     /// <param name="steps">The game's table of vertex steps.</param>
     /// <param name="loops">The frames an animation goes round between (the executable's table).</param>
     /// <param name="move">The Spyro 2 animation an id shows.</param>
-    public HunterPlayer(HunterModel hunter, byte[] package, uint[] steps, Func<int, (int Start, int End)> loops, Func<int, int> move, bool yearOfTheDragon = false)
+    public HunterPlayer(PlayerFigure hunter, byte[] package, uint[] steps, Func<int, (int Start, int End)> loops, Func<int, int> move, bool yearOfTheDragon = false)
     {
-        (_order, _lower) = yearOfTheDragon ? (YotdOrder, YotdLower) : (Order, Lower);
+        (_order, _lower) = hunter.Order(yearOfTheDragon);
         _hunter = hunter; _source = package; _steps = steps; _loops = loops; _move = move;
         if (package.Length < 0x2000 || I32(package, 0) != Ids) throw new InvalidDataException("The player's file is not laid out as the game's.");
         _data = I32(package, DataPointer);
@@ -144,13 +144,13 @@ public sealed class HunterPlayer
         _tiles = [.. tiles.OrderBy(t => t.Item2).ThenBy(t => t.Item1)]; _cluts = [.. cluts.Order()];
         foreach (var t in hunter.Faces.Where(f => f.Texture != null).Select(f => f.Texture!))
         {
-            if (t.Depth != 0) throw new InvalidDataException("Hunter's pictures are not in 16 colours.");
+            if (t.Depth != 0) throw new InvalidDataException($"{_hunter.Name}'s pictures are not in 16 colours.");
             var from = Picture(t);
             if (_pictures.All(p => p.From != from)) _pictures.Add((from, _pictures.Count));
             if (!_palettes.Contains((t.ClutX, t.ClutY))) _palettes.Add((t.ClutX, t.ClutY));
         }
         _plainTile = _pictures.Count; _plainPalette = _palettes.Count;
-        if (_plainTile >= _tiles.Count || _plainPalette >= _cluts.Count) throw new InvalidDataException("Hunter's pictures do not fit in the place of Spyro's.");
+        if (_plainTile >= _tiles.Count || _plainPalette >= _cluts.Count) throw new InvalidDataException($"{_hunter.Name}'s pictures do not fit in the place of Spyro's.");
         (_faces, _colours, _colourCount) = Faces();
         Package = Write();
     }
@@ -162,6 +162,8 @@ public sealed class HunterPlayer
     private static void Put16(byte[] b, int at, int v) => BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(at), (ushort)v);
 
     // ---- Pictures ----
+    /// <summary>Where the colours of his eyes lie in the game's picture memory (the first of sixteen).</summary>
+    public (int X, int Y) EyePlace => _cluts[_palettes.IndexOf(_hunter.EyeColours)] is var c ? ((c & 63) * 16, c >> 6) : default;
     private static (int Page, int U, int V, int Clut) Picture(YotdTexture t) => (t.Page & 0x1F, t.Uv.Min(p => p.U) & ~31, t.Uv.Min(p => p.V) & ~31, 0);
 
     /// <summary>His pictures and palettes over Spyro's in a level's texture memory (its right half, x 512-1023, 512 rows).</summary>
@@ -185,7 +187,7 @@ public sealed class HunterPlayer
 
     private (byte[] Faces, byte[] Colours, int Count) Faces()
     {
-        int[] place = new int[All]; for (int k = _order.Length - 1; k >= 0; k--) place[_order[k]] = k;
+        int[] place = new int[_hunter.Vertices]; for (int k = _order.Length - 1; k >= 0; k--) if (_order[k] >= 0) place[_order[k]] = k;
         var (index, colours) = Fewer(_hunter.Faces.SelectMany(f => f.Colours).ToList(), 128);
         byte[] faces = new byte[4 + FaceBytes * _hunter.Faces.Count];
         Put16(faces, 0, faces.Length - 4);
@@ -196,9 +198,9 @@ public sealed class HunterPlayer
             int[] corner = f.Vertices.Length == 3 ? [2, 1, 0, 0] : [0, 1, 3, 2];
             for (int k = 0; k < 4; k++) faces[at + 3 - k] = (byte)place[f.Vertices[corner[k]]];
             uint C(int k) => (uint)index[f.Colours[corner[k]]];
-            // (The top bit: seen from both sides; a wing always is.)
-            bool both = f.TwoSided || f.Vertices.Any(v => v is >= HunterModel.BodyVertices and < HunterModel.BodyVertices + HunterModel.WingVertices);
-            Put32(faces, at + 4, C(2) << 10 | C(1) << 17 | C(0) << 24 | C(3) << 3 | (both ? 1u << 31 : 0));
+            // (The top bit: seen from both sides. The lowest three: how much nearer it counts, in steps half as large as an object's.)
+            bool both = _hunter.BothSides(f);
+            Put32(faces, at + 4, C(2) << 10 | C(1) << 17 | C(0) << 24 | C(3) << 3 | (uint)Math.Clamp(2 * f.Nearer, -4, 3) & 7 | (both ? 1u << 31 : 0));
             var (tile, clut, page, flags) = f.Texture is { } t
                 ? (_pictures.First(p => p.From == Picture(t)).Slot, _palettes.IndexOf((t.ClutX, t.ClutY)), Page | t.Page & 0x60, t.Flags & 0x80) : (_plainTile, _plainPalette, Page, 0);
             (int U, int V) Uv(int k) => f.Texture is { } x ? (_tiles[tile].U + (x.Uv[corner[k]].U & 31), _tiles[tile].V + (x.Uv[corner[k]].V & 31)) : (_tiles[tile].U + 8 + 8 * (k & 1), _tiles[tile].V + 8 + 8 * (k >> 1));
@@ -244,24 +246,22 @@ public sealed class HunterPlayer
         // In water the top of his head stays where Spyro's is.
         float down = clip switch
         {
-            HunterModel.Clip.WingsFlap or HunterModel.Clip.WingsGlide => WingsDown,
-            HunterModel.Clip.Treading => (float)((TreadingTop - Feet) / Size) - Top(frames),
-            HunterModel.Clip.Paddling => (float)((PaddlingTop - Feet) / Size) - Top(frames),
-            HunterModel.Clip.Swimming or HunterModel.Clip.SwimmingFast or HunterModel.Clip.Drifting => (float)((SwimmingTop - Feet) / Size) - Top(frames),
-            HunterModel.Clip.Climbing => ClimbingDown,
+            HunterModel.Clip.WingsFlap or HunterModel.Clip.WingsGlide => _hunter.GlideDown.Sequels,
+            HunterModel.Clip.Treading => (float)((TreadingTop - Feet) / Size) - _hunter.Top(frames),
+            HunterModel.Clip.Paddling => (float)((PaddlingTop - Feet) / Size) - _hunter.Top(frames),
+            HunterModel.Clip.Swimming or HunterModel.Clip.SwimmingFast or HunterModel.Clip.Drifting => (float)((SwimmingTop - Feet) / Size) - _hunter.Top(frames),
+            HunterModel.Clip.Climbing => _hunter.Climb.Down,
             _ => 0,
         };
-        float ahead = clip == HunterModel.Clip.Climbing ? ClimbingAhead : 0;
+        float ahead = clip == HunterModel.Clip.Climbing ? _hunter.Climb.Ahead : 0;
         return _clips[clip] = [.. frames.Select(f => f.Select(p => new Vector3((float)((p.X + ahead) * Size), (float)(p.Y * Size), (float)((p.Z + down) * Size + Feet))).ToArray())];
-        static float Top(IReadOnlyList<Vector3[]> frames) => frames.Min(f => f.Take(HunterModel.BodyVertices).Min(p => p.Z));
     }
-    private const float WingsDown = 444, ClimbingDown = 330, ClimbingAhead = 60;
     private const int TreadingTop = -190, PaddlingTop = -180, SwimmingTop = -260;
 
     /// <summary>The poses of an animation's frames, by the parts of a movement they stand for (equal keys: the same pose).</summary>
     private List<(string Key, Vector3[] Pose)> Poses(int id, int[] ticks, int detail, Move? instead = null)
     {
-        if ((instead ?? Moves.GetValueOrDefault(_move(id))) is not { } move) move = Moves[0];
+        if ((instead ?? _hunter.Moves.GetValueOrDefault(_move(id))) is not { } move) move = _hunter.Moves[0];
         var (start, end) = _loops(id);
         int count = ticks.Length;
         if (end <= start || end > count) (start, end) = (0, count);
@@ -310,7 +310,7 @@ public sealed class HunterPlayer
         for (int u = 0; u < n; u++)
         {
             // The waist: the middle of the ring of vertices between hips and back.
-            Vector3 m = default; foreach (int v in Waist) m += own[u].Pose[v] / Waist.Length;
+            Vector3 m = default; foreach (int v in _hunter.Waist) m += own[u].Pose[v] / _hunter.Waist.Count;
             neck[u] = ((int)MathF.Round(m.X), (int)MathF.Round(m.Y), 2 * (int)MathF.Round(m.Z / 2));
         }
         var parts = new (List<int>[] Codes, List<int>[] Kinds)[2];
@@ -324,7 +324,7 @@ public sealed class HunterPlayer
                 var want = new (int X, int Y, int Z)[n];
                 for (int u = 0; u < n; u++)
                 {
-                    var p = own[u].Pose[_order[first + k]];
+                    int v = _order[first + k]; var p = own[u].Pose[v < 0 ? ~v : v];
                     want[u] = part == 0 ? (R(p.X), R(p.Y), R(p.Z)) : (R(p.X) - neck[u].X, R(p.Y) - neck[u].Y, R(p.Z) - neck[u].Z);
                 }
                 var step = want.Select((w, u) => (X: w.X - at[u].X, Y: w.Y - at[u].Y, Z: w.Z - at[u].Z)).ToArray();
@@ -344,7 +344,7 @@ public sealed class HunterPlayer
         List<byte> stream = []; var words = new uint[n][];
         for (int u = 0; u < n; u++)
         {
-            int lo = stream.Count; if (lo > 0xFFFF) throw new InvalidDataException("Hunter's animation is too long.");
+            int lo = stream.Count; if (lo > 0xFFFF) throw new InvalidDataException($"{_hunter.Name}'s animation is too long.");
             List<byte>[] wide = [[], []], narrow = [[], []];
             for (int part = 0; part < 2; part++)
             {
@@ -375,8 +375,6 @@ public sealed class HunterPlayer
         return new(bases, [.. stream], [.. poses.Select(p => words[index[p.Key]])]);
         static int R(float v) => (int)MathF.Round(v);
     }
-    private static readonly int[] Waist = [21, 22, 23, 24];
-
     /// <summary>Bases worth trying for one vertex: the middle, the mean and the median of its steps, and each of the first few.</summary>
     private static IEnumerable<(int X, int Y, int Z)> Bases((int X, int Y, int Z)[] steps)
     {
@@ -433,14 +431,16 @@ public sealed class HunterPlayer
     private const int Steps = 125, Close = 4, Closer = 5;
 
     /// <summary>How far he reaches in eight directions round him, front first (a quarter of the file's units): the shape of the shadow below him.</summary>
-    private static uint[] Shadow(Vector3[] pose)
+    private uint[] Shadow(Vector3[] pose)
     {
         byte[] far = new byte[8];
         for (int i = 0; i < 8; i++)
         {
             double a = i * Math.PI / 4, most = 150;
-            foreach (var p in pose.Take(HunterModel.BodyVertices + HunterModel.WingVertices))
+            for (int v = 0; v < pose.Length; v++)
             {
+                if (!_hunter.OfShadow(v)) continue;
+                var p = pose[v];
                 double along = p.X * Math.Cos(a) + p.Y * Math.Sin(a), across = Math.Abs(-p.X * Math.Sin(a) + p.Y * Math.Cos(a));
                 if (across <= along * 0.45) most = Math.Max(most, along);
             }
@@ -487,9 +487,9 @@ public sealed class HunterPlayer
                 Head(to, header, coded, at - _data, at + coded.Bases.Length - _data);
                 at = end + 3 & ~3;
             }
-            if (fits) { Detail = detail; Used = at; return to; }
+            if (fits && at + _hunter.Spare <= to.Length) { Detail = detail; Used = at; return to; }
         }
-        throw new InvalidDataException("Hunter does not fit in the place of Spyro.");
+        throw new InvalidDataException($"{_hunter.Name} does not fit in the place of Spyro.");
     }
     /// <summary>How he listens: standing (animation 0) goes over into <see cref="HunterModel.Clip.Sitting"/> in this many steps.</summary>
     public const int Listening = 4;
@@ -502,7 +502,7 @@ public sealed class HunterPlayer
     /// <returns>The headers' addresses, the last one sitting.</returns>
     public IReadOnlyList<uint> SitDown(uint package)
     {
-        int source = I32(_source, Headers), length = HeaderBytes + FrameBytes * _source[source];
+        int source = I32(_source, Headers);
         var ticks = Ticks(_source, source); var stand = Poses(0, ticks, Detail)[0].Pose;
         List<uint> headers = [];
         for (int step = 1; step <= Listening; step++)
@@ -510,16 +510,46 @@ public sealed class HunterPlayer
             float share = step / (float)Listening; share = share * share * (3 - 2 * share);
             var poses = Poses(0, ticks, Detail, new(HunterModel.Clip.Sitting, step == Listening ? 0.13 : 0));
             if (step < Listening) poses = [.. poses.Select(p => (p.Key, stand.Select((v, i) => Vector3.Lerp(v, p.Pose[i], share)).ToArray()))];
-            var coded = Encode(poses);
-            int header = Free, bases = header + length + 3 & ~3, stream = bases + coded.Bases.Length, end = stream + coded.Frames.Length;
-            if (end > Package.Length) throw new InvalidDataException("Hunter's file has no room left for how he listens.");
-            _source.AsSpan(source, length).CopyTo(Package.AsSpan(header));
-            Head(Package, header, coded, bases - _data, stream - _data);
-            for (int k = 4; k <= 0x10; k += 4) Put32(Package, header + k, U32(Package, header + k) + package + (uint)_data);
-            coded.Bases.CopyTo(Package, bases); coded.Frames.CopyTo(Package, stream);
-            headers.Add(package + (uint)header); Used = end;
+            headers.Add(Put(package, source, _source[source], Encode(poses), "how he listens"));
         }
         return headers;
+    }
+
+    /// <summary>What shows his blow (<see cref="HunterModel.Clip.Strike"/>) while he charges, for the bow's program: the numbers of the charge and of the shot, whose
+    /// places in the table it borrows, their own headers, the blow's and his legs' in it (none: they run on), and in which animations he charges and a blow may go on.</summary>
+    public sealed record Blow(int Charge, int Shot, uint ChargeHeader, uint ShotHeader, uint Strike, IReadOnlyList<uint> Legs, IReadOnlyList<int> Charging, IReadOnlyList<int> GoesOn);
+    private const int ChargeMove = 12, ShotMove = 7;
+    private static readonly int[] ChargeMoves = [ChargeMove, 21, 25, 61], GroundMoves = [0, 1, 2, 3, 4, 5, 6, 22];
+
+    /// <summary>His blow, after him in the file, which lies at <paramref name="package"/> in memory.</summary>
+    public Blow Strikes(uint package)
+    {
+        var ids = Enumerable.Range(0, Ids).ToList();
+        int charge = ids.First(i => _move(i) == ChargeMove), shot = ids.First(i => _move(i) == ShotMove);
+        uint Own(int id) => I32(_source, Headers + 4 * id) is >= 0 and var at ? package + (uint)at : throw new InvalidDataException($"The player's animation {id} is not in his file.");
+        uint strike = Also(package, charge, HunterModel.StrikeFrames, new(HunterModel.Clip.Strike, 0, [.. Enumerable.Range(0, HunterModel.StrikeFrames).Select(f => new Key(f, HunterModel.Clip.Strike, f))]));
+        int legs = _hunter.Frames(HunterModel.Clip.StrikeLegs).Count;
+        return new(charge, shot, Own(charge), Own(shot), strike, [.. Enumerable.Range(0, legs).Select(l => Also(package, charge, 0, new(HunterModel.Clip.StrikeLegs, 0, new Key(0, HunterModel.Clip.StrikeLegs, l))))],
+            [.. ids.Where(i => ChargeMoves.Contains(_move(i)))], [.. ids.Where(i => ChargeMoves.Contains(_move(i)) || GroundMoves.Contains(_move(i)))]);
+    }
+
+    /// <summary>One more header like animation <paramref name="id"/>'s, with its first <paramref name="frames"/> frames (0: all), showing <paramref name="move"/>.</summary>
+    private uint Also(uint package, int id, int frames, Move move)
+    {
+        int source = I32(_source, Headers + 4 * id), count = frames > 0 ? frames : _source[source];
+        if (count > _source[source]) throw new InvalidDataException($"The player's animation {id} is shorter than the game's.");
+        return Put(package, source, count, Encode(Poses(id, Ticks(_source, source)[..count], Detail, move)), "his blow");
+    }
+    private uint Put(uint package, int source, int count, Coded coded, string what)
+    {
+        int length = HeaderBytes + FrameBytes * count, header = Free, bases = header + length + 3 & ~3, stream = bases + coded.Bases.Length, end = stream + coded.Frames.Length;
+        if (end > Package.Length) throw new InvalidDataException($"{_hunter.Name}'s file has no room left for {what}.");
+        _source.AsSpan(source, length).CopyTo(Package.AsSpan(header)); Package[header] = (byte)count;
+        Head(Package, header, coded, bases - _data, stream - _data);
+        for (int k = 4; k <= 0x10; k += 4) Put32(Package, header + k, U32(Package, header + k) + package + (uint)_data);
+        coded.Bases.CopyTo(Package, bases); coded.Frames.CopyTo(Package, stream);
+        Used = end;
+        return package + (uint)header;
     }
 
     /// <summary>Bytes of the file in use.</summary>
@@ -529,7 +559,7 @@ public sealed class HunterPlayer
     public int Free => (Used + 3) & ~3;
     public void Add(int at, ReadOnlySpan<byte> bytes)
     {
-        if (at < Free || at + bytes.Length > Package.Length) throw new InvalidDataException($"Hunter's file has no room left for {bytes.Length:N0} bytes more.");
+        if (at < Free || at + bytes.Length > Package.Length) throw new InvalidDataException($"{_hunter.Name}'s file has no room left for {bytes.Length:N0} bytes more.");
         bytes.CopyTo(Package.AsSpan(at));
         Used = at + bytes.Length;
     }
@@ -540,20 +570,20 @@ public sealed class HunterPlayer
         byte[] to = release.ToArray();
         int after = HeaderBytes + FrameBytes * to[0];
         if (to.Length < after) throw new InvalidDataException($"The player's piece {id} is not laid out as the game's.");
-        int[] ticks = Ticks(to, 0);
+        int[] ticks = Ticks(to, 0); int least = 0;
         foreach (int detail in Details.Append(0))
         {
             // (With no room at all for a movement: its first pose.)
             var poses = Poses(id, ticks, Math.Max(1, detail));
             if (detail == 0) poses = [.. poses.Select(_ => poses[0])];
             var coded = Encode(poses);
-            if (after + coded.Bases.Length + coded.Frames.Length > to.Length) continue;
+            if (after + (least = coded.Bases.Length + coded.Frames.Length) > to.Length) continue;
             Array.Clear(to, after, to.Length - after);
             coded.Bases.CopyTo(to, after); coded.Frames.CopyTo(to, after + coded.Bases.Length);
             Head(to, 0, coded, 0, coded.Bases.Length);
             return to;
         }
-        throw new InvalidDataException($"Hunter does not fit in the place of the player's piece {id}.");
+        throw new InvalidDataException($"{_hunter.Name} does not fit in the place of the player's piece {id} ({release.Length - after:N0} bytes, {least:N0} needed).");
     }
 
     /// <summary>The pieces at the start of <paramref name="block"/> ([id][length][header and data]..., -1), each with Hunter's movement.</summary>

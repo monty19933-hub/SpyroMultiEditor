@@ -463,7 +463,7 @@ public sealed partial class MainWindow
             base.Render(context);
             Rect bounds = new(0, 0, Bounds.Width, Bounds.Height);
             context.DrawRectangle(
-                new SolidColorBrush(Color.FromRgb(237, 243, 247)),
+                Appearance.SurfaceNow(Color.FromRgb(237, 243, 247)),
                 null,
                 new RoundedRect(bounds, 5));
 

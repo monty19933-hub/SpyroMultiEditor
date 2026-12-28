@@ -425,7 +425,8 @@ internal static class FromSpyro1Checks
             int? Host(Spyro2Spyro1Role role, params int[] classes) => Spyro2Spyro1Import.HostFor(Spyro2Levels.All[9], role, l => l.Index == 9 ? With(l, classes) : With(l, l.Index == 0 ? [300] : [279]))?.Class;
             Check(Host(Spyro2Spyro1Role.Enemy, 454, 555) == 555 && Host(Spyro2Spyro1Role.Fodder, 454, 555) == 454, "hosts: a brought enemy does what the level's own enemy does, an animal what its animal does");
             Check(Host(Spyro2Spyro1Role.Enemy, 454, 200) == 454 && Host(Spyro2Spyro1Role.Enemy, 200) == 300, "hosts: where the game has no enemies a brought one is an animal there, not Colossus's swordsman nobody can defeat");
-            Check(Host(Spyro2Spyro1Role.Enemy, 80, 97) == 97 && Host(Spyro2Spyro1Role.Enemy, 80, 454) == 454, "hosts: never Crystal Glacier's green bug, who goes about under the ground (a brought enemy was not to be seen there)");
+            Check(Host(Spyro2Spyro1Role.Enemy, 80, 79) == 79 && Host(Spyro2Spyro1Role.Enemy, 80, 454) == 454, "hosts: never Crystal Glacier's green bug, who goes about under the ground (a brought enemy was not to be seen there)");
+            Check(Host(Spyro2Spyro1Role.Enemy, 97, 97, 79) == 79 && Host(Spyro2Spyro1Role.Enemy, 97, 454) == 454 && Host(Spyro2Spyro1Role.Enemy, 97) == 300, "hosts: only an enemy flame or charge defeats, however many others there are (Crystal Glacier's hooded guard takes neither)");
             Check(Spyro2Spyro1Import.Fights(555) && !Spyro2Spyro1Import.Fights(454) && !Spyro2Spyro1Import.Fights(300) && !Spyro2Spyro1Import.Fights(748), "hosts: only one that fights is waited for by a power-up");
         }
 
@@ -438,27 +439,29 @@ internal static class FromSpyro1Checks
         }, ModelBytes, SourceFree.Bank(2));
 
         Check(report.Kinds.Count == 3 && report.Kinds[0].Class == Spyro2Spyro1Import.FirstClass && report.Kinds.Select(k => k.Class).Distinct().Count() == 3, "whole: three kinds (both gems one kind), each a class of its own from 223");
+        Check(report.Kinds.Single(k => k.Class == 244) is not null && Spyro2Spyro1Import.ShutClasses[0] == 244 && report.Kinds.Count(k => Spyro2Spyro1Import.ShutClasses.Contains(k.Class)) == 1,
+            "whole: only the charge chest, which no fire opens, has a class of the four Hunter and Ripto do not aim at");
         Check(report.Kinds[0].HostClass == 1 && report.Kinds[0].HostLevel == "Glimmer" && report.Kinds[1].HostClass == 201 && report.Kinds[1].HostLevel == "Colossus" && report.Kinds[2].HostClass == 0, "whole: the gem does Glimmer's own gem code, the charge chest Colossus's vase code, the tree none");
         Check(report.Gems == 5 + 2 + 1 && report.Objects == 4, "whole: the gems they add (5, the chest's 2, 1)");
         var data = Spyro2LevelData.Parse(glimmer, entry);
-        Check(data.Objects.Count == 6 && data.Objects[2].Class == 223 && data.Objects[3].Class == 224 && data.Objects[4].Class == 225 && data.Objects[5].Class == 223, "whole: the objects follow the level's own, each with its kind's class");
+        Check(data.Objects.Count == 6 && data.Objects[2].Class == 223 && data.Objects[3].Class == 244 && data.Objects[4].Class == 224 && data.Objects[5].Class == 223, "whole: the objects follow the level's own, each with its kind's class");
         Check(data.Objects[2].Byte50 == 5 && data.Objects[5].Byte50 == 1 && data.Objects[3].Byte50 == 2 && data.Objects[3].Heading == 64 && data.Objects[2].Position == new Vector3f(300, 400, 50), "whole: gem values (a gem's own colour, a holder's given value), place and heading");
         Check(data.Objects[2].Record[0x3B] == 125 && data.Objects[3].Record[0x3B] == 125 && data.Objects[4].Record[0x3B] == 0x7F && data.Objects[2].Record[0x43] == 0xFF, "whole: gems and holders remembered for good as their Spyro 2 kinds; the prop as scenery; no activation group");
         var regs = Spyro2Models.Registered(entry);
-        Check(regs.Select(r => r.Class).SequenceEqual([0, 1, 100, 223, 224, 225, 307, 0]), "whole: the converted models and the vase's pieces' model are registered before the list's end");
+        Check(regs.Select(r => r.Class).SequenceEqual([0, 1, 100, 223, 244, 224, 307, 0]), "whole: the converted models and the vase's pieces' model are registered before the list's end");
         IReadOnlyList<YotdAnimation> Anims(int cls) => YearOfTheDragonModels.FromBlock(ModelBytes(entry, cls), new byte[0x80000], steps).Animated(0);
         var gemAnims = Anims(223);
         Check(gemAnims.Count == 5 && gemAnims.All(a => a.Frames.Count == 1) && gemAnims[2].Faces[0].Colours[0].B > gemAnims[2].Faces[0].Colours[0].R && gemAnims[0].Faces[0].Colours[0].R > gemAnims[0].Faces[0].Colours[0].B,
             "whole: the gem model has an animation per colour (the gem code picks it by value): red first, blue third");
-        var tree = Anims(225);
+        var tree = Anims(224);
         Check(tree.Count == 1 && tree[0].Frames.Count == 2 && Math.Abs(tree[0].Frames[1][1].X - tree[0].Frames[1][0].X - 88) <= 4, "whole: the prop keeps its own animation");
-        var chest = Anims(224)[0];
+        var chest = Anims(244)[0];
         // Spyro the Dragon's one-sided triangle 0 1 2 turns front out as 0 2 1 in Spyro 2; its quad as 0 1 3 + 0 3 2.
         Check(chest.Faces[0].Vertices.SequenceEqual([0, 2, 1]) && chest.Faces[1].Vertices.SequenceEqual([0, 1, 3]) && chest.Faces[2].Vertices.SequenceEqual([0, 3, 2]) && chest.Faces[1].TwoSided,
             "whole: a one-sided triangle is reversed, a quad split into two triangles turning the same way");
         var subs = Spyro2LevelData.Subfile(entry, "Glimmer");
         byte[] vram = entry.AsSpan(subs[0].Offset, 0x80000).ToArray();
-        var field = Spyro2ModelFaces.TextureFields(ModelBytes(entry, 224))[0];
+        var field = Spyro2ModelFaces.TextureFields(ModelBytes(entry, 244))[0];
         Check(field.PageY >= 256 && field.ClutY >= 256 && field.ClutY + 7 <= 511, "whole: pictures and palette stacks go to empty room, a stack never past the bottom");
         ushort Half(byte[] v, int x, int y) => BinaryPrimitives.ReadUInt16LittleEndian(v.AsSpan((y * 512 + x) * 2));
         int index = Half(vram, field.PageX + field.U[2] / 4, field.PageY + field.V[2]) >> (field.U[2] % 4 * 4) & 15;
@@ -466,12 +469,12 @@ internal static class FromSpyro1Checks
         Check(Half(vram, field.ClutX + index, field.ClutY) == Half(s1vram, 32 + srcIndex, 300), "whole: a converted face's corner reads the texel colour it had in Spyro the Dragon");
         Check(Enumerable.Range(1, 7).All(k => Half(vram, field.ClutX + 1, field.ClutY + k) != 0), "whole: the palette's faded rows are written under it");
 
-        // The code: Glimmer's update, then the copies: a gem of class 223 runs Glimmer's gem case, a 224 Colossus's vase
+        // The code: Glimmer's update, then the copies: a gem of class 223 runs Glimmer's gem case, a 244 Colossus's vase
         // case (making a 307 set up by Colossus's spawn code), the tree nothing.
         var cpu = new Cpu();
         cpu.Images.Add((Base, overlay));
         uint list = 0x800685F0, objects = 0x80100000, slot = 0x80110000;
-        int[] classes = [1, 100, 223, 224, 225, 201];
+        int[] classes = [1, 100, 223, 244, 224, 201];
         for (int k = 0; k < classes.Length; k++)
         {
             uint o = objects + 0x58 * (uint)k;
@@ -487,7 +490,7 @@ internal static class FromSpyro1Checks
         byte Mark(int k) => cpu.R8(objects + 0x58 * (uint)k + 0x49);
         Check(Mark(0) == 0xC1 && Mark(1) == 0xB1, "run: the level's own gem and class 100 run their own code once");
         Check(Mark(2) == 0xC1, "run: the Spyro the Dragon gem (223) runs the gem's code");
-        Check(Mark(3) == 0x21 && cpu.R8(slot + 0x36) == 307 % 256 && cpu.R8(slot + 0x49) == 0x77, "run: the charge chest (224) runs Colossus's vase code, which makes a piece set up by Colossus's spawn code");
+        Check(Mark(3) == 0x21 && cpu.R8(slot + 0x36) == 307 % 256 && cpu.R8(slot + 0x49) == 0x77, "run: the charge chest (244) runs Colossus's vase code, which makes a piece set up by Colossus's spawn code");
         Check(report.Kinds[1].ClassTests == 1 && report.Kinds[0].ClassTests == 1, "run: the host code's tests of its own class (the vase's \"am I a 201\") name the new class, so the alias takes the host's own branch");
         Check(Mark(4) == 0 && Mark(5) == 0, "run: the tree has no code; a vase of the real class 201 is not run by the alias");
         Check(cpu.Calls.GetValueOrDefault(Spyro2Overlay.BuildActiveList) == 1 && cpu.Reg[29] == 0x801F0000, "run: one frame's work done once, the stack back where it was");

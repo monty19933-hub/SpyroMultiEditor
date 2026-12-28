@@ -228,7 +228,7 @@ public sealed partial class MainWindow
             Name = "CreatureColourSwatch_" + kind.Key.Replace(':', '_'), Width = 46, Height = 28, Padding = new Thickness(3), CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center,
             Content = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(shown.R, shown.G, shown.B)), CornerRadius = new CornerRadius(4),
+                Background = Appearance.Real(Color.FromRgb(shown.R, shown.G, shown.B)), CornerRadius = new CornerRadius(4),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(1)
             },
             Flyout = BuildCreatureColourPicker(kind, shown)
@@ -286,7 +286,7 @@ public sealed partial class MainWindow
             Button chip = new()
             {
                 Width = 24, Height = 24, Margin = new Thickness(0, 0, 5, 5), Padding = new Thickness(0), CornerRadius = new CornerRadius(12),
-                Background = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)), BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(1)
+                Background = Appearance.Real(Color.FromRgb(c.R, c.G, c.B)), BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(1)
             };
             ToolTip.SetTip(chip, hexColour);
             chip.Click += (_, _) => { flyout.Hide(); SetCreatureColour(kind, c); };
@@ -428,7 +428,7 @@ public sealed partial class MainWindow
         {
             Width = 60, Height = 60, CornerRadius = new CornerRadius(8), BorderBrush = new SolidColorBrush(ModernLine), BorderThickness = new Thickness(1),
             Background = new SolidColorBrush(Color.Parse("#DCEAF5")),
-            Child = new Border { Width = 26, Height = 40, CornerRadius = new CornerRadius(10, 10, 4, 4), Background = new SolidColorBrush(Color.FromRgb(shown.R, shown.G, shown.B)), Opacity = 0.9 }
+            Child = new Border { Width = 26, Height = 40, CornerRadius = new CornerRadius(10, 10, 4, 4), Background = Appearance.Real(Color.FromRgb(shown.R, shown.G, shown.B)), Opacity = 0.9 }
         });
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         StackPanel panel = new() { Spacing = 8, Margin = new Thickness(4), Width = 232 };
@@ -440,7 +440,7 @@ public sealed partial class MainWindow
             Button chip = new()
             {
                 Width = 24, Height = 24, Margin = new Thickness(0, 0, 5, 5), Padding = new Thickness(0), CornerRadius = new CornerRadius(12),
-                Background = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)), BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(1)
+                Background = Appearance.Real(Color.FromRgb(c.R, c.G, c.B)), BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(1)
             };
             chip.Click += (_, _) => { flyout.Hide(); SetDragonStatueColours(c); };
             quick.Children.Add(chip);
@@ -460,7 +460,7 @@ public sealed partial class MainWindow
             Name = "DragonStatueColourSwatch", Width = 46, Height = 28, Padding = new Thickness(3), CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center,
             Content = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(shown.R, shown.G, shown.B)), CornerRadius = new CornerRadius(4),
+                Background = Appearance.Real(Color.FromRgb(shown.R, shown.G, shown.B)), CornerRadius = new CornerRadius(4),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(1)
             },
             Flyout = flyout

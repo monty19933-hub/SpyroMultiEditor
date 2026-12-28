@@ -171,8 +171,16 @@ public sealed class YotdEdits
     public YotdNewWorldPlan? NewWorld { get; set; }
     /// <summary>The whole game is played as Hunter (<see cref="YearOfTheDragonHunter"/>).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PlayAsHunter { get; set; }
+    /// <summary>The whole game is played as Ripto (<see cref="Ripto.RiptoModel"/>, from the user's Spyro 2 disc).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PlayAsRipto { get; set; }
+    /// <summary>The two above as one choice.</summary>
+    [JsonIgnore] public Hunter.PlayAs PlayAs
+    {
+        get => PlayAsRipto ? Hunter.PlayAs.Ripto : PlayAsHunter ? Hunter.PlayAs.Hunter : Hunter.PlayAs.Spyro;
+        set => (PlayAsHunter, PlayAsRipto) = (value == Hunter.PlayAs.Hunter, value == Hunter.PlayAs.Ripto);
+    }
 
-    [JsonIgnore] public bool IsEmpty => Areas.All(a => a.IsEmpty) && Looks.All(l => l.IsEmpty) && NewWorld is null && !PlayAsHunter;
+    [JsonIgnore] public bool IsEmpty => Areas.All(a => a.IsEmpty) && Looks.All(l => l.IsEmpty) && NewWorld is null && PlayAs == Hunter.PlayAs.Spyro;
 
     /// <summary>A level's look edits (created when missing).</summary>
     public YotdLevelLook Look(YearOfTheDragonLevel level)

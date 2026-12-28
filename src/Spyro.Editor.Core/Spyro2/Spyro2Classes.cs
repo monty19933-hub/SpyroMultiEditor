@@ -260,6 +260,30 @@ public static class Spyro2Classes
     /// <summary>The class's entry ("Object 0xNNN", <see cref="Spyro2ClassCategory.Other"/>, no evidence, when unnamed).</summary>
     public static Spyro2Class Find(int id) => ById.TryGetValue(id, out var c) ? c : new(id, $"Object 0x{id:X3}", Spyro2ClassCategory.Other, "");
 
+    /// <summary>The enemies Spyro's flame or charge defeats, each tried in the game itself (2026-12-27: walked up to on all sides, in
+    /// its own level). The others need something more than Spyro has everywhere: a power-up, a friend, the headbash, a machine of the
+    /// level, or they only act with each other or stay under the ground. What asks for enemies to be defeated counts only these.</summary>
+    public static readonly IReadOnlySet<int> Beatable = new HashSet<int>
+    {
+        496, 555,       // Glimmer
+        278, 285,       // Idol Springs
+        280,            // Colossus
+        44, 48,         // Hurricos
+        176, 177,       // Sunny Beach
+        38, 40, 89,     // Skelos Badlands
+        79,             // Crystal Glacier
+        361, 362,       // Breeze Harbor
+        192, 199,       // Zephyr
+        419, 436, 476,  // Scorch
+        263, 265,       // Shady Oasis
+        317, 318, 328,  // Magma Cone
+        96, 134,        // Fracture Hills (the ogres only by a charge from behind)
+        499, 508,       // Mystic Marsh
+        457,            // Cloud Temples
+        372, 373,       // Robotica Farms
+        591, 596,       // Metropolis
+    };
+
     /// <summary>True for a class whose +0x50 byte is a gem value (a loose gem or a gem holder).</summary>
     public static bool IsGemHolder(int id) => GemHolders.Contains(id);
 

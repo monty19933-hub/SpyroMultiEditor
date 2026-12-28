@@ -47,7 +47,8 @@ public partial class MainWindow
             if (ground.Together?.Contains("chase") == true) challenges.Add("Moneybags chase");
             // A thief's own egg is already a level object and is absent from TaskEggs.
             int thiefEgg = m.LevelId switch { 9 or 27 => 2, 13 => 5, _ => -1 };
-            int eggs = ground.TaskEggs?.Count ?? 0;
+            if (ground.Tasks is { Count: > 0 } asked) challenges.Add(Count(asked.Count, "new objective"));
+            int eggs = ground.TaskEggs?.Count(r => r.Length > 0 && ground.Tasks?.Any(t => t.Orb == r[0]) != true) ?? 0;
             if (thiefEgg >= 0 && ground.Eggs?.Contains(thiefEgg) == true) eggs++;
             if (eggs > 0) pickups.Add(Count(eggs, "egg"));
         }

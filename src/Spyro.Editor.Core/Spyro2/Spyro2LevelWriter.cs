@@ -24,6 +24,10 @@ public sealed record Spyro2LevelWriteResult(
     internal IReadOnlyList<string> ForeignWarnings { get; init; } = [];
     /// <summary>The classes Spyro the Dragon's gems were given in the level (<see cref="Spyro2Spyro1Import"/>).</summary>
     public IReadOnlyList<int> Spyro1GemClasses { get; init; } = [];
+    /// <summary>The free classes the level's new objectives gave their people and animals (<see cref="Spyro2Tasks"/>).</summary>
+    internal IReadOnlyList<int> TaskClasses { get; init; } = [];
+    /// <summary>What the kinds from Spyro the Dragon are in the level, by the class each was given.</summary>
+    internal IReadOnlyDictionary<int, Spyro2Spyro1Role> ForeignRoles { get; init; } = new Dictionary<int, Spyro2Spyro1Role>();
 }
 
 /// <summary>Writes a Spyro 2 level's edits (<see cref="Spyro2LevelEdits"/>) into its WAD data entry, the way the game's

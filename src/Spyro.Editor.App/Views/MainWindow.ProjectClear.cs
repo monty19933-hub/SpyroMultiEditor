@@ -142,7 +142,7 @@ public sealed partial class MainWindow
         Try(() => { if (NativeFreeFlightProjectExportIntent.Capture(root).RequiresRebuild) settings.Add("Fly Anywhere"); });
         Try(() => { if (PortalRouteStore.Capture(root).Document.HasEdits) settings.Add("doorways sent to other levels"); });
         Try(() => { if (CrashPlayerSettings.Load(root).Count > 0) settings.Add("Play as Crash"); });
-        Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) settings.Add(SpyroLookSettings.Load(root) == SpyroLook.Hunter ? "playing as Hunter" : "Spyro's look"); });
+        Try(() => { if (SpyroLookSettings.Load(root) != SpyroLook.SpyroTheDragon) settings.Add(SpyroLookSettings.Load(root) is SpyroLook.Hunter or SpyroLook.Ripto ? "playing as " + SpyroLookSettings.Load(root) : "Spyro's look"); });
         Try(() => { if (File.Exists(Path.Combine(root, CrossoverHatchlingSettings.FileName))) settings.Add("crossover hatchling"); });
         Try(() => { if (Spyro.Editor.Core.Objectives.ObjectiveEndGoal.Load(root).Kind != Spyro.Editor.Core.Objectives.ObjectiveGoalKind.Everything) settings.Add("the Gnasty's Loot doorway"); });
         if (settings.Count > 0) holds.Add("game settings (" + string.Join(", ", settings) + ")");

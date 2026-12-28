@@ -25,13 +25,14 @@ public static class HunterHead
     private const float SpotDark = 0.8f;
     private const int MostCorners = 127, MostFaces = 255, Side = 32;
 
-    /// <summary>The four corners of his model where the head meets the neck, going round.</summary>
-    private static readonly int[] Neck = [91, 94, 93, 92];
-
     private readonly record struct Corner(Vector3 At, Vector3 Colour);
 
+    /// <summary>An eye cut into plain faces: points on its picture of thirty-two texels, and the pieces between them, going round, each in
+    /// the picture's colour at a place, or (none) in the skin's.</summary>
+    internal sealed record EyeShape(IReadOnlyList<Vector2> Points, IReadOnlyList<(Vector2? Paint, int[] Around)> Pieces);
+
     /// <summary>The shared models with his head in place of Spyro's (the same length).</summary>
-    public static byte[] Put(byte[] shared, HunterModel hunter)
+    public static byte[] Put(byte[] shared, PlayerFigure hunter)
     {
         var (at, size) = Find(shared);
         byte[] result = (byte[])shared.Clone();
@@ -57,7 +58,7 @@ public static class HunterHead
     }
 
     /// <summary>The model, as long as the one it replaces.</summary>
-    internal static byte[] Build(HunterModel hunter, ReadOnlySpan<byte> own)
+    internal static byte[] Build(PlayerFigure hunter, ReadOnlySpan<byte> own)
     {
         var faces = Cut(hunter);
         // Corners on the model's own grid; a face that shrinks to a line on it is none.
@@ -127,7 +128,7 @@ public static class HunterHead
     }
 
     /// <summary>His head's faces with a colour at every corner (0 to 255), the corners in the counter's units, going round.</summary>
-    private static List<Corner[]> Cut(HunterModel hunter)
+    private static List<Corner[]> Cut(PlayerFigure hunter)
     {
         var points = hunter.Frames(HunterModel.Clip.Standing)[0];
         var faces = HunterFace.Faces(hunter);
@@ -140,7 +141,7 @@ public static class HunterHead
         List<Corner[]> plain = [], spotted = [], eyes = [];
         // An eye lies just in front of a face of its size, its socket: the eye takes that face's place, so nothing can show through.
         var sockets = new Dictionary<YotdFace, YotdFace>();
-        foreach (var eye in faces.Where(f => f.Texture != null && f.Vertices.All(HunterFace.OfEyes)))
+        foreach (var eye in faces.Where(f => f.Texture != null && f.Vertices.All(hunter.Eyes.Contains)))
             sockets[eye] = faces.Where(f => f.Texture == null && f.Vertices.Length == eye.Vertices.Length)
                 .MinBy(f => eye.Vertices.Sum(v => f.Vertices.Min(w => Vector3.DistanceSquared(points[v], points[w]))))!;
         foreach (var face in faces)
@@ -156,16 +157,17 @@ public static class HunterHead
                 // The socket's corners in the order of the eye's.
                 int[] corners = [.. face.Vertices.Select(v => socket.Vertices.MinBy(w => Vector3.DistanceSquared(points[v], points[w])))];
                 Vector3 skin = Rgb(socket.Colours[0]);
-                eyes.AddRange(Eye([.. corners.Select(At)], on, skin, (u, v) => Texel(texture, left + u, top + v)));
+                eyes.AddRange(Eye(hunter.Eye, [.. corners.Select(At)], on, skin, (u, v) => Texel(texture, left + u, top + v)));
                 continue;
             }
             var whole = new Corner[on.Length];
-            for (int k = 0; k < on.Length; k++) whole[k] = new(At(face.Vertices[k]), Rgb(face.Colours[k]) * Around(texture, left, top, on[k], picture == fur) / 128);
-            if (picture == fur && Spot(whole, on, texture, left, top) is { } cut) spotted.AddRange(cut); else plain.Add(whole);
+            for (int k = 0; k < on.Length; k++) whole[k] = new(At(face.Vertices[k]), Rgb(face.Colours[k]) * Around(texture, left, top, on[k], hunter.Spotted && picture == fur) / 128);
+            if (hunter.Spotted && picture == fur && Spot(whole, on, texture, left, top) is { } cut) spotted.AddRange(cut); else plain.Add(whole);
         }
         // Where his neck went on: the counter turns him all the way round, so the hole is closed.
-        Vector3 under = faces.Where(f => f.Texture == null).SelectMany(f => f.Vertices.Zip(f.Colours)).Where(c => Neck.Contains(c.First)).Select(c => Rgb(c.Second)).Aggregate((Sum: Vector3.Zero, Count: 0), (a, c) => (a.Sum + c, a.Count + 1)) is { Count: > 0 } mean ? mean.Sum / mean.Count : new(190, 108, 52);
-        plain.Add([.. Neck.Select(v => new Corner(At(v), under))]);
+        Vector3 under = faces.Where(f => f.Texture == null).SelectMany(f => f.Vertices.Zip(f.Colours)).Where(c => hunter.Neck.Contains(c.First)).Select(c => Rgb(c.Second)).Aggregate((Sum: Vector3.Zero, Count: 0), (a, c) => (a.Sum + c, a.Count + 1)) is { Count: > 0 } mean ? mean.Sum / mean.Count : new(190, 108, 52);
+        for (int k = 1; k + 2 < hunter.Neck.Count; k += 2)
+            plain.Add([.. new[] { 0, k, k + 1, k + 2 }.Select(n => new Corner(At(hunter.Neck[n]), under))]);
         return [.. plain, .. spotted, .. eyes];
 
         Vector3 Texel(YotdTexture t, int u, int v)
@@ -232,25 +234,14 @@ public static class HunterHead
     /// <summary>One of the fur's spots, against its light grey (the faces' own colours make it orange).</summary>
     private static bool Dark(Vector3 texel) => texel.X >= 0 && texel.X + texel.Y + texel.Z < 3 * 112;
 
-    /// <summary>An eye's outline on its picture and the two points where its iris ends towards the white, in its thirty-two texels.</summary>
-    private static readonly Vector2[] Outline = [new(0, 7), new(9, 0), new(22, 0), new(31, 9), new(31, 21), new(22, 31), new(9, 31), new(0, 26), new(18, 11), new(18, 23)];
-
-    /// <summary>An eye: the iris, the white in three pieces, and the skin in the four corners.</summary>
-    private static List<Corner[]> Eye(Vector3[] corners, Vector2[] on, Vector3 skin, Func<int, int, Vector3> texel)
+    /// <summary>An eye on the face it lies on.</summary>
+    private static List<Corner[]> Eye(EyeShape eye, Vector3[] corners, Vector2[] on, Vector3 skin, Func<int, int, Vector3> texel)
     {
         Corner[] whole = [.. corners.Select(c => new Corner(c, skin))];
-        Vector3 white = texel(26, 15), iris = texel(3, 11);
         Vector3 At(Vector2 p) => (On(whole, on, new(Math.Clamp(p.X, 0, Side - 1), Math.Clamp(p.Y, 0, Side - 1))) ?? whole.MinBy(c => Vector2.Distance(on[Array.IndexOf(whole, c)], p))).At;
         // The picture lies mirrored on one of the two: its pieces go round the other way there.
         bool mirrored = Enumerable.Range(0, on.Length).Sum(k => on[k].X * on[(k + 1) % on.Length].Y - on[(k + 1) % on.Length].X * on[k].Y) < 0;
-        Corner[] Piece(Vector3 colour, params int[] around) => [.. around.Select(k => new Corner(At(Outline[k]), colour))];
-        Corner Rim(float x, float y) => new(At(new(x, y)), skin);
-        const int End = Side - 1;
-        List<Corner[]> pieces =
-        [
-            [Rim(0, 0), .. Piece(skin, 1, 0)], [Rim(End, 0), .. Piece(skin, 3, 2)], [Rim(End, End), .. Piece(skin, 5, 4)], [Rim(0, End), .. Piece(skin, 7, 6)],
-            Piece(white, 0, 1, 2, 8), Piece(white, 8, 2, 3, 4), Piece(white, 8, 4, 5, 9), Piece(white, 9, 5, 6, 7), Piece(iris, 0, 8, 9, 7),
-        ];
+        List<Corner[]> pieces = [.. eye.Pieces.Select(piece => { var colour = piece.Paint is { } p ? texel((int)p.X, (int)p.Y) : skin; return piece.Around.Select(k => new Corner(At(eye.Points[k]), colour)).ToArray(); })];
         return mirrored ? [.. pieces.Select(p => p.Reverse().ToArray())] : pieces;
     }
 

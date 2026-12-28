@@ -23,6 +23,7 @@ using Spyro.Editor.Core.Scene;
 using Spyro.Editor.Core.Updates;
 using Spyro.Editor.Core.Workspace;
 
+EveryWindowShots.Install();
 if (args.Contains("--ui-audit", StringComparer.Ordinal))
 {
     if (args.Length < 3) throw new ArgumentException("Usage: UiSmoke --ui-audit <project copy> <output folder> [level keys…]");
@@ -404,6 +405,13 @@ if (args.Contains("--unified-shell-ui", StringComparer.Ordinal))
     return 0;
 }
 
+if (args.Contains("--dark-mode-ui", StringComparer.Ordinal))
+{
+    if (args.Length != 1) throw new ArgumentException("Usage: UiSmoke --dark-mode-ui");
+    HeadlessEntryPoint.BuildAvaloniaApp().SetupWithoutStarting();
+    DarkModeUiCases.Run();
+    return 0;
+}
 if (args.Contains("--menus-unified-ui", StringComparer.Ordinal))
 {
     // --menus-unified-ui: Create ▾ and ☰ are one list on the three tabs, and the entries Spyro 2 and Year of the Dragon gained (no disc).

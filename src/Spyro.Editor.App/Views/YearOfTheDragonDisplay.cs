@@ -21,10 +21,11 @@ public sealed record YotdAreaRow(int Level, int Area, string Name, string Homewo
 /// units), heading (0-255), the gems it is or holds, and its animation byte (a static model's part; its picture follows). With
 /// the project's changes: <see cref="Removed"/> (taken out), an added copy's <see cref="AddedId"/> and the object it copies
 /// (<see cref="Source"/>, in <see cref="FromLevel"/>'s area <see cref="FromArea"/> when it comes from elsewhere), an object of
-/// another game's <see cref="ForeignId"/> and kind (<see cref="ForeignKind"/>, <see cref="YotdForeignKind.Key"/>).</summary>
+/// another game's <see cref="ForeignId"/> and kind (<see cref="ForeignKind"/>, <see cref="YotdForeignKind.Key"/>); somebody of a
+/// new objective its <see cref="Task"/> (<see cref="TaskPart"/>: 0 who asks, 1 the friend, 2 and on the lost animals).</summary>
 public sealed record YotdObjectRow(int Index, int Class, string Name, string Kind, Vector3f Position, int Heading, int Gems = 0, int Part = 0, bool Named = true,
     bool Removed = false, int? AddedId = null, int Source = -1, int? FromLevel = null, int? FromArea = null, int? ForeignId = null, string? ForeignKind = null,
-    bool TaskEgg = false);
+    bool TaskEgg = false, Spyro.Editor.Core.Spyro2.Spyro2LevelTask? Task = null, int TaskPart = 0);
 
 /// <summary>A Year of the Dragon area ready to show: its ground (each face's material carries its picture file), its objects,
 /// its sky (colour and block), a line about it, where the view starts, and how long reading and building it took.</summary>

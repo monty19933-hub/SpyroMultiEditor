@@ -8,7 +8,16 @@ namespace Spyro.Editor.Core.Hunter;
 public static class HunterGear
 {
     /// <summary>The bow in his hands: where he grips it (it points ahead), how far back the string is, whether the arrow is away.</summary>
-    public sealed record Hold(Vector3 Grip, float String, bool ArrowAway);
+    public sealed record Hold(Vector3 Grip, float String, bool ArrowAway)
+    {
+        /// <summary>Held like a bat, near the end of one limb (null: upright at its grip): where the other limb points, and what goes before the string.</summary>
+        public Vector3? Along { get; init; }
+        public Vector3 Ahead { get; init; }
+        /// <summary>The bow as it is held: a place of it from (ahead, up, side) of its grip.</summary>
+        internal Vector3 Place((float Ahead, float Up, float Side) p) => Along is { } along
+            ? Grip + Ahead * p.Ahead + along * (p.Up + BatGrip) + Vector3.Cross(Ahead, along) * p.Side : Grip + new Vector3(p.Ahead, p.Side, -p.Up);
+    }
+    private const float BatGrip = 270;
     public const float StringRest = 190, StringDrawn = 430;
     private const float Length = 430, Thick = 24;
     // Bow: the grip (4), each limb's middle (3) and tip (1), the string's nock (2). Arrow: tail (3), front (3), tip (1), feathers (2). Quiver: mouth (4), foot (4), arrows (3).
@@ -39,7 +48,7 @@ public static class HunterGear
             return back(new(-210 - p.Ahead * 0.55f, p.Up * sin + p.Side * cos, -1010 - p.Up * cos + p.Side * sin));
         }
         foreach (var p in BowShape(hold?.String ?? StringRest))
-            yield return hold == null ? Slung(p) : hold.Grip + new Vector3(p.Ahead, p.Side, -p.Up);
+            yield return hold == null ? Slung(p) : hold.Place(p);
         if (hold is { ArrowAway: false })
             foreach (var p in ArrowShape()) yield return hold.Grip + new Vector3(p.X - hold.String, p.Y, p.Z);
         else for (int i = 0; i < ArrowCount; i++) yield return hidden;

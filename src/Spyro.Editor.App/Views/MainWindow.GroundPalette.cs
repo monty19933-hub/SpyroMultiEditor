@@ -42,7 +42,7 @@ public sealed partial class MainWindow
             Border frame = new()
             {
                 Width = 56, Height = 56, CornerRadius = new CornerRadius(4), ClipToBounds = true,
-                Background = new SolidColorBrush(Color.FromRgb(ground.Shade.R, ground.Shade.G, ground.Shade.B)), Child = image
+                Background = Appearance.Real(Color.FromRgb(ground.Shade.R, ground.Shade.G, ground.Shade.B)), Child = image
             };
             StackPanel face = new() { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
             face.Children.Add(frame);

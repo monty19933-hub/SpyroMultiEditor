@@ -13,6 +13,8 @@ public sealed record Spyro2FaceTexture(byte Page, byte Flags, ushort Clut, (byte
 public sealed record Spyro2ModelFace(int[] Vertices, (byte R, byte G, byte B)[] Colours, bool TwoSided, Spyro2FaceTexture? Texture)
 {
     public bool SkipFar { get; init; }
+    /// <summary>How much nearer than it is it counts when the faces are put in order (-4 to 3).</summary>
+    public int Nearer { get; init; }
 }
 
 /// <summary>One animation of a model being written: per frame every vertex (model units: world units, x forward, y, z
@@ -150,7 +152,7 @@ public static class Spyro2ModelWriter
             var (a, b, c) = (f.Vertices[0], f.Vertices[1], f.Vertices[2]);
             uint idx = (uint)(a | a << 8 | b << 16 | c << 24);
             int ca = Index(near, f.Colours[0]), cb = Index(near, f.Colours[1]), cc = Index(near, f.Colours[2]);
-            uint e = (uint)(ca << 10 | cb << 17 | cc << 24) | (f.TwoSided ? 8u : 0u);
+            uint e = (uint)(ca << 10 | cb << 17 | cc << 24) | (f.TwoSided ? 8u : 0u) | (uint)f.Nearer & 7;
             if (f.Texture is { } t)
             {
                 Word(nearFaces, idx); Word(nearFaces, e | 0x80000000u);
@@ -169,7 +171,7 @@ public static class Spyro2ModelWriter
             if (f.SkipFar) continue;
             var fc = farColours is null ? f.Colours : [farColours[3 * k], farColours[3 * k + 1], farColours[3 * k + 2]];
             int fa = Index(far, fc[0]), fb = Index(far, fc[1]), fd = Index(far, fc[2]);
-            Word(farFaces, idx); Word(farFaces, (uint)(fa << 10 | fb << 17 | fd << 24) | (f.TwoSided ? 8u : 0u));
+            Word(farFaces, idx); Word(farFaces, (uint)(fa << 10 | fb << 17 | fd << 24) | (f.TwoSided ? 8u : 0u) | (uint)f.Nearer & 7);
         }
         int colourCount = Math.Max(near.Count, far.Count);
         byte[] nearCommands = nearFaces.ToArray(), farCommands = farFaces.ToArray();

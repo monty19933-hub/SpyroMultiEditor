@@ -10,16 +10,8 @@ namespace Spyro.Editor.Core.Hunter;
 /// picture for Spyro 2 and Year of the Dragon (<see cref="Read"/>).</summary>
 public static class HunterFace
 {
-    /// <summary>His head's vertices: all that turn with it, and the edge of the neck.</summary>
-    private static bool OfHead(int v) => v is >= 36 and <= 53 or >= 75 and <= 118 && v < HunterModel.BodyVertices;
-
-    /// <summary>The corners of his two eyes' faces, and his eyelids: the fur's light brown, and the dark edge of the lashes.</summary>
-    private static readonly int[] Eyes = [76, 81, 83, 107, 108, 109];
-    internal static bool OfEyes(int vertex) => Array.IndexOf(Eyes, vertex) >= 0;
-    private const int Lid = 26 | 17 << 5 | 8 << 10, LidEdge = 9 | 4 << 5 | 2 << 10;
-
     /// <summary>The faces of his head.</summary>
-    internal static IReadOnlyList<YotdFace> Faces(HunterModel hunter) => [.. hunter.Faces.Where(f => f.Vertices.All(OfHead))];
+    internal static IReadOnlyList<YotdFace> Faces(PlayerFigure hunter) => [.. hunter.Faces.Where(f => f.Vertices.All(hunter.OfHead))];
 
     /// <summary>Where he is seen from: degrees round from his right side towards his front, degrees from above, and how far his
     /// head leans back.</summary>
@@ -31,11 +23,11 @@ public static class HunterFace
     public const int Width = 48, Height = 30, EyeWidth = 24, EyeHeight = 12;
     /// <summary>How far the eyes are shut on the four pieces.</summary>
     private static readonly double[] Shut = [0, 0.2, 0.55, 1];
-    private const int EyeX = 22;
-    /// <summary>He looks to the right as Spyro does, turned a good way towards the player: both his eyes show.</summary>
-    private static readonly View CounterView = new(58, 8);
+    internal const int EyeX = 22;
+    /// <summary>He looks to the right as Spyro does, turned a good way towards the player: both his eyes show, inside the pieces over them.</summary>
+    internal static View CounterView(PlayerFigure hunter) => new(hunter.CounterTurn, 8);
     /// <summary>A pixel's width to its height on the screen (512 x 240 pixels on a 4:3 picture).</summary>
-    private const double Squash = 0.625;
+    internal const double Squash = 0.625;
 
     /// <summary>The counter's pictures: a colour number a pixel (0: nothing), and the sixteen colours all of them share.</summary>
     public sealed record Counter(byte[] Head, IReadOnlyList<byte[]> Eyes, ushort[] Colours);
@@ -135,9 +127,9 @@ public static class HunterFace
     private static ushort Word(ReadOnlySpan<byte> bytes, int at) => BinaryPrimitives.ReadUInt16LittleEndian(bytes[(2 * at)..]);
 
     /// <summary>His pictures for the life counter of the game that has the pieces where <paramref name="places"/> says.</summary>
-    public static Counter Read(HunterModel hunter, Places places)
+    public static Counter Read(PlayerFigure hunter, Places places)
     {
-        var heads = Shut.Select(shut => Draw(hunter, CounterView, Width, Height, Squash, shut, low: 0.7)).ToArray();
+        var heads = Shut.Select(shut => Draw(hunter, CounterView(hunter), Width, Height, Squash, shut, low: 0.7)).ToArray();
         int[] colours = Sixteen([.. heads.SelectMany(p => p.Pixels).Where(c => c >= 0)]);
         byte Number(int c) => c < 0 ? (byte)0 : (byte)(1 + Enumerable.Range(0, colours.Length).MinBy(k => Apart(colours[k], c)));
         return new([.. heads[0].Pixels.Select(Number)],
@@ -175,7 +167,7 @@ public static class HunterFace
     /// height on the screen).</summary>
     /// <param name="shut">How far his eyes are shut: 0 open, 1 closed.</param>
     /// <param name="low">Where the rows left over go: 0 all below him, 1 all above.</param>
-    internal static HudPicture Draw(HunterModel hunter, View view, int width, int height, double squash, double shut = 0, double low = 0, int finer = 12)
+    internal static HudPicture Draw(PlayerFigure hunter, View view, int width, int height, double squash, double shut = 0, double low = 0, int finer = 12)
     {
         var points = hunter.Frames(HunterModel.Clip.Standing)[0];
         var faces = Faces(hunter);
@@ -206,7 +198,7 @@ public static class HunterFace
             Vector3 p = seen[face.Vertices[a]], q = seen[face.Vertices[b]], r = seen[face.Vertices[c]];
             float area = (q.X - p.X) * (r.Y - p.Y) - (r.X - p.X) * (q.Y - p.Y);
             if (area == 0) return;
-            bool eyes = face.Vertices.All(OfEyes);
+            bool eyes = face.Vertices.All(hunter.Eyes.Contains);
             for (int y = Math.Max(0, (int)Math.Min(p.Y, Math.Min(q.Y, r.Y))); y < h && y <= Math.Max(p.Y, Math.Max(q.Y, r.Y)); y++)
                 for (int x = Math.Max(0, (int)Math.Min(p.X, Math.Min(q.X, r.X))); x < w && x <= Math.Max(p.X, Math.Max(q.X, r.X)); x++)
                 {
@@ -222,11 +214,12 @@ public static class HunterFace
                     {
                         int texel = Spyro2ModelPictures.Texel(hunter.Vram, texture, (int)(Mix(texture.Uv[a].U, texture.Uv[b].U, texture.Uv[c].U) + 0.5f), (int)(Mix(texture.Uv[a].V, texture.Uv[b].V, texture.Uv[c].V) + 0.5f));
                         if (texel == 0) continue;
-                        // The lid comes down over the white and the pupil (their picture lies on its side: its last column is under the brow).
+                        // The lid comes down over the white and the pupil.
                         if (eyes && (texel & 31) < (texel >> 10 & 31) + 6)
                         {
-                            double up = (Mix(texture.Uv[a].U, texture.Uv[b].U, texture.Uv[c].U) - texture.Uv.Min(t => t.U)) / 31.0;
-                            if (shut > 0 && up > 1 - shut) texel = up > 1 - shut + 0.16 ? Lid : LidEdge;
+                            double up = hunter.EyeUp(Mix(texture.Uv[a].U, texture.Uv[b].U, texture.Uv[c].U) - texture.Uv.Min(t => t.U),
+                                Mix(texture.Uv[a].V, texture.Uv[b].V, texture.Uv[c].V) - texture.Uv.Min(t => t.V));
+                            if (shut > 0 && up > 1 - shut) texel = up > 1 - shut + 0.16 ? hunter.Lids.Lid : hunter.Lids.Edge;
                         }
                         red = Math.Min(31, (texel & 31) * red / 128); green = Math.Min(31, (texel >> 5 & 31) * green / 128); blue = Math.Min(31, (texel >> 10 & 31) * blue / 128);
                     }
@@ -239,7 +232,7 @@ public static class HunterFace
 }
 
 /// <summary>His face for the life counter of one game (<see cref="HunterFace"/>), over the pictures of Spyro's the user's disc has.</summary>
-public sealed class HunterCounter(HunterModel hunter, ReadOnlySpan<byte> untouched, HunterFace.Places places)
+public sealed class HunterCounter(PlayerFigure hunter, ReadOnlySpan<byte> untouched, HunterFace.Places places)
 {
     private readonly HunterFace.Counter _face = HunterFace.Read(hunter, places);
     private readonly HunterFace.Spyros _spyro = HunterFace.Spyros.Read(untouched, places);

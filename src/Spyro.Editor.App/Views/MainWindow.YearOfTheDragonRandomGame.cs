@@ -538,7 +538,7 @@ public partial class MainWindow
                 if (options.EverythingNew)
                     record = record with
                     {
-                        TaskEggs = [.. YearOfTheDragonLevels.All.SelectMany(l => (_yotdEdits.Find(l.Index, 0)?.NewGround?.TaskWords ?? []).Select(w => $"{l.Name}: {w}"))],
+                        TaskEggs = [.. YearOfTheDragonLevels.All.SelectMany(l => YearOfTheDragonTasks.Told(disc, l, _yotdEdits.Find(l.Index, 0)?.NewGround).Select(w => $"{l.Name}: {w}"))],
                     };
                 RandomGameRoute.From(outcome.Verdict, outcome.Done).Save(root);
                 record.Save(root);
@@ -743,7 +743,12 @@ public partial class MainWindow
                                 : "Used another layout to keep the egg thief and his chase.");
                         if (sizeChange < 0) notes.Add("Used a smaller layout to fit its memory.");
                         if (sizeChange > 0) notes.Add("Used a larger layout to fit its doorways.");
-                        if (_yotdEdits.Find(level.Index, 0)?.NewGround is { TaskWords: { Count: > 0 } said }) notes.AddRange(said);
+                        if (options.EverythingNew)
+                        {
+                            progress("Its people’s new objectives…");
+                            await AskForYotdEggsAsync(disc, level, options);
+                        }
+                        notes.AddRange(YearOfTheDragonTasks.Told(disc, level, _yotdEdits.Find(level.Index, 0)?.NewGround));
                         DescribeHunt(notes);
                         if (ground.Mixed is { Swapped: > 0 } m) notes.Add($"Other games' kinds: {m.KindWords}.");
                         else if (ground.Mixed is { } none && none.Notes.Count > 0) notes.AddRange(none.Notes);
@@ -796,6 +801,62 @@ public partial class MainWindow
             Made = true, Kind = "objects re-laid", Name = level.Name, Seed = planned.ObjectsSeed, Faces = 0, Look = "its own",
             Treasure = gems?.Now ?? 0, TreasureWanted = gems?.Release ?? releaseGems, Notes = notes,
         };
+    }
+
+    /// <summary>Gives a level made anew new objectives of its own (YearOfTheDragonTasks): somebody asks for something this ground has and
+    /// gives one of its eggs for it. As many as fit in the level, with room left for the fly-in and the dragons and orbs asked for; the
+    /// other eggs stay where they lie.</summary>
+    private async Task AskForYotdEggsAsync(Spyro.Editor.Core.Music.YearOfTheDragonDisc disc, YearOfTheDragonLevel level, YotdRandomGameOptions options)
+    {
+        if (!YearOfTheDragonTasks.Offered(level) || _yotdSource is not { } source || _yotdEdits.Find(level.Index, 0) is not { NewGround.Eggs: not null } main) return;
+        var trial = YotdEdits.FromJson(_yotdEdits.ToJson());
+        var tried = trial.For(new YearOfTheDragonArea(level, 0));
+        var (given, asked) = await Task.Run(() =>
+        {
+            if (options.FlyIn && YearOfTheDragonFlyIn.Refusal(level) is null)
+            {
+                tried.FlyIn = true;
+                if (YotdLevelRefusal(level, trial, options) != null) tried.FlyIn = null;
+            }
+            List<Spyro2LevelTask> fits;
+            int all;
+            try
+            {
+                // (A level made again has its power-up and the chest beside it already; in a game made anew they come after the objectives.
+                // So these are chosen as if they were not there, for the same ones again, unless one would stand in their way.)
+                var bare = YotdEdits.FromJson(trial.ToJson());
+                YotdWithoutPowers(disc, level, bare.For(new YearOfTheDragonArea(level, 0)));
+                fits = Chosen(bare);
+                var powers = tried.Foreign.Where(f => Spyro.Editor.Core.Powers.YotdPowers.IsPowerKind(f.Kind)).Select(f => f.Position).ToList();
+                if (powers.Count > 0 && YearOfTheDragonTasks.Places(new YotdNewGround { Level = level.Index, Tasks = fits }).Any(p => powers.Any(at => MathF.Abs(at.Z - p.Z) <= 200
+                    && MathF.Sqrt((at.X - p.X) * (at.X - p.X) + (at.Y - p.Y) * (at.Y - p.Y)) < Spyro.Editor.Core.Powers.PowerPlaces.Room - 1))) fits = Chosen(trial);
+                all = fits.Count;
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or InvalidOperationException)
+            {
+                EditorDiagnostics.RecordException($"Year of the Dragon objectives: {level.Name}", e);
+                return ([], 0);
+            }
+            List<Spyro2LevelTask> Chosen(YotdEdits edits)
+            {
+                var written = YearOfTheDragonExport.Preview(disc, level, edits.OfLevel(level.Index), source.Foreign);
+                return [.. YearOfTheDragonTasks.Choose(disc, level, edits.For(new YearOfTheDragonArea(level, 0)), written, RandomGamePlanner.SlotSeed(options.Game.Seed ^ 0x5441_534B, level.Index),
+                    YearOfTheDragonTerrainCompiler.FallHeight(disc.Executable(), level)).Select(c => c.Task)];
+            }
+            foreach (var task in fits) YearOfTheDragonTasks.Give(tried, task);
+            while (fits.Count > 0 && YotdLevelRefusal(level, trial, options) is { } refusal)
+            {
+                EditorDiagnostics.RecordAction($"Year of the Dragon objectives: {level.Name} takes {fits.Count - 1} of {all} ({refusal})");
+                YearOfTheDragonTasks.TakeBack(tried, fits[^1]);
+                fits.RemoveAt(fits.Count - 1);
+            }
+            return (fits, all);
+        });
+        if (given.Count == 0) return;
+        foreach (var task in given) YearOfTheDragonTasks.Give(main, task);
+        EditorDiagnostics.RecordAction($"Year of the Dragon objectives: {level.Name}: {given.Count} of {asked}");
+        YotdChanged();
+        if (_yotdArea?.Level == level.Index) { RebuildYotdRows(); RefreshYotdPanels(); }
     }
 
     /// <summary>The Random Game as the shared fix loop works on it (RandomGameLogic.FixAsync): the game's logic as the edits

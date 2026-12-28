@@ -8,7 +8,11 @@ namespace Spyro.Editor.Core.Spyro2ToSpyro1;
 /// <summary>A face of a Spyro 2 model on its way into Spyro the Dragon: corners (perimeter order, counter-clockwise seen
 /// from the side it shows), corner colours, both sides drawn or not, its texture, and whether the game lights it from its
 /// normal (no colours of its own: <see cref="Spyro2StaticFace.Lit"/>).</summary>
-public sealed record Spyro2ShapeFace(int[] Vertices, (byte R, byte G, byte B)[] Colours, bool TwoSided, YotdTexture? Texture, bool Lit);
+public sealed record Spyro2ShapeFace(int[] Vertices, (byte R, byte G, byte B)[] Colours, bool TwoSided, YotdTexture? Texture, bool Lit)
+{
+    /// <summary>How much nearer than it is it counts when the faces are put in order (<see cref="YotdFace.Nearer"/>): eyes lie flat on the skin.</summary>
+    public int Nearer { get; init; }
+}
 
 /// <summary>A Spyro 2 model as frames and faces: per animation its frames (every vertex, the game's model axes x forward,
 /// y right, z down, world units), and the faces every frame draws.</summary>
@@ -26,7 +30,7 @@ public sealed record Spyro2Shape(string Name, IReadOnlyList<IReadOnlyList<(int X
         if (pick.Any(i => source[i].Faces.Count != faces.Count))
             throw new InvalidDataException($"{name}'s animations draw different faces; a Spyro the Dragon object draws one set.");
         return new(name, [.. pick.Select(i => (IReadOnlyList<(int, int, int)[]>)source[i].Frames.ToArray())],
-            [.. faces.Select(f => new Spyro2ShapeFace(f.Vertices, f.Colours, f.TwoSided, f.Texture, false))]);
+            [.. faces.Select(f => new Spyro2ShapeFace(f.Vertices, f.Colours, f.TwoSided, f.Texture, false) { Nearer = f.Nearer })]);
     }
 
     public int VertexCount => Animations[0][0].Length;
@@ -136,7 +140,7 @@ public static class Spyro2ToSpyro1Model
                 int[] k = face.TwoSided ? part : [part[0], part[2], part[1]];
                 byte[]? field = null; (byte, byte, byte) average = (128, 128, 128);
                 if (face.Texture is { } t) (field, average) = sheet.Field(t, k);
-                triangles.Add(new([.. k.Select(i => face.Vertices[i])], [.. k.Select(i => colours[i])], face.TwoSided, field, average));
+                triangles.Add(new([.. k.Select(i => face.Vertices[i])], [.. k.Select(i => colours[i])], face.TwoSided, field, average) { Nearer = face.Nearer });
             }
         }
         var meta = pick.Select((s, a) => new CrashSpyroModel.Animation($"{shape.Name} {s}", donor.Speeds[a] <= 32,

@@ -12,15 +12,17 @@ public enum SpyroLook
     Spyro2 = 1,
     /// <summary>Hunter the cheetah from Year of the Dragon, with his bow, his run on all fours and his speedway wings.</summary>
     Hunter = 2,
+    /// <summary>Ripto from Spyro 2, with the lightning of his scepter, and its blow in a charge.</summary>
+    Ripto = 3,
 }
 
 /// <summary>The project's choice of Spyro's look, for the Game tab. Saved as spyro-look.json in the project folder:
-/// {"schemaVersion": 1, "look": "spyro2"} (or "hunter"); no file means Spyro the Dragon's own look.</summary>
+/// {"schemaVersion": 1, "look": "spyro2"} (or "hunter", "ripto"); no file means Spyro the Dragon's own look.</summary>
 public static class SpyroLookSettings
 {
     public const string FileName = "spyro-look.json";
     public const int SchemaVersion = 1;
-    public const string Spyro2Key = "spyro2", HunterKey = "hunter";
+    public const string Spyro2Key = "spyro2", HunterKey = "hunter", RiptoKey = "ripto";
 
     public static string PathFor(string workspaceRoot) => Path.Combine(workspaceRoot, FileName);
 
@@ -37,6 +39,7 @@ public static class SpyroLookSettings
         {
             Spyro2Key => SpyroLook.Spyro2,
             HunterKey => SpyroLook.Hunter,
+            RiptoKey => SpyroLook.Ripto,
             _ => throw new InvalidDataException($"{FileName} names a look this editor does not know.")
         };
     }
@@ -46,7 +49,7 @@ public static class SpyroLookSettings
     {
         string path = PathFor(workspaceRoot);
         if (look == SpyroLook.SpyroTheDragon) { if (File.Exists(path)) File.Delete(path); return; }
-        var root = new JsonObject { ["schemaVersion"] = SchemaVersion, ["look"] = look == SpyroLook.Hunter ? HunterKey : Spyro2Key };
+        var root = new JsonObject { ["schemaVersion"] = SchemaVersion, ["look"] = look switch { SpyroLook.Hunter => HunterKey, SpyroLook.Ripto => RiptoKey, _ => Spyro2Key } };
         string temp = path + ".tmp";
         File.WriteAllText(temp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         File.Move(temp, path, overwrite: true);

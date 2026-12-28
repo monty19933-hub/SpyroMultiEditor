@@ -206,12 +206,13 @@ public sealed partial class MainWindow
                 }
                 if (_spyro2Edits.Find(level.Index) is not { NewGround: not null }) continue;
                 rows.AddRange(placed);
-                var names = placed.Select(p => p.Talisman ? "its talisman" : "orb “" + p.Name + "”").ToList();
+                var names = placed.Where(p => p.Asked is null).Select(p => p.Talisman ? "its talisman" : "orb “" + p.Name + "”").ToList();
                 if (Spyro2Rewards.NativeTasks(level, edits).Count > 0)
                     notes.Add(edits.NewGround?.LampHunt != null
                         ? "Chase the three lamp thieves and return to Bruno for his orb."
                         : "Bounsa gives the lizard hunt orb after his original challenge on the new ground.");
-                if (placed.Count > 0) notes.Add("Pick up " + string.Join(", ", names) + ".");
+                if (names.Count > 0) notes.Add("Pick up " + string.Join(", ", names) + ".");
+                if (placed.Where(p => p.Asked != null).ToList() is { Count: > 0 } objectives) notes.Add("New objectives: " + string.Join("; ", objectives.Select(p => p.Asked)) + ".");
                 if (placed.Any(p => p.Stage > 0)) notes.Add($"Used alternate placement rules for {Count(placed.Count(p => p.Stage > 0), "reward")}.");
                 var m = record.Made.First(x => x.LevelId == level.Index);
                 record = record.With(m with { Notes = [.. m.Notes, .. notes] });

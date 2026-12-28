@@ -51,7 +51,11 @@ is still there and works the same; only where it lives has changed.
   **Restore Before Clear…**, **Free Deleted Objects' Save Rows…**, **Check for
   Export Issues…**, **Left Out of the Game…**, **Show Game File**,
   **Save Created Games To…**, **Clear Entire
-  Project to Base Game…**, **Project Data**, **Check for Updates** and **Help**.
+  Project to Base Game…**, **Dark Mode**, **Project Data**, **Check for Updates** and **Help**.
+- **☰ → Dark Mode** turns the whole editor dark, every tab and every window, and
+  light again when you choose it once more. It is ticked while it is on, and the
+  editor starts the way you left it. The level view, the pictures and the colour
+  samples look the same in both.
 - **Create ▾** and **☰** are the same on all three games' tabs (see *Create ▾ and
   ☰ on every tab* under *Spyro 2: Ripto's Rage!*).
 - The **Selected** box at the top of the right-hand panel shows what you clicked
@@ -796,7 +800,9 @@ with only these settings, without any level edits.
   games you create. Circle shoots his bow instead of flaming: the arrow goes to
   the nearest enemy, chest or vase in front of him and does what Spyro's flame
   does. Hold Square and he runs on all fours, faster than Spyro charges, and
-  rams what the charge rams. Gliding brings out the wings he wears in Year of
+  swings his bow at what the charge rams. An arrow that meets something the flame
+  can't hurt bounces off with a clink; it flies a short way and sinks at the end.
+  Gliding brings out the wings he wears in Year of
   the Dragon's speedways; with Hover on he flaps them. He talks to the dragons
   he frees, and swims in levels from Spyro 2 and Year of the Dragon. The life
   counter shows his face. His legs keep pace with the ground, so he walks, jogs or
@@ -807,6 +813,19 @@ with only these settings, without any level edits.
   2 MB, 18 of the game's levels have no room and keep Spyro (Create BIN names
   them), though the faster charge is there too. It needs your Spyro: Year of the
   Dragon (USA) disc, chosen on its tab, and it can't go with Play as Crash.
+- **Play as Ripto**: under **Spyro's look**, choose **Play as Ripto (Spyro 2
+  disc)** and Ripto takes Spyro's place in the games you create. Circle shoots
+  red lightning from his scepter instead of flaming: it goes to the nearest
+  enemy, chest or vase in front of him and does what Spyro's flame does. Hold
+  Square and he runs with his head down, as fast as Spyro charges, and slams his
+  scepter down on what the charge rams. A bolt bounces off what the flame can't
+  hurt. He glides on his tall collar, and swims in levels from Spyro 2 and Year
+  of the Dragon. While a fairy's
+  superflame is on him, his eyes glow as they do in his last fight, and every
+  shot is three bolts. His face counts the lives. As with Hunter, 8 MB under
+  **Memory** has him in every one of the game's own levels, and with 2 MB he
+  fits 17 of the 35. It needs your Spyro 2: Ripto's Rage! (USA) disc, chosen on
+  the Spyro 2 tab, and it can't go with Play as Crash.
 - **Fly Anywhere**: tick **Let Spyro fly in every level** and the game you
   export lets Spyro fly in every normal level the way he does in Gnasty's Loot:
   jump, then press ✕ again in the air. Steer with the direction buttons; land by
@@ -2132,6 +2151,7 @@ Open Game…** (each tab opens its own game's disc).
 | Show Game File | yes | yes | yes |
 | Save Created Games To… | yes (for all three games) | the same | the same |
 | Clear Entire Project to Base Game… | yes (the whole project, all three games) | the same | the same |
+| Dark Mode | yes (for all three games) | the same | the same |
 | Project Data, Check for Updates, Help | yes | yes | yes |
 
 What the entries do on Spyro 2 and Year of the Dragon:
@@ -2464,16 +2484,25 @@ On the **Ground** tab the view works on the ground:
 - **Game → Spyro's colours**: his body, belly, horns, head spikes, wing frame and skin, tail
   tip, eyes and pupils, as #RRGGBB, for the whole game (every level, the films and the
   title screen). **Original** puts a part back.
-- **Game → Who you play as**: **Spyro**, or **Hunter (from your Year of the Dragon disc)** in
-  the games you create. Circle shoots his bow instead of flaming: the arrow goes to the
+- **Game → Who you play as**: **Spyro**, **Hunter (from your Year of the Dragon disc)** or
+  **Ripto** in the games you create. As Hunter, Circle shoots his bow instead of flaming: the arrow goes to the
   nearest enemy, chest or vase in front of him and does what Spyro's flame does. Hold Square
-  and he runs on all fours, a quarter faster than Spyro charges, and rams what the charge
-  rams. Gliding brings out the wings he wears in Year of the Dragon's speedways, and he flaps
+  and he runs on all fours, a quarter faster than Spyro charges, and swings his bow at what the
+  charge rams. An arrow that meets something the flame can't hurt bounces off with a clink; it
+  flies a short way and sinks at the end. He doesn't aim by himself at chests an arrow can't
+  open. Gliding brings out the wings he wears in Year of the Dragon's speedways, and he flaps
   them to hover. His legs keep pace with the ground, and he has his own strokes for the surface
   and under water. The life counter shows his face. Everything else works as it does for Spyro.
   The films keep Spyro, and
   **Spyro's colours** don't colour Hunter. It needs your Spyro: Year of the Dragon (USA) disc,
   chosen on its tab.
+  As Ripto, Circle shoots red lightning from his scepter: it goes to the nearest enemy, chest or
+  vase in front of him and does what Spyro's flame does, and bounces off what the flame can't
+  hurt. Hold Square and he runs with his head down, and slams his scepter down on what the charge
+  rams. He glides on his tall collar. While one of
+  the level's powers is on him (a superflame, or being unbeatable), his eyes glow as they do in
+  his last fight, and every shot is three bolts. He needs no other disc here; in his own
+  fights you play as him against him.
 - **Look → This level's colours**: the open level's enemies, vases and baskets, animals,
   characters and other things, each given a colour of its own (#RRGGBB) in this level only.
   Each keeps its light and shade; eyes, teeth, metal and the like keep their colours.
@@ -2774,7 +2803,28 @@ narrow ways and closer to the others; anywhere away from the start), and if even
 the level is made again from its next seed (twice at most) before the window says so. Tasks that
 need only people and objects (Twitchy at the end of Glimmer, the statues, the thieves' loot)
 still work as tasks. The window ends with the list of rewards placed, level by level, with the
-kind of place each stands in (and `random-game-spyro2-rewards.json` keeps it). In the new homeworlds each boss's door
+kind of place each stands in (and `random-game-spyro2-rewards.json` keeps it).
+
+**New objectives.** Most of those orbs aren't just picked up: up to three of the level's own
+people each ask Spyro for something that can be done on the new ground, and hand over the orb
+for it:
+
+- **beat** some of the level's creatures (only kinds that Spyro's flame or charge beats),
+- **break** some of its baskets and vases,
+- **find** their lost animals (walk up to each),
+- or **look up a friend** who stands somewhere else in the level.
+
+They speak up when Spyro comes near for the first time, and later with △. A message at the
+bottom of the screen shows how far he is ("2 of 5 creatures") and whom to go back to. What he did before they
+asked counts too, and it stays done after a lost life. The orb is the task's own: the Guidebook
+ticks it, the doors count it and the memory card keeps it. In the editor the people and animals
+are in the **Objects** list and the view with what they ask for ("Bounsa (asks to find 5 lost
+ladybirds)"). Move or turn them like any object. Take an animal out and one fewer is asked for;
+take the person out and the orb lies in their place to be picked up. A level with creatures or
+containers taken out asks for as many as are left. Homeworlds and speedways keep their orbs as
+they are, and an orb nobody can ask for stays one to pick up.
+
+In the new homeworlds each boss's door
 works: Elora's scene plays as in the game (six talismans for Crush, fourteen for Gulp) and Spyro
 walks into the boss's place, where the boss's name stands, to drop in; Ripto's opens on forty
 orbs. The game is checked for every boss, Dragon Shores' park (55 orbs, 8,000 gems) and 100%
@@ -2873,8 +2923,9 @@ Level…**.
   *Fly-in* greyed, saying why.
 - **Links**: *This level's areas* (the main area and its sub-areas), *The whole game*
   (**Extra Homeworld…**).
-- **Game**: *Who you play as* (**Spyro**, or **Hunter** with his bow, his run on all fours
-  and his wings, as on the Spyro 2 tab; the films keep Spyro, and the parts you play as
+- **Game**: *Who you play as* (**Spyro**, **Hunter** with his bow, his run on all fours
+  and his wings, or **Ripto** with his lightning, his scepter and his collar, as on the Spyro 2 tab
+  (Ripto needs your Spyro 2 disc); the films keep Spyro, and the parts you play as
   Sheila, Sgt. Byrd, Bentley, Agent 9 or Sparx stay theirs), *Random Game* (**Random
   Game…**), *Before you play* (the export check);
   Spyro's colours, moves, Fly Anywhere, Play as Crash and memory greyed, saying why.
@@ -3228,6 +3279,31 @@ looks), buildings and trees, objects from this game or all three games, size, la
     the view, as "Egg to pick up: " and the Atlas's name for it; they come and go with the new
     ground, so they can't be moved, copied or removed there (make the level again to lay them
     somewhere else).
+
+    **New objectives.** Not every egg just lies there: in each of the sixteen levels Spyro plays
+    on foot, up to two of the level's own people ask Spyro for something the new ground has, and
+    hand over an egg for it. They ask him to **beat** some of the creatures, to **break** some of
+    the baskets and vases, to **find** their lost animals (walk up to each) or to **look up a
+    friend** who stands somewhere else in the level. Sheila's Alp, Sgt. Byrd's Base and
+    Bentley's Outpost do the same: there you talk to the friend at the start as always and then
+    do it as Sheila, Sgt. Byrd or Bentley, with what each of them can beat and break. (Agent 9's
+    Lab keeps its own ground and tasks.) They speak up when Spyro first comes near,
+    and later with △. A message at the bottom of the screen shows how far he is ("2 of 5
+    creatures") and whom to go back to; the egg then hatches in front of him as the game's own
+    do, and the Atlas ticks it. What he did before they asked counts too, and it stays done after
+    a lost life. At least one egg still lies in the level to be found.
+    The game itself leaves some creatures out while it is played on an easier setting: nobody asks
+    for so many that it takes those. In the editor the people and animals are in the **Objects**
+    list and the view with what they ask for. Move or turn them like any object. Take an animal
+    out and one fewer is asked for; take the person out and the egg lies in the level again.
+
+    **What people say on a new ground.** A line that points at something only the old ground had
+    (the drawbridge of Bamboo Terrace, the ice across Icy Peak's path, Frozen Altars' laser,
+    Frederico's whirlwind in Crystal Islands) says something else in the same person's way,
+    without the recorded voice of the old words. The greetings, the lessons, the story and lines
+    about things that came along (Spooky Swamp's tea lamps can still be lit) are the game's own.
+    Any main area with a new ground does this; a task's line changes only when its egg is won
+    another way.
   - **A new ground for every level whose tasks work on one**: as before (a level whose task
     needs its own ground keeps it).
   - **Every level keeps its ground: its objects re-laid** re-lays them all as Random Objects

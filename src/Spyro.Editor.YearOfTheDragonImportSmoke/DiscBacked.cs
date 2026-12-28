@@ -34,10 +34,45 @@ static class DiscBacked
             Check(marked.Count == doors.Count && marked.Values.Distinct().Count() == doors.Count, $"{level.Name}: each of its {doors.Count} doorways has its own marker");
         }
 
-        // Seashell Shore's dry start: the release's code is known, only the two pieces change, and nothing changes twice.
-        byte[] shore = disc.WadEntry(levels[YearOfTheDragonDryStart.Level].WadEntry + 1), dry = YearOfTheDragonDryStart.Apply(shore);
-        int changed = Enumerable.Range(0, shore.Length / 4).Count(k => !shore.AsSpan(4 * k, 4).SequenceEqual(dry.AsSpan(4 * k, 4)));
-        Check(dry.Length == shore.Length && changed is > 20 and <= 31 && ReferenceEquals(YearOfTheDragonDryStart.Apply(dry), dry), "Seashell Shore's code gets its dry start in place, once");
+        // What a new ground changes in how its people wait (YearOfTheDragonWaits, YearOfTheDragonDryStart): the release's code is known, and
+        // none of it changes, only what the class table and the header name.
+        byte[] Code(int level) => disc.WadEntry(levels[level].WadEntry + 1);
+        byte[] shore = Code(YearOfTheDragonDryStart.Level), dry = YearOfTheDragonDryStart.Apply(shore, shore);
+        Check(dry.Length == shore.Length + 0x800 && ReferenceEquals(YearOfTheDragonDryStart.Apply(dry, shore), dry), "Seashell Shore gets its dry start behind its code, once");
+        YearOfTheDragonExport.CheckCode(shore, dry, "Seashell Shore");
+        var asks = levels.Where(l => YearOfTheDragonWaits.AsksForPieces(Code(l.Index))).Select(l => l.Index).ToList();
+        // Lines about what the old ground had: each is on the disc, and its recording is in the level's table.
+        foreach (var said in YearOfTheDragonTalk.Table.GroupBy(r => r.Level))
+        {
+            var level = levels[said.Key];
+            byte[] entry = YearOfTheDragonLevels.ReadEntry(disc, level), code = disc.WadEntry(level.WadEntry + 1);
+            var (offset, size) = YearOfTheDragonAreaData.Subfiles(entry, level.Name)[new YearOfTheDragonArea(level, 0).LogicSubfile];
+            byte[] logic = entry.AsSpan(offset, size).ToArray();
+            var hashes = YearOfTheDragonTalk.Lines(logic, level.Name).Select(l => (l.Room, Spyro.Editor.Core.Spyro2.Spyro2Talk.Hash(logic.AsSpan(l.At + l.Head, l.Room)))).ToHashSet();
+            var (_, quiet, changed) = YearOfTheDragonTalk.Apply(level.Index, level.Name, logic, code, Enumerable.Range(0, 8).ToHashSet());
+            int muted = YearOfTheDragonTalk.Recordings(quiet).Count(r => r.Speaker == YearOfTheDragonTalk.Muted);
+            YearOfTheDragonExport.CheckCode(code, quiet, level.Name);
+            Check(said.All(r => hashes.Contains((r.Length, r.Hash))) && changed >= said.Count() && muted > 0, $"{level.Name}: its {said.Count()} lines are on the disc ({changed} places, {muted} recordings)");
+        }
+        // Who can ask for something new in the friends' levels, and who gives the eggs there (never a pine tree that names a goat's data).
+        foreach (var (index, cls, many) in new[] { (6, 0x07E, 3), (15, 0x0A7, 6), (24, 0x087, 1) })
+        {
+            byte[] entry = YearOfTheDragonLevels.ReadEntry(disc, levels[index]);
+            var (offset, size) = YearOfTheDragonAreaData.Subfiles(entry, levels[index].Name)[new YearOfTheDragonArea(levels[index], 0).LogicSubfile];
+            byte[] logic = entry.AsSpan(offset, size).ToArray();
+            var looks = Enumerable.Range(0, YearOfTheDragonLogicFile.Parse(logic, levels[index].Name).ObjectCount).Select(i => (Index: i, Look: YearOfTheDragonTasks.LookOf(logic, levels[index].Name, i))).Where(x => x.Look?.Class == cls).ToList();
+            var givers = YearOfTheDragonTasks.Givers(logic, levels[index].Name);
+            Check(looks.Count == many && givers.Keys.All(looks.Select(l => l.Index).Contains) && givers.Values.SelectMany(e => e).ToHashSet().IsSubsetOf([0, 1, 2]) && givers.Count > 0, $"{levels[index].Name}: {looks.Count} people ask, {givers.Count} give the level's eggs");
+        }
+        Check(new[] { 12, 13, 21, 22 }.All(asks.Contains), $"the levels whose people wait for a moving piece: {string.Join(", ", asks)}");
+        foreach (var level in levels)
+        {
+            byte[] release = Code(level.Index), with = YearOfTheDragonWaits.AddRoutines(release, level.Name);
+            var own = YearOfTheDragonForeignWriter.ClassTable(release, level.Name, out _); var named = YearOfTheDragonForeignWriter.ClassTable(with, level.Name, out _);
+            int[] changed = [.. Enumerable.Range(0, own.Length).Where(c => own[c] != named[c])];
+            Check(changed.SequenceEqual(level.Index switch { 19 => [0x43], 22 => [0x183], _ => Array.Empty<int>() }), $"{level.Name}: a routine of the editor's for {changed.Length} kind(s) of object");
+            YearOfTheDragonExport.CheckCode(release, with, level.Name);
+        }
 
         // Lost Fleet: the general decoder's distant meshes are the pinned reader's.
         var lostFleet = YearOfTheDragonLevels.Find("Lost Fleet");

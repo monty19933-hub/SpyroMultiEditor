@@ -144,7 +144,7 @@ public static class YearOfTheDragonEverythingNew
     /// does not move them.</summary>
     public static IReadOnlyList<(int Egg, string Name, Vector3f At, int Heading)> TaskEggsOf(YearOfTheDragonLevel level, YotdNewGround? ground) =>
         ground?.TaskEggs is not { Count: > 0 } rows ? []
-        : [.. rows.Where(r => r.Length >= 5).Select(r => (r[0], EggName(level, r[0]), new Vector3f(r[1] / 16f, r[2] / 16f, r[3] / 16f), r[4] & 0xFF))];
+        : [.. rows.Where(r => r.Length >= 5 && !YearOfTheDragonTasks.Gives(ground, r[0])).Select(r => (r[0], EggName(level, r[0]), new Vector3f(r[1] / 16f, r[2] / 16f, r[3] / 16f), r[4] & 0xFF))];
 
     /// <summary>The egg's number in its level from a map location id ("seashellshore.egg0" → 0; null: not an egg of the level).</summary>
     public static int? EggOf(string id, string key) =>
@@ -187,7 +187,7 @@ public static class YearOfTheDragonEverythingNew
             else if (MoneybagsClasses.Contains(o.Class) && own.TryGetValue(o.Index, out var w) && (w[0] >> 8 & 0x80) != 0
                 && GroundGates.TryGetValue(w[0] >> 8 & 0x7F, out string? cost) && map.Costs.FirstOrDefault(c => c.Id == cost) is { } price)
             {
-                string why = $"he asked {price.Gems:N0} gems to {price.Name ?? cost}, a piece of the level's own ground: its egg lies on the new ground instead, so no one pays for nothing";
+                string why = $"he asked {price.Gems:N0} gems to {price.Name ?? cost}, a piece of the level's own ground: its egg waits on the new ground instead, so no one pays for nothing";
                 taken.Add(new(o.Index, o.Class, "Moneybags", why));
                 rows.Add(w[0] >> 8 & 0x7F);
                 words.Add($"Moneybags is left out ({why}).");

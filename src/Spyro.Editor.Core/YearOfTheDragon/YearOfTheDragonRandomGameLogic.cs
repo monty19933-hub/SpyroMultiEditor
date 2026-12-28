@@ -110,7 +110,7 @@ public static class YearOfTheDragonRandomGameLogic
         {
             "person" => new(YotdTaskOnNewGround.Untried, Untried),
             "thief" => new(YotdTaskOnNewGround.OwnGround, "the egg thief runs a path laid over the level's own ground"),
-            "level" => new(YotdTaskOnNewGround.Untried, "the friend's errand was made for the level's own ground and hasn't been played on a new ground yet"),
+            "level" => new(YotdTaskOnNewGround.Untried, "the friend's own errand belongs to the level's old ground"),
             _ => null,
         };
     }
@@ -177,6 +177,11 @@ public static class YearOfTheDragonRandomGameLogic
                 if (ground?.ThiefChases?.Any(c => c.EggNumber == egg) == true)
                 {
                     locations.Add(l with { Task = "catch the egg thief on the new ground", ReliesOn = ["a thief's chase on reachable ground"] });
+                    continue;
+                }
+                if (ground?.Tasks?.FirstOrDefault(t => t.Orb == egg) is { } asked)
+                {
+                    locations.Add(l with { Needs = LogicNeed.Nothing, Task = "somebody " + YearOfTheDragonTasks.Words(asked, []), ReliesOn = ["a new objective on the new ground"] });
                     continue;
                 }
                 if (lyingEggs?.Contains(egg) == true)

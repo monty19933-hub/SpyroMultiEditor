@@ -12,7 +12,7 @@ using Spyro.Editor.Core.YearOfTheDragon;
 /// checks that a dragon's rescue in a full level is never cut for the brought kinds' own sounds.</summary>
 static class ForeignLab
 {
-    static YotdForeignSources Sources(string s1, string catalog, string s2) =>
+    internal static YotdForeignSources Sources(string s1, string catalog, string s2) =>
         new(new UniversalSourceLibrary(s1, LevelCatalog.Load(catalog)), new Spyro2Disc(s2));
 
     public static int Choices(string yotd, string s1, string catalog, string s2, string levelName)

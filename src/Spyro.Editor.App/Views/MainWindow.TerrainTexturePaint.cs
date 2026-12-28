@@ -144,7 +144,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            content.Background = new SolidColorBrush(ToAvaloniaColor(fallbackColor));
+            content.Background = Appearance.Real(ToAvaloniaColor(fallbackColor));
             content.Children.Add(new TextBlock
             {
                 Text = $"Texture {textureId}",
@@ -997,7 +997,7 @@ public sealed partial class MainWindow
         if (_terrainTexturePaintActivePreviewFrame != null)
         {
             _terrainTexturePaintActivePreviewFrame.Background = bitmap == null
-                ? new SolidColorBrush(ToAvaloniaColor(brush.PreviewColor))
+                ? Appearance.Real(ToAvaloniaColor(brush.PreviewColor))
                 : new SolidColorBrush(Color.FromRgb(24, 31, 38));
             _terrainTexturePaintActivePreviewFrame.IsVisible = true;
         }

@@ -1,12 +1,14 @@
 # Spyro Multi-Editor
 
-**Current release: Spyro Multi-Editor 2.1.** Download it from this repository's
-[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V2.1-osx-arm64.zip`
-for an Apple Silicon Mac, `SpyroMultiEditor-V2.1-win-x64.zip` for Windows x64. Spyro Multi-Editor 2.0 and earlier
+**Current release: Spyro Multi-Editor 2.1.1.** Download it from this repository's
+[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V2.1.1-osx-arm64.zip`
+for an Apple Silicon Mac, `SpyroMultiEditor-V2.1.1-win-x64.zip` for Windows x64. Spyro Multi-Editor 2.1 and earlier
 offer it under **Check for Updates**.
 
-**New in 2.1** — **Play as Hunter** in all three games: he shoots his bow, runs on all fours and glides on wings.
-Every level of Spyro the Dragon can have a **skill point**, random levels too, and Sparx points to treasure there.
+**New in 2.1.1** — **Play as Ripto** in all three games, with red lightning from his scepter; Hunter swings his bow and
+Ripto slams his scepter instead of only running into things. The people of made levels in Spyro 2 and Year of the
+Dragon **ask you for help** and pay with an orb or an egg. Random games of Year of the Dragon made with an earlier
+version should be made again: a fault that could spoil a save is mended.
 [Read the release notes](docs/multi-editor/CHANGELOG.md).
 
 Spyro Multi-Editor is [Spyro Editor](https://github.com/monty19933-hub/Spyro1Editor), the level editor for the
@@ -25,6 +27,8 @@ PlayStation game *Spyro the Dragon*, for all three games. It has everything Spyr
   (swimming, the hover and flying too);
 - the games' **own buildings, trees, rocks and bridges** in random levels;
 - **brand-new songs** in nine moods, made from single sounds in the games' own music;
+- **Play as Hunter or Ripto** in all three games, with their own moves, weapons and life counter;
+- **skill points** in every level of Spyro the Dragon, and Sparx points to treasure there;
 - supercharge tracks, power-ups, power shrines and fly-ins on every tab.
 
 The [CHANGELOG](https://github.com/monty19933-hub/SpyroMultiEditor/blob/main/docs/multi-editor/CHANGELOG.md) lists all of it. What it adds is newer and less played than the rest,
@@ -97,8 +101,8 @@ This repository is the same code as Spyro Editor; a build-time switch makes the 
 
 ```sh
 dotnet build src/Spyro.Editor.App/Spyro.Editor.App.csproj -c Release -p:SpyroProduct=MultiEditor
-SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1
-SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1
+SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1.1
+SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1.1
 ```
 
 Without `-p:SpyroProduct=MultiEditor` the same code builds Spyro Editor. Every name, folder and repository of each app

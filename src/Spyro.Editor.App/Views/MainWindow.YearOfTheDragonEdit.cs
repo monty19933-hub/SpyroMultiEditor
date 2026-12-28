@@ -24,6 +24,8 @@ public partial class MainWindow
     private const int YotdStartMarker = -100;
     /// <summary>Markers of the eggs an "everything new" ground lays to pick up are numbered from here.</summary>
     private const int YotdTaskEggMarkerBase = 300000;
+    /// <summary>Markers of whoever a level's new objectives put into it are numbered from here.</summary>
+    private const int YotdTaskMarkerBase = 400000;
     /// <summary>What the editor says of an egg an "everything new" ground lays to pick up.</summary>
     internal const string YotdTaskEggWords = "An egg to pick up that came with this level's new ground (its task needed the level's own ground). It comes and goes with the new ground, so it can't be moved, copied or taken out here: make the level again to lay it somewhere else.";
     private const int YotdUndoDepth = 100;
@@ -170,8 +172,11 @@ public partial class MainWindow
         if (shown != null && area != null)
         {
             var edits = CurrentYotdEdits();
+            var asking = YotdTaskRows();
             foreach (var o in shown.Objects)
             {
+                // An egg somebody gives for a new objective, and whoever gives it in the game as released, are not in the level.
+                if (asking.LeftOut.Contains(o.Index)) continue;
                 var change = edits?.Find(o.Index);
                 var row = change == null ? o : o with
                 {
@@ -195,6 +200,7 @@ public partial class MainWindow
                 });
             }
             rows.AddRange(YotdForeignRows(edits));
+            rows.AddRange(asking.Rows);
             // "Everything new": the eggs the new ground lays to pick up (shown, not edited: they go with the ground).
             if (area.Main)
                 rows.AddRange(YearOfTheDragonEverythingNew.TaskEggsOf(YearOfTheDragonLevels.All[area.Level], edits?.NewGround).Select((e, k) =>
@@ -210,6 +216,35 @@ public partial class MainWindow
         _yotdViewport.Mobys = _yotdMarkers;
         RefreshYotdIcons();
         _yotdViewport.InvalidateVisual();
+    }
+
+    /// <summary>The rows of whoever the open level's new objectives put into it (who asks, a friend to look up, lost animals), and the
+    /// level's own objects that are not in the game meanwhile.</summary>
+    private (IReadOnlyList<YotdObjectRow> Rows, HashSet<int> LeftOut) YotdTaskRows()
+    {
+        if (_yotdArea is not { Main: true } area || CurrentYotdEdits()?.NewGround is not { Tasks: { Count: > 0 } tasks } ground || _yotdSource?.Disc is not { } disc) return ([], []);
+        try
+        {
+            var level = YearOfTheDragonLevels.All[area.Level];
+            var cast = YearOfTheDragonTasks.Cast(disc, level, tasks);
+            return ([.. cast.Select((c, i) => new YotdObjectRow(YotdTaskMarkerBase + i, c.Class, c.Part switch
+            {
+                0 => $"{c.Name} ({YearOfTheDragonTasks.Words(c.Task, cast)})",
+                1 => $"{c.Name} (who {cast.First(x => x.Task == c.Task && x.Part == 0).Name} asks after)",
+                _ => c.Name,
+            }, c.Part < 2 ? "character" : "fodder", c.Position, c.Heading, Source: c.Source, Task: c.Task, TaskPart: c.Part))], YearOfTheDragonTasks.LeftOut(disc, level, ground));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException) { return ([], []); }
+    }
+
+    /// <summary>What a new objective is, for the selection card.</summary>
+    private string YotdTaskNote(Spyro.Editor.Core.Spyro2.Spyro2LevelTask task)
+    {
+        if (_yotdArea is not { } area) return "";
+        var level = YearOfTheDragonLevels.All[area.Level];
+        string egg = $"New objective for the egg \"{YearOfTheDragonEverythingNew.EggName(level, task.Orb)}\".";
+        var cast = _yotdSource?.Disc is { } disc ? YearOfTheDragonTasks.Cast(disc, level, [task]) : [];
+        return cast.Count == 0 ? egg : $"{egg} {cast[0].Name}: {YearOfTheDragonTasks.Words(task, cast)}.";
     }
 
     private YotdObjectRow? YotdRow(Moby? marker) => marker == null ? null : _yotdRows.FirstOrDefault(r => r.Index == marker.Index);
@@ -314,6 +349,7 @@ public partial class MainWindow
         marker.Position = to;
         var edits = EditCurrentYotdArea();
         if (row.Index == YotdStartMarker) edits.SetStart(to, marker.YawByte);
+        else if (row.Task is { } task) Spyro.Editor.Core.Spyro2.Spyro2Tasks.Move(task, row.TaskPart, to, null);
         else if (row.ForeignId is int f) edits.MoveForeign(f, to);
         else if (row.AddedId is int id) edits.MoveAdded(id, to);
         else edits.Move(row.Index, to);
@@ -334,6 +370,7 @@ public partial class MainWindow
         marker.YawByte = heading;
         var edits = EditCurrentYotdArea();
         if (row.Index == YotdStartMarker) edits.SetStart(marker.Position, heading);
+        else if (row.Task is { } task) Spyro.Editor.Core.Spyro2.Spyro2Tasks.Move(task, row.TaskPart, null, heading);
         else if (row.ForeignId is int f) edits.TurnForeign(f, heading);
         else if (row.AddedId is int id) edits.TurnAdded(id, heading);
         else edits.Turn(row.Index, heading);
@@ -357,6 +394,16 @@ public partial class MainWindow
         }
         RememberYotdUndo();
         var edits = EditCurrentYotdArea();
+        if (row.Task is { } task)
+        {
+            bool whole = YearOfTheDragonTasks.TakeAway(edits, task, row.TaskPart);
+            RebuildYotdRows();
+            YotdChanged();
+            RefreshYotdPanels();
+            ShowYotdSelection(null);
+            _yotdStatus.Text = whole ? "Took away the objective: its egg lies in the level to pick up now." : $"Took away {row.Name}: {task.Need} to find now.";
+            return;
+        }
         if (row.ForeignId is int f) edits.RemoveForeign(f);
         else if (row.AddedId is int id) edits.RemoveAdded(id); else edits.Remove(row.Index);
         RebuildYotdRows();
@@ -389,6 +436,7 @@ public partial class MainWindow
         if (row.Index == YotdStartMarker || row.Class < 0) { _yotdStatus.Text = "Spyro's start can't be copied."; return; }
         if (row.TaskEgg) { _yotdStatus.Text = YotdTaskEggWords; return; }
         if (OnYotdThiefChase(row)) { _yotdStatus.Text = YotdThiefChaseWords; return; }
+        if (row.Task != null) { _yotdStatus.Text = "Somebody of a new objective can be moved, turned or taken away, but not copied."; return; }
         var place = at ?? YotdBeside(row.Position);
         if (row.ForeignKind is { } foreign)
         {
@@ -453,6 +501,12 @@ public partial class MainWindow
             _yotdSelectedLines.Children.Add(Spyro2Line(YotdTaskEggWords, true));
         else if (OnYotdThiefChase(row))
             _yotdSelectedLines.Children.Add(Spyro2Line(YotdThiefChaseWords, true));
+        else if (row.Task is { } asked)
+        {
+            _yotdSelectedLines.Children.Add(Spyro2Line(YotdTaskNote(asked), true));
+            actions.Children.Add(Action("Take Away", "YotdRemove", () => RemoveYotdObject(row)));
+            _yotdSelectedLines.Children.Add(Spyro2Line("Drag to move (it keeps its height above the ground), turn with its arrow, Delete removes, ⌘Z undoes.", true));
+        }
         else if (row.Removed)
         {
             _yotdSelectedLines.Children.Add(Spyro2Line("Removed: it is not in the game Create BIN makes.", true));

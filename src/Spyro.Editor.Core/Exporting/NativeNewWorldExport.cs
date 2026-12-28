@@ -186,7 +186,11 @@ public static class NativeNewWorldExport
                     Path.Combine(scratch, $"world-{id}-host.bin"), token, SkyOf, keepBaseline: false);
                 byte[] hostExe = NativeClearedRetailBinding.Prepare(original, original.ToArray(), template);
                 var result = compiled.NeedsComposition(level.Placements) ? compiled.ComposeWithExecutable(donors, level.Placements, hostExe, special) : null;
-                if (result != null) saveMap |= RequireOnlyWindowChanges(doc.Name, hostExe, result.Executable, template.LevelId, 0);
+                if (result != null)
+                {
+                    saveMap |= RequireOnlyWindowChanges(doc.Name, hostExe, result.Executable, template.LevelId, 0);
+                    NativeSpyroLook.NoteClasses(doc.Name, result.Classes.Select(i => (i.DestinationClassId, i.ClassId)));      // (which chests a shot opens)
+                }
                 overlay = result?.Overlay ?? compiled.CopyOverlay(); data = result?.LevelData ?? compiled.CopyLevelData();
                 // It runs on the fresh template's case: a compiled overlay's six library callbacks sit where Town Square's
                 // do (Artisans' are elsewhere), so only its copy buffer, init and update differ (set by the window).
@@ -198,6 +202,7 @@ public static class NativeNewWorldExport
                 var compilation = await NativeFreshMainCompilation.CaptureAsync(donors.ImagePath, doc, Path.Combine(scratch, $"world-{id}-host.bin"), token);
                 var composed = compilation.Compose(donors, level.Placements, special);
                 saveMap |= RequireOnlyWindowChanges(doc.Name, compilation.CopyExecutable(), composed.Executable, NativeLevelWindow.FreshTemplate, NativeLevelWindow.WindowIndex);
+                NativeSpyroLook.NoteClasses(doc.Name, composed.Classes.Select(i => (i.DestinationClassId, i.ClassId)));
                 overlay = composed.Overlay; data = composed.LevelData; exe = composed.Executable;
                 slot = NativeLevelWindow.WindowIndex; templateId = NativeLevelWindow.FreshTemplate;
                 near[id] = compilation.NearDistance;

@@ -48,7 +48,10 @@ public static class Spyro2Spyro1Import
     /// <summary>Classes for the kinds brought in (248-250, the last three no Spyro 2 level uses, are the objectives':
     /// <see cref="Spyro2Objectives"/>; 248 the placed talisman).</summary>
     public const int FirstClass = 223, LastClass = 247;
-    private const int PersistCollected = 125, GemClass = 1, BasketClass = 200, VaseClass = 201;
+    /// <summary>The ones of them for what no fire opens (<see cref="ChestGuard.Shut"/>); any other kind gets one only when nothing else is left.</summary>
+    internal static IReadOnlyList<int> ShutClasses { get; } = [244, 245, 246, 247];
+    private const int PersistCollected = 125, GemClass = 1, VaseClass = 201;
+    internal const int BasketClass = 200;
     /// <summary>Spyro the Dragon's flame/charge chest, whose breaking all its wooden chests sound like.</summary>
     private const int WoodenChest = 0x0C2;
     private const string WoodenChestLevel = "artisans";
@@ -167,7 +170,7 @@ public static class Spyro2Spyro1Import
                 // Fodder is what turns into the butterfly (its code makes class 16), whatever the catalog calls it.
                 bool Fits(int c, bool animal) => animal
                     ? MakesButterfly(own.Overlay, c)
-                    : Spyro2Classes.Find(c).Category == Spyro2ClassCategory.Enemy && !Bosses.Contains(c) && !Burrowers.Contains(c) && !MakesButterfly(own.Overlay, c);
+                    : Spyro2Classes.Beatable.Contains(c) && !Bosses.Contains(c) && !Burrowers.Contains(c) && !MakesButterfly(own.Overlay, c);
                 Spyro2Spyro1Host? Own(bool animal)
                 {
                     foreach (var g in own.Records.Select(Class).Where(c => own.Overlay.Update.Handles(c) && own.Registers(c) && Fits(c, animal))
@@ -177,7 +180,8 @@ public static class Spyro2Spyro1Import
                 }
                 // A creature brought where the game has no enemies (the homeworlds) is an animal there: one hit and it is gone.
                 // (Until 2026-12-23 it was one of Colossus's two swordsmen, class 279, who act only with each other: alone it
-                // stood still, and neither flame nor charge defeated it.)
+                // stood still, and neither flame nor charge defeated it.) So it is where nothing of the level can be defeated by flame
+                // or charge (until 2026-12-27 it swam about as a shark in Aquaria Towers).
                 return (role == Spyro2Spyro1Role.Enemy ? Own(animal: false) : null) ?? Own(animal: true) ?? Placed(Spyro2Levels.All[0], 300);
             }
             default: return null;
@@ -339,6 +343,7 @@ public static class Spyro2Spyro1Import
         var (entry, overlay, report) = found is { } first && !fullDialogue && shapes is null ? first : Run(savings, fullDialogue, shapes);
         return (result with { Entry = entry, Overlay = overlay, Gems = result.Gems + report.Gems, MemoryGrowth = result.MemoryGrowth + report.MemoryGrowth, Objectives = report.Objectives, DragonflyBits = report.DragonflyBits,
             Savings = savings, StandingBytes = report.StandingBytes, ForeignWarnings = report.Warnings,
+            ForeignRoles = report.Kinds.GroupBy(k => k.Class).ToDictionary(g => g.Key, g => g.First().Role),
             Spyro1GemClasses = [.. report.Kinds.Where(k => k.Role == Spyro2Spyro1Role.Gem).Select(k => k.Class).Distinct()] }, report);
 
         // The least the level has to give up, tried from nothing on.
@@ -529,7 +534,7 @@ public static class Spyro2Spyro1Import
         // Kinds: one class each (all of Spyro the Dragon's gems share one: their model holds the five colours).
         List<Kind> kinds = [];
         var kindOf = new Dictionary<int, Kind>();
-        int nextClass = FirstClass;
+        List<int> freeClasses = [.. Enumerable.Range(FirstClass, LastClass - FirstClass + 1).Where(c => !registered.Contains(c) && !handled.Contains(c) && !spawnHandled.Contains(c)).OrderBy(c => ShutClasses.Contains(c))];
         foreach (var o in edits.Objects)
         {
             var k1 = (o.Objective == true ? Spyro2Objectives.KindFor(o.Class) : Spyro2Spyro1Catalog.Find(o.Class))
@@ -549,9 +554,10 @@ public static class Spyro2Spyro1Import
             }
             if (existing is null)
             {
-                while (nextClass <= LastClass && (registered.Contains(nextClass) || handled.Contains(nextClass) || spawnHandled.Contains(nextClass))) nextClass++;
-                if (nextClass > LastClass) throw new InvalidDataException($"{dest} has room for {LastClass - FirstClass + 1} kinds of objects from Spyro the Dragon; bring fewer kinds.");
-                existing = new Kind { Spyro1 = k1, SourceLevel = source, Class = nextClass++ };
+                if (freeClasses.Count == 0) throw new InvalidDataException($"{dest} has room for {LastClass - FirstClass + 1} kinds of objects from Spyro the Dragon; bring fewer kinds.");
+                int number = ChestGuard.Shut(k1.Class) && freeClasses.FindIndex(ShutClasses.Contains) is >= 0 and int shut ? shut : 0;
+                existing = new Kind { Spyro1 = k1, SourceLevel = source, Class = freeClasses[number] };
+                freeClasses.RemoveAt(number);
                 existing.Host = HostFor(level, k1.Role, Load);
                 if (existing.Host is null && k1.Role is not (Spyro2Spyro1Role.Prop or Spyro2Spyro1Role.Statue or Spyro2Spyro1Role.Objective))
                     throw new InvalidDataException($"The {k1.Name} can't come into {dest}: no Spyro 2 level has code for what it does.");

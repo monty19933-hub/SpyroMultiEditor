@@ -6,7 +6,12 @@ namespace Spyro.Editor.Core.YearOfTheDragon;
 
 /// <summary>A face of a Spyro: Year of the Dragon object model: its corners (3 or 4, in perimeter order, counter-clockwise
 /// seen from the side it shows, in the model's own axes), their colours, and its texture when it has one.</summary>
-public sealed record YotdFace(int[] Vertices, (byte R, byte G, byte B)[] Colours, bool TwoSided, YotdTexture? Texture);
+public sealed record YotdFace(int[] Vertices, (byte R, byte G, byte B)[] Colours, bool TwoSided, YotdTexture? Texture)
+{
+    /// <summary>How much nearer than it is the game takes it to be when it puts the faces in order (-4 to 3): an eye lies flat on
+    /// the skin, and without it the skin is drawn over it from some sides.</summary>
+    public int Nearer { get; init; }
+}
 
 /// <summary>A textured face's texture: its page byte and flags byte as the game stores them (page x/64 in bits 0-3,
 /// y/256 in bit 4, 8-bit in bit 7; flags bit 0 = 15-bit, bit 7 = see-through), its palette's VRAM position and
@@ -209,7 +214,7 @@ public sealed class YearOfTheDragonModels
 
     /// <summary>A face list: byte length, then per face the corner indices (bytes i0..i3; i0 == i1 makes a triangle),
     /// a word with the colour indices (c0 bits 10-16, c1 17-23, c2 24-30, c3 3-9; triangle flags in bits 3-5: 3
-    /// two-sided, 4 a sprite) and the textured bit (31), then 12 texture bytes when textured. The game draws the corners
+    /// two-sided, 4 a sprite; how much nearer it counts bits 0-2, signed) and the textured bit (31), then 12 texture bytes when textured. The game draws the corners
     /// as i3, i2, i1, i0 (a quad as a strip): triangles are reversed so every face turns the same way.</summary>
     private List<YotdFace> Faces(int faces, int colours)
     {
@@ -236,7 +241,7 @@ public sealed class YearOfTheDragonModels
             var order = triangle ? new[] { corners[2], corners[1], corners[0] } : [corners[0], corners[1], corners[3], corners[2]];
             YotdTexture? texture = uv == null ? null
                 : new(page, flags, (clut & 0x3F) * 16, clut >> 6 & 0x1FF, order.Select(c => uv[c.T]).ToArray());
-            result.Add(new([.. order.Select(c => c.V)], [.. order.Select(c => Colour(c.C))], triangle && (e & 8) != 0, texture));
+            result.Add(new([.. order.Select(c => c.V)], [.. order.Select(c => Colour(c.C))], triangle && (e & 8) != 0, texture) { Nearer = (int)(e << 29) >> 29 });
         }
         return result;
     }

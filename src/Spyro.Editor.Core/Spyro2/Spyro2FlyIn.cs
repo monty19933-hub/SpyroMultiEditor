@@ -50,6 +50,10 @@ public static class Spyro2FlyIn
     /// <summary>Bytes a letter takes (DrawText's textured quad), and the letters of "Treasure Found" and the count (at most
     /// three digits).</summary>
     public const int LetterBytes = 40, FoundLetters = 13, CountLetters = 3;
+    /// <summary>DrawText begins a letter before it knows whether there is one: behind the last it writes a colour table's number
+    /// (0x618) 0x16 bytes on. An area is this much longer than its letters; what stood there was spoilt (seen 2026-12-27: the
+    /// next program's first instruction, and the game stopped).</summary>
+    public const int AfterLetters = 0x18, AfterAt = 0x16, AfterValue = 0x618;
 
     /// <summary>Bytes of each of the program's two letter areas for a title: one frame's letters (the title, "Treasure Found",
     /// the count) and room for the title again (a frame whose update ran twice).</summary>
@@ -129,7 +133,7 @@ public static class Spyro2FlyIn
         // from other levels carry) are never a stand-in's: the game would run that code for the stand-in (Idol Springs and
         // Colossus in an all-new game froze after their first-visit scene: a scene actor's class taken).
         var own = Spyro2Overlay.Parse(level, release);
-        HashSet<int> withCode = [.. own.Update.Cases.Keys, .. own.Spawn.Cases.Keys, .. result.Imported?.CodeClasses ?? [], .. result.Imported?.SpawnClasses ?? []];
+        HashSet<int> withCode = [.. own.Update.Cases.Keys, .. own.Spawn.Cases.Keys, .. result.Imported?.CodeClasses ?? [], .. result.Imported?.SpawnClasses ?? [], .. result.TaskClasses];
         var (entry, plan) = AddStandIns(level, result.Entry, release, name, spyro1Gems, withCode);
         byte[] added = AddToOverlay(overlay, Spyro2Overlay.Parse(level, release).UpdateReturn, plan);
         int room = Spyro2Memory.Room(disc.Executable(), disc.WadEntry(0), added.Length, level, entry);
@@ -236,7 +240,7 @@ public static class Spyro2FlyIn
     /// them, and no code of the level's handles them (<paramref name="withCode"/>: its overlay's update and spawn switches'
     /// classes and those of code brought from other levels).</summary>
     internal static Queue<int> FreeClasses(IReadOnlyCollection<int> used, IReadOnlyCollection<int> withCode) =>
-        new(Enumerable.Range(FirstFreeClass, LastFreeClass - FirstFreeClass + 1).Reverse().Where(c => !used.Contains(c) && !withCode.Contains(c)));
+        new(Enumerable.Range(FirstFreeClass, LastFreeClass - FirstFreeClass + 1).Reverse().Where(c => !used.Contains(c) && !withCode.Contains(c)).OrderBy(c => Spyro2Spyro1Import.ShutClasses.Contains(c)));
 
     /// <summary>Puts a record out of sight and out of play: state "collected", far below the level, not remembered.</summary>
     private static void Hide(Span<byte> r)
@@ -250,7 +254,16 @@ public static class Spyro2FlyIn
 
     /// <summary>The overlay with the program appended (whole sectors) and its update's return (<paramref name="updateReturn"/>:
     /// the release's jr ra, or the jump other edits made of it) sent through the program's routine first.</summary>
-    public static byte[] AddToOverlay(byte[] overlay, uint updateReturn, Plan plan)
+    public static byte[] AddToOverlay(byte[] overlay, uint updateReturn, Plan plan) => AddRoutine(overlay, updateReturn, at =>
+    {
+        var (words, labels) = Program(plan, at);
+        return (words, labels["Show"]);
+    });
+
+    /// <summary>An overlay with a program appended (whole sectors) that runs once a frame, at the end of the level's update
+    /// (<paramref name="updateReturn"/>): <paramref name="build"/> puts it together for an address and says where it is entered.
+    /// A later program runs before the earlier ones.</summary>
+    internal static byte[] AddRoutine(byte[] overlay, uint updateReturn, Func<uint, (uint[] Words, uint Entry)> build)
     {
         uint Word(uint a) => BinaryPrimitives.ReadUInt32LittleEndian(overlay.AsSpan((int)(a - Spyro2Overlay.Base)));
         uint ret = Word(updateReturn);
@@ -258,17 +271,17 @@ public static class Spyro2FlyIn
         if (ret != 0x03E00008 && !jump) throw new InvalidDataException("A level's program does not end its update as the editor expects.");
         int at = (overlay.Length + 3) & ~3;
         uint routine = Spyro2Overlay.Base + (uint)at, program = routine + 4 * RoutineWords;
-        var (words, labels) = Program(plan, program);
+        var (words, entered) = build(program);
         var asm = new NativeCaveAssembler();
         var c = asm.Code("FlyInRoutine");
         c.Addiu("sp", "sp", -24).Sw("ra", 16, "sp");
-        c.Jal(labels["Show"]).Nop();
+        c.Jal(entered).Nop();
         c.Lw("ra", 16, "sp").Addiu("sp", "sp", 24);
         if (jump) c.Word(ret); else c.Jr("ra");
         c.Nop();
         c.Address = routine;
         var code = c.Encode(new Dictionary<string, uint>());
-        if (code.Length != RoutineWords) throw new InvalidOperationException($"The fly-in's routine is {code.Length} words.");
+        if (code.Length != RoutineWords) throw new InvalidOperationException($"A level program's routine is {code.Length} words.");
         byte[] result = new byte[(at + 4 * (code.Length + words.Length) + 2047) / 2048 * 2048];
         overlay.CopyTo(result, 0);
         for (int i = 0; i < code.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(at + 4 * i), code[i]);
@@ -536,34 +549,7 @@ public static class Spyro2FlyIn
         c.Jr("ra").Nop();
 
         int areaBytes = TextAreaBytes(plan.Title);
-        // ---- Text: the game's DrawText (a0-a3, no fifth argument) with its letters in the program's own area for the
-        // frame buffer the game's pointer is in (PrimitivePointer): the area's fill restarts when that frame comes round
-        // again (the GPU has drawn it by then: the game waits for it before building into its buffer again). Keeps s0.
-        c.Label("Text");
-        c.Addiu("sp", "sp", -32).Sw("ra", 28, "sp").Sw("s0", 24, "sp").Sw("zero", 16, "sp");
-        c.LuiHi("t0", PrimitivePointer).LoLoad(0x23, "s0", "t0", PrimitivePointer);           // s0 = the game's pointer
-        c.LuiHi("t0", PrimitiveEnd).LoLoad(0x23, "t1", "t0", PrimitiveEnd);                   // t1 = its buffer's end
-        c.La("t2", "TextState").Lw("t3", 0, "t2").Nop();                                      // t3 = the first buffer's end
-        c.Bnez("t3", "TextKnown").Nop();
-        c.Sw("t1", 0, "t2").Move("t3", "t1");
-        c.Label("TextKnown");
-        c.La("t4", "TextArea0").Beq("t1", "t3", "TextArea").Addiu("t5", "t2", 8);             // t5 = this area's fill word
-        c.La("t4", "TextArea1").Addiu("t5", "t2", 12);
-        c.Label("TextArea");
-        c.Lw("t6", 4, "t2").Nop();                                                             // the buffer last written for
-        c.Beq("t6", "t1", "TextFill").Nop();
-        c.Sw("t1", 4, "t2").Sw("t4", 0, "t5");                                                 // a new frame: its area from the start
-        c.Label("TextFill");
-        c.Lw("t7", 0, "t5").Nop();
-        c.Addiu("t8", "t4", areaBytes - LetterBytes * Math.Max(Letters(plan.Title), FoundLetters)).Slt("t9", "t8", "t7").Bnez("t9", "TextOut").Nop();   // no room: nothing drawn
-        c.LuiHi("t0", PrimitivePointer).LoLoad(0x2B, "t7", "t0", PrimitivePointer);
-        c.Sw("t5", 20, "sp");
-        c.Jal(DrawText).Nop();
-        c.Lw("t5", 20, "sp").LuiHi("t0", PrimitivePointer).LoLoad(0x23, "t7", "t0", PrimitivePointer).Nop();
-        c.Sw("t7", 0, "t5");
-        c.LuiHi("t0", PrimitivePointer).LoLoad(0x2B, "s0", "t0", PrimitivePointer);           // the game's pointer back
-        c.Label("TextOut");
-        c.Lw("ra", 28, "sp").Lw("s0", 24, "sp").Jr("ra").Addiu("sp", "sp", 32);
+        EmitText(c, areaBytes, Math.Max(Letters(plan.Title), FoundLetters));
 
         // ---- Data.
         int titleWidth = CharWidth * plan.Title.Length, foundWidth = CharWidth * 14;
@@ -583,18 +569,58 @@ public static class Spyro2FlyIn
         foreach (var e in plan.Entries) c.Word((uint)e.Object | ((uint)e.Part << 8) | ((uint)e.Value << 16) | ((uint)e.Pair << 24));
         c.Label("Title");
         c.Bytes(Encoding.ASCII.GetBytes(plan.Title + "\0"));
-        // The letters' state (the first buffer's end, the buffer last written for, each area's fill) and the two areas.
-        c.Label("TextState");
-        c.Word(0).Word(1).Word(0).Word(0);   // (the buffer last written for: none yet, 1 being no buffer's end)
-        c.Label("TextArea0");
-        for (int k = 0; k < areaBytes / 4; k++) c.Word(0);
-        c.Label("TextArea1");
-        for (int k = 0; k < areaBytes / 4; k++) c.Word(0);
+        EmitTextAreas(c, areaBytes);
 
         c.Address = at;
         Dictionary<string, uint> labels = [];
         foreach (var (label, index) in c.Labels) labels[label] = at + 4 * (uint)index;
         return (c.Encode(labels), labels);
+    }
+
+    /// <summary>A program's routine "Text": <paramref name="longest"/> letters at most in one text, and
+    /// <paramref name="areaBytes"/> bytes of letters a frame (<see cref="EmitTextAreas"/>).</summary>
+    internal static void EmitText(NativeCaveAssembler.Block c, int areaBytes, int longest)
+    {
+        // ---- Text: the game's DrawText (a0-a3, no fifth argument) with its letters in the program's own area for the
+        // frame buffer the game's pointer is in (PrimitivePointer): the area's fill restarts when that frame comes round
+        // again (the GPU has drawn it by then: the game waits for it before building into its buffer again). Keeps s0.
+        c.Label("Text");
+        c.Addiu("sp", "sp", -32).Sw("ra", 28, "sp").Sw("s0", 24, "sp").Sw("zero", 16, "sp");
+        c.LuiHi("t0", PrimitivePointer).LoLoad(0x23, "s0", "t0", PrimitivePointer);           // s0 = the game's pointer
+        c.LuiHi("t0", PrimitiveEnd).LoLoad(0x23, "t1", "t0", PrimitiveEnd);                   // t1 = its buffer's end
+        c.La("t2", "TextState").Lw("t3", 0, "t2").Nop();                                      // t3 = the first buffer's end
+        c.Bnez("t3", "TextKnown").Nop();
+        c.Sw("t1", 0, "t2").Move("t3", "t1");
+        c.Label("TextKnown");
+        c.La("t4", "TextArea0").Beq("t1", "t3", "TextArea").Addiu("t5", "t2", 8);             // t5 = this area's fill word
+        c.La("t4", "TextArea1").Addiu("t5", "t2", 12);
+        c.Label("TextArea");
+        c.Lw("t6", 4, "t2").Nop();                                                             // the buffer last written for
+        c.Beq("t6", "t1", "TextFill").Nop();
+        c.Sw("t1", 4, "t2").Sw("t4", 0, "t5");                                                 // a new frame: its area from the start
+        c.Label("TextFill");
+        c.Lw("t7", 0, "t5").Nop();
+        c.Addiu("t8", "t4", areaBytes - LetterBytes * longest).Slt("t9", "t8", "t7").Bnez("t9", "TextOut").Nop();   // no room: nothing drawn
+        c.LuiHi("t0", PrimitivePointer).LoLoad(0x2B, "t7", "t0", PrimitivePointer);
+        c.Sw("t5", 20, "sp");
+        c.Jal(DrawText).Nop();
+        c.Lw("t5", 20, "sp").LuiHi("t0", PrimitivePointer).LoLoad(0x23, "t7", "t0", PrimitivePointer).Nop();
+        c.Sw("t7", 0, "t5");
+        c.LuiHi("t0", PrimitivePointer).LoLoad(0x2B, "s0", "t0", PrimitivePointer);           // the game's pointer back
+        c.Label("TextOut");
+        c.Lw("ra", 28, "sp").Lw("s0", 24, "sp").Jr("ra").Addiu("sp", "sp", 32);
+    }
+
+    internal static void EmitTextAreas(NativeCaveAssembler.Block c, int areaBytes)
+    {
+        // The letters' state (the first buffer's end, the buffer last written for, each area's fill) and the two areas.
+        c.Label("TextState");
+        c.Word(0).Word(1).Word(0).Word(0);   // (the buffer last written for: none yet, 1 being no buffer's end)
+        foreach (string area in new[] { "TextArea0", "TextArea1" })
+        {
+            c.Label(area);
+            for (int k = 0; k < (areaBytes + AfterLetters) / 4; k++) c.Word(0);
+        }
     }
 
     /// <summary>The level's name as the fly-in can write it (the game's font: letters, digits, spaces and a few marks).</summary>

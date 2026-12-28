@@ -100,7 +100,7 @@ public static class Spyro2Export
         List<Spyro2ObjectivePlaced> objectives = [];
         // Power-ups and shrines (Powers.Spyro2Powers): the shrines' requirement sets numbered.
         if (Powers.Spyro2Powers.Refusal(edits, Powers.Spyro2Powers.Totals(edits)) is { } powerProblem) Add(null, powerProblem);
-        if (Spyro2Hunter.Chosen(edits) && options.YearOfTheDragonDisc is not { Length: > 0 }) Add(null, Spyro2Hunter.NeedsDisc);
+        if (Spyro2Hunter.Refusal(edits, options.YearOfTheDragonDisc) is { } playerProblem) Add(null, playerProblem);
         var (powerEdits, powerSets) = Powers.Spyro2Powers.Prepare(edits);
         edits = UpgradeOldGrounds(disc, powerEdits, options);
         options = options with { ObjectiveCount = edits.Levels.Sum(Spyro2Spyro1Import.ObjectiveCount) };
@@ -551,8 +551,8 @@ public static class Spyro2Export
                 DrawList(place with { Index = k == 0 ? Spyro2NewWorld.HomeIndex : Spyro2NewWorld.LevelIndices[k - 1] }, world.Entries[2 * k], world.Entries[2 * k + 1]);
             }
         }
-        // Hunter in Spyro's place, on the levels as they will be written.
-        var hunter = Spyro2Hunter.Chosen(edits) ? Spyro2Hunter.Apply(disc, options.YearOfTheDragonDisc, replaced, world?.Entries) : exe => exe;
+        // Hunter or Ripto in Spyro's place, on the levels as they will be written.
+        var hunter = Spyro2Hunter.Chosen(edits) ? Spyro2Hunter.Apply(disc, Spyro2Hunter.As(edits), options.YearOfTheDragonDisc, replaced, world?.Entries) : exe => exe;
         // Levels that shrink (a new ground smaller than the level's own) leave the WAD's end where it was: the entries
         // after them move up, and the sectors after the last one keep the release's bytes, which the game never reads (it
         // finds every entry through the table); the file keeps its size and its end-of-file mark.
@@ -756,7 +756,7 @@ public static class Spyro2Export
         }
         edits = Spyro2GlimmerHunt.Mended(level, edits, () => Kinds(disc, level, edits.NewGround!));
         byte[] entry = Spyro2LookWriter.Entry(disc, level, edits);
-        int room = Spyro2Memory.Room(disc.Executable(), disc.WadEntry(0), disc.WadEntrySize(level.OverlayEntry), level, entry);
+        int room = Spyro2Memory.Room(disc.Executable(), disc.WadEntry(0), disc.WadEntrySize(level.OverlayEntry), level, entry) - Spyro2Tasks.Reserve(edits.Tasks);
         var local = Spyro2ObjectImport.Write(disc, Spyro2LevelWriter.Apply(level, entry, edits, room), edits);
         var result = Spyro2Spyro1Import.Write(disc, local, edits, options.Spyro1, options.ObjectiveCount, shapes, fullDialogue, savings);
         // The level's talisman in the look of its new land.
@@ -764,6 +764,8 @@ public static class Spyro2Export
         // This level's colours last, so kinds brought from other levels can be given one too.
         var colours = Spyro2CreatureColours.Colours(edits.Look);
         if (colours.Count > 0) result = result with { Entry = Spyro2CreatureColours.Apply(result.Entry, level.Name, colours) };
+        // The level's new objectives (Spyro2Tasks), before the fly-in: its program knows the level by its number of objects.
+        if (edits.Tasks is { Count: > 0 } tasks) result = Spyro2Tasks.Write(disc, level, result, tasks);
         if (Spyro2FlyIn.Wanted(edits)) result = Spyro2FlyIn.Apply(disc, level, result, (level.Index < options.GameNames?.Count ? options.GameNames[level.Index] : edits.Look?.Name) ?? level.Name, result.Spyro1GemClasses);
         // A homeworld on a new ground: its boss's door opens on the door's own condition (Spyro2Homeworlds.BossDoorOverlay).
         if (Spyro2Homeworlds.BossTriggers.ContainsKey(level.Index) && edits.NewGround is { Portals.Count: > 0 })
@@ -788,7 +790,7 @@ public static class Spyro2Export
         // neutral words instead (Spyro2Talk; in their own bytes), and people the floor ends in front of turn to where Spyro can
         // stand and talk to them (Spyro2TalkGround).
         if (edits.NewGround is { IsEmpty: false })
-            result = result with { Entry = Spyro2TalkGround.Apply(level, Spyro2Talk.Apply(level, result.Entry, Spyro2Rewards.Placed(level, edits)).Entry) };
+            result = result with { Entry = Spyro2TalkGround.Apply(level, Spyro2Talk.Apply(level, result.Entry, Spyro2Rewards.Placed(level, edits), Spyro2Rewards.Asked(level, edits)).Entry) };
         // Spyro's supercharge where the level's own code has none (Hurricos' states 61 and 25, his supercharged run and
         // jump), and the routine that supercharges a charging Spyro on a supercharge track (Spyro2Supercharge). After the
         // sinking: its wrappers then go on to the sinking's.

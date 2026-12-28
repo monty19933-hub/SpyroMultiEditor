@@ -44,6 +44,8 @@ static class Checks
             Check(File.ReadAllText(SpyroLookSettings.PathFor(root)).Contains("\"spyro2\"") && SpyroLookSettings.Load(root) == SpyroLook.Spyro2, "Spyro 2 saved and read back");
             SpyroLookSettings.Save(root, SpyroLook.Hunter);
             Check(File.ReadAllText(SpyroLookSettings.PathFor(root)).Contains("\"hunter\"") && SpyroLookSettings.Load(root) == SpyroLook.Hunter, "Hunter saved and read back");
+            SpyroLookSettings.Save(root, SpyroLook.Ripto);
+            Check(File.ReadAllText(SpyroLookSettings.PathFor(root)).Contains("\"ripto\"") && SpyroLookSettings.Load(root) == SpyroLook.Ripto, "Ripto saved and read back");
             SpyroLookSettings.Save(root, SpyroLook.SpyroTheDragon);
             Check(!File.Exists(SpyroLookSettings.PathFor(root)), "the game's own look removes the file");
             File.WriteAllText(SpyroLookSettings.PathFor(root), "{\"schemaVersion\": 9, \"look\": \"spyro2\"}");
@@ -64,6 +66,8 @@ static class Checks
             Check(NativeSpyroLook.WhyNot(SpyroLook.Hunter, disc, false)!.Contains("Year of the Dragon (USA) disc"), "Hunter needs the Year of the Dragon disc, not Spyro 2's");
             Check(NativeSpyroLook.WhyNot(SpyroLook.Hunter, null, true, disc)!.Contains("Play as Crash") && NativeSpyroLook.WhyNot(SpyroLook.Hunter, null, false, disc) == null,
                 "Hunter not with Play as Crash; with his disc: allowed");
+            Check(NativeSpyroLook.WhyNot(SpyroLook.Ripto, null, false, disc)!.Contains("Ripto's Rage! (USA) disc") && NativeSpyroLook.WhyNot(SpyroLook.Ripto, disc, true)!.Contains("Play as Crash")
+                && NativeSpyroLook.WhyNot(SpyroLook.Ripto, disc, false) == null, "Ripto needs the Spyro 2 disc, and goes not with Play as Crash");
         }
         finally { File.Delete(disc); }
         Check(NativeSpyroLook.NoRoomNote([]) == "" && NativeSpyroLook.NoRoomNote(["Tree Tops"]).Contains("Tree Tops"), "the note names the levels without room");
@@ -73,7 +77,11 @@ static class Checks
         using (NativeSpyroLook.Use(SpyroLook.Hunter, "x.bin", "y.bin"))
             Check(NativeSpyroLook.Enabled && NativeSpyroLook.AsHunter && NativeSpyroLook.NoRoomNote(["Tree Tops"]).Contains("no room for Hunter in Tree Tops"), "playing as Hunter: on, and the notes name him");
         using (NativeSpyroLook.Use(SpyroLook.Hunter, "x.bin")) Check(!NativeSpyroLook.Enabled, "Hunter without his disc: off");
-        Check(!NativeSpyroLook.Enabled && !NativeSpyroLook.AsHunter, "the scope closes");
+        using (NativeSpyroLook.Use(SpyroLook.Ripto, "x.bin", "y.bin"))
+            Check(NativeSpyroLook.Enabled && NativeSpyroLook.AsRipto && NativeSpyroLook.AsSomebody && !NativeSpyroLook.AsHunter && NativeSpyroLook.NoRoomNote(["Tree Tops"]).Contains("no room for Ripto in Tree Tops"),
+                "playing as Ripto: on, and the notes name him");
+        using (NativeSpyroLook.Use(SpyroLook.Ripto, "", "y.bin")) Check(!NativeSpyroLook.AsHunter, "Ripto is not Hunter, whatever discs there are");
+        Check(!NativeSpyroLook.Enabled && !NativeSpyroLook.AsHunter && !NativeSpyroLook.AsRipto, "the scope closes");
 
         // The executable's routine: the hide flag decides; the puppet's draw from its last word, else Spyro's own drawing.
         uint[] host = NativeSpyroLook.HostCode();
@@ -126,6 +134,8 @@ static class Checks
         StageTwo();
         HunterCode();
         HunterLegs();
+        Eyes();
+        Blows();
         Sequels.Free(Check);
         Console.WriteLine($"SPYRO_LOOK_FREE_OK checks={s_checks}");
         return 0;
@@ -147,10 +157,10 @@ static class Checks
             "he walks, jogs, runs (Spyro's run: 143 units a tick) and gallops by how far he gets");
         foreach (var (id, speed) in new[] { (HunterPackage.Walking, 40), (HunterPackage.Jogging, 90), (HunterPackage.Running, 143), (HunterPackage.Gallop, 306) })
         {
-            var move = moves.First(m => m.Id == id); const int frames = 10; int parts64 = speed * HunterPackage.Pace(move, frames) >> 8;
+            var move = moves.First(m => m.Id == id); const int frames = 10; int parts64 = speed * HunterPackage.Pace(new Stand(false), move, frames) >> 8;
             Check(parts64 > HunterPackage.Least(move) && parts64 <= 64, $"movement {id} at {speed} units a tick: {parts64} of 64 parts of a frame");
         }
-        Check(moves.Where(m => m.Clip is HunterModel.Clip.Standing or HunterModel.Clip.Treading or HunterModel.Clip.Swimming).All(m => HunterPackage.Pace(m, 12) == 0 && HunterPackage.Least(m) == 0), "standing and swimming keep their own time");
+        Check(moves.Where(m => m.Clip is HunterModel.Clip.Standing or HunterModel.Clip.Treading or HunterModel.Clip.Swimming).All(m => HunterPackage.Pace(new Stand(false), m, 12) == 0 && HunterPackage.Least(m) == 0), "standing and swimming keep their own time");
         Check(moves.First(m => m.Id == Spyro2SpyroModel.Dash).Clip == HunterModel.Clip.SwimmingFast && moves.First(m => m.Id == Spyro2SpyroModel.Dive).Clip == HunterModel.Clip.Swimming, "a stroke of its own for swimming fast");
         var body = Cube(3); var arrow = Cube(1);
         byte[] both = HunterPackage.Join(body.Package, arrow.Package);
@@ -166,6 +176,166 @@ static class Checks
         Check(Has(UniversalMips.EncodeJ(3, NativeSpyroLook.ObjectPass)) && Has(UniversalMips.EncodeJ(3, NativeSpyroLook.ObjectDraw)), "he and his arrows are drawn by the game's own object drawing");
         Check(bytes.AsSpan((int)(package - at)).SequenceEqual(both), "the package follows the code unchanged");
         Check(NativeSpyroLook.ReleaseTick < NativeSpyroLook.NextShotTick && NativeSpyroLook.NextShotTick < NativeSpyroLook.ShotTicks.Length, "an arrow leaves before the next can be drawn");
+    }
+
+    /// <summary>A power of a fairy's (source-free): a level's code is run through a shot, with the power and without; his eyes glow with it, and no longer.</summary>
+    static void Eyes()
+    {
+        int[] frames = [4, 10, 5, 6];
+        byte[] package = new byte[0x38 + 4 * frames.Length + 0x40 * frames.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(package, frames.Length);
+        for (int i = 0; i < frames.Length; i++)
+        {
+            int header = 0x38 + 4 * frames.Length + 0x40 * i;
+            BinaryPrimitives.WriteInt32LittleEndian(package.AsSpan(0x38 + 4 * i), header); package[header] = (byte)frames[i];
+        }
+        const uint at = 0x80090000, end = 0x80010000, stack = 0x801FF000, power = 0x80078768, pressed = 0x80077378; const int shotClip = 4;
+        foreach (bool glows in new[] { true, false })
+            foreach (bool powered in new[] { true, false })
+            {
+                var parts = new NativeSpyroLook.HunterParts(0, 1, 2, 2, 3, 3, 0, shotClip, [1, 1, 1, 0], (10, 20, 30)) { Paces = new byte[4], Least = new byte[4], Glow = glows ? Stand.Eyes_ : null, EyePlace = (640, 480), ShotSpeed = 840, ShotTicks = 20 };
+                var (bytes, entry, _, _, _) = NativeSpyroLook.LevelCode(at, 0x80085000, package, [100, 101, 102, 103], 0, 0, new byte[NativeSpyroLook.MapBytes], parts);
+                var cpu = new TinyR3000();
+                cpu.Copy(at, bytes);
+                foreach (uint call in new uint[] { 0x80085000, 0x8004BE4C, 0x800171FC, 0x800175B8, 0x80016AB4 }) { cpu.Put(call, UniversalMips.JrRa); cpu.Put(call + 4, 0x24020000); }
+                // (The game's copy to picture memory: here it notes what goes where, and how often.)
+                const uint copy = 0x8005FA28, note = 0x80120000; uint[] noting = [0x3C088012, 0xAD040000, 0xAD050004, 0x8D090008, 0, 0x25290001, UniversalMips.JrRa, 0xAD090008];
+                for (int i = 0; i < noting.Length; i++) cpu.Put(copy + 4 * (uint)i, noting[i]);
+                for (uint i = 0; i < 12; i += 4) cpu.Put(note + i, 0);
+                byte[] Copied(int bytes_, uint from) => [.. Enumerable.Range(0, bytes_).Select(i => (byte)cpu.Get(from + (uint)i, 1))];
+                cpu.Put(0x800700F4, 0x80100000); cpu.Put(0x80100000, 0);                 // nothing near him
+                cpu.Put(power, powered ? 600u : 0); cpu.Put(0x800758E4, 0x80016AB4);   // (sparks are thrown by nobody here)
+                int most = 0;
+                for (int tick = 0; tick < 12; tick++)
+                {
+                    cpu.Put(pressed, tick == 0 ? 0x20u : 0);
+                    cpu.Regs[29] = stack; cpu.Regs[31] = end; cpu.Writes.Clear(); cpu.Run(entry, end);
+                    // His rows: every place in the code that is the puppet's row with the shot's animation.
+                    int Flying(int clip) => Enumerable.Range(0, bytes.Length / 4 - 0x1A).Count(i => cpu.Get(at + 4 * (uint)i + 0x36, 2) == NativeSpyroLook.PuppetClass
+                        && cpu.Get(at + 4 * (uint)i + 0x3C, 1) == clip && cpu.Get(at + 4 * (uint)i + 0x64) is > 0 and < 100);
+                    most = Math.Max(most, Flying(shotClip));
+                }
+                Check(most == (glows && powered ? 3 : 1), $"a shot {(powered ? "with" : "without")} a fairy's power, {(glows ? "Ripto" : "Hunter")}: {most} in the air");
+                Check(cpu.Get(note + 8) == (glows && powered ? 3 : 0), $"his eyes' colours change {cpu.Get(note + 8)} times in twelve ticks {(powered ? "with" : "without")} a power ({(glows ? "Ripto" : "Hunter")})");
+                if (glows && powered)
+                {
+                    Check(Copied(8, cpu.Get(note)).SequenceEqual(Stand.Eyes_.Bytes(640, 480)[..8]) && Copied(32, cpu.Get(note + 4)).SequenceEqual(Stand.Eyes_.Steps[2]), "his eyes glow: the third step's colours go where the level has them");
+                    HashSet<string> seen = [];
+                    void Ticks(int n) { for (int tick = 0; tick < n; tick++) { cpu.Regs[29] = stack; cpu.Regs[31] = end; cpu.Run(entry, end); seen.Add(Convert.ToHexString(Copied(32, cpu.Get(note + 4)))); } }
+                    Ticks(2 * GlowingEyes.StepCount * GlowingEyes.Hold);
+                    Check(seen.SetEquals(Stand.Eyes_.Steps.Select(Convert.ToHexString)), "they pulse through all their steps and back");
+                    cpu.Put(power, 0); uint before = cpu.Get(note + 8); seen.Clear(); Ticks(9);
+                    Check(seen.SetEquals([Convert.ToHexString(Stand.Eyes_.Own)]) && cpu.Get(note + 8) == before + 1, "the power is over: once his own colours come back, and nothing more is copied");
+                    cpu.Put(power, 600);
+                }
+                // Something that can be hit, right where the shot leaves: a flame's hit, or with the power a superflame's.
+                cpu.Put(0x80100008, 0x80101000); cpu.Put(0x80101000, 0x00400040); cpu.Put(0x80101004, 0x00400040);
+                for (int tick = 0; tick < 16; tick++) { cpu.Regs[29] = stack; cpu.Regs[31] = end; cpu.Put(pressed, tick == 0 ? 0x20u : 0); cpu.Run(entry, end); }
+                Check(cpu.Get(0x80100018) == (glows && powered ? 0x90000 : 0x10000), $"the hit {(powered ? "with" : "without")} a power, {(glows ? "Ripto" : "Hunter")}: {cpu.Get(0x80100018):X}");
+            }
+    }
+
+    /// <summary>The blow and the shots that bounce (source-free): a level's code is run past made-up things of the game's classes.</summary>
+    static void Blows()
+    {
+        int[] frames = [4, 10, 10, 10, 10, 5, 6, 4, 5, 2, 2];                          // standing, walking, jogging, running, gallop, three shots, the blow, the shot and a small one
+        const int gallop = 4, blow = 8, shot = 9;
+        byte[] package = new byte[0x38 + 4 * frames.Length + 0x40 * frames.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(package, frames.Length);
+        for (int i = 0; i < frames.Length; i++)
+        {
+            int header = 0x38 + 4 * frames.Length + 0x40 * i;
+            BinaryPrimitives.WriteInt32LittleEndian(package.AsSpan(0x38 + 4 * i), header); package[header] = (byte)frames[i];
+        }
+        byte[] map = new byte[NativeSpyroLook.MapBytes]; map[12] = gallop;
+        const uint at = 0x80090000, end = 0x80010000, stack = 0x801FF000, thing = 0x80100000, box = 0x80101000, list = 0x800700F4, pressed = 0x80077378, sounds = 0x80130000, sines = 0x8006CBF8;
+        foreach (bool lightning in new[] { false, true })
+        {
+            string who = lightning ? "Ripto" : "Hunter";
+            var parts = new NativeSpyroLook.HunterParts(0, 3, 6, 6, 5, 7, 0, shot, [1, 1, 1, 1, 1, 0, 0, 0, 0], (0, 0, 0))
+            {
+                Walking = 1, Jogging = 2, Gallop = gallop, InTheAir = gallop + 1, Blow = blow, BlowLast = 4, Paces = new byte[9], Least = new byte[9], ShotSpeed = 700, ShotTicks = 12, Clinks = true, Sinks = !lightning,
+                Glow = lightning ? Stand.Eyes_ : null, EyePlace = (640, 480), Kinds = FirstGameTargets.Of([0x012, 0x0C3, 0x0C2, 0x186, 0x079], c => c)
+            };
+            var (bytes, entry, draw, data, _) = NativeSpyroLook.LevelCode(at, 0x80085000, package, [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110], 0, 0, map, parts);
+            TinyR3000 Level(int wall = 0, bool aims = false)
+            {
+                var cpu = new TinyR3000();
+                cpu.Copy(at, bytes);
+                foreach (uint call in new uint[] { 0x80085000, 0x8004BE4C, 0x800171FC, 0x800175B8, 0x80016AB4, 0x8005FA28, NativeSpyroLook.ObjectPass, NativeSpyroLook.ObjectDraw, NativeSpyroLook.ListClear, NativeSpyroLook.SpyroDraw })
+                { cpu.Put(call, UniversalMips.JrRa); cpu.Put(call + 4, 0x24020000); }
+                cpu.Put(0x8004BE50, 0x24020000 | (uint)wall);
+                if (!aims) foreach (var (i, word) in new uint[] { 0xAC800000, 0xAC800004, UniversalMips.JrRa, 0xAC800008 }.Index()) cpu.Put(0x800175B8 + 4 * (uint)i, word);   // (the shot stays where it is)
+                foreach (var (i, word) in new uint[] { 0x3C088013, 0x8D09008C, 0x8D0A0404, 0, 0x000A5880, 0x01685821, 0xAD690408, 0x254A0001, UniversalMips.JrRa, 0xAD0A0404 }.Index()) cpu.Put(NativeSwimming.PlaySound + 4 * (uint)i, word);   // (notes which samples are heard)
+                cpu.Put(0x800761D0, sounds); cpu.Put(sounds + 140, 0x3000); cpu.Put(0x800758E4, 0x80016AB4);
+                for (uint i = 0; i < 320; i++) cpu.Put(sines + 2 * i, (uint)(short)Math.Round(4096 * Math.Sin(i * Math.PI / 128)) & 0xFFFF, 2);
+                cpu.Put(data + NativeSpyroLook.DRelocated, 1); cpu.Put(list, 0);
+                return cpu;
+            }
+            void Thing(TinyR3000 cpu, int kind, int x, uint n = 0)
+            {
+                uint o = thing + 0x58 * n;
+                cpu.Put(list + 4 * n, o); cpu.Put(list + 4 * n + 4, 0); cpu.Put(o + 8, box); cpu.Put(o + 0xC, (uint)x); cpu.Put(o + 0x36, (uint)kind, 2);
+                cpu.Put(box, 0x02000200); cpu.Put(box + 4, 0x02000200);
+            }
+            void Tick(TinyR3000 cpu) { cpu.Regs[29] = stack; cpu.Regs[31] = end; cpu.Run(entry, end); }
+            uint row = data + NativeSpyroLook.DRow;
+
+            // He charges past or at one thing: when the blow is seen, and what of it as the game's charge opens the thing.
+            (int Seen, double AtHit, bool After) Charge(int kind, int step, int wall = 0)
+            {
+                var cpu = Level(wall); Thing(cpu, kind, 20000); cpu.Put(NativeSpyroLook.SpyroAnimation + 1, 12, 1);
+                int seen = 0; double hit = -1; bool after = false;
+                for (int x = 12000 + step / 3; x < 24000; x += step)
+                {
+                    cpu.Put(NativeSpyroLook.SpyroPosition, (uint)x);
+                    int edge = 20000 - x - 0x200; if (edge <= NativeSpyroLook.BlowReach) cpu.Put(thing + 0x48, 0xFD, 1);
+                    Tick(cpu); cpu.Regs[29] = stack; cpu.Regs[31] = end; cpu.Run(draw, end);
+                    bool strikes = cpu.Get(row + 0x3D, 1) == blow; if (strikes) seen++;
+                    if (hit < 0 && edge <= NativeSpyroLook.BlowReach) hit = strikes ? cpu.Get(row + 0x3E, 1) + cpu.Get(row + 0x40, 1) / 64.0 : 99;
+                    after = strikes;
+                }
+                return (seen, hit, after);
+            }
+            foreach (int step in new[] { 244, 300 })
+            {
+                var (seen, hit, after) = Charge(0x0C3, step);
+                Check(seen >= 6 && hit is >= 1 and <= 2.5 && !after, $"{who} strikes as the charge opens the chest, {step} units a tick (seen {seen} ticks, at the hit frame {hit:0.0}), and runs on");
+            }
+            Check(Charge(0x012, 300).Seen == 0 && Charge(0x0C3, 300, wall: 1).Seen == 0, $"{who} doesn't strike at what only stands there, nor through a wall");
+
+            // A shot meets one thing.
+            (bool Bounced, int Left, bool Away, string Heard) Shoot(int kind, bool beaten = false)
+            {
+                var cpu = Level(); Thing(cpu, kind, 0); bool bounced = false, away = true; int left = 0;
+                for (int tick = 0; tick < 40; tick++)
+                {
+                    cpu.Put(pressed, tick == 0 ? 0x20u : 0); Tick(cpu);
+                    if (beaten && cpu.Get(thing + 0x18) != 0) cpu.Put(thing + 0x48, 0xFD, 1);
+                    left = 0;
+                    for (uint r = entry; r < data + 0x100; r += 4)
+                        if (cpu.Get(r + 0x36, 2) == NativeSpyroLook.PuppetClass && cpu.Get(r + 0x3C, 1) >= shot && cpu.Get(r + 0x64) is > 0 and < 100)
+                        { left++; if (cpu.Get(r + 0x68) == 2) { bounced = true; away &= (int)cpu.Get(r + 0x58) < 0; } }
+                }
+                Check(cpu.Get(sounds + 140) == 0x3000, $"{who}: the shot's sound is itself again");
+                return (bounced, left, away, string.Join(" ", Enumerable.Range(0, (int)cpu.Get(sounds + 0x404)).Select(i => cpu.Get(sounds + 0x408 + 4 * (uint)i) is var s && s == 0x3000 ? "shot" : s == 0x3000 + HunterSound.FirstGameClinkAt ? "clink" : s.ToString("X"))));
+            }
+            Check(Shoot(0x0C3) is (true, 0, true, "shot clink") && Shoot(0x079) is (true, 0, true, "shot clink"), $"{who}: a shot is heard; at a chest that wants a charge, or at a creature it can't hurt, it bounces off with a clink, away from it, and is gone ({Shoot(0x0C3)}, {Shoot(0x079)})");
+            Check(Shoot(0x0C2, beaten: true) is (false, 0, _, "shot") && Shoot(0x186) is (false, 0, _, "shot") && Shoot(0x012) is (false, 0, _, "shot"), $"{who}: no bounce off what the shot opens, a chest that counts it, or a stone ({Shoot(0x0C2, beaten: true)}, {Shoot(0x186)}, {Shoot(0x012)})");
+
+            // He aims past the chest a shot can't open.
+            {
+                var cpu = Level(aims: true); Thing(cpu, 0x0C3, 1500); Thing(cpu, 0x0C2, 4000, 1); int aimed = 0;
+                for (int tick = 0; tick < 12 && aimed == 0; tick++)
+                {
+                    cpu.Put(pressed, tick == 0 ? 0x20u : 0); Tick(cpu);
+                    for (uint r = entry; r < data + 0x100; r += 4) if (cpu.Get(r + 0x36, 2) == NativeSpyroLook.PuppetClass && cpu.Get(r + 0x3C, 1) == shot && cpu.Get(r + 0x64) is > 0 and < 100) aimed = (int)cpu.Get(r + 0x58);
+                }
+                Check(aimed is > 3500 and < 4500, $"{who} aims at the basket, not at the chest in front of it that wants a charge ({aimed})");
+            }
+        }
+        var (kinds, idle, counting) = FirstGameTargets.Of([0x012, 0x0C3, 0x0C2, 0x186, 0x300], c => c == 0x300 ? 0x191 : c);
+        Check(kinds.SequenceEqual([0x0C3, 0x300, 0x012, 0x186]) && idle == 2 && counting == 3 && !FirstGameTargets.Shut.Intersect(FirstGameTargets.Idle).Any(), "a brought chest counts as the one it stands for");
     }
 
     /// <summary>His legs from walking to jogging to running and back, at every moment of a step: a level's code is run tick by
@@ -213,7 +383,98 @@ static class Checks
     }
 
     /// <summary>With both sequels' discs (read only): every level of theirs as Create BIN writes it with Hunter.</summary>
-    public static int HunterSequels(string yotd, string spyro2) => Sequels.Discs(yotd, spyro2, Check, () => { Console.WriteLine($"SPYRO_LOOK_SEQUELS_OK checks={s_checks}"); return 0; });
+    public static int HunterSequels(string yotd, string spyro2, PlayAs who = PlayAs.Hunter) => Sequels.Discs(yotd, spyro2, who, Check, () => { Console.WriteLine($"SPYRO_LOOK_SEQUELS_OK checks={s_checks}"); return 0; });
+
+    /// <summary>The life counter's head in one piece: a corner is three signed bytes, and one too far out would come back on the other side (Ripto's horn did).</summary>
+    static void Whole(byte[] head)
+    {
+        int corners = head[0], shape = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(12));
+        System.Numerics.Vector3 At(uint k) => new((sbyte)head[0x10 + 3 * k], (sbyte)head[0x11 + 3 * k], (sbyte)head[0x12 + 3 * k]);
+        float longest = 0;
+        for (int f = 0; f < head[1]; f++)
+        {
+            uint w = BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(shape + 8 * f)); uint[] k = [w >> 23 & 127, w >> 16 & 127, w >> 9 & 127, w >> 2 & 127];
+            longest = Math.Max(longest, k.Max(a => k.Max(b => System.Numerics.Vector3.Distance(At(a), At(b)))));
+        }
+        Check(longest is > 10 and < 90 && corners > 60, $"the life counter's head is in one piece ({corners} corners, the longest edge {longest:0})");
+    }
+
+    /// <summary>The face on the sequels' life counter blinks with its eyes, and all of it lies in the piece of the picture the games change for that.</summary>
+    static void Blinks(PlayerFigure who)
+    {
+        var Face = (double shut) => HunterFace.Draw(who, HunterFace.CounterView(who), HunterFace.Width, HunterFace.Height, HunterFace.Squash, shut, low: 0.7);
+        var (open, closed) = (Face(0), Face(1));
+        int inside = 0, outside = 0;
+        for (int y = 0; y < HunterFace.Height; y++)
+            for (int x = 0; x < HunterFace.Width; x++)
+                if (open[x, y] != closed[x, y])
+                    if (x >= HunterFace.EyeX && x < HunterFace.EyeX + HunterFace.EyeWidth && y >= 11 && y < 10 + HunterFace.EyeHeight) inside++; else outside++;
+        Check(inside > 12 && outside == 0, $"the face on the life counter blinks with its eyes ({inside} points change, {outside} outside the games' piece)");
+    }
+
+    /// <summary>With the Spyro 2 disc (read only): Ripto, his clips, his package and his head on the life counter.</summary>
+    public static int Ripto(string spyro2)
+    {
+        var ripto = Spyro.Editor.Core.Ripto.RiptoModel.Read(new Spyro.Editor.Core.Spyro2.Spyro2Disc(spyro2));
+        foreach (var clip in Enum.GetValues<HunterModel.Clip>())
+        {
+            var frames = ripto.Frames(clip);
+            if (clip == HunterModel.Clip.StrikeLegs) { Check(frames.Count == 0, "Ripto strikes as he runs: no leap"); continue; }
+            Check(frames.Count > 0 && frames.All(f => f.Length == ripto.Vertices) && ripto.Faces.All(f => f.Vertices.All(v => v < ripto.Vertices)), $"Ripto {clip}: whole bodies his faces fit");
+            Check(frames.All(f => f.Max(p => p.Z) - f.Min(p => p.Z) < 2600 && f.All(p => p.Length() < 2600)), $"Ripto {clip}: nothing of him flies off");
+        }
+        // His collar stands behind his head like a cobra's hood, narrow at his neck and wide at its edge, in every pose: it is no cloak down his back (2026-12-27).
+        // It leans back whenever he moves fast, so that his head and the way ahead can be seen.
+        // Seen from behind as he stands: his shadow is not drawn over the hem of his robe, and the lower end of his scepter does not come out of its back.
+        var robe = ripto.Faces.Where(f => f.TwoSided && f.Vertices.Any(v => ripto.Frames(HunterModel.Clip.Standing)[0][v].Z > -40)).ToArray(); Check(robe.Length == 12 && robe.All(f => f.Nearer == 1), $"Ripto: the hem of his robe ({robe.Length} faces) comes before his shadow");
+        Check(ripto.Frames(HunterModel.Clip.Standing).All(p => { var hand = (p[43] + p[44] + p[108] + p[109] + p[110] + p[111]) / 6; return new[] { 41, 42, 70 }.All(v => (p[v] - hand).Length() < 150); }), "Ripto: his scepter ends below his hand");
+        var stands = Spyro.Editor.Core.Ripto.RiptoModel.CollarOf(ripto.Frames(HunterModel.Clip.Standing)[0]);
+        Check(stands.Up is > 50 and < 66 && stands.Wide > 1.3 * stands.Narrow, $"Ripto stands with his collar up behind his head ({stands})");
+        foreach (var clip in Enum.GetValues<HunterModel.Clip>().Except([HunterModel.Clip.StrikeLegs, HunterModel.Clip.Rolling, HunterModel.Clip.Dying, HunterModel.Clip.Flattened, HunterModel.Clip.Hurt]))
+        {
+            var collars = ripto.Frames(clip).Select(Spyro.Editor.Core.Ripto.RiptoModel.CollarOf).ToArray();
+            Check(collars.All(c => c.Up is > 8 and < 85 && c.Far > 0.85 * stands.Far && c.Far < 1.45 * stands.Far && c.Wide > 1.15 * c.Narrow), $"Ripto {clip}: his collar is a collar ({collars.MinBy(c => c.Up)} to {collars.MaxBy(c => c.Up)})");
+        }
+        foreach (var clip in new[] { HunterModel.Clip.Running, HunterModel.Clip.Gallop, HunterModel.Clip.GallopLeap, HunterModel.Clip.WingsGlide, HunterModel.Clip.WingsFlap, HunterModel.Clip.ShootRunning, HunterModel.Clip.SwimmingFast })
+            Check(ripto.Frames(clip).All(f => Spyro.Editor.Core.Ripto.RiptoModel.CollarOf(f).Up < 52), $"Ripto {clip}: the wind lays his collar back");
+        Check((ripto.Grip - ripto.Frames(HunterModel.Clip.Shoot)[Spyro.Editor.Core.Ripto.RiptoModel.ShotAway][43]).Length() > 900, "his scepter is longer than half of him");
+        // His blow: the scepter's ball goes up over his head and comes down before him, seen beside his collar as it lands.
+        {
+            var blow = ripto.Frames(HunterModel.Clip.Strike); var hit = blow[HunterModel.StrikeHit]; int ball = Enumerable.Range(0, hit.Length).MaxBy(v => hit[v].X); float top = blow[HunterModel.StrikeHeld].Where((_, v) => ripto.OfHead(v)).Min(p => p.Z);  // (his horn's tip)
+            Check(blow.Count == HunterModel.StrikeFrames && blow[HunterModel.StrikeHeld][ball].Z < top + 300 && blow[HunterModel.StrikeHit][ball].Z > blow[HunterModel.StrikeHeld][ball].Z + 900 && blow[HunterModel.StrikeHit][ball].X > 700, $"Ripto's scepter comes down before him ({blow[HunterModel.StrikeHeld][ball]} to {blow[HunterModel.StrikeHit][ball]})");
+        }
+        Check(ripto.Glow is { } glow && glow.Steps.Count == GlowingEyes.StepCount && ripto.Faces.Count(f => f.Texture is { } t && (t.ClutX, t.ClutY) == ripto.EyeColours) == 2, "nothing but his two eyes has the colours that glow");
+        // His eyes lie on his skin: from wherever they are seen, they come in front of it in the later games' order (one went missing from the side, 2026-12-27).
+        var skin = ripto.Faces.Where(f => f.Texture == null && f.Vertices.All(ripto.OfHead) && f.Colours[0].R > 150).ToArray(); var eyes = ripto.Faces.Where(f => f.Texture != null && f.Vertices.All(ripto.Eyes.Contains)).ToArray();
+        foreach (var pose in ripto.Frames(HunterModel.Clip.Running))
+            for (int yaw = -70; yaw <= 70; yaw += 10)
+            {
+                float a = yaw * MathF.PI / 180; System.Numerics.Vector2 Flat(int v) => new(-pose[v].X * MathF.Sin(a) + pose[v].Y * MathF.Cos(a), pose[v].Z);
+                float Far(Spyro.Editor.Core.YearOfTheDragon.YotdFace f) => (f.Vertices.Length == 4 ? f.Vertices : [.. f.Vertices, f.Vertices[0]]).Sum(v => -(pose[v].X * MathF.Cos(a) + pose[v].Y * MathF.Sin(a))) * (float)HunterPlayer.Size - 128 * Math.Clamp(2 * f.Nearer, -4, 3);
+                float Turn(Spyro.Editor.Core.YearOfTheDragon.YotdFace f) { var p = f.Vertices.Select(Flat).ToArray(); return Enumerable.Range(0, p.Length).Sum(i => p[i].X * p[(i + 1) % p.Length].Y - p[(i + 1) % p.Length].X * p[i].Y); }
+                bool Over(Spyro.Editor.Core.YearOfTheDragon.YotdFace f, System.Numerics.Vector2 q)
+                {
+                    bool within = false; var p = f.Vertices.Select(Flat).ToArray();
+                    for (int i = 0; i < p.Length; i++) { var (m, n) = (p[i], p[(i + 1) % p.Length]); if (m.Y > q.Y != n.Y > q.Y && q.X < (n.X - m.X) * (q.Y - m.Y) / (n.Y - m.Y) + m.X) within = !within; }
+                    return within;
+                }
+                foreach (var eye in eyes.Where(e => Math.Abs(Turn(e)) > 4000))
+                {
+                    var middle = eye.Vertices.Select(Flat).Aggregate((p, q) => p + q) / eye.Vertices.Length;
+                    foreach (var f in skin.Where(f => Turn(f) * Turn(eye) > 0 && Over(f, middle))) Check(Far(eye) < Far(f), $"Ripto's eye shows on his skin from {yaw} degrees");
+                }
+            }
+        int[] sizes = [.. new[] { 1, HunterPackage.Lean, HunterPackage.Leanest }.Select(step => HunterPackage.Build(ripto, [.. HunterPackage.Moves.Where(m => HunterPackage.Has(step, m.Id))], step).Package.Length)];
+        Check(sizes[0] < 110000 && sizes[1] < sizes[0] && sizes[2] < sizes[1] - 2000, $"Ripto's package: {string.Join(", ", sizes.Select(s => s.ToString("N0")))} bytes");
+        byte[] own = new byte[1732]; own[2] = 22; own[3] = 0xFF;
+        byte[] head = HunterHead.Build(ripto, own);
+        Check(head.Length == own.Length, "Ripto's head is as long as the one it replaces");
+        Whole(head);
+        
+        Blinks(ripto);
+        Console.WriteLine($"SPYRO_LOOK_RIPTO_OK checks={s_checks}");
+        return 0;
+    }
 
     /// <summary>With the Year of the Dragon disc (read only): Hunter, his clips and his package.</summary>
     public static int Hunter(string yotd)
@@ -223,6 +484,13 @@ static class Checks
         {
             var frames = hunter.Frames(clip);
             Check(frames.Count > 0 && frames.All(f => f.Length == frames[0].Length) && hunter.Faces.All(f => f.Vertices.All(v => v < frames[0].Length)), $"{clip}: whole bodies his faces fit");
+        }
+        // His blow: out of the run with a spring, the bow from his right across to his left, never so high that the camera loses his head.
+        {
+            var blow = hunter.Frames(HunterModel.Clip.Strike); int[] bow = [.. Enumerable.Range(hunter.Vertices - HunterGear.Count, 14)];
+            float Aside(int f) => bow.Average(v => blow[f][v].Y);
+            Check(blow.Count == HunterModel.StrikeFrames && Aside(HunterModel.StrikeHeld) * Aside(HunterModel.StrikeHit + 1) < 0 && Math.Abs(Aside(HunterModel.StrikeHeld) - Aside(HunterModel.StrikeHit + 1)) > 500 && hunter.Frames(HunterModel.Clip.StrikeLegs).Count > 0, $"Hunter's bow swings across ({Aside(HunterModel.StrikeHeld):0} to {Aside(HunterModel.StrikeHit + 1):0})");
+            Check(blow.All(f => f.Min(p => p.Z) > -1500), $"and his head stays in the picture ({blow.Min(f => f.Min(p => p.Z)):0})");
         }
         // The wings spread level and evenly on both sides, his body ahead.
         foreach (var f in hunter.Frames(HunterModel.Clip.WingsGlide))
@@ -242,6 +510,8 @@ static class Checks
             $"the life counter's head: {corners} corners, {faces} faces, {paints} colours in the room of Spyro's");
         int[] Of(int at) { uint w = BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(at)); return [(int)(w >> 23 & 127), (int)(w >> 16 & 127), (int)(w >> 9 & 127), (int)(w >> 2 & 127)]; }
         var parts = Enumerable.Range(0, faces).Select(f => (At: Of(shape + 8 * f), Paint: Of(shape + 8 * f + 4))).ToArray();
+        Whole(head);
+        Blinks(hunter);
         Check(parts.All(f => f.At.All(k => k < corners) && f.Paint.All(k => k < paints) && f.At.Distinct().Count() == (f.At[2] == f.At[3] ? 3 : 4)), "the life counter's head: every face has its corners and colours");
         (int R, int G, int B) Colour(int k) => (head[paint + 4 * k], head[paint + 4 * k + 1], head[paint + 4 * k + 2]);
         double Side((int[] At, int[] Paint) f) => f.At.Average(k => (double)(sbyte)head[0x11 + 3 * k]);
@@ -333,6 +603,12 @@ static class Checks
                 "Hunter changes only the charge's push, the rescue's calls and the look's own routine");
             var twice = cheetah.ToArray(); NativeSpyroLook.PatchExe(twice);
             Check(twice.AsSpan().SequenceEqual(cheetah), "again: nothing changes");
+            using (NativeSpyroLook.UseRipto("x.bin"))
+            {
+                var ripto = original.ToArray(); NativeSpyroLook.PatchExe(ripto);
+                Check(W(ripto, 0x357E0) == W(original, 0x357E0) && Enumerable.Range(0, ripto.Length / 4).Count(i => W(ripto, 4 * i) != W(cheetah, 4 * i)) == 1,
+                    "Ripto changes the same but for the charge: he runs as fast as Spyro does");
+            }
         }
 
         // The look off: an export step changes nothing.
@@ -358,6 +634,20 @@ static class Checks
         Check(Enumerable.Range(0, 20).Any(i => W(installed.Overlay, codeAt + 4 * i) == UniversalMips.EncodeJ(2, ov.Update)), "the look's entry goes on to the level's own update");
         Check(installed.LevelData.AsSpan().SequenceEqual(data), "no pictures to place: the level data is unchanged");
         Check(NativeSpyroLook.Carries(lexe, dark, installed.Overlay) && !NativeSpyroLook.Carries(original, dark, overlay), "the level is known to carry the look (and the original not)");
+        // His weapon's sounds lie in the finished level: the shot's where the flame's began, silence, then the clink; nothing else of the level changes.
+        foreach (bool lightning in new[] { false, true })
+        {
+            string who = lightning ? "Ripto" : "Hunter";
+            var heard = NativeSpyroLook.WithSounds(new Stand(lightning), installed with { LevelData = installed.LevelData.ToArray() }).LevelData;
+            var layout = new NativeLevelSoundLayout(data); var bank = heard.AsSpan(layout.BankOffset, layout.Sound.BankByteLength).ToArray();
+            int flame = (int)W(data, layout.SoundOffset + 0x108 + 20 * HunterSound.FirstGameFlame), clink = flame + HunterSound.FirstGameClinkAt, end = clink;
+            do end += 16; while ((bank[end - 15] & 1) == 0);
+            int hiss = flame; do hiss += 16; while ((data[layout.BankOffset + hiss - 15] & 1) == 0);
+            int Loud(int from, int to) => Enumerable.Range(from / 16, (to - from) / 16).Count(i => bank.AsSpan(16 * i + 2, 14).IndexOfAnyExcept((byte)0) >= 0);
+            Check(Loud(flame, clink) is > 200 and < 900 && Loud(clink - 0x100, clink) == 0 && Loud(clink, end) > 200, $"{who}: the shot's sound, silence and the clink in the finished level ({Loud(flame, clink)}, {Loud(clink - 0x100, clink)}, {Loud(clink, end)} parts)");
+            var differs = Enumerable.Range(0, data.Length).Where(i => heard[i] != data[i]).ToArray();
+            Check(differs.Length > 0 && differs[0] >= layout.BankOffset + flame && differs[^1] < layout.BankOffset + hiss, $"{who}: only the flame's sound changes in the level");
+        }
         var lchanged = Enumerable.Range(0, lexe.Length / 4).Count(i => W(lexe, 4 * i) != W(original, 4 * i));
         Check(lchanged <= 4, "only the level's update and copy-buffer bindings change in the executable");
         // Twilight Harbor ships fuller than the editor's margin: no room for even a small model, refused in words.

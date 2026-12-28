@@ -58,6 +58,7 @@ public static class YearOfTheDragonExport
         var objectives = new YotdObjectivesBuild();
         var powers = new Powers.YotdPowersBuild();
         if (Powers.YotdPowers.Refusal(edits) is { } powerProblem) problems.Add(powerProblem);
+        if (YearOfTheDragonHunter.Refusal(edits) is { } playerProblem) problems.Add(playerProblem);
         foreach (var level in levels)
         {
             var levelEdits = edits.OfLevel(level.Index);
@@ -219,7 +220,8 @@ public static class YearOfTheDragonExport
     {
         byte[] entry = YearOfTheDragonLevels.ReadEntry(disc, level);
         var requestedEdits = edits.ToList();
-        var list = requestedEdits;
+        // Whoever gives an egg in the game itself that is won another way here leaves the level (YearOfTheDragonTasks).
+        var list = YearOfTheDragonTasks.WithoutGivers(level, entry, requestedEdits);
         bool hasRescue = list.Any(e => e.Foreign.Any(o => o.Kind == YearOfTheDragonObjectives.Dragon.Key));
         // A new ground first (the main area's ground file, then its objects on it), then Look › Sky, then objects of other
         // games: the memory left is the new entry's.
@@ -238,6 +240,12 @@ public static class YearOfTheDragonExport
             throw new InvalidDataException($"{level.Name} has no memory for the sky of {sky.Name}: with it the level would leave {Math.Max(0, room):N0} bytes free below the game's drawing buffers and needs {YearOfTheDragonLevelWriter.MemoryMargin:N0}. Choose a smaller sky.");
         byte[]? overlay = null;
         YotdForeignReport? report = null;
+        void RoomForCode(string what)
+        {
+            room = YearOfTheDragonMemory.Room(disc.Executable(), disc.WadEntry(0), overlay!.Length, level, entry);
+            if (room < YearOfTheDragonLevelWriter.MemoryMargin)
+                throw new InvalidDataException($"{level.Name} has no memory left for the code that {what} ({YearOfTheDragonDoorGates.Sector:N0} bytes): make its random level again smaller or simpler.");
+        }
         if (list.Any(e => e.Foreign.Count > 0))
         {
             // Objects of other games: their models, pictures and classes next (YearOfTheDragonForeignWriter), then their records.
@@ -272,14 +280,13 @@ public static class YearOfTheDragonExport
             if (room < YearOfTheDragonLevelWriter.MemoryMargin)
                 throw new InvalidDataException($"{level.Name} has no memory left for the code that keeps its doorways shut until a friend comes or Moneybags is paid ({YearOfTheDragonDoorGates.Sector:N0} bytes): make its random level again smaller or simpler.");
         }
-        // People who wait for a moving piece of the old ground, or for a Zoe Spyro never met, wait no longer, and Frozen Altars' snowmen melt in his flame (YearOfTheDragonWaits; same length).
+        // People who wait for a moving piece of the old ground, or for a Zoe Spyro never met, wait no longer, and Frozen Altars' snowmen melt in his flame (YearOfTheDragonWaits).
         if (newGround)
         {
             byte[] code = overlay ?? disc.WadEntry(level.WadEntry + 1);
-            byte[] free = YearOfTheDragonWaits.MeltsByFlame(YearOfTheDragonWaits.PassZoe(YearOfTheDragonWaits.AtRest(code)));
-            // Seashell Shore begins under water; its new ground doesn't (YearOfTheDragonDryStart; same length).
-            if (level.Index == YearOfTheDragonDryStart.Level) free = YearOfTheDragonDryStart.Apply(free);
-            if (!ReferenceEquals(free, code)) overlay = free;
+            if (YearOfTheDragonWaits.AsksForPieces(code)) entry = YearOfTheDragonWaits.WithPieceAtRest(entry, level);
+            byte[] free = YearOfTheDragonWaits.AddRoutines(code, level.Name);
+            if (!ReferenceEquals(free, code)) { overlay = free; RoomForCode("lets its people go on without the old ground"); }
         }
         // Spyro the Dragon's deadly liquids in a level without sinking of its own: Charmed Ridge's sinking (the code, and
         // Spyro's sinking piece when the memory allows; YearOfTheDragonSinkDeath).
@@ -302,6 +309,13 @@ public static class YearOfTheDragonExport
                 disc.WadEntry(YearOfTheDragonLevels.All[YearOfTheDragonSupercharge.CodeDonor].WadEntry + 1),
                 YearOfTheDragonLevels.ReadEntry(disc, YearOfTheDragonLevels.All[YearOfTheDragonSupercharge.PieceDonor]), (bytes, e) => YearOfTheDragonMemory.Room(exe, shared, bytes, level, e));
             room = YearOfTheDragonMemory.Room(exe, shared, overlay.Length, level, entry);
+        }
+        // Seashell Shore begins under water; its new ground doesn't (YearOfTheDragonDryStart, the first to hear of a new state).
+        if (newGround && level.Index == YearOfTheDragonDryStart.Level)
+        {
+            byte[] original = disc.WadEntry(level.WadEntry + 1);
+            overlay = YearOfTheDragonDryStart.Apply(overlay ?? original, original);
+            RoomForCode("starts Spyro on dry ground");
         }
         // Metal chests (Spyro the Dragon's, as baskets): only a supercharged Spyro breaks them (YearOfTheDragonSupercharge.Guard).
         if (YearOfTheDragonSupercharge.ChestClasses(report) is { Count: > 0 } chests)
@@ -347,6 +361,19 @@ public static class YearOfTheDragonExport
         result = report is null ? result with { Overlay = overlay ?? result.Overlay } : result with { Gems = result.Gems + report.Gems, Overlay = overlay, Foreign = report };
         // People the new ground ends in front of turn to where Spyro can stand and talk to them (YearOfTheDragonTalkGround).
         if (list.Any(e => e.Area == 0 && e.NewGround is { IsEmpty: false })) result = result with { Entry = YearOfTheDragonTalkGround.Apply(level, result.Entry) };
+        // Lines about what the old ground had (YearOfTheDragonTalk).
+        if (list.FirstOrDefault(e => e.Area == 0)?.NewGround is { IsEmpty: false } anew) result = YearOfTheDragonTalk.Write(level, disc.WadEntry(level.WadEntry + 1), result, anew);
+        // New objectives (YearOfTheDragonTasks): their people and animals after the main area's objects, and their program.
+        if (list.FirstOrDefault(e => e.Area == 0)?.NewGround?.Tasks is { Count: > 0 } tasks)
+        {
+            result = YearOfTheDragonTasks.Write(level, YearOfTheDragonLevels.ReadEntry(disc, level), disc.WadEntry(level.WadEntry + 1), result, tasks);
+            int left = YearOfTheDragonMemory.Room(disc.Executable(), disc.WadEntry(0), result.Overlay!.Length, level, result.Entry);
+            if (left < YearOfTheDragonLevelWriter.MemoryMargin && dialoguePoseCount == null && hasRescue && rescueDetail < SilentRescueDetail)
+                return WriteLevelOnce(disc, level, requestedEdits, sky, foreign, objectiveCount, rescueDetail + 1, ownSounds: ownSounds, springGems: springGems);
+            if (left < YearOfTheDragonLevelWriter.MemoryMargin)
+                throw new InvalidDataException($"{level.Name} has no memory left for its new objectives: take one of them, or something else, out of {level.Name}.");
+            result = result with { MemoryGrowth = result.MemoryRoom - left };
+        }
         if (fly is { } f)
         {
             var foreignGems = (report?.Kinds ?? []).Where(k => YearOfTheDragonForeign.Find(k.Kind)?.Role == YotdForeignRole.Gem).ToDictionary(k => k.Class, k => k.Class);
@@ -357,7 +384,7 @@ public static class YearOfTheDragonExport
                 return WriteLevelOnce(disc, level, requestedEdits, sky, foreign, objectiveCount, rescueDetail + 1, ownSounds: ownSounds, springGems: springGems);
             if (left < YearOfTheDragonLevelWriter.MemoryMargin)
                 throw new InvalidDataException($"{level.Name} has no memory left for its fly-in (the basket, its gems and the code): turn the fly-in off for {level.Name}, or take something out of it.");
-            result = result with { Entry = flyEntry, Overlay = code };
+            result = result with { Entry = flyEntry, Overlay = code, MemoryGrowth = result.MemoryRoom - left };
         }
         if (report != null && result.Overlay is { } existing)
         {
@@ -419,7 +446,18 @@ public static class YearOfTheDragonExport
                 () => YearOfTheDragonSkies.Read(level, result.Entry), block => YearOfTheDragonSkies.Replace(level, result.Entry, block), made.SeaTint, made.TintWhole == true);
             if (extra > 0) result = result with { Entry = backed, MemoryGrowth = result.MemoryGrowth + extra };
         }
+        if (result.Overlay is { } written) CheckCode(disc.WadEntry(level.WadEntry + 1), written, level.Name);
         return result with { RescueDetail = rescueDetail, RescueScene = rescueScene, RescueCut = rescueCut };
+    }
+
+    /// <summary>A level's own code, from the first word the game adds up to the class table behind it, is the release's
+    /// (<see cref="YearOfTheDragonWaits"/>: somebody in the level adds it up, and the level spoils the game when it is not).</summary>
+    internal static void CheckCode(byte[] release, byte[] written, string name)
+    {
+        int first = (int)(YearOfTheDragonWaits.CheckedStart - YearOfTheDragonForeignWriter.OverlayBase);
+        _ = YearOfTheDragonForeignWriter.ClassTable(release, name, out int table);
+        if (written.Length < release.Length || !written.AsSpan(first, table - first).SequenceEqual(release.AsSpan(first, table - first)))
+            throw new InvalidOperationException($"{name}'s own code would change, which the game notices.");
     }
 
     /// <summary>Refuses a level whose placed gems no longer add up to the release's.</summary>
@@ -612,8 +650,8 @@ public static class YearOfTheDragonExport
             written[i] = written[i] with { DrawingKiB = YearOfTheDragonMemory.DrawingSize(original, room) };
         }
 
-        // Hunter in Spyro's place (YearOfTheDragonHunter): over everything the levels were given, in the same sizes.
-        if (YearOfTheDragonHunter.Chosen(edits)) YearOfTheDragonHunter.Apply(disc, levels, replaced);
+        // Hunter or Ripto in Spyro's place (YearOfTheDragonHunter): over everything the levels were given, in the same sizes.
+        if (YearOfTheDragonHunter.Chosen(edits)) YearOfTheDragonHunter.Apply(disc, edits, levels, replaced);
 
         string? folder = Path.GetDirectoryName(output);
         if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);

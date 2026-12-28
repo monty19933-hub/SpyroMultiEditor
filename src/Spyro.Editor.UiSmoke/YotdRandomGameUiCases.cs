@@ -270,6 +270,51 @@ internal static class YotdRandomGameUiCases
         }
     }
 
+    /// <summary>The new objectives in the editor: the first made level that has some, opened; who asks and what is lost stand in the list and
+    /// the view with their words, and what they stand for doesn't; one is moved and turned, a lost animal and a whole objective are taken
+    /// out, and all is put back.</summary>
+    private static void ObjectivesInEditor(MainWindow window, string outDir, Action<string> say, Action<bool, string> check)
+    {
+        var level = YearOfTheDragonLevels.All.FirstOrDefault(l => window.YotdEditsForTesting.Find(l.Index, 0)?.NewGround?.Tasks is { Count: > 0 });
+        if (level == null) return;
+        Find<Button>(window, $"YotdNavigatorArea_{level.Index}_0").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Wait(() => window.YotdAreaForTesting?.Key == $"{level.Index:00}.0", 300); Pump();
+        string all = window.YotdEditsForTesting.ToJson();
+        var edits = window.YotdEditsForTesting.Find(level.Index, 0)!;
+        var view = (EditorViewport)typeof(MainWindow).GetField("_yotdViewport", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!;
+        List<YotdObjectRow> Rows() => [.. window.YotdRowsForTesting.Where(r => r.Task != null)];
+        Spyro.Editor.Core.Scene.Moby Marker(YotdObjectRow row) => view.Mobys.First(m => m.Index == row.Index);
+        void Shot(string name, YotdObjectRow row)
+        {
+            view.FocusMobys([Marker(row)]); view.SelectMoby(Marker(row), true);
+            for (int i = 0; i < 6; i++) { Pump(); System.Threading.Thread.Sleep(60); }
+            using var picture = window.CaptureRenderedFrame(); picture?.Save(Path.Combine(outDir, $"yotd-objective-{name}.png"));
+        }
+        var tasks = edits.NewGround!.Tasks!;
+        check(Rows().Count == tasks.Sum(t => 1 + (t.Friend != null ? 1 : 0) + (t.Places?.Count ?? 0)), $"{level.Name}: everybody of the new objectives is in the list");
+        check(Rows().Where(r => r.TaskPart == 0).All(r => r.Name.Contains("asks to")), $"{level.Name}: the list says what each asks for");
+        var names = tasks.Select(t => YearOfTheDragonEverythingNew.EggName(level, t.Orb)).ToList();
+        check(!window.YotdRowsForTesting.Any(r => r.TaskEgg && names.Any(n => r.Name.EndsWith(": " + n, StringComparison.Ordinal))), $"{level.Name}: an egg somebody gives doesn't lie there too");
+        foreach (var asks in Rows().Where(r => r.TaskPart == 0)) { say($"  {level.Name}: {asks.Name}"); Shot($"{level.Index}-{asks.Task!.Kind}".ToLowerInvariant(), asks); }
+
+        var who = Rows().First(r => r.TaskPart == 0); var task = who.Task!; var at = task.Position; int heading = task.Heading;
+        window.MoveYotdObject(Marker(who), 10, 0, 0);
+        check(MathF.Abs(task.Position.X - at.X - 10) < 0.01f, $"{level.Name}: who asks can be moved");
+        window.TurnYotdObject(Marker(who), heading + 32 & 0xFF);
+        check(task.Heading == (heading + 32 & 0xFF), $"{level.Name}: and turned");
+        if (Rows().FirstOrDefault(r => r.TaskPart >= 2) is { } lost)
+        {
+            int need = lost.Task!.Need, places = lost.Task.Places!.Count; Shot($"{level.Index}-lost", lost);
+            window.RemoveYotdObject(lost);
+            check(lost.Task.Places.Count == places - 1 && lost.Task.Need == Math.Min(need, places - 1), $"{level.Name}: with a lost animal taken out one fewer is asked for");
+        }
+        int count = tasks.Count, objects = window.YotdRowsForTesting.Count(r => r.Task == null);
+        window.RemoveYotdObject(Rows().First(r => r.Task == task && r.TaskPart == 0));
+        check((edits.NewGround!.Tasks?.Count ?? 0) == count - 1 && window.YotdRowsForTesting.Count(r => r.Task == null) > objects, $"{level.Name}: with the person taken out the egg lies there to be picked up");
+        for (int i = 0; i < 6 && window.YotdEditsForTesting.ToJson() != all; i++) window.UndoYotdChange();
+        check(window.YotdEditsForTesting.ToJson() == all && Rows().Count > 0, $"{level.Name}: Undo puts it all back");
+    }
+
     /// <summary>Lab (discs needed; run with the project as SPYRO_EDITOR_WORKSPACE and from the repository root):
     /// --yotd-random-game-lab &lt;out folder&gt; [seed] [levels, comma separated]: the project's Year of the Dragon disc opened on
     /// the tab, Random Game made (all three games' objects, songs and skies; YOTD_RG_GROUNDS=0 keeps every ground,
@@ -385,10 +430,13 @@ internal static class YotdRandomGameUiCases
             Check(stopped.Count == 0, $"Create BIN takes every level the game says it made ({record.Made.Count - stopped.Count} of {record.Made.Count})" + string.Concat(stopped.Select(s => " · " + s)));
             File.WriteAllText(Path.Combine(outDir, "random-game-yotd.json"), record.ToJson());
             File.Copy(YotdEdits.WorkspacePath(project), Path.Combine(outDir, "yotd-edits.json"), true);
+            ObjectivesInEditor(window, outDir, Say, Check);
             // One level again the same way: the same edits.
             var first = record.Made.FirstOrDefault(m => m.Kind == "a new ground" && m.Dragons + m.Orbs > 0)
                 ?? record.Made.FirstOrDefault(m => m.Kind == "a new ground") ?? record.Made[0];
             string? before = window.YotdEditsForTesting.Find(first.LevelId, 0)?.NewGround?.Name;
+            string Asked() => System.Text.Json.JsonSerializer.Serialize(window.YotdEditsForTesting.Find(first.LevelId, 0)?.NewGround?.Tasks);
+            string askedBefore = Asked();
             string editsBefore = window.YotdEditsForTesting.ToJson();
             string recordPath = YotdRandomGameRecord.PathFor(project);
             string routePath = Spyro.Editor.Core.Logic.RandomGameRoute.PathFor(project, "yotd");
@@ -398,6 +446,7 @@ internal static class YotdRandomGameUiCases
             task.GetAwaiter().GetResult();
             string? again = window.YotdEditsForTesting.Find(first.LevelId, 0)?.NewGround?.Name;
             Check(again == before, $"{first.Place} made again the same way: the same ground ({before})" + (again == before ? "" : $", not {again}"));
+            Check(Asked() == askedBefore, $"{first.Place} made again the same way: the same new objectives" + (Asked() == askedBefore ? "" : $", not {Asked()} for {askedBefore}"));
             if (first.Dragons + first.Orbs > 0)
             {
                 var area = window.YotdEditsForTesting.Find(first.LevelId, 0)!;

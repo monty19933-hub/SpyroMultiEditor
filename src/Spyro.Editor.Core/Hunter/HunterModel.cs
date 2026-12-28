@@ -16,7 +16,7 @@ namespace Spyro.Editor.Core.Hunter;
 /// <item>The bow, its arrow and the quiver are this editor's own small models: on his back, or in his hands.</item>
 /// </list>
 /// Axes as the games' object models': x forward, y to his right, z down; the ground at z 0; about 1,540 units tall.</summary>
-public sealed partial class HunterModel
+public sealed partial class HunterModel : PlayerFigure
 {
     public const int HomeLevel = 0, HomeClass = 416, FlyingLevel = 32, FlyingClass = 12;
     public const int BodyVertices = 158, WingVertices = 15;
@@ -74,21 +74,47 @@ public sealed partial class HunterModel
     private readonly Vector3[] _rest;
     private readonly IReadOnlyList<YotdAnimation> _home, _flying;
     private readonly (Bone A, Bone B, float Share)[] _skin = new (Bone, Bone, float)[BodyVertices];
-    /// <summary>The texture memory his pictures lie in (the right half, x 512-1023).</summary>
-    public byte[] Vram { get; }
-    /// <summary>The level his faces' pictures come from (its texture image).</summary>
-    public YearOfTheDragonModels Pictures { get; }
-    /// <summary>Every face: body and wings with their pictures, then the bow, arrow and quiver in plain colours.</summary>
-    public IReadOnlyList<YotdFace> Faces { get; }
-    public int Vertices => Bow0 + HunterGear.Count;
+    public override string Name => "Hunter";
+    /// <summary>Body and wings, then the bow, arrow and quiver in plain colours.</summary>
+    public override int Vertices => Bow0 + HunterGear.Count;
+    public override IReadOnlyDictionary<int, HunterPlayer.Move> Moves => HunterPlayer.Moves;
+    public override (int[] Order, int Lower) Order(bool yearOfTheDragon) => yearOfTheDragon ? (HunterPlayer.YotdOrder, HunterPlayer.YotdLower) : (HunterPlayer.Order, HunterPlayer.Lower);
+    public override IReadOnlyList<int> Waist { get; } = [21, 22, 23, 24];
+    public override bool OfBody(int vertex) => vertex < BodyVertices;
+    public override bool OfShadow(int vertex) => vertex < BodyVertices + WingVertices;
+    /// <summary>A wing is always seen from both sides.</summary>
+    public override bool BothSides(YotdFace face) => face.TwoSided || face.Vertices.Any(v => v is >= BodyVertices and < BodyVertices + WingVertices);
+    /// <summary>All that turn with his head, and the edge of the neck.</summary>
+    public override IReadOnlyList<int> Neck { get; } = [91, 94, 93, 92];
+    public override bool OfHead(int vertex) => vertex is >= 36 and <= 53 or >= 75 and <= 118;
+    public override IReadOnlyList<int> Eyes { get; } = [76, 81, 83, 107, 108, 109];
+    /// <summary>The fur's light brown, and the dark edge of the lashes.</summary>
+    // (The picture of his eye lies on its side: its last column is under the brow.)
+    internal override double EyeUp(double u, double v) => u / 31;
+    internal override bool Spotted => true;
+    // The iris, the white in three pieces, and the skin in the four corners.
+    internal override HunterHead.EyeShape Eye { get; } = new(
+        [new(0, 7), new(9, 0), new(22, 0), new(31, 9), new(31, 21), new(22, 31), new(9, 31), new(0, 26), new(18, 11), new(18, 23), new(0, 0), new(31, 0), new(31, 31), new(0, 31)],
+        [(null, [10, 1, 0]), (null, [11, 3, 2]), (null, [12, 5, 4]), (null, [13, 7, 6]),
+            (new(26, 15), [0, 1, 2, 8]), (new(26, 15), [8, 2, 3, 4]), (new(26, 15), [8, 4, 5, 9]), (new(26, 15), [9, 5, 6, 7]), (new(3, 11), [0, 8, 9, 7])]);
+    public override (int Lid, int Edge) Lids => (26 | 17 << 5 | 8 << 10, 9 | 4 << 5 | 2 << 10);
+    public override (double Walk, double Jog, double Run, double Charge) Strides => (WalkStride, JogStride, RunStride, GallopStride);
+    /// <summary>The winged Hunter's middle is moved down to where Spyro glides.</summary>
+    public override (float First, float Sequels) GlideDown => (330, 444);
+    public override (float Down, float Ahead) Climb => (330, 60);
+    internal override (Vector3[] Shape, YotdFace[] Faces) Shot => HunterGear.FlyingArrow();
+    internal override float ShotMiddle => 260;
+    internal override short[] ShotSound(int rate, int room) => HunterSound.Twang(rate, room);
+    /// <summary>On all fours: a quarter faster.</summary>
+    public override bool FasterCharge => true;
 
     private HunterModel(IReadOnlyList<YotdAnimation> home, IReadOnlyList<YotdAnimation> flying, YearOfTheDragonModels pictures)
+        : base(pictures, [.. flying[2].Faces.Select(f => f with { Vertices = [.. f.Vertices.Select(v => FlyingOrder[v])] }), .. HunterGear.Faces(Bow0)])
     {
-        _home = home; _flying = flying; Pictures = pictures; Vram = pictures.Vram;
+        _home = home; _flying = flying;
         _rest = [.. home[0].Frames[0].Select(p => new Vector3(p.X, p.Y, p.Z))];
         foreach (var (a, b, tenths, list) in Skin) foreach (int v in list) _skin[v] = (a, b, tenths / 10f);
-        Faces = [.. flying[2].Faces.Select(f => f with { Vertices = [.. f.Vertices.Select(v => FlyingOrder[v])] }), .. HunterGear.Faces(Bow0)];
-        Shooting(1, false, null);                                               // finds BowGrip
+        Shooting(1, false, null);                                               // finds the grip
     }
 
     public static HunterModel Read(YearOfTheDragonDisc disc)
@@ -127,13 +153,13 @@ public sealed partial class HunterModel
     }
     private static Matrix4x4 Rows(Vector3 x, Vector3 y, Vector3 z) => new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);
     /// <summary>Turned forward and down by <paramref name="degrees"/> (what was up points ahead at 90).</summary>
-    private static Matrix4x4 Lean(double degrees)
+    internal static Matrix4x4 Lean(double degrees)
     {
         float c = (float)Math.Cos(degrees * Math.PI / 180), s = (float)Math.Sin(degrees * Math.PI / 180);
         return Rows(new(c, 0, s), Vector3.UnitY, new(-s, 0, c));
     }
     /// <summary>Turned to his right by <paramref name="degrees"/>.</summary>
-    private static Matrix4x4 Turned(double degrees)
+    internal static Matrix4x4 Turned(double degrees)
     {
         float c = (float)Math.Cos(degrees * Math.PI / 180), s = (float)Math.Sin(degrees * Math.PI / 180);
         return Rows(new(c, s, 0), new(-s, c, 0), Vector3.UnitZ);
@@ -212,9 +238,15 @@ public sealed partial class HunterModel
         Standing, Running, Stopping, Jumping, Falling, Landing, Gallop, GallopLeap, WingsFlap, WingsGlide, Shoot, ShootRunning,
         ShootRunningAway, ShootAir, Talking, Hurt, Dying, Rolling, Treading, Paddling, Swimming, Drifting, Climbing, Flattened, Sitting,
         Walking, Jogging, SwimmingFast,
+        /// <summary>The blow that opens what a charge opens (<see cref="StrikeHit"/>), and his legs under it.</summary>
+        Strike, StrikeLegs,
+        /// <summary>The whole of it from the raised bow on, for a game that draws him in one piece.</summary>
+        Blow,
     }
+    /// <summary>The blow's frames: raised (0), held back (1), on its way (2), the hit (3), through (4) and out of it (5).</summary>
+    public const int StrikeHeld = 1, StrikeHit = 3, StrikeFrames = 6;
 
-    public IReadOnlyList<Vector3[]> Frames(Clip clip)
+    public override IReadOnlyList<Vector3[]> Frames(Clip clip)
     {
         IEnumerable<Vector3[]> Homes(int animation, params int[] frames) => frames.Select(f => Whole(Home(animation, f)));
         IEnumerable<Vector3[]> Rounds(int frames, Func<double, Vector3[]> at) => Enumerable.Range(0, frames).Select(i => Whole(at(i / (double)frames)));
@@ -242,6 +274,9 @@ public sealed partial class HunterModel
             case Clip.ShootRunning or Clip.ShootRunningAway:
                 return [.. Enumerable.Range(0, _home[2].Frames.Count).Select(f => Shooting(clip == Clip.ShootRunning ? 1 : 0, clip == Clip.ShootRunningAway, Home(2, f)))];
             case Clip.ShootAir: return [.. ShootDraw.Select((d, i) => Shooting(d, ShootReleased(i), Home(5, 1)))];
+            case Clip.Strike: return [.. Enumerable.Range(0, StrikeFrames).Select(Striking)];
+            case Clip.Blow: return [.. Enumerable.Range(StrikeHeld, StrikeFrames - StrikeHeld).Select(Striking)];
+            case Clip.StrikeLegs: return [Rising(), Striking(StrikeHeld)];
             case Clip.Talking: return [.. Enumerable.Range(0, _home[1].Frames.Count).Select(f => Whole(Home(1, f)))];
             case Clip.Hurt: return [.. new[] { 8, 20, 26, 18 }.Select(back => Whole(Tipped(Home(5, 0), back)))];
             case Clip.Dying: return [.. new[] { 5, 24, 50, 76, 88, 88 }.Select(back => Whole(Tipped(Home(5, 4), back)))];
@@ -366,8 +401,6 @@ public sealed partial class HunterModel
     }
 
     // ---- The bow ----
-    /// <summary>Where the bow is gripped in the standing shot.</summary>
-    public Vector3 BowGrip { get; private set; }
     /// <summary>How far the string is drawn in each frame of the shot; the arrow is away from <see cref="ShootRelease"/> on.</summary>
     public static readonly double[] ShootDraw = [0.15, 0.7, 1, 0, 0];
     public const int ShootRelease = 3;
@@ -421,7 +454,7 @@ public sealed partial class HunterModel
         var nock = bow + new Vector3(-pull, 0, 0);
         var rightHand = released ? nock + new Vector3(-HunterGear.StringDrawn + pull - 60, 60, 30) : nock + new Vector3(-20, 15, 0);
         Arm(Bone.ArmR, Bone.ForeR, Bone.HandR, rightHand, new(-0.6f, 1, -0.2f));
-        if (legs == null) BowGrip = bow;
+        if (legs == null) Grip = bow;
         var made = Skinned(pose);
         if (legs != null)
             for (int v = 0; v < BodyVertices; v++)

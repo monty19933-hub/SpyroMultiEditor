@@ -12,6 +12,9 @@ public readonly record struct Spyro1Corner(int Vertex, byte R, byte G, byte B, b
 public sealed record Spyro1Face(Spyro1Corner[] Corners, bool TwoSided, bool Textured, int Page, int Clut)
 {
     public bool SemiTransparent { get; init; }
+    /// <summary>How much nearer than it is it counts when the faces are put in order, in the later games' steps (<see cref="YearOfTheDragon.YotdFace.Nearer"/>):
+    /// Spyro the Dragon keeps it in bits 28-31 of the colours' word, as how much farther, in steps half as large.</summary>
+    public int Nearer { get; init; }
     /// <summary>A textured face drawn in its picture's colour (no room for the picture).</summary>
     public bool Flattened { get; init; }
 }
@@ -206,7 +209,7 @@ public static class Spyro1Models
                 var (r, g, b) = Colour(ci[k]);
                 return new Spyro1Corner(vi, r, g, b, tex[uvAt[k]], tex[uvAt[k] + 1]);
             }).ToArray();
-            faces.Add(new(corners, two, textured, textured ? BinaryPrimitives.ReadUInt16LittleEndian(tex.AsSpan(6)) : 0, textured ? BinaryPrimitives.ReadUInt16LittleEndian(tex.AsSpan(2)) : 0));
+            faces.Add(new(corners, two, textured, textured ? BinaryPrimitives.ReadUInt16LittleEndian(tex.AsSpan(6)) : 0, textured ? BinaryPrimitives.ReadUInt16LittleEndian(tex.AsSpan(2)) : 0) { Nearer = Math.Clamp((int)Math.Round((int)c >> 28 is var farther ? -farther / 2.0 : 0, MidpointRounding.AwayFromZero), -4, 3) });
             q = at;
         }
         if (q != end) throw new InvalidDataException("A Spyro the Dragon model's faces are not laid out as the game's.");

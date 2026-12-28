@@ -249,7 +249,7 @@ public static class YearOfTheDragonForeignWriter
         foreach (var cs in v.Classes) used.UnionWith(cs);
         foreach (var a in v.Areas)
             used.UnionWith(YearOfTheDragonLevelWriter.RegisteredClasses(entry, v.Subs, a));
-        var free = new Queue<int>(YearOfTheDragonForeign.FreeClasses.Where(c => !used.Contains(c)));
+        List<int> free = [.. YearOfTheDragonForeign.FreeClasses.Where(c => !used.Contains(c)).OrderBy(c => YearOfTheDragonForeign.ShutClasses.Contains(c))];
         List<(string Group, YotdForeignKind Kind, int Class, Donor? Donor, List<YotdForeignObject> Objects)> kinds = [];
         // (Each spring chest's gem is an object of its own, in the chest's colour of gem; without springGems a hit opens the chest.)
         int nextId = main.Foreign.Count == 0 ? 0 : main.Foreign.Max(o => o.Id);
@@ -265,7 +265,9 @@ public static class YearOfTheDragonForeignWriter
                 if (SourceMissing(kind, sources) is { } missing) throw new InvalidDataException($"{name} holds the {kind.Name} from {kind.GameName}. {missing}");
                 var donor = FindDonor(v, kind.Role) ?? throw new InvalidDataException($"The {kind.Name} from {kind.GameName} can't come into {name}: the level has no {RoleWords(kind.Role)} of its own to copy.");
                 if (free.Count == 0) throw new InvalidDataException($"{name} has room for no more kinds of objects from other games: bring fewer kinds.");
-                kinds.Add((group, kind, free.Dequeue(), donor, []));
+                int number = YearOfTheDragonForeign.Shut(kind) && free.FindIndex(YearOfTheDragonForeign.ShutClasses.Contains) is >= 0 and int shut ? shut : 0;
+                kinds.Add((group, kind, free[number], donor, []));
+                free.RemoveAt(number);
                 k = kinds.Count - 1;
             }
             kinds[k].Objects.Add(o);

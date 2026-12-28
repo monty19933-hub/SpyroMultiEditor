@@ -21,6 +21,8 @@ namespace Spyro.Editor.Core.Spyro2;
 public static class Spyro2Containers
 {
     public const int HiddenGem = 128, Basket = 200, StripedVase = 201, StrongChest = 203, Rocket = 204, HoppingVase = 206, Balloon = 208, Clam = 209;
+    /// <summary>What no fire opens: for a charge, a headbash, a rocket or a power-up (186: the metal box).</summary>
+    internal static IReadOnlyList<int> Shut { get; } = [StripedVase, 202, StrongChest, Clam, 186];
 
     /// <summary>How high over the floor a balloon may hang for a jump to meet it (played: five of five opened at the floor, none of
     /// two with 79 units under it, where Spyro jumps some 40).</summary>

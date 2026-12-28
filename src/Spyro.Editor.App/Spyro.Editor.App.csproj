@@ -37,9 +37,9 @@
       Spyro Multi-Editor (SpyroProduct=MultiEditor, see Directory.Build.props) is a separate app built from this
       code, with release numbers of its own (its first, a beta, was 0.1) and no legacy beta channel.
     -->
-    <MultiEditorReleaseVersion>2.1</MultiEditorReleaseVersion>
-    <MultiEditorVersion>2.1.0</MultiEditorVersion>
-    <MultiEditorPreviousReleaseVersion>2.0</MultiEditorPreviousReleaseVersion>
+    <MultiEditorReleaseVersion>2.1.1</MultiEditorReleaseVersion>
+    <MultiEditorVersion>2.1.1</MultiEditorVersion>
+    <MultiEditorPreviousReleaseVersion>2.1</MultiEditorPreviousReleaseVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(ReleaseChannel)' == 'beta'">

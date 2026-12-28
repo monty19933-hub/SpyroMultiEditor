@@ -79,6 +79,11 @@ public static class ChestGuard
         0x0C3 => ChestOpening.Charge, 0x186 => ChestOpening.Flames, 0x138 => ChestOpening.Fuse, 0x0AE => ChestOpening.Locked, 0x0AD => ChestOpening.Key, SpringChest => ChestOpening.Spring, _ => ChestOpening.Any,
     };
 
+    /// <summary>Whether no fire opens it (a locked chest: not without its key; the key itself is taken by touch), so that Hunter and Ripto do not aim at it by
+    /// themselves: such kinds get class numbers of their own in the other two games (<see cref="Spyro2Spyro1Import.ShutClasses"/>, <see cref="YearOfTheDragon.YearOfTheDragonForeign.ShutClasses"/>).</summary>
+    public static bool Shut(int spyro1Class) => spyro1Class == MetalChest || Of(spyro1Class) is ChestOpening.Charge or ChestOpening.Locked or ChestOpening.Key;
+    private const int MetalChest = 0x191;
+
     /// <summary>The program for the classes <paramref name="chests"/> of a level at <paramref name="at"/>: a table entry
     /// point per class (<see cref="Program.Entries"/>, Year of the Dragon's way: the class table's entry, which goes on to the class's own code
     /// <c>Next</c>, 0 for a key, which has none), or with <paramref name="pass"/> one pass over the level's object list (Spyro 2's way: chained

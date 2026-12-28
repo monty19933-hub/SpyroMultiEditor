@@ -99,6 +99,72 @@ public static class Spyro2TalkGround
         return true;
     }
 
+    /// <summary>Whether a talk Spyro walks up to is seen well from either side: the game's camera then settles 165 units ahead of
+    /// the person, 70 to the side it came from and 20 to 40 up (read from the running game). Nothing drawn may stand there or between
+    /// it and the two of them (<paramref name="faces"/>: what is drawn has more than the collision, a plant's leaves for one), and
+    /// none of the level's things (<paramref name="things"/>).</summary>
+    internal static bool SeenWell(IReadOnlyList<(Vector3f A, Vector3f B, Vector3f C)> faces, IEnumerable<Vector3f> things, Vector3f at, int heading)
+    {
+        const float Reach = 330;
+        double way = heading / 128.0 * Math.PI;
+        float dx = (float)Math.Cos(way), dy = (float)Math.Sin(way);
+        var near = faces.Where(f => MathF.Min(f.A.X, MathF.Min(f.B.X, f.C.X)) < at.X + Reach && MathF.Max(f.A.X, MathF.Max(f.B.X, f.C.X)) > at.X - Reach
+            && MathF.Min(f.A.Y, MathF.Min(f.B.Y, f.C.Y)) < at.Y + Reach && MathF.Max(f.A.Y, MathF.Max(f.B.Y, f.C.Y)) > at.Y - Reach).ToList();
+        var close = things.Where(o => MathF.Abs(o.X - at.X) < Reach && MathF.Abs(o.Y - at.Y) < Reach && MathF.Abs(o.Z - at.Z) < 150).ToList();
+        var person = new Vector3(at.X, at.Y, at.Z + 40);
+        var spyro = new Vector3(at.X + InFront * dx, at.Y + InFront * dy, at.Z + 24);
+        foreach (int side in new[] { -1, 1 })
+        {
+            var camera = new Vector3(at.X + 165 * dx - side * 70 * dy, at.Y + 165 * dy + side * 70 * dx, at.Z + 36);
+            // (Room round the camera, so that it does not look out of a leaf.)
+            Vector3[] room = [new(34, 0, 0), new(-34, 0, 0), new(0, 34, 0), new(0, -34, 0), new(0, 0, 40)];
+            if (Cut(near, camera, person) || Cut(near, camera, spyro) || room.Any(r => Cut(near, camera, camera + r))) return false;
+            if (close.Any(o => Beside(o, camera, spyro) < 62 || Beside(o, camera, person) < 48 && Away(o, person) > 60)) return false;
+        }
+        return true;
+
+        static float Away(Vector3f o, Vector3 p) => MathF.Sqrt((o.X - p.X) * (o.X - p.X) + (o.Y - p.Y) * (o.Y - p.Y));
+        static float Beside(Vector3f o, Vector3 from, Vector3 to)
+        {
+            float x = to.X - from.X, y = to.Y - from.Y, k = Math.Clamp(((o.X - from.X) * x + (o.Y - from.Y) * y) / (x * x + y * y), 0, 1);
+            return Away(o, new(from.X + k * x, from.Y + k * y, 0));
+        }
+    }
+
+    /// <summary>Whether a triangle cuts the line between two points (from either side).</summary>
+    private static bool Cut(IReadOnlyList<(Vector3f A, Vector3f B, Vector3f C)> faces, Vector3 from, Vector3 to)
+    {
+        var look = to - from;
+        foreach (var (a, b, c) in faces)
+        {
+            var corner = new Vector3(a.X, a.Y, a.Z);
+            var u = new Vector3(b.X, b.Y, b.Z) - corner;
+            var v = new Vector3(c.X, c.Y, c.Z) - corner;
+            var across = Vector3.Cross(look, v);
+            float scale = Vector3.Dot(u, across);
+            if (MathF.Abs(scale) < 0.00001f) continue;
+            var offset = from - corner;
+            float side = Vector3.Dot(offset, across) / scale;
+            if (side is < 0 or > 1) continue;
+            var cross = Vector3.Cross(offset, u);
+            float along = Vector3.Dot(look, cross) / scale;
+            if (along >= 0 && side + along <= 1 && Vector3.Dot(v, cross) / scale is > 0 and < 1) return true;
+        }
+        return false;
+    }
+
+    /// <summary>What a level draws near Spyro, and what stops him, as triangles (<see cref="SeenWell"/>).</summary>
+    internal static List<(Vector3f A, Vector3f B, Vector3f C)> Drawn(Spyro2LevelData data)
+    {
+        List<(Vector3f, Vector3f, Vector3f)> list = [.. data.Collision.Select(t => (t.A, t.B, t.C))];
+        foreach (var face in data.Sectors.SelectMany(s => s.NearFaces))
+        {
+            var k = face.DrawnCorners();
+            for (int i = 2; i < k.Length; i++) list.Add((face.Corners[k[0]], face.Corners[k[i - 1]], face.Corners[k[i]]));
+        }
+        return list;
+    }
+
     /// <summary>The fairy at the checkpoints and in the arenas: she flies and talks from where she is.</summary>
     private static readonly HashSet<int> Fairies = [272, 648];
 

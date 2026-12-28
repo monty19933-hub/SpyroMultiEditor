@@ -51,7 +51,7 @@ public static class YearOfTheDragonSpyroModel
                 int[] k = face.TwoSided ? part : [part[0], part[2], part[1]];
                 byte[]? field = null; (byte, byte, byte) average = (128, 128, 128);
                 if (face.Texture is { } t) (field, average) = art.Field(t, k);
-                triangles.Add(new([.. k.Select(i => face.Vertices[i])], [.. k.Select(i => face.Colours[i])], face.TwoSided, field, average));
+                triangles.Add(new([.. k.Select(i => face.Vertices[i])], [.. k.Select(i => face.Colours[i])], face.TwoSided, field, average) { Nearer = face.Nearer });
             }
         }
         var keep = (soundSlots ?? []).ToList();

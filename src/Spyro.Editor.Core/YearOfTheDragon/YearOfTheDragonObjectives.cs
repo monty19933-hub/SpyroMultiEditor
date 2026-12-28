@@ -152,7 +152,7 @@ public static class YearOfTheDragonObjectives
             [.. cells.OrderBy(_ => rnd.Next()).Select(floor.Point).OrderByDescending(p => RewardLandmarks.Proximity(main.NewGround?.RewardSites, p))];
         var candidates = Shuffled(far).Concat(Shuffled(near))
             .Where(p => !YearOfTheDragonSubDoorways.InApproach(main.NewGround?.SubDoors, p, 96)).ToList();
-        List<Primitives.Vector3f> taken = [start, .. main.Foreign.Select(f => f.Position)];
+        List<Primitives.Vector3f> taken = [start, .. main.Foreign.Select(f => f.Position), .. YearOfTheDragonTasks.Places(main.NewGround)];
         var standing = data.Objects.Where(o => main.Find(o.Index)?.Removed != true).ToList();
         var own = standing.Select(o => main.Find(o.Index)?.Position ?? o.Position).Concat(main.Added.Select(o => o.Position)).ToList();
         // A native egg on a ledge is its own reward beat. Give imported rescues
@@ -167,6 +167,7 @@ public static class YearOfTheDragonObjectives
         var cameraActors = standing.Where(o => YearOfTheDragonNewGroundObjects.Role(o) is "enemy" or "character" or "other")
             .Select(o => main.Find(o.Index)?.Position ?? o.Position)
             .Concat(main.Foreign.Where(f => YearOfTheDragonForeign.Find(f.Kind)?.Role == YotdForeignRole.Enemy).Select(f => f.Position))
+            .Concat(YearOfTheDragonTasks.Places(main.NewGround))
             .ToList();
         var rescueSites = candidates.Select(p => (At: p, Room: floor.Nearest(p) is { } place ? floor.Openness(place, 8) : 0))
             .Where(p => p.Room >= 2)

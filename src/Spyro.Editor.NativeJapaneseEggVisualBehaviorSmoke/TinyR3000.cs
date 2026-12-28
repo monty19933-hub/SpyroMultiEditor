@@ -34,7 +34,7 @@ internal sealed class TinyR3000
                 case 0:switch(w&63)
                 {
                     case 0:Set(rd,b<<shift);break;case 2:Set(rd,b>>shift);break;case 3:Set(rd,unchecked((uint)((int)b>>shift)));break;
-                    case 8:pendingJump=a;break;case 16:Set(rd,Hi);break;case 18:Set(rd,Lo);break;case 17:Hi=a;break;case 19:Lo=a;break;
+                    case 8:pendingJump=a;break;case 9:Set(rd,pc+8);pendingJump=a;break;case 16:Set(rd,Hi);break;case 18:Set(rd,Lo);break;case 17:Hi=a;break;case 19:Lo=a;break;
                     case 24:long product=(long)(int)a*(int)b;Lo=(uint)product;Hi=(uint)(product>>32);break;
                     case 25:ulong whole=(ulong)a*b;Lo=(uint)whole;Hi=(uint)(whole>>32);break;
                     case 27:Lo=b==0?uint.MaxValue:a/b;Hi=b==0?a:a%b;break;
@@ -47,7 +47,7 @@ internal sealed class TinyR3000
                 case 2:case 3:pendingJump=((pc+4)&0xF0000000)|((w&0x3FFFFFF)<<2);if(op==3)Set(31,pc+8);break;
                 case 4:Branch(a==b);break;case 5:Branch(a!=b);break;case 6:Branch((int)a<=0);break;case 7:Branch((int)a>0);break;
                 case 8:case 9:Set(rt,unchecked(a+(uint)imm));break;case 10:Set(rt,(int)a<imm?1u:0);break;
-                case 11:Set(rt,a<unchecked((uint)imm)?1u:0);break;case 12:Set(rt,a&(w&65535));break;case 13:Set(rt,a|(w&65535));break;case 15:Set(rt,w<<16);break;
+                case 11:Set(rt,a<unchecked((uint)imm)?1u:0);break;case 12:Set(rt,a&(w&65535));break;case 13:Set(rt,a|(w&65535));break;case 14:Set(rt,a^(w&65535));break;case 15:Set(rt,w<<16);break;
                 case 0x20:case 0x21:case 0x23:case 0x24:case 0x25:
                     int size=op is 0x20 or 0x24?1:op is 0x21 or 0x25?2:4;uint value=Get(unchecked(a+(uint)imm),size);
                     if(op==0x20)value=unchecked((uint)(sbyte)value);if(op==0x21)value=unchecked((uint)(short)value);load=(rt,value);break;

@@ -85,11 +85,13 @@ sealed class Cpu
                 case 3: jump = (pc & 0xF0000000) | ((w & 0x3FFFFFF) << 2); write = (31, pc + 8); break;
                 case 4: if (a == b) jump = Branch(); break;
                 case 5: if (a != b) jump = Branch(); break;
+                case 6: if ((int)a <= 0) jump = Branch(); break;
                 case 9: write = (rt, a + (uint)imm); break;
                 case 10: write = (rt, (int)a < imm ? 1u : 0u); break;
                 case 11: write = (rt, a < (uint)(int)imm ? 1u : 0u); break;
                 case 12: write = (rt, a & (ushort)imm); break;
                 case 13: write = (rt, a | (ushort)imm); break;
+                case 14: write = (rt, a ^ (ushort)imm); break;
                 case 15: write = (rt, (uint)(ushort)imm << 16); break;
                 case 32: load = (rt, unchecked((uint)(sbyte)Byte(Ea()))); break;
                 case 33: load = (rt, unchecked((uint)(short)(Byte(Ea()) | Byte(Ea() + 1) << 8))); break;

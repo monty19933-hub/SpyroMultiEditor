@@ -47,7 +47,12 @@ public sealed class Spyro2RewardGround
     /// <summary>The ground of a floor (<see cref="Spyro2ScatterFloor"/>) with Spyro's start and the level's objects (its exit
     /// leads the main way).</summary>
     public Spyro2RewardGround(Spyro2ScatterFloor floor, Vector3f start, IEnumerable<Spyro2Object> objects, IEnumerable<Vector3f>? also = null,
-        bool requireReturn = false)
+        bool requireReturn = false) : this(floor, start, also, requireReturn, [.. objects.Where(o => o.Class == ExitClass && !o.Removed).Select(o => o.Position)]) { }
+
+    /// <summary>The ground of any game's floor, with where its ways out are.</summary>
+    public static Spyro2RewardGround WithExits(Spyro2ScatterFloor floor, Vector3f start, IEnumerable<Vector3f> exits, bool requireReturn = false) => new(floor, start, null, requireReturn, [.. exits]);
+
+    private Spyro2RewardGround(Spyro2ScatterFloor floor, Vector3f start, IEnumerable<Vector3f>? also, bool requireReturn, IReadOnlyList<Vector3f> exits)
     {
         Start = start;
         Floor = floor;
@@ -61,8 +66,8 @@ public sealed class Spyro2RewardGround
         {
             var far = Survey.Walk.MaxBy(kv => kv.Value).Key;
             Trace(far);
-            foreach (var exit in objects.Where(o => o.Class == ExitClass && !o.Removed))
-                if (Floor.Under(exit.Position, 64, 400) is { } at && Survey.Walk.ContainsKey(at)) Trace(at);
+            foreach (var exit in exits)
+                if (Floor.Under(exit, 64, 400) is { } at && Survey.Walk.ContainsKey(at)) Trace(at);
         }
         // The middle floor height about each square of four cells.
         var squares = Survey.Order.GroupBy(c => (c.X >> 2, c.Y >> 2)).ToDictionary(g => g.Key, g => g.Select(c => Floor.Point(c).Z).ToList());
@@ -255,21 +260,33 @@ public sealed class Spyro2RewardGround
         IReadOnlyList<DesignSpot>? landmarks = null, bool forCutscene = false,
         (Spyro2Level Level, Spyro2LevelEdits Edits)? routes = null, IReadOnlyList<Vector3f>? kept = null)
     {
+        var lanes = routes is { } r ? Spyro2LampChase.Lanes(r.Level, r.Edits) : null;
+        return Spots(count, seed, things.Where(o => !o.Removed && o.Position.Z > -4096).Select(o => (o.Position,
+                o.Class == ExitClass ? Thing.Exit : o.Class == Spyro2ObjectImport.OrbGiver || Spyro2Classes.Find(o.Class).Category is Spyro2ClassCategory.Orb or Spyro2ClassCategory.Talisman ? Thing.Reward
+                : Spyro2Classes.Find(o.Class).Category == Spyro2ClassCategory.Enemy ? Thing.Enemy : Thing.Other)), avoid, landmarks, forCutscene, lanes == null ? null : lanes.Clear, kept);
+    }
+
+    /// <summary>What a level's object is to a reward: an enemy near it guards it, and it keeps away from the way out and from the other rewards.</summary>
+    public enum Thing { Other, Enemy, Exit, Reward }
+
+    /// <summary>The same for any game's objects. <paramref name="free"/>: whether a place is this far (editor units) from the ways a chase takes.</summary>
+    public List<(Vector3f At, string Where, int Stage)> Spots(int count, long seed, IEnumerable<(Vector3f At, Thing What)> things, IEnumerable<Vector3f>? avoid,
+        IReadOnlyList<DesignSpot>? landmarks, bool forCutscene, Func<Vector3f, float, bool>? free, IReadOnlyList<Vector3f>? kept = null)
+    {
         var rng = new Random((int)(seed % int.MaxValue) ^ 0x5EED2);
         var taken = new HashSet<(int, int)>();
         int clear = (int)MathF.Ceiling(Spyro2Rewards.ClearOfObjects / Spyro2ScatterFloor.Cell);
         void Take(Vector3f p) { var (cx, cy) = Spyro2ScatterFloor.CellOf(p.X, p.Y); for (int dx = -clear; dx <= clear; dx++) for (int dy = -clear; dy <= clear; dy++) taken.Add((cx + dx, cy + dy)); }
-        var live = things.Where(o => !o.Removed && o.Position.Z > -4096).ToList();
-        foreach (var o in live) Take(o.Position);
+        var live = things.ToList();
+        foreach (var o in live) Take(o.At);
         foreach (var p in avoid ?? []) Take(p);
-        var enemies = live.Where(o => Spyro2Classes.Find(o.Class).Category == Spyro2ClassCategory.Enemy).Select(o => o.Position).ToList();
-        var lanes = routes is { } r ? Spyro2LampChase.Lanes(r.Level, r.Edits) : null;
+        var enemies = live.Where(o => o.What == Thing.Enemy).Select(o => o.At).ToList();
         var all = new List<(Candidate C, double Tie, float Landmark)>();
         foreach (var c in Survey.Order)
         {
             var q = Floor.Point(c);
             if (taken.Contains((c.X, c.Y)) || Floor.NearDoorway(q, Spyro2Rewards.ClearOfDoorways)
-                || lanes?.Clear(q, forCutscene ? 240 : 160) == false) continue;
+                || free?.Invoke(q, forCutscene ? 240 : 160) == false) continue;
             float fromStart = Dist(q, Start);
             if (fromStart < Spyro2Rewards.ClearOfStart / 2) continue;
             bool foot = OnFoot(c);
@@ -304,8 +321,8 @@ public sealed class Spyro2RewardGround
         double[] shares = LevelFeel.On ? RewardSpread.Shares : [0];
         var tries = shares.SelectMany(share => share >= RewardSpread.OwnArea && !forCutscene ? new[] { (Stage: 0, Share: share, End: true), (1, share, true), (0, share, false), (1, share, false) } : [(0, share, false), (1, share, false)])
             .Concat(shares.Select(share => (2, share, false))).Append((3, 0, false)).ToList();
-        var ends = live.Where(o => o.Class == ExitClass).Select(o => o.Position).ToList();
-        var before = live.Where(o => o.Class == Spyro2ObjectImport.OrbGiver || Spyro2Classes.Find(o.Class).Category is Spyro2ClassCategory.Orb or Spyro2ClassCategory.Talisman).Select(o => o.Position).ToList();
+        var ends = live.Where(o => o.What == Thing.Exit).Select(o => o.At).ToList();
+        var before = live.Where(o => o.What == Thing.Reward).Select(o => o.At).ToList();
         // A first choice in the middle can leave no room for the rest: then from the far end, then from the near one.
         var best = Choose(wants);
         if (LevelFeel.On && best.Least < RewardSpread.OwnArea && count > 1)
@@ -326,8 +343,8 @@ public sealed class Spyro2RewardGround
             }
             // First the places kept free for them when the level was arranged (its gems lead there and its enemies stand before them).
             foreach (var at in kept ?? [])
-                if (chosen.Count < count && Floor.Under(at, 24, 48) is { } c && Survey.Reached(c) && live.All(o => MathF.Abs(o.Position.Z - at.Z) > 200 || Dist(o.Position, at) >= KeptRoom)
-                    && lanes?.Clear(at, 160) != false)
+                if (chosen.Count < count && Floor.Under(at, 24, 48) is { } c && Survey.Reached(c) && live.All(o => MathF.Abs(o.At.Z - at.Z) > 200 || Dist(o.At, at) >= KeptRoom)
+                    && free?.Invoke(at, 160) != false)
                     Add(at, c, Words(new Candidate(c, at, Survey.Depth(c), !OnFoot(c) || Rise(c) >= LedgeRise, OnFoot(c), Rise(c), DeadEnd(c), Survey.Spot(c).At, Floor.Openness(c, 2),
                         Dist(at, Start), OnWay(c), enemies.Count(e => Dist(e, at) < 500), AboveWay(at))), 0);
             foreach (var (ledge, depth) in wanted.Skip(chosen.Count))

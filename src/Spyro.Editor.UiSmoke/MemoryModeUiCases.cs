@@ -178,6 +178,25 @@ internal static class MemoryModeUiCases
                 using (useLook.Invoke(lw, null) as IDisposable) asHunter = NativeSpyroLook.AsHunter;
                 Check(asHunter && lookSummary.StartsWith("Hunter: you play as him", StringComparison.Ordinal), "with the disc Create BIN puts Hunter in: " + lookSummary);
             }
+            // And as Ripto, from the Spyro 2 disc.
+            RadioButton villain = Find<RadioButton>(lw, "SpyroLookRipto");
+            villain.IsChecked = true; Pump();
+            Check(SpyroLookSettings.Load(root) == SpyroLook.Ripto && cheetah.IsChecked == false && Status(lw).StartsWith("You play as Ripto", StringComparison.Ordinal), "choosing Ripto saves it at once: " + Status(lw));
+            Check(Find<RadioButton>(Measure(), "SpyroLookRipto").IsChecked == true, "a reopened editor shows Ripto chosen");
+            lookSummary = Find<TextBlock>(lw, "SpyroLookSummary").Text ?? "";
+            if (string.IsNullOrEmpty(Spyro.Editor.Core.Spyro2.Spyro2DiscLocator.Find(new Spyro.Editor.Core.Workspace.EditorWorkspace(root))))
+            {
+                bool noDisc = false;
+                try { ((IDisposable)useLook.Invoke(lw, null)!).Dispose(); }
+                catch (TargetInvocationException e) when (e.InnerException is InvalidDataException d && d.Message.Contains("Spyro 2: Ripto's Rage! (USA) disc")) { noDisc = true; }
+                Check(noDisc && lookSummary.Contains("needs your Spyro 2"), "without a Spyro 2 disc Ripto's card says so and Create BIN stops in those words: " + lookSummary);
+            }
+            else
+            {
+                bool asRipto;
+                using (useLook.Invoke(lw, null) as IDisposable) asRipto = NativeSpyroLook.AsRipto;
+                Check(asRipto && lookSummary.StartsWith("Ripto: you play as him", StringComparison.Ordinal), "with the disc Create BIN puts Ripto in: " + lookSummary);
+            }
             own.IsChecked = true; Pump();
             Check(!File.Exists(lookFile) && Status(lw).StartsWith("Spyro's look is the game's own Spyro", StringComparison.Ordinal), "choosing the game's own Spyro removes the file");
             ((IDisposable)useLook.Invoke(lw, null)!).Dispose();

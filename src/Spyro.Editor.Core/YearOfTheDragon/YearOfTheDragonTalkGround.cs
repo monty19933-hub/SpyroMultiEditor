@@ -20,6 +20,9 @@ public static class YearOfTheDragonTalkGround
     /// <summary>A hidden helper of Frozen Altars whose own data looks like lines.</summary>
     private const int Helper = 0x3EB;
 
+    /// <summary>The pine trees of Sheila's Alp, whose records name the goats' own data.</summary>
+    private const int PineTree = 0x082;
+
     private const int FirstLine = 0x10, MostLines = 12, LongestHead = 60;
 
     private static int I32(ReadOnlySpan<byte> b, int at) => BinaryPrimitives.ReadInt32LittleEndian(b[at..]);
@@ -29,7 +32,7 @@ public static class YearOfTheDragonTalkGround
     /// condition (1-9) and, not 0, the farther spot.</summary>
     internal static float? Front(ReadOnlySpan<byte> file, int recordAt, int ownAt, int ownEnd)
     {
-        if (BinaryPrimitives.ReadUInt16LittleEndian(file[(recordAt + 0x36)..]) is Zoe or Helper) return null;
+        if (BinaryPrimitives.ReadUInt16LittleEndian(file[(recordAt + 0x36)..]) is Zoe or Helper or PineTree) return null;
         int own = I32(file, recordAt);
         if (own <= ownAt || own >= ownEnd) return null;
         float? front = null;

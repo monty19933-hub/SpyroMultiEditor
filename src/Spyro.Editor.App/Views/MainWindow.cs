@@ -8285,7 +8285,7 @@ public sealed partial class MainWindow : Window
             CornerRadius = new CornerRadius(3),
             BorderBrush = new SolidColorBrush(Color.FromRgb(92, 102, 112)),
             BorderThickness = new Thickness(1),
-            Background = new SolidColorBrush(ToAvaloniaColor(option.Color))
+            Background = Appearance.Real(ToAvaloniaColor(option.Color))
         });
         row.Children.Add(new TextBlock
         {
@@ -8522,7 +8522,7 @@ public sealed partial class MainWindow : Window
                     CornerRadius = new CornerRadius(3),
                     BorderBrush = new SolidColorBrush(Color.FromArgb(180, 255, 255, 255)),
                     BorderThickness = new Thickness(1),
-                    Background = new SolidColorBrush(ToAvaloniaColor(item.Color))
+                    Background = Appearance.Real(ToAvaloniaColor(item.Color))
                 });
                 AddGridControl(row, new TextBlock
                 {
@@ -12556,7 +12556,7 @@ public sealed partial class MainWindow : Window
         _skyboxEnvironmentSaturationText.Text = $"{Math.Round(_skyboxEnvironmentSaturationSlider.Value):0}%";
         _skyboxEnvironmentTintStrengthText.Text = $"{Math.Round(_skyboxEnvironmentTintStrengthSlider.Value):0}%";
         _skyboxEnvironmentTintSwatch.Background = ColorRgba.TryParseHex(_skyboxEnvironmentTintBox.Text, out ColorRgba tint)
-            ? new SolidColorBrush(Color.FromRgb(tint.R, tint.G, tint.B))
+            ? Appearance.Real(Color.FromRgb(tint.R, tint.G, tint.B))
             : new SolidColorBrush(Color.FromRgb(230, 233, 237));
     }
 
@@ -32504,7 +32504,7 @@ public sealed partial class MainWindow : Window
         bool questionable = !_releaseMode && IsQuestionableMoby(moby);
         Border border = new()
         {
-            BorderBrush = new SolidColorBrush(ToAvaloniaColor(moby.Color)),
+            BorderBrush = Appearance.Real(ToAvaloniaColor(moby.Color)),
             BorderThickness = new Thickness(4, 0, 0, 0),
             Background = questionable
                 ? new SolidColorBrush(Color.FromRgb(255, 246, 196))
@@ -34491,6 +34491,8 @@ public sealed partial class MainWindow : Window
     {
         /// <summary>Why this game can't do it yet: the menu shows it greyed, saying so (null: it can).</summary>
         public string? Unavailable { get; init; }
+        /// <summary>A choice that is on or off: whether it is on (the menu ticks it).</summary>
+        public Func<bool>? On { get; init; }
 
         public override string ToString()
         {
@@ -35309,7 +35311,7 @@ public sealed partial class MainWindow : Window
         private void RefreshSwatch()
         {
             ColorRgba color = SelectedColor;
-            _swatch.Background = new SolidColorBrush(ToAvaloniaColor(color));
+            _swatch.Background = Appearance.Real(ToAvaloniaColor(color));
             _hex.Text = NormalizeHex(color);
             _rgbText.Text = $"RGB {color.R}, {color.G}, {color.B}";
         }
@@ -35342,27 +35344,27 @@ public sealed partial class MainWindow : Window
                 return;
 
             Rect background = new(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
-            context.FillRectangle(new SolidColorBrush(Color.FromRgb(238, 243, 248)), background, 5);
+            context.FillRectangle(Appearance.SurfaceNow(Color.FromRgb(238, 243, 248)), background, 5);
             context.DrawRectangle(
                 null,
-                new Pen(new SolidColorBrush(Color.FromRgb(199, 211, 223)), 1),
+                new Pen(Appearance.LineNow(Color.FromRgb(199, 211, 223)), 1),
                 background,
                 5,
                 5);
 
             double compassRadius = Math.Clamp(Math.Min(bounds.Height, bounds.Width * 0.42) * 0.35, 13, 18);
             Point center = new(bounds.Left + 25, bounds.Center.Y);
-            Pen axisPen = new(new SolidColorBrush(Color.FromArgb(90, 90, 104, 118)), 0.8);
-            context.DrawEllipse(new SolidColorBrush(Color.FromRgb(248, 251, 253)), axisPen, center, compassRadius, compassRadius);
+            Pen axisPen = new(Appearance.LineNow(Color.FromArgb(90, 90, 104, 118)), 0.8);
+            context.DrawEllipse(Appearance.SurfaceNow(Color.FromRgb(248, 251, 253)), axisPen, center, compassRadius, compassRadius);
             context.DrawLine(axisPen, new Point(center.X - compassRadius + 4, center.Y), new Point(center.X + compassRadius - 4, center.Y));
             context.DrawLine(axisPen, new Point(center.X, center.Y - compassRadius + 4), new Point(center.X, center.Y + compassRadius - 4));
 
             string label = "Enter yaw";
-            IBrush labelBrush = new SolidColorBrush(Color.FromRgb(88, 97, 108));
+            IBrush labelBrush = Appearance.TextNow(Color.FromRgb(88, 97, 108));
             if (_hasYaw)
             {
                 label = $"{Verb} {_yawDegrees:0.#} deg";
-                labelBrush = new SolidColorBrush(Color.FromRgb(36, 74, 84));
+                labelBrush = Appearance.TextNow(Color.FromRgb(36, 74, 84));
                 DrawPreviewArrow(context, center, compassRadius, _yawDegrees);
             }
 

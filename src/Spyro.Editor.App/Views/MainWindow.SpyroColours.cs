@@ -268,13 +268,13 @@ public sealed partial class MainWindow
             Width = 46, Height = 28, Padding = new Thickness(3), CornerRadius = new CornerRadius(6),
             Content = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(shown.R, shown.G, shown.B)), CornerRadius = new CornerRadius(4),
+                Background = Appearance.Real(Color.FromRgb(shown.R, shown.G, shown.B)), CornerRadius = new CornerRadius(4),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(1),
                 // His own colour, when the part is changed: a small corner of the swatch.
                 Child = changed && own is { } mine ? new Border
                 {
                     Width = 12, Height = 12, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                    Background = new SolidColorBrush(Color.FromRgb(mine.R, mine.G, mine.B)), CornerRadius = new CornerRadius(3, 0, 3, 0)
+                    Background = Appearance.Real(Color.FromRgb(mine.R, mine.G, mine.B)), CornerRadius = new CornerRadius(3, 0, 3, 0)
                 } : null
             },
             Flyout = BuildSpyroColourPicker(part, shown)
@@ -322,7 +322,7 @@ public sealed partial class MainWindow
         void Show((byte R, byte G, byte B) c, bool fromSliders)
         {
             current = c;
-            preview.Background = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B));
+            preview.Background = Appearance.Real(Color.FromRgb(c.R, c.G, c.B));
             // Spyro's picture tries the colour on while the picker is open.
             if (opened) ShowSpyroPreview(new Dictionary<string, (byte R, byte G, byte B)>(_spyroColoursUnreadable ? [] : _spyroColours) { [part.Key] = c });
             syncing = true;
@@ -382,7 +382,7 @@ public sealed partial class MainWindow
             var chip = new Button
             {
                 Width = 26, Height = 22, Margin = new Thickness(2), Padding = new Thickness(0), CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)), BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(1)
+                Background = Appearance.Real(Color.FromRgb(c.R, c.G, c.B)), BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(1)
             };
             ToolTip.SetTip(chip, text);
             chip.Click += (_, _) => Show(c, false);

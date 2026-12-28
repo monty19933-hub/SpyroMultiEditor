@@ -2,6 +2,7 @@ using System.Text.Json;
 using Spyro.Editor.Core.Diagnostics;
 using Spyro.Editor.Core.Generation;
 using Spyro.Editor.Core.Logic;
+using Spyro.Editor.Core.Primitives;
 using Spyro.Editor.Core.Spyro2;
 
 namespace Spyro.Editor.App.Views;
@@ -18,9 +19,9 @@ public sealed partial class MainWindow
     /// all-new game saved before generation settings were recorded.</summary>
     internal const string Spyro2RewardsFile = "random-game-spyro2-rewards.json";
 
-    /// <summary>A placed reward: its level, map id and names, where it stands and the kind of place, and the stage of the
-    /// search that found its spot (0: Spyro 2's own rules; Spyro2RewardGround.Stages).</summary>
-    internal sealed record Spyro2RewardRow(int Level, string Place, string Id, string Name, string Task, bool Talisman, string Where, float X, float Y, float Z, int Stage = 0);
+    /// <summary>A placed reward: its level, map id and names, where it stands and the kind of place, the stage of the
+    /// search that found its spot (0: Spyro 2's own rules; Spyro2RewardGround.Stages), and who gives it for what (null: it lies there).</summary>
+    internal sealed record Spyro2RewardRow(int Level, string Place, string Id, string Name, string Task, bool Talisman, string Where, float X, float Y, float Z, int Stage = 0, string? Asked = null);
 
     /// <summary>Tests: the level (index) whose rewards find no spot the first time they are placed (the game then makes it
     /// again from another seed).</summary>
@@ -81,11 +82,45 @@ public sealed partial class MainWindow
             SaveSpyro2Edits();
             return ([], [.. ids.Select(id => $"{id} ({refusal})")]);
         }
+        var asked = await AskForSpyro2OrbsAsync(disc, level, edits, placed, seed, library);
         var map = Spyro2GameLogic.Map(_spyro2Edits.NewWorld);
         var rows = placed.Select(p => map.Location(p.Id) is { } l
             ? new Spyro2RewardRow(level.Index, level.Name, p.Id, l.Name ?? p.Id, l.Task ?? "", p.Talisman, p.Where, p.At.X, p.At.Y, p.At.Z, p.Stage)
-            : new Spyro2RewardRow(level.Index, level.Name, p.Id, p.Id, "", p.Talisman, p.Where, p.At.X, p.At.Y, p.At.Z, p.Stage)).ToList();
+            : new Spyro2RewardRow(level.Index, level.Name, p.Id, p.Id, "", p.Talisman, p.Where, p.At.X, p.At.Y, p.At.Z, p.Stage))
+            .Select(r => asked.TryGetValue(r.Id, out var a) ? r with { Asked = a.Words, X = a.At.X, Y = a.At.Y, Z = a.At.Z } : r).ToList();
         return (rows, noRoom);
+    }
+
+    /// <summary>Gives a made level's placed orbs new objectives of its own (Spyro2Tasks): somebody asks for something this ground
+    /// has. As many as fit in the level; the other orbs stay where they lie. Returns who gives which orb for what, by map id.</summary>
+    private async Task<Dictionary<string, (string Words, Vector3f At)>> AskForSpyro2OrbsAsync(Spyro2Disc disc, Spyro2Level level, Spyro2LevelEdits edits, IReadOnlyList<Spyro2PlacedReward> placed,
+        long seed, Spyro.Editor.Core.Universal.UniversalSourceLibrary? library)
+    {
+        Dictionary<string, (string, Vector3f)> asked = [];
+        if (!Spyro2Tasks.Offered(level) || edits.NewGround is not { IsEmpty: false }) return asked;
+        var copy = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).Find(level.Index)!;
+        var chosen = await Task.Run(() =>
+        {
+            var (data, written) = Spyro2Export.Preview(disc, level, copy, library);
+            return Spyro2Tasks.Choose(disc, level, copy, data, written, new Spyro2RewardGround(data, requireReturn: true), placed, RandomGamePlanner.SlotSeed(seed ^ 0x5441_534B, level.Index));
+        });
+        if (chosen.Count == 0) return asked;
+        var given = chosen.Select(c => (c.Task, c.Id, Orb: Spyro2Tasks.Give(edits, c.Task))).ToList();
+        while (true)
+        {
+            var with = Spyro2Edits.FromJson(_spyro2Edits.ToJson()).Find(level.Index)!;
+            string? refusal = given.Count == 0 ? null : await Task.Run(() => Spyro2RefusalCarrying(disc, level, with));
+            if (refusal is null) break;
+            EditorDiagnostics.RecordAction($"Spyro 2 objectives: {level.Name} takes {given.Count - 1} of {chosen.Count} ({refusal})");
+            Spyro2Tasks.TakeBack(edits, given[^1].Task, given[^1].Orb);
+            given.RemoveAt(given.Count - 1);
+        }
+        _spyro2Unsaved |= given.Count > 0;
+        SaveSpyro2Edits();
+        var cast = Spyro2Tasks.Cast(disc, level, edits.Tasks);
+        foreach (var (task, id, _) in given)
+            if (cast.FirstOrDefault(c => c.Task == task && c.Part == 0) is { } who) asked[id] = ($"{who.Name}: {Spyro2Tasks.Words(task, cast)}", task.Position);
+        return asked;
     }
 
     /// <summary>The placed rewards in plain words for the window (by level).</summary>
@@ -94,7 +129,7 @@ public sealed partial class MainWindow
         if (rows.Count == 0) return "No task needed its level's old ground, so no reward was placed.";
         int orbs = rows.Count(r => !r.Talisman), talismans = rows.Count(r => r.Talisman);
         var lines = rows.GroupBy(r => r.Place).Select(g => $"{g.Key}: " + string.Join("; ", g.Select(r =>
-            r.Talisman ? $"its talisman ({(r.Task.Length > 0 ? r.Task : "its task")}) at {r.Where}" : $"the orb \"{r.Name}\" ({(r.Task.Length > 0 ? r.Task : "its task")}) at {r.Where}")));
-        return $"{Count(orbs, "orb")} and {Count(talismans, "talisman")} whose tasks needed the old ground are placed on the new grounds as collectibles (the game counts and saves them as its own):\n" + string.Join("\n", lines);
+            r.Talisman ? $"its talisman ({(r.Task.Length > 0 ? r.Task : "its task")}) at {r.Where}" : r.Asked is { } asked ? $"the orb \"{r.Name}\" (new objective: {asked})" : $"the orb \"{r.Name}\" ({(r.Task.Length > 0 ? r.Task : "its task")}) at {r.Where}")));
+        return $"{Count(orbs, "orb")} and {Count(talismans, "talisman")} whose tasks needed the old ground are on the new grounds: somebody of the level asks for something new, or they lie there to pick up (the game counts and saves them as its own):\n" + string.Join("\n", lines);
     }
 }

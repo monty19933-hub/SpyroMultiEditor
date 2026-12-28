@@ -193,10 +193,10 @@ public partial class MainWindow
             var edits = EditCurrentSpyro2Level();
             edits.Imported ??= new Spyro2ImportEdits();
             edits.Imported.Objects.RemoveAll(o => Spyro2Powers.GateOf(o) is not null || Spyro2Powers.IsMetalBox(o));
-            // No more enemies than the level has, or the gate would stay dark (a creature brought where the game has no enemies is
+            // No more enemies than the level has that Spyro defeats by himself, or the gate would stay dark (a creature brought where the game has no enemies is
             // an animal there and does not count); lit from the start where there is none.
             bool guestsFight = await Task.Run(() => Spyro2Spyro1Import.BroughtEnemiesFight(disc, level));
-            List<Vector3f> Foes() => [.. _spyro2Rows.Where(r => r.Kind == "enemy" && !r.Removed && (guestsFight || r.Spyro1Id is null)).Select(r => r.Position)];
+            List<Vector3f> Foes() => [.. _spyro2Rows.Where(r => r.Kind == "enemy" && !r.Removed && (r.Spyro1Id is null ? Spyro2Classes.Beatable.Contains(r.Class) : guestsFight)).Select(r => r.Position)];
             var foes = Foes();
             int enemies = Math.Min(foes.Count, rng.Next(1, 6));
             if (await Spyro2PowerPlaceAsync(disc, level, foes, enemies, rng) is not var (place, boxAt))

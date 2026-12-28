@@ -93,7 +93,7 @@ public partial class MainWindow
             var original = _spyro2OriginalSpyroColours.TryGetValue(part.Key, out var o) ? o : new ColorRgba(128, 128, 128);
             var colour = current.TryGetValue(part.Key, out var c) ? c : original;
             var swatch = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(4), BorderBrush = new SolidColorBrush(ModernLine), BorderThickness = new Thickness(1),
-                Background = new SolidColorBrush(Color.FromRgb(colour.R, colour.G, colour.B)), VerticalAlignment = VerticalAlignment.Center };
+                Background = Appearance.Real(Color.FromRgb(colour.R, colour.G, colour.B)), VerticalAlignment = VerticalAlignment.Center };
             var hex = new TextBox { Name = "Spyro2Colour_" + part.Key, Text = Spyro2SpyroColours.Format(colour), Width = 92, MinHeight = 28 };
             ToolTip.SetTip(hex, part.Description);
             void Apply()
@@ -103,7 +103,7 @@ public partial class MainWindow
                     var chosen = Spyro2SpyroColours.ParseColour(hex.Text ?? "");
                     if (Spyro2SpyroColours.Colours(_spyro2Edits.WholeGame).TryGetValue(part.Key, out var was) ? was == chosen : chosen == original) return;
                     Spyro2SpyroColours.Set(_spyro2Edits, part.Key, chosen == original ? null : chosen);
-                    swatch.Background = new SolidColorBrush(Color.FromRgb(chosen.R, chosen.G, chosen.B));
+                    swatch.Background = Appearance.Real(Color.FromRgb(chosen.R, chosen.G, chosen.B));
                     Spyro2Changed();
                     _spyro2Status.Text = $"Spyro's {part.Name.ToLowerInvariant()}: {Spyro2SpyroColours.Format(chosen)} in your game.";
                 }

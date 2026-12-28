@@ -90,7 +90,7 @@ public partial class MainWindow
             {
                 var colour = Shown(kind);
                 var swatch = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(4), BorderBrush = new SolidColorBrush(ModernLine), BorderThickness = new Thickness(1),
-                    Background = new SolidColorBrush(Color.FromRgb(colour.R, colour.G, colour.B)), VerticalAlignment = VerticalAlignment.Center };
+                    Background = Appearance.Real(Color.FromRgb(colour.R, colour.G, colour.B)), VerticalAlignment = VerticalAlignment.Center };
                 var hex = new TextBox { Name = $"Spyro2KindColour_{kind.Class:X3}", Text = Spyro2SpyroColours.Format(colour), Width = 92, MinHeight = 28 };
                 ToolTip.SetTip(hex, $"{kind.Name}: its own colour is {Spyro2SpyroColours.Format(kind.Colour)}.");
                 void Apply()
@@ -100,7 +100,7 @@ public partial class MainWindow
                         var chosen = Spyro2SpyroColours.ParseColour(hex.Text ?? "");
                         if (chosen == Shown(kind)) return;
                         SetColour(kind, chosen == kind.Colour ? null : chosen);
-                        swatch.Background = new SolidColorBrush(Color.FromRgb(chosen.R, chosen.G, chosen.B));
+                        swatch.Background = Appearance.Real(Color.FromRgb(chosen.R, chosen.G, chosen.B));
                         Spyro2Changed();
                         _spyro2Status.Text = chosen == kind.Colour ? $"{kind.Name} has its own colours again." : $"{kind.Name} is {Spyro2SpyroColours.Format(chosen)} in {Spyro2NameOf(_spyro2Level!)} in your game.";
                     }
