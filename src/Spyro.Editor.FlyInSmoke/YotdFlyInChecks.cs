@@ -48,7 +48,10 @@ static class YotdFlyInChecks
         cpu.SetByte(0x80191004, 0x21);   // the gem's sound
         cpu.Put(YearOfTheDragonFlyIn.TreasureFoundText, System.Text.Encoding.ASCII.GetBytes("Treasure Found\0"));   // (the game's words)
         uint Rec(int i) => Records + 0x58 * (uint)i;
-        for (int k = 0; k <= YearOfTheDragonFlyIn.Slots; k++) cpu.SetWord(Rec(chestRec + k) + 0x14, unchecked((uint)-0x100000));
+        void AtRest(Cpu c, int k) { uint r = Rec(chestRec + k); c.SetWord(r + 0x14, unchecked((uint)-0x100000)); c.SetByte(r + 0x36, YearOfTheDragonForeign.InertClass & 0xFF); c.SetByte(r + 0x37, YearOfTheDragonForeign.InertClass >> 8); c.SetByte(r + 0x48, 0xFD); }
+        int Class(Cpu c, int i) => c.Byte(Rec(i) + 0x36) + (c.Byte(Rec(i) + 0x37) << 8);
+        bool Rests(Cpu c, int i) => Class(c, i) == YearOfTheDragonForeign.InertClass && c.Byte(Rec(i) + 0x48) == 0xFD && (int)c.Word(Rec(i) + 0x14) == -0x100000;
+        for (int k = 0; k <= YearOfTheDragonFlyIn.Slots; k++) AtRest(cpu, k);
         // Gems 3, 5 and 9 found (the level's bits), 4 not.
         uint bits = YearOfTheDragonFlyIn.Bits + 32 * 1;
         cpu.SetWord(bits, (1u << 3) | (1u << 5) | (1u << 9));
@@ -74,16 +77,22 @@ static class YotdFlyInChecks
         for (int f = 0; f < YearOfTheDragonFlyIn.FlyFrames && Phase() == 1; f++) { int z = (int)cpu.Word(YearOfTheDragonFlyIn.Spyro + 8); down &= z <= lastZ; lastZ = z; Frame(); }
         check(down && Phase() == 2 && (int)cpu.Word(YearOfTheDragonFlyIn.Spyro + 8) == sz && (int)cpu.Word(YearOfTheDragonFlyIn.Spyro) == sx, "he glides down and lands on the start");
         check(cpu.Byte(YearOfTheDragonFlyIn.SpyroYawByte) == 64 && cpu.Word(YearOfTheDragonFlyIn.SpyroYaw12) == 64 * 16, "then he faces the start's heading");
-        check((int)cpu.Word(Rec(chestRec) + 0x14) > sz - 1000, "the basket stands by him");
+        check((int)cpu.Word(Rec(chestRec) + 0x14) > sz - 1000 && Class(cpu, chestRec) == 0x2FE && cpu.Byte(Rec(chestRec) + 0x48) == 0, "the basket stands by him, in the class with its model");
+        check(Enumerable.Range(slot0, YearOfTheDragonFlyIn.Slots).All(i => Rests(cpu, i)), "gems not yet in the air stay put away in a class without a model");
         cpu.CallTexts.Clear();
         int guard = 0;
-        while (Phase() == 2 && guard++ < 600) Frame();
+        HashSet<int> looks = [];
+        while (Phase() == 2 && guard++ < 600)
+        {
+            Frame();
+            if (Phase() == 2 && cpu.Byte(Rec(slot0) + 0x48) == 0) looks.Add(Class(cpu, slot0));
+        }
         check(Phase() == 3, "every found gem flies into the basket, then it ends");
         check(cpu.Word(Data() + 96) == 5 + 10 + 25, "\"Treasure Found\" counts the gems found (5 + 10 + 25), not the one still lying there");
         check(cpu.CallTexts.Contains("Treasure Found") && cpu.CallTexts.Contains("40"), "\"Treasure Found\" and the count are written");
         check(cpu.Calls.Count(c => c.At == YearOfTheDragonFlyIn.PlaySound && c.A0 == 0x21) == 3, "each gem in the basket makes the gem's sound");
-        check(Enumerable.Range(0, YearOfTheDragonFlyIn.Slots + 1).All(k => (int)cpu.Word(Rec(chestRec + k) + 0x14) == -0x100000), "the basket and gems go back far below");
-        check(cpu.Byte(Rec(slot0) + 0x36) + (cpu.Byte(Rec(slot0) + 0x37) << 8) is 0x2E6 or 0x300, "a gem slot shows its gem's own game's model");
+        check(Enumerable.Range(0, YearOfTheDragonFlyIn.Slots + 1).All(k => Rests(cpu, chestRec + k)), "the basket and gems go back far below, put away in a class without a model");
+        check(looks.Count > 0 && looks.All(l => l is 0x2E6 or 0x300), "a gem slot shows its gem's own game's model");
         int before = cpu.Calls.Count;
         Frame();
         check(cpu.Calls.Skip(before).All(c => c.At == Own), "afterwards only the level's own function runs");
@@ -104,5 +113,10 @@ static class YotdFlyInChecks
         c3.SetWord(YearOfTheDragonFlyIn.LevelWord, 1); c3.SetWord(YearOfTheDragonFlyIn.SubAreaWord, 2); c3.SetWord(YearOfTheDragonFlyIn.LoadPhase, 0xFFFFFFFF); c3.SetWord(YearOfTheDragonFlyIn.LogicFile, Logic);
         c3.Call(frame);
         check((int)c3.Word(Data() + 72) == 0, "in a sub-area nothing happens");
+        c3.SetWord(YearOfTheDragonFlyIn.SubAreaWord, 0); c3.Stubs[YearOfTheDragonFlyIn.DrawCentred] = null; c3.Stubs[YearOfTheDragonFlyIn.PlaySound] = null;
+        c3.SetWord(YearOfTheDragonFlyIn.Spyro + 8, (uint)sz); c3.Call(frame); c3.Call(frame);
+        bool under = (int)c3.Word(Data() + 72) == 1;
+        c3.SetWord(YearOfTheDragonFlyIn.SubAreaWord, 2); c3.SetWord(YearOfTheDragonFlyIn.Spyro + 8, 777); c3.Call(frame);
+        check(under && (int)c3.Word(Data() + 72) == 3 && c3.Word(YearOfTheDragonFlyIn.Spyro + 8) == 777, "one under way as Spyro goes into a sub-area is over, and touches nothing there");
     }
 }

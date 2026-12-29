@@ -46,10 +46,53 @@ static class NewWorldFree
         Check(copied.OrderBy(e => e.Level).SequenceEqual([new HuntEgg(37, 7), new(38, bit)]), "the hunt's list has the copies' eggs");
     }
 
+    /// <summary>A sign's words never lie where the game builds its next lists: in Spyro 2 they have two places of their own, in Year of the
+    /// Dragon the top of the next half of the drawing memory (<see cref="YearOfTheDragonScreenText"/>).</summary>
+    static void SignWords()
+    {
+        const int level = 2, records = 0x400; const uint objects = 0x80120000;
+        foreach (bool third in new[] { false, true })
+        {
+            uint codeAt = third ? YearOfTheDragonObjectiveCode.OverlayBase : Spyro.Editor.Core.Spyro2.Spyro2Overlay.Base, sign = objects + (third ? (uint)records : 0u) + 3 * 0x58;
+            int hook = third ? YearOfTheDragonFlyIn.FrameHookOffset : 0x40;
+            byte[] before = new byte[0x80];
+            if (!third) BinaryPrimitives.WriteUInt32LittleEndian(before.AsSpan(hook), 0x03E00008);
+            byte[] overlay = JapanesePickups.Append(before, hook, level, third ? records : 0, [new(3, 700, -1, "Glide from the tower", 100, CrossoverBonus.Sign)]);
+            var cpu = new ObjectivesCpu(); cpu.Put(codeAt, overlay);
+            uint entry = codeAt + (uint)before.Length, spyro = third ? YearOfTheDragonFlyIn.Spyro : Spyro.Editor.Core.Spyro2.Spyro2FlyIn.Spyro;
+            if (third) { cpu.SetWord(YearOfTheDragonFlyIn.LevelWord, level); cpu.SetWord(YearOfTheDragonFlyIn.LoadPhase, uint.MaxValue); cpu.SetWord(YearOfTheDragonFlyIn.LogicFile, objects); }
+            else { cpu.SetWord(Spyro.Editor.Core.Spyro2.Spyro2ObjectiveExe.Level, level); cpu.SetWord(Spyro.Editor.Core.Spyro2.Spyro2FlyIn.Objects, objects); }
+            for (int k = 0; k < 3; k++) { cpu.SetWord(spyro + (uint)(4 * k), 20000); cpu.SetWord(sign + 0x0C + (uint)(4 * k), 20000u + (k == 0 ? 600u : 0u)); }
+            cpu.SetByte(sign + 0x36, 700 & 255); cpu.SetByte(sign + 0x37, 700 >> 8);
+            cpu.Stubs[third ? 0x8004E8A4u : 0x8001B4B8u] = 0;
+            uint cursor = third ? 0x8006C744u : Spyro.Editor.Core.Spyro2.Spyro2FlyIn.PrimitivePointer; const uint low = 0x80190000, half = 0x1C000;
+            List<(uint From, uint To, string Text)> words = [];
+            cpu.Handlers[third ? YearOfTheDragonFlyIn.DrawCentred : Spyro.Editor.Core.Spyro2.Spyro2FlyIn.DrawText] = c =>
+            {
+                string text = c.Text(c.Regs[4]); uint from = c.Word(cursor), to = from + (uint)((third ? 20 : 40) * text.Count(ch => ch != ' ') + (third ? 12 : 0));
+                words.Add((from, to, text)); c.SetWord(cursor, to); return 0;
+            };
+            if (third) { cpu.SetWord(YearOfTheDragonScreenText.FirstStart, low); cpu.SetWord(YearOfTheDragonScreenText.SecondStart, low + half); cpu.SetWord(YearOfTheDragonScreenText.Size, half); }
+            for (int picture = 0; picture < 6; picture++)
+            {
+                uint start = low + (uint)(picture & 1) * half;
+                cpu.SetWord(cursor, start + 0x9000); cpu.SetWord(cursor + 4, start + half);
+                if (third) cpu.SetWord(YearOfTheDragonScreenText.Environment, (picture & 1) == 0 ? 0x8006FCDCu : 0x8006FD50u);
+                cpu.Call(entry);
+                Check(words.Count == picture + 1 && cpu.Word(cursor) == start + 0x9000, "near a sign its words are written once a picture, and the game's own place stays");
+            }
+            uint end = codeAt + (uint)overlay.Length;
+            Check(words.All(w => w.Text == "Flame to read") && words.Skip(1).Zip(words).All(p => p.First.From >= p.Second.To || p.Second.From >= p.First.To), "one picture's words are not written over the last one's");
+            Check(third ? words.Select((w, i) => (w, i)).All(p => p.w.From >= low + (uint)(~p.i & 1) * half + cpu.Word(YearOfTheDragonScreenText.Size) && p.w.To <= low + (uint)(~p.i & 1) * half + half)
+                : words.All(w => w.From >= entry && w.To <= end), third ? "they lie at the top of the half the next picture is built in" : "they lie in the program's own memory");
+        }
+    }
+
     public static int Run()
     {
         try
         {
+            SignWords();
             var plan = YearOfTheDragonNewWorld.Default();
             Check(YearOfTheDragonNewWorld.Refusal(plan) == null, "the default plan (Sunrise Spring; Mushroom Speedway's doorway; Sunny Villa and Cloud Spires) is accepted");
             Check(YearOfTheDragonNewWorld.Sources(0).Select(l => l.Name).SequenceEqual(["Sunny Villa", "Cloud Spires", "Molten Crater", "Seashell Shore"]), "Sunrise Spring's ordinary levels are the sources");

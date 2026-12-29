@@ -275,6 +275,15 @@ public static class YearOfTheDragonForeign
         0x223, 0x219, 0x201, 0x1FF, 0x1FE, 0x1E5, 0x1E0, 0x1C9, 0x1C8, 0x1C6, 0x1B5,
     ];
 
+    /// <summary>The class of what is on the disc and not there yet: the fly-in's basket and gems, the people and animals of new objectives,
+    /// an animal put away from its keeper. From 768 on the game gives an object no model and no place in its grid of solid objects
+    /// (0x8002C370) as it sets a level up; whoever shows it gives it its real class then. With one of <see cref="FreeClasses"/> it had an
+    /// entry of the model table instead (0x8006EF0C), and the game never clears that table, neither between levels nor between the areas
+    /// of one: where another level had an object of the same free class the entry still named that one's model, in memory filled with
+    /// something else since, and the game stopped as the level opened or as Spyro came near (2026-12-28; Spyro 2's the same, 2026-11-29:
+    /// <see cref="Spyro2.Spyro2FlyIn.InertClass"/>). No level places, draws, runs or names 0x302, nor does the executable.</summary>
+    public const int InertClass = 0x302;
+
     /// <summary>The ones of them for what no fire opens (<see cref="Spyro2.ChestGuard.Shut"/>, Spyro 2's striped vase and the like); any other kind gets one only when nothing else is left.</summary>
     internal static IReadOnlyList<int> ShutClasses { get; } = [0x1E0, 0x1C9, 0x1C8, 0x1C6];
     internal static bool Shut(YotdForeignKind kind) => kind.Game == YotdForeignGame.SpyroTheDragon ? Spyro2.ChestGuard.Shut(kind.SourceClass) : Spyro2.Spyro2Containers.Shut.Contains(kind.SourceClass);

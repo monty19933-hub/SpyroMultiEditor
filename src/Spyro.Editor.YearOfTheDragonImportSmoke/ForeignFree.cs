@@ -340,6 +340,8 @@ static class ForeignFree
         var free = YearOfTheDragonForeign.FreeClasses;
         Check(free.Distinct().Count() == free.Count && free.All(c => c is > 1 and < 768), "free classes are distinct and below 768 (the game draws 768 and up without a model)");
         Check(free.All(c => !YearOfTheDragonClasses.Find(c).Known), "no free class is one the editor names");
+        Check(YearOfTheDragonForeign.InertClass is >= 768 and < YearOfTheDragonForeignWriter.ClassTableEntries && !YearOfTheDragonClasses.Find(YearOfTheDragonForeign.InertClass).Known,
+            "what is not there yet has a class the game looks up no model for (768 and up), and one it knows nothing about");
     }
 
     static void Edits()

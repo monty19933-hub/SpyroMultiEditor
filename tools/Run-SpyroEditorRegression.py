@@ -308,7 +308,7 @@ CORE_CASES = (
     # lettering, the chest ahead, only the gems found fly into it (each game's with its own model), the count, the gem's
     # sound, everything hidden again; ✕ (fresh, not held) skips; a pause or talk ends it with Spyro on the start; nothing
     # while the level loads or another level's object list is in place.
-    ("FlyInSmoke", "FLYIN_FREE_OK checks=131"),
+    ("FlyInSmoke", "FLYIN_FREE_OK checks=133"),
     # Spyro 2 Random objects on a made-up level (no disc): the floor model (walk, jumps onto ledges, glides, walls, water,
     # openness, kinds of place, doorways), creatures' homes and paths in their own data (never small numbers: Crystal
     # Glacier's green bug's object numbers), a whole arrangement (what moves,
@@ -601,7 +601,7 @@ ADDITIONAL_CORE_CASES = (
     # Objects of Spyro the Dragon and Spyro 2 in Year of the Dragon (no disc): the kinds offered and refused, the free
     # classes, the edits file's "foreign" list, the record patch and the writer's patched copies (class, home, no model
     # check), the overlay's XORed class table, the plain-colour fallback, the frame radius in eighths.
-    ("YearOfTheDragonImportSmoke", "YOTD_FOREIGN_FREE_OK checks=110", ["--foreign-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_FOREIGN_FREE_OK checks=111", ["--foreign-free"]),
     # Spyro the Dragon's dragons and Spyro 2's orbs as Year of the Dragon collectibles (no disc): the kinds and edits, the
     # program at the end of a level's overlay (whole sectors, class table, table read back), the Atlas's seven hooks and
     # trampolines, and the program run on a test CPU: collecting (bit, sparkles, sound, put away; touch box edges), the level and
@@ -638,7 +638,7 @@ ADDITIONAL_CORE_CASES = (
     ("YearOfTheDragonImportSmoke", "YOTD_ARRIVAL_TALK_FREE_OK checks=132", ["--arrival-talk-free"]),
     # 2026-12-28: new objectives of Year of the Dragon's made levels: the words, the program played on a small processor (asking,
     # counting, a lost life, another visit, creatures the game leaves out by itself), people added to an object file.
-    ("YearOfTheDragonImportSmoke", "YOTD_TASKS_FREE_OK checks=110", ["--tasks-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_TASKS_FREE_OK checks=121", ["--tasks-free"]),
     # 2026-11-22: randomizer logic stage 2 (Year of the Dragon): sub-area doorways on new grounds, door code, checker.
     ("YearOfTheDragonImportSmoke", "YOTD_LOGIC_STAGE2_FREE_OK checks=64", ["--logic-stage2-free"]),
     # 2026-11-24: "everything new" (Year of the Dragon): task eggs to pick up, groups kept whole, the chase, the checker to 100%.
@@ -657,7 +657,7 @@ ADDITIONAL_CORE_CASES = (
     ("Spyro2LevelSmoke", "SPYRO2_NEW_WORLD_FREE_OK checks=239", ["--new-world-free"]),
     # Year of the Dragon's extra homeworld (YearOfTheDragonNewWorld, no disc): plans, the edits file, ids and WAD rows, the
     # executable's tables and packed names on a synthetic one, nothing in the checked code changed.
-    ("YearOfTheDragonImportSmoke", "YOTD_NEW_WORLD_FREE_OK checks=104", ["--new-world-free"]),
+    ("YearOfTheDragonImportSmoke", "YOTD_NEW_WORLD_FREE_OK checks=120", ["--new-world-free"]),
     ("UiSmoke", "HIGH_VALUE_GEM_UI_OK checks=", ["--high-value-gems-ui-only"]),
     # What filming the 1.0 tutorial found (no disc): the welcome card's product name, texture-room refusal + Fix It, Spyro 2's
     # full-level note, the export check's fitting additions, a Random Game place short of dragons.

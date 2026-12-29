@@ -1,9 +1,13 @@
 # Spyro Multi-Editor
 
-**Current release: Spyro Multi-Editor 2.1.1.** Download it from this repository's
-[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V2.1.1-osx-arm64.zip`
-for an Apple Silicon Mac, `SpyroMultiEditor-V2.1.1-win-x64.zip` for Windows x64. Spyro Multi-Editor 2.1 and earlier
+**Current release: Spyro Multi-Editor 2.1.2.** Download it from this repository's
+[Releases](https://github.com/monty19933-hub/SpyroMultiEditor/releases): `SpyroMultiEditor-V2.1.2-osx-arm64.zip`
+for an Apple Silicon Mac, `SpyroMultiEditor-V2.1.2-win-x64.zip` for Windows x64. Spyro Multi-Editor 2.1.1 and earlier
 offer it under **Check for Updates**.
+
+**New in 2.1.2** — two repairs for Year of the Dragon: a built game could stop as Spyro came into a level after
+another one, and a level's colours could turn into garbage while our own words stood on the screen. Press
+**Create BIN** again for a game built with 2.1.1.
 
 **New in 2.1.1** — **Play as Ripto** in all three games, with red lightning from his scepter; Hunter swings his bow and
 Ripto slams his scepter instead of only running into things. The people of made levels in Spyro 2 and Year of the
@@ -101,8 +105,8 @@ This repository is the same code as Spyro Editor; a build-time switch makes the 
 
 ```sh
 dotnet build src/Spyro.Editor.App/Spyro.Editor.App.csproj -c Release -p:SpyroProduct=MultiEditor
-SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1.1
-SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1.1
+SPYRO_EDITOR_MAC_BUILD_MODE=signed-only DIST_DIR=<folder> tools/Build-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1.2
+SPYRO_EDITOR_ALLOW_UNNOTARIZED=1 DIST_DIR=<folder> tools/Verify-SpyroMultiEditorRelease.sh SpyroMultiEditor-V2.1.2
 ```
 
 Without `-p:SpyroProduct=MultiEditor` the same code builds Spyro Editor. Every name, folder and repository of each app

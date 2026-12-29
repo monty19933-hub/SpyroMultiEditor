@@ -1776,7 +1776,7 @@ static class ObjectivesFree
         uint counterBase = Base + (uint)padded.Length, countAt = C.CountAddress(Base + (uint)counterStart);
         var (_, counterLabels) = YearOfTheDragonRescueCamera.Program(counterBase, 0, caption, true, false,
             Base + (uint)tail + 4, counterArt, countAt);
-        const uint drawDigit = 0x8002E994, submit = 0x8004E77C, display = 0x80170000, graphicsCursor = 0x8006C744;
+        const uint drawDigit = 0x8002E994, submit = 0x8004E77C, display = 0x80170000, graphicsCursor = 0x8006C744, whichHalf = 0x8006C6E0;
         var counterCpu = Load();
         counterCpu.Put(Base, withCounter);
         counterCpu.SetWord(counterLabels["RescueVoiceData"], RecordAt);
@@ -1785,6 +1785,7 @@ static class ObjectivesFree
         counterCpu.SetWord(C.Bits + 28, 0x80000000); // a dragon in another level
         counterCpu.SetWord(graphicsCursor, display);
         counterCpu.SetWord(graphicsCursor + 4, display + 2);
+        counterCpu.SetWord(whichHalf, 0x8006FCDC);
         counterCpu.Stubs[submit] = null;
         counterCpu.Stubs[drawDigit] = null;
         counterCpu.Call(counterLabels["RescueCounterDraw"]);
@@ -1796,7 +1797,7 @@ static class ObjectivesFree
         counterCpu.Calls.Clear();
         counterCpu.Call(counterLabels["RescueCounterDraw"]);
         Check(counterCpu.Calls.Count == 0, "the counter does not submit the same buffer twice before a flip");
-        counterCpu.SetWord(graphicsCursor + 4, display + 4096);
+        counterCpu.SetWord(whichHalf, 0x8006FD50);
         counterCpu.Call(counterLabels["RescueCounterDraw"]);
         Check(counterCpu.Calls.First(c => c.At == submit).A0 == counterLabels["RescueCounterPackets1"]
             && counterCpu.Word(graphicsCursor) == display, "the next frame keeps its counter in the other private buffer");
@@ -1820,7 +1821,7 @@ static class ObjectivesFree
         cpu.SetWord(pose, 1234);
         cpu.SetWord(pose + 16, 0xABCD0000);
         cpu.Stubs[previousFrame] = null;
-        const uint drawTitle = YearOfTheDragonFlyIn.DrawCentred, pointer = 0x8006C744, end = 0x8006C748;
+        const uint drawTitle = YearOfTheDragonFlyIn.DrawCentred, pointer = 0x8006C744, end = 0x8006C748, half = 0x8006C6E0;
         List<uint> drawnFrom = [];
         cpu.Handlers[drawTitle] = c =>
         {
@@ -1829,6 +1830,7 @@ static class ObjectivesFree
         };
         cpu.SetWord(pointer, 0x801B1000);
         cpu.SetWord(end, 0x801CC000);
+        cpu.SetWord(half, 0x8006FCDC);
 
         const uint angle = YearOfTheDragonRescueCamera.Angle;
         const uint length = YearOfTheDragonRescueCamera.HorizontalLength;
@@ -1882,6 +1884,7 @@ static class ObjectivesFree
         Check(drawnFrom.Count == drawn && cpu.Word(pointer) == cpu.Word(end) - 8,
             "the nameplate preserves the host cursor and submits only once per frame buffer");
         cpu.SetWord(end, 0x801B1000);
+        cpu.SetWord(half, 0x8006FD50);
         cpu.SetWord(pointer, 0x801B1000 - 8);
         cpu.SetByte(RecordAt + 0x48, DragonRescueAppearance.State + DragonRescueAppearance.FinishAt - 1);
         Frame();

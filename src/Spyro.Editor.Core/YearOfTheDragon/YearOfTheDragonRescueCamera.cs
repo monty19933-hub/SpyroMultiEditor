@@ -523,7 +523,7 @@ internal static class YearOfTheDragonRescueCamera
         FixedDragonRescueCamera.Emit(code, data, host, voiced);
         if (caption != null)
             DragonRescueCaption.Emit(code, data, caption, new(YearOfTheDragonFlyIn.DrawCentred, X: 256, Colour: 6,
-                PrimitivePointer: 0x8006C744, PrimitiveEnd: 0x8006C748, LetterBytes: 20, ExtraBytes: 12, SeparateBuffers: true),
+                PrimitivePointer: 0x8006C744, PrimitiveEnd: YearOfTheDragonScreenText.Environment, LetterBytes: 20, ExtraBytes: 12, SeparateBuffers: true),
                 voiced, departureEffects, departureEntry, rescueCounter: counterArt != null);
         if (voiced)
         {
@@ -534,7 +534,7 @@ internal static class YearOfTheDragonRescueCamera
                 DragonRescueDeparture.Emit(code, data, DepartureHost);
             if (counterArt != null)
                 DragonRescueCounter.Emit(code, data, new(0x8002E994, 6, 0x8004E77C,
-                    0x8006C744, 0x8006C748, SeparateBuffers: true), counterArt, count);
+                    0x8006C744, YearOfTheDragonScreenText.Environment, SeparateBuffers: true), counterArt, count);
         }
 
         code.Address = at;

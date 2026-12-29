@@ -20,7 +20,8 @@ namespace Spyro.Editor.Core.YearOfTheDragon;
 /// further on); 0x8006E424 is 4 while the pause menu is up, 0 in play; the load phase 0x8006C5F8 is -1 once loaded.
 /// Collected bits: 0x80071B90 + 32 x level (a main area's record index).</para>
 /// <para>How: the stand-ins (the basket and six gem slots) are props the writer adds to the main area (copies of its first
-/// gem made scenery of classes no level uses), put far below the level; the program (whole sectors after the overlay's
+/// gem made scenery of classes no level uses), put far below the level and put away in a class nothing knows until they are
+/// shown (<see cref="YearOfTheDragonForeign.InertClass"/>); the program (whole sectors after the overlay's
 /// end word) runs after the level's per-frame function, copies the model table's entries for the stand-ins' classes when
 /// the fly-in starts, and moves them into view.</para></summary>
 public static class YearOfTheDragonFlyIn
@@ -37,6 +38,8 @@ public static class YearOfTheDragonFlyIn
     public const int FromAhead = 5000, UpDistance = 3500, ChestAhead = 600, ChestSide = 900, ChestBelow = 350, GemFrom = 900, GemInto = 250, GemArc = 800;
     public const int TitleY = 24, BottomY = 198, TextColour = 2;
     public const int MaxEntries = 255;
+    /// <summary>The most letters of the game's own "Treasure Found" and of the count.</summary>
+    private const int FoundLetters = 16, CountLetters = 5;
     internal const int Fly = 1, Chest = 2, Done = 3;
     public const uint Magic = 0x33594C46; // "FLY3"
 
@@ -91,8 +94,8 @@ public static class YearOfTheDragonFlyIn
         return free.Take(count).ToList();
     }
 
-    /// <summary>The written level's main logic file: its stand-ins found by their classes, sent far below the level, and the
-    /// fly-in's plan (the gems the level remembers: its own, its baskets', other games' gems).</summary>
+    /// <summary>The written level's main logic file: its stand-ins found by their classes, sent far below the level and put away in a class
+    /// nothing knows (<see cref="YearOfTheDragonForeign.InertClass"/>; the program gives them theirs), and the fly-in's plan (the gems the level remembers: its own, its baskets', other games' gems).</summary>
     internal static (byte[] Entry, Plan Plan) Finish(YearOfTheDragonLevel level, byte[] entry, string name, int basketAlias, int gemAlias, int chestSource,
         IReadOnlyDictionary<int, int> foreignGems)
     {
@@ -112,6 +115,7 @@ public static class YearOfTheDragonFlyIn
         {
             var r = result.AsSpan(RecordAt(chest + k));
             BinaryPrimitives.WriteInt32LittleEndian(r[0x14..], -0x100000);
+            BinaryPrimitives.WriteUInt16LittleEndian(r[0x36..], YearOfTheDragonForeign.InertClass); r[0x48] = YearOfTheDragonLevelWriter.RemovedState;
             r[0x52] = 0xFF; r[0x3C] = 0; r[0x3D] = 0; r[0x3E] = 0; r[0x3F] = 0;
         }
         List<(int Alias, int Source)> pairs = [(basketAlias, chestSource), (gemAlias, GemClass)];
@@ -224,7 +228,7 @@ public static class YearOfTheDragonFlyIn
 
         // ---- Frame: in place of the header's per-frame word: the level's own function (a0 kept), then Show.
         c.Label("Frame");
-        c.Addiu("sp", "sp", -32).Sw("ra", 24, "sp").Sw("a0", 20, "sp");
+        c.Addiu("sp", "sp", -32).Sw("ra", 24, "sp").Sw("a0", 20, "sp").Jal("TextFrame").Nop();
         c.LuiHi("t0", "Data", OOwn).LoLoad(0x23, "t0", "t0", "Data", OOwn).Nop().Beqz("t0", "FrameShow").Nop();
         c.Word(0x0100F809).Nop();   // jalr t0
         c.Label("FrameShow");
@@ -238,7 +242,7 @@ public static class YearOfTheDragonFlyIn
         c.La(D, "Data").Lw("t0", OPhase, D).Li("t1", Done).Beq("t0", "t1", "Out").Nop();
         // This level's main area, loaded, not paused.
         c.LuiHi("t2", LevelWord).LoLoad(0x23, "t2", "t2", LevelWord).Lw("t3", OLevel, D).Nop().Bne("t2", "t3", "Out").Nop();
-        c.LuiHi("t2", SubAreaWord).LoLoad(0x23, "t2", "t2", SubAreaWord).Nop().Bnez("t2", "Out").Nop();
+        c.LuiHi("t2", SubAreaWord).LoLoad(0x23, "t2", "t2", SubAreaWord).Nop().Bnez("t2", "Elsewhere").Nop();
         c.LuiHi("t2", LoadPhase).LoLoad(0x23, "t2", "t2", LoadPhase).Li("t3", -1).Bne("t2", "t3", "Out").Nop();
         c.LuiHi("t2", LogicFile).LoLoad(0x23, "s6", "t2", LogicFile).Nop().Beqz("s6", "Out").Nop();
         c.Lw("t2", ORecords, D).Nop().Addu("s6", "s6", "t2");
@@ -256,7 +260,7 @@ public static class YearOfTheDragonFlyIn
         c.Jal("ShowChest").Nop();
         c.Label("Running");
         c.Lw("t0", OFrame, D).Nop().Addiu("t0", "t0", 1).Sw("t0", OFrame, D);
-        c.La("a0", "Title").Li("a1", 256).Lw("a2", OTitleY, D).Lw("a3", OColour, D).Jal(DrawCentred).Nop();
+        c.La("a0", "Title").Li("a1", 256).Lw("a2", OTitleY, D).Lw("a3", OColour, D).Jal("Text").Nop();
         c.Lw("t0", OPhase, D).Li("t1", Fly).Bne("t0", "t1", "Chest").Nop();
         // The flight: k frames left; x, y = S + ahead x k / FlyFrames, z = S + up x (k / FlyFrames)^2; facing the camera.
         c.Lw("t0", OFrame, D).Li("t1", FlyFrames).Subu("t2", "t1", "t0").Blez("t2", "Landed").Nop();
@@ -276,9 +280,9 @@ public static class YearOfTheDragonFlyIn
         c.B("Out").Nop();
         // The basket: "Treasure Found" and the count; a gem every LaunchEvery frames; the end once all are in.
         c.Label("Chest");
-        c.La("a0", TreasureFoundText).Lw("a1", OFoundX, D).Lw("a2", OBottomY, D).Lw("a3", OColour, D).Jal(DrawCentred).Nop();
+        c.La("a0", TreasureFoundText).Lw("a1", OFoundX, D).Lw("a2", OBottomY, D).Lw("a3", OColour, D).Jal("Text").Nop();
         c.La("a0", "Data", ONum).Jal("Number").Lw("a1", OCounter, D);
-        c.La("a0", "Data", ONum).Lw("a1", ONumX, D).Lw("a2", OBottomY, D).Lw("a3", OColour, D).Jal(DrawCentred).Nop();
+        c.La("a0", "Data", ONum).Lw("a1", ONumX, D).Lw("a2", OBottomY, D).Lw("a3", OColour, D).Jal("Text").Nop();
         c.Lw("t0", OWait, D).Nop().Blez("t0", "TryLaunch").Addiu("t0", "t0", -1);
         c.Sw("t0", OWait, D).B("Move").Nop();
         c.Label("TryLaunch");
@@ -289,6 +293,9 @@ public static class YearOfTheDragonFlyIn
         c.Bnez("v0", "Out").Nop();
         c.Lw("t0", OHold, D).Nop().Addiu("t0", "t0", 1).Sw("t0", OHold, D).Slti("t1", "t0", HoldFrames).Bnez("t1", "Out").Nop();
         c.Jal("Finish").Nop().B("Out").Nop();
+        // In a sub-area: one under way is over (its people may have the stand-ins' classes; the main area comes from the disc again).
+        c.Label("Elsewhere");
+        c.Beqz("t0", "Out").Li("t1", Done).B("Out").Sw("t1", OPhase, D);
         // Paused: a fly-in under way ends at once.
         c.Label("NotPlaying");
         c.Beqz("t0", "Out").Nop();
@@ -343,26 +350,27 @@ public static class YearOfTheDragonFlyIn
         c.Label("FromCameraOut");
         c.Jr("ra").Nop();
 
-        // ---- ShowChest: beside the landing spot. Leaf.
+        // ---- ShowChest: beside the landing spot, with its class (the first pair's). Leaf.
         c.Label("ShowChest");
         c.Lw("a0", OChestRec, D).Nop();
         Rec("v0", "a0");
         c.Lw("t0", OSx, D).Lw("t1", OChestDX, D).Nop().Addu("t0", "t0", "t1").Sw("t0", 0x0C, "v0");
         c.Lw("t0", OSy, D).Lw("t1", OChestDY, D).Nop().Addu("t0", "t0", "t1").Sw("t0", 0x10, "v0");
         c.Lw("t0", OSz, D).Lw("t1", OChestDZ, D).Nop().Addu("t0", "t0", "t1").Sw("t0", 0x14, "v0");
-        c.Jr("ra").Nop();
+        c.La("t0", "Pairs").Lhu("t0", 0, "t0").Nop().Sh("t0", 0x36, "v0");
+        c.Jr("ra").Sb("zero", 0x48, "v0");
 
-        // ---- Finish: Spyro on the start if still flying; the basket and gems back far below; done. Leaf.
+        // ---- Finish: Spyro on the start if still flying; the basket and gems back far below, put away; done. Leaf.
         c.Label("Finish");
         c.Lw("t0", OPhase, D).Li("t1", Fly).Bne("t0", "t1", "FinishHide").Nop();
         c.La("t8", Spyro).Lw("t3", OSx, D).Lw("t5", OSy, D).Lw("t6", OSz, D).Sw("t3", 0, "t8").Sw("t5", 4, "t8").Sw("t6", 8, "t8");
         c.Label("FinishHide");
         c.Li("t0", Done).Sw("t0", OPhase, D);
-        c.Lw("t0", OChestRec, D).Lw("t1", OSlots, D).Lui("t8", 0xFFF0).Addiu("t1", "t1", 1);
+        c.Lw("t0", OChestRec, D).Lw("t1", OSlots, D).Lui("t8", 0xFFF0).Addiu("t1", "t1", 1).Li("t6", YearOfTheDragonForeign.InertClass).Li("t7", YearOfTheDragonLevelWriter.RemovedState);
         c.Label("FinishLoop");
         c.Blez("t1", "FinishOut").Nop();
         Rec("t2", "t0");
-        c.Sw("t8", 0x14, "t2").Addiu("t0", "t0", 1).B("FinishLoop").Addiu("t1", "t1", -1);
+        c.Sw("t8", 0x14, "t2").Sh("t6", 0x36, "t2").Sb("t7", 0x48, "t2").Addiu("t0", "t0", 1).B("FinishLoop").Addiu("t1", "t1", -1);
         c.Label("FinishOut");
         c.Jr("ra").Nop();
 
@@ -386,7 +394,7 @@ public static class YearOfTheDragonFlyIn
         Rec("v0", "a3");
         c.Lbu("t3", 3, "t8").La("t4", "Pairs").Sll("t3", "t3", 2).Addu("t4", "t4", "t3").Lhu("t4", 0, "t4").Nop().Sh("t4", 0x36, "v0");
         c.Lbu("t3", 1, "t8").Nop().Sb("t3", 0x3C, "v0").Sb("zero", 0x3D, "v0").Sb("zero", 0x3E, "v0").Sb("zero", 0x3F, "v0");
-        c.Li("t3", LaunchEvery).B("LaunchOut").Sw("t3", OWait, D);
+        c.Sb("zero", 0x48, "v0").Li("t3", LaunchEvery).B("LaunchOut").Sw("t3", OWait, D);
         c.Label("LaunchEnd");
         c.Sw("t5", ONext, D);
         c.Label("LaunchOut");
@@ -430,6 +438,9 @@ public static class YearOfTheDragonFlyIn
         c.Label("NumberCopy");
         c.Lbu("t2", 0, "t0").Addiu("t0", "t0", 1).Sb("t2", 0, "a0").Bnez("t2", "NumberCopy").Addiu("a0", "a0", 1);
         c.Jr("ra").Nop();
+
+        // ---- The words: the title, the game's "Treasure Found" and the count.
+        YearOfTheDragonScreenText.Emit(c, YearOfTheDragonScreenText.Bytes(plan.Title, new string('0', FoundLetters), new string('0', CountLetters)));
 
         c.Address = at;
         Dictionary<string, uint> labels = [];

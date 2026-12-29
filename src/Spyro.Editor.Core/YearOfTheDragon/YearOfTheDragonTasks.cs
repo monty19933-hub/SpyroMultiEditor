@@ -214,7 +214,8 @@ public static class YearOfTheDragonTasks
         {
             if (first + rows.Count > YearOfTheDragonLevelWriter.MaxRememberedIndex)
                 throw new InvalidDataException($"{name} has no room left for its new objectives: it already numbers its objects up to {first + rows.Count - 1}. Take something out of it.");
-            rows.Add((Placed(template, Alias(source), at, heading), own, inner));
+            _ = Alias(source); // (refused here when its model is not in the level)
+            rows.Add((Placed(template, at, heading), own, inner));
             return first + rows.Count - 1;
         }
         Spyro2Tasks.Look Find(int index) => LookOf(releaseLogic, name, index) ?? throw new InvalidDataException($"{name}'s object {index} cannot give a new objective.");
@@ -268,11 +269,12 @@ public static class YearOfTheDragonTasks
         return result with { Entry = written, Overlay = YearOfTheDragonTaskProgram.AddToOverlay(overlay, name, level.Index, people), TaskClasses = [.. aliases.Values] };
     }
 
-    /// <summary>A record the game leaves alone until the program shows it: put away, of a class without code, not remembered.</summary>
-    private static byte[] Placed(byte[] template, int cls, Vector3f at, int heading)
+    /// <summary>A record the game leaves alone until the program shows it and gives it its class: put away, of a class without code or
+    /// model, not remembered.</summary>
+    internal static byte[] Placed(byte[] template, Vector3f at, int heading)
     {
         byte[] r = (byte[])template.Clone();
-        BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(0x36), (ushort)cls);
+        BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(0x36), YearOfTheDragonForeign.InertClass);
         W32(r, 0x0C, (int)MathF.Round(at.X * 16)); W32(r, 0x10, (int)MathF.Round(at.Y * 16)); W32(r, 0x14, (int)MathF.Round(at.Z * 16));
         r[0x3B] = 127; r[0x3C] = r[0x3D] = r[0x3E] = r[0x3F] = 0; r[0x46] = (byte)heading; r[0x49] = 0;
         r[0x48] = YearOfTheDragonTaskProgram.Gone;
@@ -328,7 +330,7 @@ public static class YearOfTheDragonTasks
     {
         if (ground.Tasks is not { Count: > 0 } tasks) return;
         string name = result.Level.Name;
-        var handed = Givers(MainLogic(result.Level, result.Entry), name).Where(g => result.TaskClasses.Contains(data.Objects[g.Key].Class)
+        var handed = Givers(MainLogic(result.Level, result.Entry), name).Where(g => data.Objects[g.Key].Class == YearOfTheDragonForeign.InertClass
             || data.Objects[g.Key].Position.Z > -4096).SelectMany(g => g.Value).ToList();
         var standing = Standing(data, result.Entry);
         var creatures = Creatures(result.Level, standing, result.Foreign);

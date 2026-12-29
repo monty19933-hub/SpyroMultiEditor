@@ -235,10 +235,9 @@ public static class YearOfTheDragonLevelWriter
         int removed = 0;
         List<(int Index, (int X, int Y, int Z) Home)> exiled = [];
         // The classes the area's keepers bring back to life (KeeperClass; a keeper taken out brings none back), and the class a
-        // put-away animal of theirs takes instead (PutAwayClass).
+        // put-away animal of theirs takes instead (YearOfTheDragonForeign.InertClass).
         var removing = edits.Objects.Where(c => !c.IsEmpty && c.Removed).Select(c => c.Index).ToHashSet();
         var kept = Kept(records, logic, removing);
-        int? putAway = null;
         Vector3f? park = null;
         Vector3f Park()
         {
@@ -280,8 +279,7 @@ public static class YearOfTheDragonLevelWriter
                     // no keeper): else the keeper links it into the object grid a second time and the level never opens.
                     if (kept.Contains(Class(r)))
                     {
-                        putAway ??= PutAwayClass(records, edits, name);
-                        r[0x36] = (byte)putAway.Value; r[0x37] = (byte)(putAway.Value >> 8);
+                        r[0x36] = YearOfTheDragonForeign.InertClass & 0xFF; r[0x37] = YearOfTheDragonForeign.InertClass >> 8;
                     }
                 }
                 removed++;
@@ -641,15 +639,16 @@ public static class YearOfTheDragonLevelWriter
         return result;
     }
 
-    /// <summary>The class a put-away animal of a keeper takes: one of the classes no level places, registers, runs or names
-    /// (<see cref="YearOfTheDragonForeign.FreeClasses"/>), from the end (objects of other games take theirs from the start), not
-    /// used in this area by anything else.</summary>
-    internal static int PutAwayClass(IReadOnlyList<byte[]> records, YotdAreaEdits edits, string name)
+    /// <summary>The objects of a written level the game would look up a model for (classes below 768) that their area does not list: it
+    /// would find what another level or area left in its table, or nothing (<see cref="YearOfTheDragonForeign.InertClass"/>).</summary>
+    internal static IEnumerable<(int Area, int Index, int Class)> Unlisted(YearOfTheDragonLevel level, byte[] entry)
     {
-        var used = records.Select(Class).Concat(edits.Added.Where(a => a.Patch is not null).Select(a => a.Patch!.Class)).ToHashSet();
-        foreach (int c in YearOfTheDragonForeign.FreeClasses.Reverse())
-            if (!used.Contains(c)) return c;
-        throw new InvalidDataException($"{name} uses every class the editor can give a put-away animal: bring fewer kinds of objects from other games into it.");
+        foreach (var area in YearOfTheDragonAreas.Of(level))
+        {
+            var data = YearOfTheDragonAreaData.Parse(area, entry);
+            var listed = data.Models.Where(m => m.Slot > 0).Select(m => m.Class).ToHashSet();
+            foreach (var o in data.Objects.Where(o => o.Class < 768 && !listed.Contains(o.Class))) yield return (area.Number, o.Index, o.Class);
+        }
     }
 
     /// <summary>Every place in own data equal to <paramref name="from"/> (three words in a row) set to <paramref name="to"/>.</summary>

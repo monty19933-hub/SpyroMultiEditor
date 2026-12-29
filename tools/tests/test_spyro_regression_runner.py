@@ -94,7 +94,7 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
         self.assertIn((name, "SPYRO2_WRITE_FREE_OK checks=453", ["--write-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn((name, "SPYRO2_NEW_WORLD_FREE_OK checks=239", ["--new-world-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn(("YearOfTheDragonImportSmoke", "YOTD_NEW_WORLD_FREE_OK checks=104", ["--new-world-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn(("YearOfTheDragonImportSmoke", "YOTD_NEW_WORLD_FREE_OK checks=120", ["--new-world-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "EXTRA_HOMEWORLD_UI_OK checks=25", ["--extra-homeworld-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
 
     def test_year_of_the_dragon_tab_registration(self):
@@ -106,7 +106,7 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertIn(("UiSmoke", "YOTD_EDIT_UI_OK checks=30", ["--yotd-edit-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn(("UiSmoke", "YOTD_FOREIGN_UI_OK checks=16", ["--yotd-foreign-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
         name = "YearOfTheDragonImportSmoke"
-        self.assertIn((name, "YOTD_FOREIGN_FREE_OK checks=110", ["--foreign-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_FOREIGN_FREE_OK checks=111", ["--foreign-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertIn((name, "YOTD_OBJECTIVES_FREE_OK checks=1208", ["--objectives-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--objectives-free"] for c in RUNNER.SOURCE_QA_CASES))
         self.assertIn(("UiSmoke", "YOTD_OBJECTIVES_UI_OK checks=13", ["--yotd-objectives-ui"]), RUNNER.ADDITIONAL_CORE_CASES)
@@ -126,7 +126,7 @@ class OwnedCommandTests(unittest.TestCase):
         self.assertIn((name, "YOTD_HOMEWORLDS_FREE_OK checks=30", ["--homeworlds-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--homeworlds-free"] for c in RUNNER.SOURCE_QA_CASES))
         self.assertIn((name, "YOTD_ARRIVAL_TALK_FREE_OK checks=132", ["--arrival-talk-free"]), RUNNER.ADDITIONAL_CORE_CASES)
-        self.assertIn((name, "YOTD_TASKS_FREE_OK checks=110", ["--tasks-free"]), RUNNER.ADDITIONAL_CORE_CASES)
+        self.assertIn((name, "YOTD_TASKS_FREE_OK checks=121", ["--tasks-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--arrival-talk-free"] for c in RUNNER.SOURCE_QA_CASES))
         self.assertIn((name, "YOTD_LOGIC_STAGE2_FREE_OK checks=64", ["--logic-stage2-free"]), RUNNER.ADDITIONAL_CORE_CASES)
         self.assertFalse(any(c[0] == name and c[2] == ["--logic-stage2-free"] for c in RUNNER.SOURCE_QA_CASES))
@@ -219,7 +219,7 @@ class OwnedCommandTests(unittest.TestCase):
 
     def test_flyin_smoke_registration(self):
         name = "FlyInSmoke"
-        self.assertIn((name, "FLYIN_FREE_OK checks=131"), RUNNER.CORE_CASES)
+        self.assertIn((name, "FLYIN_FREE_OK checks=133"), RUNNER.CORE_CASES)
         self.assertEqual(["--source-free"], RUNNER.CASE_ARGUMENTS[name])
         self.assertFalse(any(c[0] == name for c in RUNNER.SOURCE_QA_CASES))
         self.assertIn(("UiSmoke", "SPYRO2_FLYIN_UI_OK checks=10", ["--spyro2-flyin-ui"]), RUNNER.ADDITIONAL_CORE_CASES)

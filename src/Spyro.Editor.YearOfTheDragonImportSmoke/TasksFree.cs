@@ -25,8 +25,10 @@ static class TasksFree
     {
         Words();
         Play();
+        AtRest();
         File();
         Talk();
+        ScreenTextFree.Run(Check);
         Console.WriteLine($"YOTD_TASKS_FREE_OK checks={_checks}");
         return 0;
     }
@@ -76,6 +78,7 @@ static class TasksFree
         cpu.SetWord(LevelIndex, Level); cpu.SetWord(LoadPhase, uint.MaxValue); Setup();
         cpu.SetWord(LoadPhase, 3); Frames(2); Check(before == 2 && !Enumerable.Range(0, Beasts).Any(There), "while the level loads only the level's own work is done");
         cpu.SetWord(LoadPhase, uint.MaxValue); cpu.SetWord(SubArea, 1); Frames(2); Check(!Enumerable.Range(0, Beasts).Any(There), "nor in a sub-area");
+        Check(Enumerable.Range(0, Beasts).All(i => Class(i) == YearOfTheDragonForeign.InertClass), "until they are shown they have a class the game looks up no model for");
         cpu.SetWord(SubArea, 0); Frames(3); Sound("arrived");
         Check(before == 7, "the level's own per-frame work runs once a frame");
         Check(Enumerable.Range(0, Beasts).All(There), "the people and the animals are there");
@@ -168,7 +171,7 @@ static class TasksFree
                 cpu.Put(Rec(i), new byte[0x58]);
                 cpu.SetWord(Rec(i), OwnAt + (uint)i * 0x200);
                 Place(Rec(i) + 0x0C, 1000 * (i + 1), 0, 500);
-                Put16(Rec(i) + 0x36, beast ? 0x0FD : i switch { Leo => 900, Doug => 902, Kiki => 903, Tobi => 904, _ => 901 });
+                Put16(Rec(i) + 0x36, beast ? 0x0FD : YearOfTheDragonForeign.InertClass);
                 cpu.SetByte(Rec(i) + 0x53, 7);
                 cpu.SetByte(Rec(i) + 0x48, (byte)(beast ? 0 : YearOfTheDragonTaskProgram.Gone));
             }
@@ -176,6 +179,16 @@ static class TasksFree
                 cpu.Put(OwnAt + (uint)p.Object * 0x200, YearOfTheDragonTaskProgram.Settings(new byte[0x10], p.Orb, "Somebody"u8.ToArray(), [.. YearOfTheDragonTaskProgram.Heads(p.Orb).Select(_ => "Hello.")]).Data);
             Place(Spyro, 0, 9000, 500);
         }
+    }
+
+    /// <summary>What a new objective puts into a level's file is not there yet for the game: put away, and of a class it looks up no model
+    /// for (its table of models still names the last level's: an object of a listed class stopped the game as the level opened).</summary>
+    private static void AtRest()
+    {
+        byte[] template = new byte[YotdAreaObject.RecordBytes]; template[0x36] = 0xF9; template[0x3C] = 4; template[0x53] = 2;
+        byte[] r = YearOfTheDragonTasks.Placed(template, new(100, -200, 50), 64);
+        Check(BinaryPrimitives.ReadUInt16LittleEndian(r.AsSpan(0x36)) == YearOfTheDragonForeign.InertClass && r[0x48] == YearOfTheDragonTaskProgram.Gone && r[0x3B] == 127 && r[0x46] == 64 && (r[0x53] & 7) == 7
+            && BinaryPrimitives.ReadInt32LittleEndian(r.AsSpan(0x10)) == -3200 && template[0x36] == 0xF9, "people and animals of an objective lie in the file put away, in a class without a model");
     }
 
     /// <summary>Lines about what the old ground had: other words in the line's own bytes, and no recording of the old ones.</summary>

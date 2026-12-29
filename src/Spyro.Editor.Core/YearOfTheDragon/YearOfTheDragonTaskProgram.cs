@@ -17,7 +17,9 @@ namespace Spyro.Editor.Core.YearOfTheDragon;
 /// do: "does Spyro want to talk" (<see cref="Wants"/>), then "talk" (<see cref="Start"/>).</item>
 /// <item>Its people and animals have a class no level uses (<see cref="YearOfTheDragonForeign.FreeClasses"/>), whose entry in the
 /// level's class table is empty, so no code of the level runs for them; the game moves every object's animation along by itself.
-/// On the disc they are put away; the program gives their class the model of the one they look like and shows them.</item>
+/// On the disc they are put away and have a class nothing knows (<see cref="YearOfTheDragonForeign.InertClass"/>: the game would look
+/// for their model as it sets the level up); the program gives them theirs, that class the model of the one they look like, and
+/// shows them.</item>
 /// </list>
 /// The program stands in whole sectors after the level's code, outside what the game adds up
 /// (<see cref="YearOfTheDragonExport.CheckCode"/>).</summary>
@@ -122,7 +124,7 @@ internal static class YearOfTheDragonTaskProgram
         // ---- Once a frame, after the level's own per-frame function (a0 kept for it). s0 = a person's object, s1 = their entry, s5 =
         // what is happening (0 = play, 1 = a talk), s6 = the level's objects, s7 = the data.
         c.Label("Entry").Addiu("sp", "sp", -56).Sw("ra", 52, "sp").Sw("s0", 48, "sp").Sw("s1", 44, "sp").Sw("s2", 40, "sp").Sw("s3", 36, "sp").Sw("s4", 32, "sp").Sw("s5", 28, "sp").Sw("s6", 24, "sp").Sw("s7", 20, "sp");
-        c.La("s7", "Data").Lw("t0", DOwn, "s7").Nop().Beqz("t0", "Ours").Nop().Jalr("t0").Nop();
+        c.Jal("TextFrame").Nop().La("s7", "Data").Lw("t0", DOwn, "s7").Nop().Beqz("t0", "Ours").Nop().Jalr("t0").Nop();
         // Only this level's main area, all of it loaded, with enough objects, the first person's settings ours.
         c.Label("Ours").LuiHi("t0", LevelIndex).LoLoad(0x23, "t0", "t0", LevelIndex).Lw("t1", DLevel, "s7").LuiHi("t2", SubArea).LoLoad(0x23, "t2", "t2", SubArea).Bne("t0", "t1", "Out").Nop().Bnez("t2", "Out").Nop();
         c.LuiHi("t0", LoadPhase).LoLoad(0x23, "t0", "t0", LoadPhase).Li("t1", -1).Bne("t0", "t1", "Out").Nop();
@@ -226,8 +228,9 @@ internal static class YearOfTheDragonTaskProgram
         c.Lbu("t3", 12, "t1").La("t2", "Texts").Andi("t3", "t3", Done).Bnez("t3", "MessageDone").Nop();
         c.Lhu("a0", 0x18, "t1").Lhu("t4", 0x1A, "t1").Lbu("t5", 11, "t1").Addu("a0", "a0", "t2").Addu("t4", "t4", "t2").Addiu("t5", "t5", '0').B("MessageDraw").Sb("t5", 0, "t4");
         c.Label("MessageDone").Lhu("a0", 0x1C, "t1").Nop().Addu("a0", "a0", "t2");
-        c.Label("MessageDraw").Li("a1", ScreenMiddle).Li("a2", YearOfTheDragonFlyIn.BottomY).Li("a3", YearOfTheDragonFlyIn.TextColour).Jal(YearOfTheDragonFlyIn.DrawCentred).Nop();
+        c.Label("MessageDraw").Li("a1", ScreenMiddle).Li("a2", YearOfTheDragonFlyIn.BottomY).Li("a3", YearOfTheDragonFlyIn.TextColour).Jal("Text").Nop();
         c.Label("MessageOut").Lw("ra", 28, "sp").Nop().Jr("ra").Addiu("sp", "sp", 32);
+        YearOfTheDragonScreenText.Emit(c, people.Where(p => p.Orb != null).SelectMany(p => new[] { p.Progress, p.Finished }).Select(t => YearOfTheDragonScreenText.Bytes(t)).DefaultIfEmpty(256).Max());
 
         c.Address = at;
         Dictionary<string, uint> labels = [];

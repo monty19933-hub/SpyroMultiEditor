@@ -1,6 +1,6 @@
-# Spyro Multi-Editor 2.1.1
+# Spyro Multi-Editor 2.1.2
 
-Internal build: `2.1.1`.
+Internal build: `2.1.2`.
 
 Spyro Multi-Editor changes the levels of the original PlayStation games *Spyro the Dragon*
 (USA), *Spyro 2: Ripto's Rage!* (USA) and *Spyro: Year of the Dragon* (USA) and builds new,
@@ -34,7 +34,7 @@ or try a different layout. Check the return trip, side areas and guidebook total
 
 ## Spyro Multi-Editor and Spyro Editor
 
-Spyro Multi-Editor 2.1.1 is a separate app from Spyro Editor:
+Spyro Multi-Editor 2.1.2 is a separate app from Spyro Editor:
 
 - **Its own app.** **Spyro Multi-Editor.app** on a Mac (bundle `local.spyro.multieditor`),
   **Launch Spyro Multi-Editor.bat** on Windows. It can be installed beside Spyro Editor;
@@ -67,7 +67,7 @@ Spyro Multi-Editor 2.1.1 is a separate app from Spyro Editor:
   (USA) for Crash's boxes and enemies and Play as Crash.
 
 Everything below is the same as in Spyro Editor (version numbers in it are Spyro Editor's:
-Spyro Multi-Editor 2.1.1 has everything of Spyro Editor 2.6), except where it names the Multi-Editor's own app and folders.
+Spyro Multi-Editor 2.1.2 has everything of Spyro Editor 2.6), except where it names the Multi-Editor's own app and folders.
 
 ## The short version
 

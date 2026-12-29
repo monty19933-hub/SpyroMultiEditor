@@ -82,6 +82,7 @@ internal static class JapanesePickups
         string[] save = ["ra","s0","s1","s2","s3","s4","s5","s6","s7","a0","a1","a2","a3","v0","v1"];
         c.Addiu("sp", "sp", -88);
         for (int i = 0; i < save.Length; i++) c.Sw(save[i], 20 + 4 * i, "sp");
+        if (third) c.Jal("TextFrame").Nop();
         if (third && previous != 0) c.Jal(previous).Nop();
         if (third)
         {
@@ -179,13 +180,19 @@ internal static class JapanesePickups
             Show("Progress", progress);
         }
         c.Label("Draw");
-        uint buffer = third ? 0x8006C744 : Second.PrimitivePointer;
-        c.La("t0", buffer).Lw("t1", 0, "t0").Lw("t2", 4, "t0").Addiu("t1", "t1", 2048);
-        c.Sltu("t1", "t1", "t2").Beqz("t1", "Out").Sw("zero", 16, "sp");
-        c.Li("a2", 48).Jal(third ? Third.DrawCentred : Second.DrawText).Li("a3", third ? 6 : Second.TextColour);
+        c.Li("a2", 48).Jal("Text").Li("a3", third ? 6 : Second.TextColour);
         c.Label("Out");
         for (int i = 0; i < save.Length; i++) c.Lw(save[i], 20 + 4 * i, "sp");
         c.Addiu("sp", "sp", 88).Word(third ? 0x03E00008u : previous).Nop();
+        // The letters: at the top of the next picture's half in Year of the Dragon, in two areas of our own in Spyro 2.
+        string[] shown = [prompt, all, found, progress, .. hints, .. custom];
+        if (third) YearOfTheDragonScreenText.Emit(c, shown.Max(t => YearOfTheDragonScreenText.Bytes(t)));
+        else
+        {
+            int longest = shown.Max(Second.Letters);
+            Second.EmitText(c, longest * Second.LetterBytes, longest);
+            Second.EmitTextAreas(c, longest * Second.LetterBytes);
+        }
         void Text(string label, string value)
         {
             c.Label(label + "Text");

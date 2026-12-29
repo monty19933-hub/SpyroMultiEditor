@@ -218,18 +218,18 @@ static class WriteFree
         var (at, _) = YearOfTheDragonLogicFile.Parse(logic, "k").Block(YearOfTheDragonLogicFile.ObjectBlock);
         int Cls(int i) => BinaryPrimitives.ReadUInt16LittleEndian(logic.AsSpan(at + 8 + i * YotdAreaObject.RecordBytes + 0x36));
         byte State(int i) => logic[at + 8 + i * YotdAreaObject.RecordBytes + 0x48];
-        Check(State(0) == YearOfTheDragonLevelWriter.RemovedState && Cls(0) == YearOfTheDragonForeign.FreeClasses[^1] && Cls(1) == YearOfTheDragonLevelWriter.KeeperClass && Cls(2) == 0x0F1 && State(2) == 0,
+        Check(State(0) == YearOfTheDragonLevelWriter.RemovedState && Cls(0) == YearOfTheDragonForeign.InertClass && Cls(1) == YearOfTheDragonLevelWriter.KeeperClass && Cls(2) == 0x0F1 && State(2) == 0,
             $"a removed frog the keeper brings back to life is put away under a class nothing knows (0x{Cls(0):X}); the keeper and the other frog are kept");
         var both = Edits(0, Speedway); both.Remove(0); both.Remove(1);
         r = YearOfTheDragonLevelWriter.Apply(Speedway, entry, [both], null);
         logic = Logic(r.Entry, Speedway, 0);
         Check(Cls(0) == 0x0F1 && State(0) == YearOfTheDragonLevelWriter.RemovedState, "with its keeper taken out too, a removed frog keeps its class (nothing brings it back)");
-        // The put-away class is one no other object of the area uses (objects of other games take theirs from the start).
+        // The put-away class is none an object of another game ever has.
         var withForeign = Edits(0, Speedway); withForeign.Remove(2);
         withForeign.Add(3, new(1060, 2060, 360), 0).Patch = new YotdRecordPatch(YearOfTheDragonForeign.FreeClasses[^1], false);
         r = YearOfTheDragonLevelWriter.Apply(Speedway, entry, [withForeign], null);
         logic = Logic(r.Entry, Speedway, 0);
-        Check(Cls(2) == YearOfTheDragonForeign.FreeClasses[^2] && Cls(4) == YearOfTheDragonForeign.FreeClasses[^1], "a put-away frog never takes a class an object of another game has in the area");
+        Check(Cls(2) == YearOfTheDragonForeign.InertClass && Cls(4) == YearOfTheDragonForeign.FreeClasses[^1], "a put-away frog never takes a class an object of another game has in the area");
     }
 
     static void Copies(byte[] entry)

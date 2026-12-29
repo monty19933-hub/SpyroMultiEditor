@@ -51,6 +51,8 @@ internal static class DragonRescueCaption
         return Encoding.ASCII.GetString(window[..length]);
     }
 
+    /// <summary><c>PrimitiveEnd</c>: a word that differs between the two halves of the drawing memory (where the half ends, or with
+    /// <c>SeparateBuffers</c> also which one it is).</summary>
     internal readonly record struct Host(uint Draw, int X, int Colour, uint PrimitivePointer, uint PrimitiveEnd,
         int LetterBytes, int ExtraBytes, bool SeparateBuffers);
 

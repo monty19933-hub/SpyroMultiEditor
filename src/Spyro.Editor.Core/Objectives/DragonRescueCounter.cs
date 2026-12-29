@@ -22,6 +22,8 @@ internal static class DragonRescueCounter
     private sealed record SourceArt(byte[]? Icon, byte[]? SinglePacket);
     private static readonly ConditionalWeakTable<UniversalSourceLibrary, SourceArt> Sources = new();
 
+    /// <summary><c>End</c>: a word near <c>Cursor</c> that differs between the two halves of the drawing memory (where the half ends, or with
+    /// <c>SeparateBuffers</c> also which one it is).</summary>
     internal readonly record struct Host(uint DrawDigit, int Colour, uint AddPrimitive, uint Cursor, uint End, bool SeparateBuffers);
 
     internal static byte[]? ForSource(UniversalSourceLibrary? library, bool singlePacket = false)
@@ -181,7 +183,7 @@ internal static class DragonRescueCounter
             c.Lw("s4", 0, "t0").La("t2", "RescueCounterState");
         else
         {
-            c.Lw("s3", 0, "t0").Lw("t1", 4, "t0").Nop();
+            c.Lw("s3", 0, "t0").Lw("t1", (int)(host.End - host.Cursor), "t0").Nop();
             c.Beqz("s3", "RescueCounterReturn").Nop().Beqz("t1", "RescueCounterReturn").La("t2", "RescueCounterState");
             c.Lw("t4", 12, "t2").Nop().Beq("t1", "t4", "RescueCounterReturn").Nop().Sw("t1", 12, "t2");
             if (host.SeparateBuffers)

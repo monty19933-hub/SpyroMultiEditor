@@ -34,6 +34,27 @@ static class DiscBacked
             Check(marked.Count == doors.Count && marked.Values.Distinct().Count() == doors.Count, $"{level.Name}: each of its {doors.Count} doorways has its own marker");
         }
 
+        // The game looks up a model for every object below class 768 in a table it never clears: none may be there without one of its own
+        // area's (YearOfTheDragonForeign.InertClass). Its own discs leave out six objects of one class in two places.
+        foreach (var level in levels)
+        {
+            byte[] entry = YearOfTheDragonLevels.ReadEntry(disc, level);
+            var release = YearOfTheDragonLevelWriter.Unlisted(level, entry).ToList();
+            Check(release.All(o => o.Class == 0x0DC && (level.Index, o.Area) is (30, 2) or (33, 0)), $"{level.Name}: every object the game looks up a model for has one");
+            if (level.Index is not (1 or 13)) continue;
+            // Written with a fly-in, an animal of a keeper's taken out: the basket, its gems and the animal have a class it looks up none for.
+            var edits = new YotdAreaEdits { Level = level.Index, Area = 0, AreaName = level.Name, FlyIn = true };
+            var data = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(level, 0), entry);
+            foreach (var animal in data.Objects.Where(o => YearOfTheDragonClasses.Find(o.Class).Kind == "fodder")) edits.Objects.Add(new() { Index = animal.Index, Removed = true });
+            var written = YearOfTheDragonExport.WriteLevel(disc, level, [edits], null);
+            var after = YearOfTheDragonAreaData.Parse(new YearOfTheDragonArea(level, 0), written.Entry).Objects;
+            string unlisted = string.Join(", ", YearOfTheDragonLevelWriter.Unlisted(level, written.Entry).Select(o => $"object {o.Index} of area {o.Area} (0x{o.Class:X3})"));
+            int inert = after.Count(o => o.Class == YearOfTheDragonForeign.InertClass);
+            // (Sunny Villa's animals have a keeper that brings them back to life, Bamboo Terrace's have none.)
+            Check(unlisted == "" && inert - (YearOfTheDragonFlyIn.Slots + 1) is var animals && (level.Index == 1 ? animals > 0 : animals == 0),
+                $"{level.Name} with a fly-in and its animals taken out: {(unlisted == "" ? "nothing" : unlisted)} the game would look up another level's model for ({inert} at rest)");
+        }
+
         // What a new ground changes in how its people wait (YearOfTheDragonWaits, YearOfTheDragonDryStart): the release's code is known, and
         // none of it changes, only what the class table and the header name.
         byte[] Code(int level) => disc.WadEntry(levels[level].WadEntry + 1);

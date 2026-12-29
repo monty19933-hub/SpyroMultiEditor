@@ -212,7 +212,7 @@ internal static class MultiEditorReleaseCases
         Check((await CheckAsync(multi, m21, multi21List, m21Package)).Update == null,
             "Multi-Editor 2.1 does not offer to reinstall itself");
 
-        // The first update offered to a 2.1 installation must match this release's tag and asset names.
+        // The first update offered to a 2.1 installation must match the 2.1.1 release's tag and asset names.
         EditorStableReleaseVersion.TryParse("2.1.1", out var m211, multi);
         byte[] m211Package = Package(m211, multiDll, multi);
         object[] multi211List = [Release(m211, m211Package, multiRepo), .. multi21List];
@@ -222,6 +222,17 @@ internal static class MultiEditorReleaseCases
             "Multi-Editor 2.1 selects the 2.1.1 update for the current platform");
         Check((await CheckAsync(multi, m211, multi211List, m211Package)).Update == null,
             "Multi-Editor 2.1.1 does not offer to reinstall itself");
+
+        // The first update offered to a 2.1.1 installation must match this release's tag and asset names.
+        EditorStableReleaseVersion.TryParse("2.1.2", out var m212, multi);
+        byte[] m212Package = Package(m212, multiDll, multi);
+        object[] multi212List = [Release(m212, m212Package, multiRepo), .. multi211List];
+        var (offered212, _) = await CheckAsync(multi, m211, [.. strays, .. editorList, .. multi212List], m212Package);
+        Check(offered212?.DisplayName == "Spyro Multi-Editor 2.1.2" && offered212.ReleaseTag == "v2.1.2" &&
+              offered212.Asset.Name == $"SpyroMultiEditor-V2.1.2-{platform}.zip",
+            "Multi-Editor 2.1.1 selects the 2.1.2 update for the current platform");
+        Check((await CheckAsync(multi, m212, multi212List, m212Package)).Update == null,
+            "Multi-Editor 2.1.2 does not offer to reinstall itself");
 
         // The download: the Multi-Editor's package verifies; one with another product's README, manifest or app does not.
         string root = Path.Combine(Path.GetTempPath(), "spyro-multi-update-" + Guid.NewGuid().ToString("N"));
